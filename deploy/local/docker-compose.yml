@@ -61,6 +61,17 @@ services:
       # warm-starts it on boot (otherwise the signature DB is in-memory only and a recreate
       # clears it). This is the CNAPP_VULNDB_OUT knob this file's header documents.
       CNAPP_VULNDB_OUT: /data/overwatch-vulndb.json
+      # Opt INTO live threat intelligence (D33) for local use: the Threat Intel screen then
+      # follows a MISP feed instead of only the pack shipped with the release. The feed
+      # named here is CIRCL's OSINT feed, one of the feeds the MISP project lists as enabled
+      # by default; it is somebody else's server, so it is read at most hourly and only its
+      # 50 newest events. Add your own as `name=https://...` (comma separated), or an
+      # OpenCTI platform with CNAPP_THREATINTEL_OPENCTI_URL / _OPENCTI_TOKEN. Off in the
+      # shipped product; remove these four lines to go back to the offline pack.
+      CNAPP_THREATINTEL_LIVE_FETCH: "1"
+      CNAPP_THREATINTEL_MISP_FEEDS: "CIRCL OSINT=https://www.circl.lu/doc/misp/feed-osint"
+      CNAPP_THREATINTEL_REFRESH_MINUTES: "60"
+      CNAPP_THREATINTEL_OUT: /data/overwatch-threatintel.json
     ports:
       - "127.0.0.1:8080:8080"           # host-only; see header
     volumes:

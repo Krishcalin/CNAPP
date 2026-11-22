@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import {
   Crosshair, Flame, ShieldAlert, Search, RotateCcw, Globe, Users, Bug, FileWarning,
 } from 'lucide-react'
@@ -6,7 +6,8 @@ import { useScope, isOrgScope } from '../state/scope'
 import { useFetch } from '../lib/useFetch'
 import { api } from '../api/client'
 import { Card, Loader, ErrorNote, Empty, Chip } from '../components/ui'
-import type { IngestedVuln, IocHit } from '../api/types'
+import { ThreatIntelSources } from '../components/ThreatIntelSources'
+import type { IngestedVuln, IocHit, ThreatIntelView } from '../api/types'
 
 const SEV: Record<string, { fg: string; bg: string }> = {
   CRITICAL: { fg: 'var(--crit)', bg: 'var(--critbg)' },
@@ -60,8 +61,17 @@ function CveRow({ v }: { v: IngestedVuln }) {
       <div className="flex flex-wrap items-center gap-1.5 text-xs">
         {ti.actors.map((a) => <Chip key={`a${a}`} fg="var(--info)" bg="var(--panel2)"><Users size={10} className="inline -mt-0.5 mr-0.5" />{a}</Chip>)}
         {ti.ransomware.map((r) => <Chip key={`r${r}`} fg="var(--crit)" bg="var(--critbg)">{r}</Chip>)}
+        {(ti.malware ?? []).map((m) => <Chip key={`m${m}`} fg="var(--high)" bg="var(--highbg)">{m}</Chip>)}
         {ti.campaigns.map((c) => <Chip key={`c${c}`} mono>{c}</Chip>)}
       </div>
+      {(ti.reports ?? []).length > 0 && (
+        <div className="text-[12px] text-ink3">
+          Mentioned in: {(ti.reports ?? []).join(' · ')}
+          {(ti.reports_total ?? 0) > (ti.reports ?? []).length && ` · and ${(ti.reports_total ?? 0) - (ti.reports ?? []).length} more`}
+        </div>
+      )}
+      {/* whose statement this is: the pack, an operator feed, a MISP feed, OpenCTI */}
+      {(ti.sources ?? []).length > 0 && <div className="text-[12px] text-ink3">Reported by: {(ti.sources ?? []).join(', ')}</div>}
     </Card>
   )
 }
@@ -81,6 +91,7 @@ function IocCard({ hits }: { hits: IocHit[] }) {
             <span className="font-mono text-ink2">{h.indicator}</span>
             <span className="text-ink3">{h.kind}</span>
             <span className="font-mono text-[12px] text-ink3 truncate">{h.node_kind} {h.node}{h.account ? ` · ${h.account}` : ''}</span>
+            {(h.sources ?? []).length > 0 && <span className="text-[12px] text-ink3 shrink-0">listed by {(h.sources ?? []).join(', ')}</span>}
           </div>
         ))}
       </div>
@@ -91,8 +102,19 @@ function IocCard({ hits }: { hits: IocHit[] }) {
 export function ThreatIntel() {
   const { scope } = useScope()
   const org = isOrgScope(scope)
-  const { data, loading, error } = useFetch(
-    () => (org ? api.orgThreatIntel() : api.threatIntel(scope)), [scope])
+  // `feedTick` moves when the hub's live feed changes (the sources panel says when), and
+  // the estate's CVEs are read again against the new intelligence.
+  const [feedTick, setFeedTick] = useState(0)
+  const onFeedChanged = useCallback(() => setFeedTick((n) => n + 1), [])
+  const fetched = useFetch(
+    () => (org ? api.orgThreatIntel() : api.threatIntel(scope)), [scope, feedTick])
+  // While a re-read is in flight the page keeps showing what it had, rather than blanking
+  // to a spinner once a minute. A change of scope is a different question and does blank.
+  const [kept, setKept] = useState<{ scope: string; view: ThreatIntelView } | null>(null)
+  if (fetched.data && kept?.view !== fetched.data) setKept({ scope, view: fetched.data })
+  const data = fetched.data ?? (kept && kept.scope === scope ? kept.view : null)
+  const loading = fetched.loading && !data
+  const error = fetched.error
   const [q, setQ] = useState('')
   const [activeOnly, setActiveOnly] = useState(false)
 
@@ -102,7 +124,8 @@ export function ThreatIntel() {
     if (q) {
       const s = q.toLowerCase()
       const ti = v.threat_intel
-      const hay = [v.cve, ti?.name, ...(ti?.actors ?? []), ...(ti?.ransomware ?? []), ...(ti?.campaigns ?? [])]
+      const hay = [v.cve, ti?.name, ...(ti?.actors ?? []), ...(ti?.ransomware ?? []), ...(ti?.campaigns ?? []),
+        ...(ti?.malware ?? []), ...(ti?.reports ?? []), ...(ti?.sources ?? [])]
         .filter(Boolean).join(' ').toLowerCase()
       if (!hay.includes(s)) return false
     }
@@ -111,7 +134,7 @@ export function ThreatIntel() {
   const dirty = q !== '' || activeOnly
 
   if (loading) return <Loader />
-  if (error) return <ErrorNote msg={error} />
+  if (error && !data) return <ErrorNote msg={error} />
   if (!data) return null
   const s = data.summary
 
@@ -122,13 +145,15 @@ export function ThreatIntel() {
           <Crosshair size={22} className="text-accent" /> Threat Intel
         </h1>
         <p className="text-ink2 text-sm mt-1">
-          Adversary context for your {org ? 'entire estate' : `account ${scope}`} from a bundled,
-          offline threat-intel feed: which threat actors, campaigns and ransomware families exploit
-          the CVEs you carry, which are under active exploitation, and which estate identifiers match
-          an IOC blocklist. KEV says a bug is exploited; this says by whom.
-          {s.curated_through ? <span className="text-ink3"> Feed curated through {s.curated_through}.</span> : null}
+          Adversary context for your {org ? 'entire estate' : `account ${scope}`}: which threat actors,
+          campaigns and ransomware families exploit the CVEs you carry, which are under active
+          exploitation, and which estate identifiers match an indicator blocklist. KEV says a bug is
+          exploited; this says by whom, and the sources below say who told us.
         </p>
       </div>
+
+      <ThreatIntelSources onFeedChanged={onFeedChanged} />
+      {error && data && <div className="mb-4"><ErrorNote msg={`The latest read failed, so this is the previous one: ${error}`} /></div>}
 
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-4">
         <Kpi label="Actively exploited" value={s.actively_exploited} tone="var(--crit)"
@@ -175,7 +200,7 @@ export function ThreatIntel() {
       </Card>
 
       {cves.length === 0
-        ? <Card className="p-4"><Empty icon={<Crosshair size={22} />}>No CVEs in scope carry threat-intel yet — ingest an image or host SBOM to populate this.</Empty></Card>
+        ? <Card className="p-4"><Empty icon={<Crosshair size={22} />}>No CVE in this scope has adversary context in the sources above. That is not a clean result on its own: it also reads this way when no image or host inventory has been ingested for the scope.</Empty></Card>
         : visible.length === 0
           ? <Card className="p-4"><Empty icon={<ShieldAlert size={22} />}>No CVEs match these filters.</Empty></Card>
           : (

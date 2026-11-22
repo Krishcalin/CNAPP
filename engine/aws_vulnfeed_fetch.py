@@ -142,6 +142,39 @@ def http_get(url: str, *, allowed_hosts, max_bytes: int, timeout: float = DEFAUL
         raise LayerFetchError(f"feed fetch failed: {e}")
 
 
+def http_post_json(url: str, body: dict, *, allowed_hosts, max_bytes: int,
+                   timeout: float = DEFAULT_TIMEOUT,
+                   headers: Optional[Dict[str, str]] = None) -> bytes:
+    """POST one JSON document and return the answer's bytes, under ``http_get``'s guards:
+    HTTPS only, the per-call host allowlist (re-checked on every redirect), byte-capped,
+    timed out, TLS verified. Its one caller is the opt-in threat-intelligence refresh
+    (``cnapp_threatfeed_fetch``), which asks an operator-configured OpenCTI platform a
+    fixed GraphQL query: a question, with nothing about the estate in it (D33).
+
+    A redirect is NOT followed with the body: ``_AllowlistRedirect`` re-checks the host, and
+    urllib re-issues a redirected POST as a GET, so an ``Authorization`` header never
+    travels to a host the caller did not name."""
+    if not _host_allowed(url, allowed_hosts):
+        if not _is_https(url):
+            raise LayerFetchError(f"feed URL must be https: {url!r}")
+        raise LayerFetchError(f"feed host not allowed: {_host(url)!r}")
+    ctx = ssl.create_default_context()
+    opener = urllib.request.build_opener(
+        _AllowlistRedirect(allowed_hosts), urllib.request.HTTPSHandler(context=ctx))
+    data = json.dumps(body).encode("utf-8")
+    req = urllib.request.Request(
+        url, data=data, method="POST",
+        headers={"Content-Type": "application/json", "Accept": "application/json",
+                 **(headers or {})})
+    try:
+        with opener.open(req, timeout=timeout) as resp:
+            return _read_capped(resp, max_bytes)
+    except LayerFetchError:
+        raise
+    except Exception as e:                           # urllib HTTPError/URLError/timeout/etc.
+        raise LayerFetchError(f"feed request failed: {e}")
+
+
 HttpGet = Callable[..., bytes]
 
 

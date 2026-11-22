@@ -535,6 +535,7 @@ FLOORS = {
     "test_synthetic_estate.py": 8,
     "test_tenancy_global_config.py": 16,
     "test_terraform_parity.py": 13,
+    "test_threatfeed.py": 42,
     "test_threatintel.py": 20,
     "test_ticket_sync.py": 18,
     "test_toolpoison.py": 31,

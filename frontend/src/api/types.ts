@@ -214,6 +214,15 @@ export interface CveThreatIntel {
   campaigns: string[]
   ransomware: string[]
   actively_exploited: boolean
+  // Carried since the live sources (MISP feeds, OpenCTI) were added; an older hub and
+  // the sample fixtures have none of these.
+  /** malware that exploits or targets the CVE and is not typed as ransomware */
+  malware?: string[]
+  /** titles of reports that mention the CVE: a few, with the true count in reports_total */
+  reports?: string[]
+  reports_total?: number
+  /** who says any of this: the curated pack, an operator feed, a MISP feed, OpenCTI */
+  sources?: string[]
 }
 export interface IocHit {
   kind: string            // 'domain' | 'hash'
@@ -221,6 +230,61 @@ export interface IocHit {
   node: string
   node_kind: string
   account?: string
+  /** which source put the indicator on the blocklist */
+  sources?: string[]
+}
+
+/** One live source of threat intelligence, as GET /org/threatintel/status reports it. */
+export interface ThreatIntelSource {
+  name: string
+  /** 'misp-feed' | 'opencti' */
+  kind: string
+  host: string
+  /** 'live' | 'persisted' | 'stale' | 'unavailable' | 'never fetched' */
+  provenance: string
+  ok: boolean
+  detail: string
+  last_good_detail?: string
+  fetched_at_epoch: number | null
+  cves: number
+  indicators: number
+  skipped?: Record<string, number>
+  unparsed_patterns?: number
+}
+
+/** A report a source carries (a MISP event): its title and what it names, no indicators. */
+export interface ThreatReport {
+  source: string
+  kind: string
+  title: string
+  date: string
+  timestamp: number
+  org: string
+  threat_level_id: string
+  actors: string[]
+  ransomware: string[]
+  cves: string[]
+  indicator_count: number
+}
+
+export interface ThreatIntelStatus {
+  /** false: the hub has no live source, and shows only the pack */
+  enabled: boolean
+  refreshing: boolean
+  last_error: string | null
+  fetched_at_epoch: number | null
+  triggered_by: string
+  auto_refresh_minutes: number | null
+  /** changes when the live feed changes: the page re-reads its CVEs on a change */
+  feed_sha256: string | null
+  counts: { cves: number; actors: number; domains: number; cidrs: number; hashes: number }
+  sources: ThreatIntelSource[]
+  reports: ThreatReport[]
+  reports_total: number
+  reports_truncated: boolean
+  any_source_failed: boolean
+  pack: { name: string; curated_through: string | null; cves: number; indicators: number }
+  total: { cves: number; indicators: number }
 }
 export interface ThreatIntelSummary {
   enriched: number

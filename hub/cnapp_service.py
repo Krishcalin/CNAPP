@@ -457,6 +457,7 @@ class PlatformService(AspmService):
                  crosswalk=None, state=None, vuln_bundle=None, workspaces=None, metering=None,
                  vulndb_refresher=None,
                  threat_intel=None, threat_intel_pubkey=None,
+                 threatintel_refresher=None,
                  copilot_llm: Optional[Callable] = None,
                  trail_reader: Optional[Callable] = None,
                  projects: Optional[List[dict]] = None,
@@ -594,6 +595,11 @@ class PlatformService(AspmService):
         self._threat_intel_data = threat_intel
         self._threat_intel_pubkey = threat_intel_pubkey
         self._threat_intel_cache = None
+        # Opt-in live threat intelligence (MISP feeds, OpenCTI): hub/cnapp_threatintel_refresh.
+        # None on a hub that did not opt in, and then nothing below changes.
+        self._threatintel_refresher = threatintel_refresher
+        self._threat_intel_base = None
+        self._threat_intel_live_sha = None
         self._http_post = http_post             # None -> lazy urllib default (see http_post)
         # P0.1/P0.2: the email (SMTP) and syslog-over-TLS seams, beside http_post.
         self._smtp_send = smtp_send
@@ -4058,16 +4064,58 @@ class PlatformService(AspmService):
     def _threat_feed(self) -> dict:
         """The loaded, normalized threat-intel feed (cached). A dict is normalized; a
         path is loaded (optionally Ed25519-verified); None → the curated default pack."""
-        if self._threat_intel_cache is None:
+        if self._threat_intel_base is None:
             src = self._threat_intel_data
             if callable(src):
                 src = src()
             if isinstance(src, dict):
-                self._threat_intel_cache = aws_threatintel.normalize_feed(src)
+                self._threat_intel_base = aws_threatintel.normalize_feed(
+                    src, source=aws_threatintel.OPERATOR_FEED)
             else:
-                self._threat_intel_cache = aws_threatintel.load_feed(
+                self._threat_intel_base = aws_threatintel.load_feed(
                     src, self._threat_intel_pubkey)
+        # What the live sources hold is laid over the pack, and re-laid whenever a refresh
+        # changes it (the refresher's digest says when), so a screen never needs a restart
+        # to see new intelligence.
+        ref = self._threatintel_refresher
+        sha = ref.feed_sha() if ref is not None else None
+        if self._threat_intel_cache is None or sha != self._threat_intel_live_sha:
+            live = ref.feed() if ref is not None else None
+            self._threat_intel_cache = aws_threatintel.merge_feeds(
+                self._threat_intel_base,
+                aws_threatintel.normalize_feed(live) if live else None)
+            self._threat_intel_live_sha = sha
         return self._threat_intel_cache
+
+    def threat_intel_status(self) -> dict:
+        """Where the threat intelligence comes from and how fresh it is. A hub that did not
+        opt into live sources says so (``enabled: false``) and still names the pack it has."""
+        from hub import cnapp_threatintel_refresh
+        ref = self._threatintel_refresher
+        out = ref.status() if ref is not None else cnapp_threatintel_refresh.dormant_status()
+        feed = self._threat_feed()
+        base = self._threat_intel_base or {}
+        return {**out,
+                "pack": {"name": (aws_threatintel.OPERATOR_FEED if self._threat_intel_data
+                                  else aws_threatintel.CURATED_PACK),
+                         "curated_through": base.get("curated_through"),
+                         "cves": len(base.get("cve") or {}),
+                         "indicators": (len(base.get("domains") or ()) + len(base.get("hashes") or ())
+                                        + len(base.get("cidrs") or ()))},
+                "total": {"cves": len(feed.get("cve") or {}),
+                          "indicators": (len(feed.get("domains") or ()) + len(feed.get("hashes") or ())
+                                         + len(feed.get("cidrs") or ()))}}
+
+    def threat_intel_refresh(self, *, triggered_by: str = "") -> dict:
+        """Ask the live sources again. RuntimeError when the hub has none configured (the
+        API answers 409 with how to configure them)."""
+        if self._threatintel_refresher is None:
+            raise RuntimeError(
+                "live threat intelligence is not enabled on this hub; set "
+                "CNAPP_THREATINTEL_LIVE_FETCH=1 and at least one source "
+                "(CNAPP_THREATINTEL_MISP_FEEDS or CNAPP_THREATINTEL_OPENCTI_URL)")
+        self._threatintel_refresher.refresh(triggered_by=triggered_by)
+        return self.threat_intel_status()
 
     def list_vulns(self, account_id: str, **filters) -> List[dict]:
         # Reads fail OPEN: no state store yet = nothing ingested (empty), never a 500.
@@ -4147,13 +4195,15 @@ class PlatformService(AspmService):
             for key in ("domain", "dns", "DomainName", "name", "fqdn"):
                 dm = aws_threatintel.match_domain(feed, n.get(key))
                 if dm:
-                    hits.append({"kind": "domain", "indicator": dm, "node": nid, "node_kind": kind})
+                    hits.append({"kind": "domain", "indicator": dm, "node": nid, "node_kind": kind,
+                                 "sources": aws_threatintel.ioc_sources(feed, dm)})
                     break
             dg = n.get("digest") or n.get("sha256")
             if dg:
                 h = str(dg).split(":")[-1]
                 if aws_threatintel.match_hash(feed, h):
-                    hits.append({"kind": "hash", "indicator": h, "node": nid, "node_kind": kind})
+                    hits.append({"kind": "hash", "indicator": h, "node": nid, "node_kind": kind,
+                                 "sources": aws_threatintel.ioc_sources(feed, h)})
         return hits
 
     def org_threat_intel(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
