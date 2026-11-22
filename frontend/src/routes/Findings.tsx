@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { ChevronRight, ChevronDown, Search, Waypoints, CircleAlert, X, BellOff } from 'lucide-react'
+import { ChevronRight, ChevronDown, Search, Waypoints, CircleAlert, X, BellOff, ArrowRight } from 'lucide-react'
 import { useScope } from '../state/scope'
 import { useFetch } from '../lib/useFetch'
 import { api } from '../api/client'
@@ -7,7 +7,7 @@ import { Card, Loader, ErrorNote, Empty, SevDot, Chip, StackBar } from '../compo
 import { FindingDetail } from '../components/FindingDetail'
 import { sevColor, sevBg } from '../lib/format'
 import { useDeepLinkPanel } from '../lib/deeplink'
-import { capNote } from '../lib/cap'
+import { cap, capNote } from '../lib/cap'
 import { evidenceText } from '../lib/evidence'
 import { Link } from 'react-router'
 import { pathLinks } from '../lib/deeplink'
@@ -25,6 +25,7 @@ import { WorkflowChips, WorkflowPanel } from '../components/WorkflowPanel'
 import {
   byCategory, categoryOf, findOpen, findingKey, sevCounts, sourceOf, NO_FINDINGS_TEXT, SEV_ORDER, type Source,
 } from '../lib/findingsView'
+import { attackPathLine, headline, references, referenceText, sectionIcon, type PathsState } from '../lib/findingCard'
 
 const TABS: { key: Source; label: string }[] = [
   { key: 'all', label: 'All' },
@@ -135,38 +136,109 @@ function Legend() {
   )
 }
 
-// ── a finding card (severity-coded left border) ─────────────────────────────────
-function FindingCard({ e, onPath, onOpen, dataTour, waiver, annotation, now }: {
-  e: FindingCatalogEntry; onPath: PathLink | null; onOpen: () => void; dataTour?: string
+// ── a finding card: what it is, where it comes from, what to do, where it is ────
+/** How many remediation steps and affected resources a card lists before it says "+n more". */
+const CARD_STEPS = 3
+const CARD_RESOURCES = 3
+/** How many cards a category shows before "Show all". */
+const SECTION_CARDS = 4
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <div className="text-xs font-bold text-ink">{label}</div>
+      <div className="text-xs text-ink2 mt-1 break-words">{children}</div>
+    </div>
+  )
+}
+
+function FindingCard({ e, onPath, pathsState, onOpen, dataTour, waiver, annotation, now }: {
+  e: FindingCatalogEntry; onPath: PathLink | null; pathsState: PathsState; onOpen: () => void; dataTour?: string
   waiver?: DemoWaiver | null; annotation: Annotation | null; now: number
 }) {
+  const Icon = sectionIcon(e.section)
+  const h = headline(e)
+  const refs = references(e.compliance)
+  const path = attackPathLine(onPath, pathsState)
+  const steps = cap(e.steps, CARD_STEPS)
+  const res = cap(e.affected, CARD_RESOURCES)
+  // the catalog lists at most 25 resources of the `distinct` it counted
+  const unlisted = Math.max(0, e.distinct - res.shown.length)
+  const sev = SEV_LABEL[e.severity] ?? e.severity
   return (
-    // a div, not a button: the attack-path marker inside it is a link of its own
+    // a div, not a button: the attack-path link inside it is a link of its own
     <div data-tour={dataTour} role="button" tabIndex={0} onClick={onOpen}
       onKeyDown={(ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); onOpen() } }}
-      className="cursor-pointer text-left rounded-xl border border-line bg-panel hover:bg-panel2 transition-colors p-3 flex flex-col gap-2 outline-none focus-visible:border-accent"
-      style={{ borderLeftWidth: 3, borderLeftColor: sevColor(e.severity) }}>
-      <div className="flex items-start gap-2.5">
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
-            <span className="font-mono text-sm font-bold text-ink truncate">{e.check_id}</span>
-            {onPath && <PathMarker onPath={onPath} />}
-          </div>
-          <div className="text-xs text-ink2 mt-1 line-clamp-2">{firstSentence(e.risk)}</div>
+      className="cursor-pointer text-left rounded-2xl border border-line bg-panel hover:border-accent/40 transition-colors p-5 outline-none focus-visible:border-accent">
+      {/* what it is */}
+      <div className="flex items-start gap-4">
+        <div className="shrink-0 w-[88px] rounded-xl border border-line px-2 py-3 flex flex-col items-center text-center" style={{ background: 'var(--panel2)' }}>
+          <Icon size={26} className="text-ink2" />
+          <div className="text-[11px] font-bold text-ink2 mt-1.5 break-all leading-tight">{categoryOf(e)}</div>
         </div>
-        <span className="shrink-0 inline-flex items-center gap-1 text-xs font-bold px-2 py-0.5 rounded-full"
-          style={{ color: sevColor(e.severity), background: sevBg(e.severity) }}
-          title={`${SEV_LABEL[e.severity] ?? e.severity} · ${e.distinct} affected resource${e.distinct === 1 ? '' : 's'}`}>
-          <SevDot sev={e.severity} />{e.distinct} res
-        </span>
+        <div className="min-w-0 flex-1">
+          <h3 className="text-[17px] font-bold text-ink leading-snug">{h.title}</h3>
+          <div className="flex flex-wrap items-center gap-1.5 mt-2 text-[12px]">
+            <span className="inline-flex items-center gap-1 text-xs font-bold px-2 py-0.5 rounded-full" style={{ color: sevColor(e.severity), background: sevBg(e.severity) }}>
+              <SevDot sev={e.severity} />{sev}
+            </span>
+            <span className="font-mono text-xs font-bold text-ink2">{e.check_id}</span>
+            {e.account && <Chip mono>{e.account}</Chip>}
+            {/* a waived finding stays in the queue, marked; it is never hidden (R-39) */}
+            {waiver && <span title={`Demo waiver (sample mode): ${waiver.reason}`}><Chip fg="var(--med)" bg="var(--medbg)">waived · demo</Chip></span>}
+            {/* workflow annotations sit BESIDE the scan-verified facts, never in their place (P0.5) */}
+            <WorkflowChips a={annotation} now={now} />
+          </div>
+        </div>
       </div>
-      <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
-        {e.account && <Chip mono>{e.account}</Chip>}
-        {/* a waived finding stays in the queue, marked; it is never hidden (R-39) */}
-        {waiver && <span title={`Demo waiver (sample mode): ${waiver.reason}`}><Chip fg="var(--med)" bg="var(--medbg)">waived · demo</Chip></span>}
-        {/* workflow annotations sit BESIDE the scan-verified facts, never in their place (P0.5) */}
-        <WorkflowChips a={annotation} now={now} />
-        <span className="flex gap-1 items-center ml-auto"><Frameworks e={e} /></span>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-5 mt-5">
+        {/* why it matters, and where the check comes from */}
+        <div className="min-w-0">
+          <div className="text-[15px] font-bold text-ink">OverWatch highlights</div>
+          <p className="text-sm text-ink2 leading-relaxed mt-1.5 line-clamp-5">{h.more || 'The check has no further written description.'}</p>
+          <div className="grid grid-cols-3 gap-4 mt-4">
+            <Field label="Main reference">{refs.main ? referenceText(refs.main) : 'Maps to no framework control'}</Field>
+            <Field label="Additional references">
+              {refs.others.length === 0 ? 'None'
+                : <span title={refs.others.map(referenceText).join(' · ')}>{refs.others.length} control{refs.others.length === 1 ? '' : 's'}: {refs.others.map((r) => r.framework).join(', ')}</span>}
+            </Field>
+            <Field label="Attack path">
+              {path.on && onPath ? (
+                <Link to={`/attack-paths?path=${encodeURIComponent(onPath.id)}`} onClick={(ev: React.MouseEvent) => ev.stopPropagation()}
+                  className="inline-flex items-center gap-1 font-semibold hover:underline" style={{ color: 'var(--crit)' }}>
+                  <Waypoints size={12} />{path.text}
+                </Link>
+              ) : <span className={path.known ? '' : 'text-ink3'}>{path.text}</span>}
+            </Field>
+          </div>
+        </div>
+
+        {/* what to do, and where it is in this estate */}
+        <div className="min-w-0 lg:border-l lg:border-line lg:pl-8">
+          <div className="text-[15px] font-bold text-ink">Recommended mitigation</div>
+          {steps.total > 0 ? (
+            <ol className="flex flex-col gap-1 mt-1.5 list-decimal pl-4 text-sm text-ink2 leading-relaxed">
+              {steps.shown.map((st, i) => <li key={i}>{st}</li>)}
+            </ol>
+          ) : (
+            <p className="text-sm text-ink2 leading-relaxed mt-1.5">{e.remediation_cmd || 'No remediation is written for this check.'}</p>
+          )}
+          {steps.note && <div className="text-[12px] text-ink3 mt-1">{steps.note} steps in the detail.</div>}
+
+          <div className="text-[15px] font-bold text-ink mt-4">In your environment</div>
+          <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+            <span className="inline-flex items-center gap-1 text-xs font-bold px-2 py-0.5 rounded-full" style={{ color: sevColor(e.severity), background: sevBg(e.severity) }}
+              title={`${sev} · ${e.distinct} affected resource${e.distinct === 1 ? '' : 's'}`}>
+              <SevDot sev={e.severity} />{e.distinct} resource{e.distinct === 1 ? '' : 's'}
+            </span>
+            {res.shown.map((r, i) => (
+              <span key={i} className="font-mono text-[11px] rounded-md px-1.5 py-0.5 max-w-[16rem] truncate" title={r} style={{ background: 'var(--panel2)', color: 'var(--ink2)' }}>{r}</span>
+            ))}
+            {unlisted > 0 && <span className="text-[12px] text-ink3">+{unlisted} more</span>}
+            <span className="ml-auto inline-flex items-center gap-1 text-xs font-semibold text-accent">Details <ArrowRight size={12} /></span>
+          </div>
+        </div>
       </div>
     </div>
   )
@@ -207,6 +279,8 @@ export function Findings() {
   const [onPathOnly, setOnPathOnly] = useState(false)
   const [category, setCategory] = useState<string | null>(null)
   const [closed, setClosed] = useState<Set<string>>(new Set())
+  // a category lists its first few cards; the rest are one click away and counted
+  const [full, setFull] = useState<Set<string>>(new Set())
   // open finding lives in the URL (?detail=<check_id>) — shareable + tour-drivable.
   const [openId, setOpenId] = useDeepLinkPanel('detail')
   // Sample-mode demo waivers only (live mode cannot waive from the console, R-39). A
@@ -266,6 +340,8 @@ export function Findings() {
 
   const toggleSev = (s: string) => setSev((c) => { const n = new Set(c); if (n.has(s)) n.delete(s); else n.add(s); return n })
   const toggleClosed = (k: string) => setClosed((c) => { const n = new Set(c); if (n.has(k)) n.delete(k); else n.add(k); return n })
+  const toggleFull = (k: string) => setFull((c) => { const n = new Set(c); if (n.has(k)) n.delete(k); else n.add(k); return n })
+  const pathsState: PathsState = paths.loading ? 'loading' : paths.error ? 'error' : 'ok'
   const pickTab = (t: Source) => { setTab(t); setCategory(null) }
   const dirty = !!ql || sev.size > 0 || onPathOnly || !!category
   const reset = () => { setQ(''); setSev(new Set()); setOnPathOnly(false); setCategory(null) }
@@ -389,6 +465,8 @@ export function Findings() {
             <div className="flex flex-col gap-5">
               {sections.map((sec, si) => {
                 const isClosed = closed.has(sec.key)
+                // a filter or a search has already narrowed the list: show what matched
+                const cards = full.has(sec.key) || dirty ? { shown: sec.items, note: null } : cap(sec.items, SECTION_CARDS)
                 return (
                   <section key={sec.key} aria-label={sec.key}>
                     <button onClick={() => toggleClosed(sec.key)} aria-expanded={!isClosed}
@@ -406,12 +484,18 @@ export function Findings() {
                       <span className="ml-auto w-[120px] hidden sm:block"><StackBar parts={sevParts(sec.counts)} height={6} /></span>
                     </button>
                     {!isClosed && (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
-                        {sec.items.map((e, i) => (
-                          <FindingCard key={`${e.account ?? ''}${e.check_id}${i}`} e={e} onPath={linkFor(e)} waiver={e.waiver}
+                      <div className="flex flex-col gap-3">
+                        {cards.shown.map((e, i) => (
+                          <FindingCard key={`${e.account ?? ''}${e.check_id}${i}`} e={e} onPath={linkFor(e)} pathsState={pathsState} waiver={e.waiver}
                             annotation={annOf(e)} now={now} dataTour={si === 0 && i === 0 ? 'finding-row-0' : undefined}
                             onOpen={() => setOpenId(findingKey(e, isOrg))} />
                         ))}
+                        {(cards.note || (full.has(sec.key) && !dirty && sec.items.length > SECTION_CARDS)) && (
+                          <button onClick={() => toggleFull(sec.key)}
+                            className="self-start text-xs font-semibold text-accent hover:underline px-1">
+                            {cards.note ? `Show all ${sec.items.length} in ${sec.key} (${cards.note})` : `Show the first ${SECTION_CARDS} only`}
+                          </button>
+                        )}
                       </div>
                     )}
                   </section>
