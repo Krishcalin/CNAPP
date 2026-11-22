@@ -918,6 +918,16 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
         return declared(scope, service.org_threat_intel(
             workspace_id=scope.workspace_id, visible=scope.visibility))
 
+    @app.get("/org/cves/{cve_id}")
+    def org_cve_detail(cve_id: str, scope: Scope = Depends(require("auditor"))):
+        """One CVE: what the signature database and the threat feed hold on it, and the
+        resources in the caller's accounts that carry it."""
+        d = service.cve_detail(cve_id, workspace_id=scope.workspace_id,
+                               visible=scope.visibility)
+        if d is None:
+            raise HTTPException(status_code=404, detail="nothing is held on this CVE")
+        return declared(scope, d)
+
     @app.get("/org/attack")
     def org_attack(scope: Scope = Depends(require("auditor"))):
         return declared(scope, service.org_attack_coverage(

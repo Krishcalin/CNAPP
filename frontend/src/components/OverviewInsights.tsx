@@ -34,6 +34,8 @@ import { PROVIDER_LABEL, type Provider } from '../lib/scopes'
 import {
   findingBreakdown, resourceCounts, shortlist, trendWindow, trendWithheld, TREND_DAYS,
 } from '../lib/overview'
+import { RiskTrendChart } from './RiskTrendChart'
+import type { RiskHistory } from '../lib/riskTrend'
 import type { Clouds, FindingCatalogEntry, OrgOverview } from '../api/types'
 
 const SEV_LABEL: Record<string, string> = { CRITICAL: 'Critical', HIGH: 'High', MEDIUM: 'Medium', LOW: 'Low' }
@@ -198,15 +200,12 @@ function Stat({ icon, value, label, why, tone }: { icon: ReactNode; value: numbe
   )
 }
 
-function TrendsPanel({ accounts }: { accounts: string[] }) {
+function TrendsPanel({ accounts, histories }: {
+  accounts: string[]; histories: { data: RiskHistory[] | null; loading: boolean; error: string | null }
+}) {
   const { active: ws } = useWorkspace()
-  const key = accounts.join(',')
-  const trends = useFetch(async () => {
-    const got = await Promise.all(accounts.map((account) => api.trend(account)
-      .then((rows) => ({ account, rows }))
-      .catch((e: unknown) => ({ account, error: (e as Error)?.message ?? String(e) }))))
-    return trendWindow(got, Math.floor(Date.now() / 1000))
-  }, [key])
+  const [now] = useState(() => Math.floor(Date.now() / 1000))
+  const trends = { ...histories, data: histories.data ? trendWindow(histories.data, now) : null }
   // snoozed is a count of NOW, read from the workflow annotations; it fails on its own
   const snoozed = useFetch(async () => {
     const view = await workflowApi.annotations(ws, 'org', true)
@@ -350,6 +349,12 @@ export function OverviewInsights({ o, clouds }: { o: OrgOverview; clouds: Clouds
   const findings = useFetch<FindingCatalogEntry[]>(() => api.orgFindings(), [])
   const accounts = o.accounts.map((a) => a.account)
   const none = o.accounts_scanned === 0
+  // each account's scan history, read once for the Trends tiles and the risk-trend graph;
+  // one account failing is recorded against it, not thrown
+  const key = accounts.join(',')
+  const histories = useFetch<RiskHistory[]>(() => Promise.all(accounts.map((account) => api.trend(account)
+    .then((rows): RiskHistory => ({ account, rows }))
+    .catch((e: unknown): RiskHistory => ({ account, error: (e as Error)?.message ?? String(e) })))), [key])
   return (
     <div className="flex flex-col gap-4 mb-4" data-tour="overview-insights">
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
@@ -358,8 +363,9 @@ export function OverviewInsights({ o, clouds }: { o: OrgOverview; clouds: Clouds
       </div>
       <div className="grid grid-cols-1 xl:grid-cols-[1.4fr_1fr] gap-4">
         <FindingsPanel rows={findings.data} error={findings.error} loading={findings.loading} none={none} />
-        <TrendsPanel accounts={accounts} />
+        <TrendsPanel accounts={accounts} histories={histories} />
       </div>
+      <RiskTrendChart histories={histories.data} loading={histories.loading} error={histories.error} none={accounts.length === 0} />
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <CompliancePanel accounts={accounts} />
         <ToxicPanel o={o} />
