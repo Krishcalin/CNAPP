@@ -35,8 +35,8 @@ describe('proofHeadline', () => {
 
 describe('strengthTone', () => {
   it('says how sure the scan is, in three steps', () => {
-    expect(['established', 'observed', 'conditioned', 'unverified', 'unknown', 'new'].map(strengthTone))
-      .toEqual(['firm', 'firm', 'soft', 'soft', 'none', 'none'])
+    expect(['established', 'observed', 'conditioned', 'unverified', 'assumed', 'unknown', 'new'].map(strengthTone))
+      .toEqual(['firm', 'firm', 'soft', 'soft', 'soft', 'none', 'none'])
   })
 })
 
@@ -68,7 +68,7 @@ describe('verifyNote', () => {
   })
   it('tells no rule from a rule with no command', () => {
     expect(verifyNote({ ...h, rule_written: false, verify: [] })).toBe('No re-check command is written for this kind of hop yet.')
-    expect(verifyNote({ ...h, verify: [] })).toMatch(/the reads above are what the scan used/)
+    expect(verifyNote({ ...h, verify: [] })).toBe('No re-check command is given for this hop.')
     expect(verifyNote({ ...h, known: false, verify: [] })).toBeNull()
   })
 })

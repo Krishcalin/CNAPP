@@ -17,13 +17,13 @@ export function findProof(proofs: PathProof[] | null | undefined, path: Pick<Att
 
 export const STRENGTH_LABEL: Record<string, string> = {
   established: 'Established', observed: 'Observed', conditioned: 'Conditional',
-  unverified: 'Unverified', unknown: 'Not in the graph',
+  unverified: 'Unverified', assumed: 'Assumed', unknown: 'Not in the graph',
 }
 
 /** How sure the scan is: 'firm' | 'soft' | 'none'. Not whether the hop is good or bad. */
 export function strengthTone(strength: string): 'firm' | 'soft' | 'none' {
   if (strength === 'established' || strength === 'observed') return 'firm'
-  if (strength === 'conditioned' || strength === 'unverified') return 'soft'
+  if (strength === 'conditioned' || strength === 'unverified' || strength === 'assumed') return 'soft'
   return 'none'
 }
 
@@ -61,7 +61,7 @@ export function factText(value: unknown): string {
 export function verifyNote(h: Pick<HopProof, 'known' | 'rule_written' | 'verify' | 'verify_withheld'>): string | null {
   if (!h.known) return null
   if (!h.rule_written) return 'No re-check command is written for this kind of hop yet.'
-  if (h.verify.length === 0 && h.verify_withheld === 0) return 'No re-check command is written for this hop yet; the reads above are what the scan used.'
+  if (h.verify.length === 0 && h.verify_withheld === 0) return 'No re-check command is given for this hop.'
   if (h.verify_withheld > 0) return `${plural(h.verify_withheld, 'command')} left out: the graph does not hold an id ${h.verify_withheld === 1 ? 'it needs' : 'they need'}, and a command with a blank in it would not be a check.`
   return null
 }

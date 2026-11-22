@@ -358,8 +358,9 @@ nothing is rescanned and the scan payload, the goldens and `aws_correlate` are u
   node sequence (`lib/pathProof.ts`) and shows it in the path detail (`components/PathProof.tsx`).
 - **Strength comes from the edge's own properties, never from its kind:** `conditioned` or
   `has_condition` gives *conditioned*; `verified: false` or a `confidence` such as
-  `paths-to-verify` gives *unverified*; `observed: true` gives *observed*; an edge the stored
-  graph does not hold is *unknown*. A path is as proven as its weakest hop.
+  `paths-to-verify` gives *unverified*; `confidence: exposed-secret` (a long-lived key
+  modelled as the way in) gives *assumed*; `observed: true` gives *observed*; an edge the
+  stored graph does not hold is *unknown*. A path is as proven as its weakest hop.
 - **To add a proof rule:** read the function in `aws_live_scanner.py` that writes the edge,
   add an entry to `RULES` keyed by `(kind, basis)`, and remove its line from `NO_RULE`. A
   rule lists the API operations as `service.Operation` in botocore's names. A verify command
@@ -369,5 +370,9 @@ nothing is rescanned and the scan payload, the goldens and `aws_correlate` are u
   edge the scanner writes with neither a rule nor a `NO_RULE` reason fails the build, as does
   an operation that is not a describe/get/list read, one the service model lacks, or a CLI
   flag that is not an input member of the operation.
-- **Not done:** rules for the edges listed in `NO_RULE` (ECS and EKS roles, API integration
-  targets, CloudFront origins and others), any other cloud, and paths that span accounts.
+- **A basis computed at the edge site** (`basis=pl[...]`, `f"{basis}-lambda"`) is listed in
+  `DYNAMIC_BASIS` with every value it can take, and each value needs a rule.
+- **A hop read from a cluster's own API** (a ClusterRoleBinding, a pod's ServiceAccount) has a
+  rule with no AWS read and no command, and says that no AWS call re-reads it.
+- **Not done:** the AI execution-role hop (the one entry left in `NO_RULE`: each AI service
+  reads its role by a different call), any other cloud, and paths that span accounts.

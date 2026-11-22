@@ -10,7 +10,7 @@ edge.
 For every hop it answers:
 
   claim     what the hop asserts, in words
-  strength  established | observed | conditioned | unverified | unknown, each derived from
+  strength  established | observed | conditioned | unverified | assumed | unknown, each derived from
             a property the edge carries, never from the kind alone
   facts     the edge's own properties, verbatim
   reads     the API operations the scanner's evidence for this edge comes from
@@ -40,16 +40,19 @@ ESTABLISHED = "established"
 OBSERVED = "observed"
 CONDITIONED = "conditioned"
 UNVERIFIED = "unverified"
+ASSUMED = "assumed"
 UNKNOWN = "unknown"
 
 #: Weakest first: a path is only as proven as its weakest hop.
-STRENGTH_ORDER = (UNKNOWN, UNVERIFIED, CONDITIONED, ESTABLISHED, OBSERVED)
+STRENGTH_ORDER = (UNKNOWN, ASSUMED, UNVERIFIED, CONDITIONED, ESTABLISHED, OBSERVED)
 
 STRENGTH_MEANING = {
     ESTABLISHED: "Read from configuration, with no condition recorded on it.",
     OBSERVED: "Read from configuration, and traffic matching it was seen in flow logs.",
     CONDITIONED: "Holds only if an attacker can satisfy a policy or trust condition.",
     UNVERIFIED: "Derived from configuration the scanner itself marks as not confirmed.",
+    ASSUMED: "Modelled, not read: the scan read a condition that makes this step "
+             "possible, and did not observe the step itself.",
     UNKNOWN: "The stored graph holds no edge for this hop.",
 }
 
@@ -234,6 +237,185 @@ def _targets_elbv2(c: _Ctx):
             ["Target health at this moment is not part of the stored edge."])
 
 
+def _attached_task(c: _Ctx):
+    # _stash_fargate_task: the task's attachment details name its network interface
+    return (f"Network interface {c.src} belongs to Fargate task {_last(c.dst)}.",
+            ["ecs.ListTasks", "ecs.DescribeTasks", "ec2.DescribeNetworkInterfaces"],
+            [_task_cmd(c.dst), _cmd("ec2.DescribeNetworkInterfaces", NetworkInterfaceIds=c.src)],
+            [])
+
+
+def _task_cmd(task_arn: str) -> Optional[dict]:
+    """describe-tasks needs the cluster, which only the long task ARN form carries."""
+    tail = task_arn.split(":task/", 1)[1].split("/") if ":task/" in task_arn else []
+    return _cmd("ecs.DescribeTasks", cluster=tail[0] if len(tail) == 2 else None, tasks=task_arn)
+
+
+def _task_role(c: _Ctx):
+    # _stash_fargate_task: overrides.taskRoleArn, else the task definition's taskRoleArn
+    return (f"Fargate task {_last(c.src)} runs its containers as role {_last(c.dst)}.",
+            ["ecs.ListTasks", "ecs.DescribeTasks", "ecs.DescribeTaskDefinition"],
+            [_task_cmd(c.src)],
+            ["Whether code in the container can be made to use the role is not read."])
+
+
+def _lambda_role(c: _Ctx):
+    # _l7_lambda_roles: the Role on this region's list_functions answer
+    return (f"Function {c.src.rsplit(':', 1)[-1]} executes as role {_last(c.dst)}.",
+            ["lambda.ListFunctions"],
+            [_cmd("lambda.GetFunctionConfiguration", FunctionName=c.src if c.src.startswith("arn:") else None)],
+            [])
+
+
+def _targets_elbv2_kind(what: str, extra_read: Optional[str], limit: str):
+    # _l7_resolve_target_groups: every target type shares the two target-group reads
+    def rule(c: _Ctx):
+        arn = _lb_arn(c.src)
+        reads = ["elbv2.DescribeTargetGroups", "elbv2.DescribeTargetHealth"]
+        return (f"Load balancer {_last(c.src)} forwards to {what} {_last(c.dst)}.",
+                reads + ([extra_read] if extra_read else []),
+                [_cmd("elbv2.DescribeTargetGroups", LoadBalancerArn=arn)],
+                [limit, "Target health at this moment is not part of the stored edge."])
+    return rule
+
+
+_BY_ADDRESS = ("The target is registered by IP address and matched to this workload by "
+               "private address inside the target group's VPC.")
+
+
+def _cf_id(node_id: str) -> Optional[str]:
+    return node_id[3:] if node_id.startswith("cf/") else None
+
+
+def _cloudfront_s3(c: _Ctx):
+    # _l7_cloudfront: an origin with an S3OriginConfig, the bucket named from its domain
+    return (f"CloudFront distribution {_cf_id(c.src) or c.src} serves from bucket {_bucket(c.dst) or c.dst}.",
+            ["cloudfront.ListDistributions"],
+            [_cmd("cloudfront.GetDistribution", Id=_cf_id(c.src))],
+            ["The bucket is named from the origin's domain name.",
+             "Whether the bucket can be read other than through the distribution is not part of this hop."])
+
+
+def _cloudfront_origin(c: _Ctx):
+    # _l7_cloudfront: a custom origin whose domain is a load balancer's DNS name
+    return (f"CloudFront distribution {_cf_id(c.src) or c.src} forwards to load balancer {_last(c.dst)}.",
+            ["cloudfront.ListDistributions", "elbv2.DescribeLoadBalancers"],
+            [_cmd("cloudfront.GetDistribution", Id=_cf_id(c.src))],
+            ["The origin is matched to the load balancer by DNS name."])
+
+
+def _api_id(node_id: str, prefix: str) -> Optional[str]:
+    return node_id[len(prefix):] if node_id.startswith(prefix) else None
+
+
+def _api_backend(version: int, what: str):
+    # _l7_backend_edges: each route or method to the backend its integration invokes; the
+    # edge is conditioned unless some route reaching the backend needs no credential
+    def rule(c: _Ctx):
+        if version == 1:
+            aid = _api_id(c.src, "apigw/")
+            reads = ["apigateway.GetRestApis", "apigateway.GetResources"]
+            verify = [_cmd("apigateway.GetResources", restApiId=aid, embed="methods" if aid else None)]
+        else:
+            aid = _api_id(c.src, "apigwv2/")
+            reads = ["apigatewayv2.GetApis", "apigatewayv2.GetIntegrations", "apigatewayv2.GetRoutes"]
+            verify = [_cmd("apigatewayv2.GetIntegrations", ApiId=aid),
+                      _cmd("apigatewayv2.GetRoutes", ApiId=aid)]
+        target = c.dst.rsplit(":", 1)[-1] if what == "function" else _last(c.dst)
+        limits = []
+        if c.prop("auth") is None:
+            limits.append("The edge carries no auth posture: it was drawn from the "
+                          "integrations alone, which happens when the routes could not be read.")
+        if what == "load balancer":
+            limits.append("The integration's host is matched to the load balancer by DNS name.")
+        return (f"API {aid or c.src} invokes {what} {target}"
+                f"{' (weakest route auth: ' + str(c.prop('auth')) + ')' if c.prop('auth') is not None else ''}.",
+                reads, verify, limits)
+    return rule
+
+
+def _cluster_of(node: Optional[dict]) -> Optional[str]:
+    arn = (node or {}).get("cluster_arn")
+    return _last(arn) if arn else None
+
+
+def _eks_access_entry(c: _Ctx):
+    # _kiem_access_finding: an access entry whose policies or groups give cluster admin
+    cluster = _cluster_of(c.dst_node)
+    return (f"{_last(c.src)} holds an EKS access entry on cluster {cluster or 'of this path'} "
+            f"that gives it cluster-admin.",
+            ["eks.ListAccessEntries", "eks.DescribeAccessEntry", "eks.ListAssociatedAccessPolicies"],
+            [_cmd("eks.DescribeAccessEntry", clusterName=cluster, principalArn=c.src),
+             _cmd("eks.ListAssociatedAccessPolicies", clusterName=cluster, principalArn=c.src)],
+            ["The aws-auth ConfigMap, the older way to grant the same access, is not this hop."])
+
+
+_CLUSTER_API = "This is read through the cluster's own API. No AWS call re-reads it."
+
+
+def _k8s_rbac(c: _Ctx):
+    # _check_kspm: a ClusterRoleBinding that grants cluster-admin to a ServiceAccount
+    n = c.src_node or {}
+    return (f"A ClusterRoleBinding grants cluster-admin to ServiceAccount "
+            f"{n.get('namespace') or '?'}/{n.get('name') or _last(c.src)}.",
+            [], [], [_CLUSTER_API])
+
+
+def _pod_sa(c: _Ctx):
+    # _stash_kube_workload_graph: the pod's serviceAccountName
+    n = c.dst_node or {}
+    return (f"Pod {(c.src_node or {}).get('name') or c.src} runs as ServiceAccount "
+            f"{n.get('namespace') or '?'}/{n.get('name') or c.dst}.",
+            [], [], [_CLUSTER_API])
+
+
+def _irsa(c: _Ctx):
+    # _stash_kube_workload_graph: the ServiceAccount's role annotation, admitted by the
+    # role's trust policy for the cluster's OIDC provider (aws_kube.irsa_trust_verdict)
+    n = c.src_node or {}
+    return (f"ServiceAccount {n.get('namespace') or '?'}/{n.get('name') or c.src} is annotated "
+            f"with role {_last(c.dst)}, and the role's trust policy was checked against the "
+            f"cluster's OIDC provider.",
+            ["iam.GetAccountAuthorizationDetails"],
+            [_cmd("iam.GetRole", RoleName=_last(c.dst))],
+            ["The annotation itself is read through the cluster's own API.",
+             "A trust policy that could not be read leaves this hop conditional rather than removing it."])
+
+
+def _irsa_trust(c: _Ctx):
+    # _stash_kube_workload_graph: a trust that admits a ServiceAccount nobody annotated
+    n = c.src_node or {}
+    return (f"The trust policy of role {_last(c.dst)} admits ServiceAccount "
+            f"{n.get('namespace') or '?'}/{n.get('name') or c.src}, which carries no annotation for it.",
+            ["iam.GetAccountAuthorizationDetails"],
+            [_cmd("iam.GetRole", RoleName=_last(c.dst))],
+            ["Using it needs a pod that projects a token for that ServiceAccount: this is a "
+             "reach the trust allows, not a workload seen doing it."])
+
+
+def _pod_identity(c: _Ctx):
+    # _check_kiem: an EKS Pod Identity association
+    n = c.src_node or {}
+    cluster = _cluster_of(n)
+    return (f"An EKS Pod Identity association gives ServiceAccount "
+            f"{n.get('namespace') or '?'}/{n.get('name') or c.src} role {_last(c.dst)}.",
+            ["eks.ListPodIdentityAssociations"],
+            [_cmd("eks.ListPodIdentityAssociations", clusterName=cluster,
+                  namespace=n.get("namespace"), serviceAccount=n.get("name"))],
+            [])
+
+
+def _static_credential(c: _Ctx):
+    # _build_identity_fusion: an admin-capable user with an active key that is unrotated
+    # past 90 days or unused past 45, from the credential report
+    return (f"User {_last(c.dst)} holds an active long-lived access key that is unrotated or "
+            f"unused, and the path treats that key as the way in.",
+            ["iam.GetCredentialReport"],
+            [_cmd("iam.ListAccessKeys", UserName=_last(c.dst))],
+            ["The scan does not know that this key has leaked. The hop stands for the "
+             "standing risk of a long-lived key, not for an exposure that was observed."])
+
+
 def _reads_only(claim: str, *reads: str):
     def rule(c: _Ctx):
         return (claim.format(src=c.src, dst=c.dst, to=_last(c.dst)), list(reads), [], [])
@@ -276,29 +458,54 @@ RULES: List[Tuple[Tuple[str, Optional[str]], Any, Any]] = [
         "An identity pool hands unauthenticated callers credentials for role {to}.",
         "cognito-identity.ListIdentityPools", "cognito-identity.DescribeIdentityPool",
         "cognito-identity.GetIdentityPoolRoles")),
+    # workloads other than an instance
+    (("ATTACHED_TO", None), lambda c: _is(c.dst_node, "ECSFargateTask"), _attached_task),
+    (("HAS_ROLE", None), lambda c: _is(c.src_node, "ECSFargateTask"), _task_role),
+    (("HAS_ROLE", None), lambda c: _is(c.src_node, "KubePod"), _pod_sa),
+    (("HAS_ROLE", "lambda-execution-role"), lambda c: True, _lambda_role),
+    # what a load balancer forwards to
+    (("TARGETS", "l7-elbv2-ip"), lambda c: True, _targets_elbv2_kind(
+        "instance", "ec2.DescribeNetworkInterfaces", _BY_ADDRESS)),
+    (("TARGETS", "l7-elbv2-ip-fargate"), lambda c: True, _targets_elbv2_kind(
+        "Fargate task", "ec2.DescribeNetworkInterfaces", _BY_ADDRESS)),
+    (("TARGETS", "l7-elbv2-ip-kube"), lambda c: True, _targets_elbv2_kind(
+        "pod", "ec2.DescribeNetworkInterfaces", _BY_ADDRESS)),
+    (("TARGETS", "l7-elbv2-alb"), lambda c: True, _targets_elbv2_kind(
+        "load balancer", None, "The inner load balancer's own listeners and targets are its own hops.")),
+    (("TARGETS", "l7-elbv2-lambda"), lambda c: True, _targets_elbv2_kind(
+        "function", None, "The function's resource policy is not part of this hop.")),
+    # what a distribution or an API fronts
+    (("TARGETS", "l7-cloudfront-s3"), lambda c: True, _cloudfront_s3),
+    (("TARGETS", "l7-cloudfront-origin"), lambda c: True, _cloudfront_origin),
+    (("TARGETS", "l7-apigateway-lambda"), lambda c: True, _api_backend(1, "function")),
+    (("TARGETS", "l7-apigateway-http"), lambda c: True, _api_backend(1, "load balancer")),
+    (("TARGETS", "l7-apigatewayv2-lambda"), lambda c: True, _api_backend(2, "function")),
+    (("TARGETS", "l7-apigatewayv2-http"), lambda c: True, _api_backend(2, "load balancer")),
+    # Kubernetes on EKS
+    (("CAN_PRIVESC_TO", "eks-access-entry"), lambda c: True, _eks_access_entry),
+    (("CAN_PRIVESC_TO", "k8s-rbac"), lambda c: True, _k8s_rbac),
+    (("CAN_ASSUME", "irsa"), lambda c: True, _irsa),
+    (("CAN_ASSUME", "irsa-trust"), lambda c: True, _irsa_trust),
+    (("CAN_ASSUME", "pod-identity"), lambda c: True, _pod_identity),
+    # a long-lived key as the entry
+    (("EXPOSED_TO", "static-credential"), lambda c: True, _static_credential),
 ]
+
+#: A basis the scanner computes at the edge site, and the values it can take there. Each
+#: value has a rule above; the test checks that, and that the scanner source still spells
+#: each value.
+DYNAMIC_BASIS: Dict[Tuple[str, str], Tuple[str, ...]] = {
+    ("CAN_ASSUME", "pl"): ("irsa", "irsa-trust", "pod-identity"),
+    ("TARGETS", 'f"{basis}-lambda"'): ("l7-apigateway-lambda", "l7-apigatewayv2-lambda"),
+    ("TARGETS", 'f"{basis}-http"'): ("l7-apigateway-http", "l7-apigatewayv2-http"),
+}
 
 #: Hop edges the AWS scanner writes that have no rule yet, and why. A basis listed here
 #: gets the edge's own facts and NO_RULE_TEXT. The test fails on a hop edge in the scanner
 #: source that is in neither RULES nor here, so a new edge cannot go unproven unnoticed.
 NO_RULE: Dict[Tuple[str, str], str] = {
-    ("HAS_ROLE", "-"): "task and service-account roles come from stashed ECS and EKS reads not traced here",
-    ("CAN_PRIVESC_TO", "eks-access-entry"): "EKS access entries are read in the cluster section; not traced here",
-    ("CAN_PRIVESC_TO", "k8s-rbac"): "read from the cluster's API, not from AWS",
-    ("CAN_ASSUME", "pl"): "IRSA and Pod Identity bindings carry a computed basis; not traced here",
-    ("TARGETS", 'f"{basis}-lambda"'): "API integration targets carry a computed basis; not traced here",
-    ("TARGETS", 'f"{basis}-http"'): "API integration targets carry a computed basis; not traced here",
-    ("HAS_ROLE", "lambda-execution-role"): "read with the function configuration; not traced here",
-    ("TARGETS", "l7-elbv2-ip"): "ip targets are joined to interfaces by address; not traced here",
-    ("TARGETS", "l7-elbv2-ip-fargate"): "ip targets are joined to tasks by address; not traced here",
-    ("TARGETS", "l7-elbv2-ip-kube"): "ip targets are joined to pods by address; not traced here",
-    ("TARGETS", "l7-elbv2-alb"): "an ALB behind an NLB; not traced here",
-    ("TARGETS", "l7-elbv2-lambda"): "lambda targets of a target group; not traced here",
-    ("TARGETS", "l7-cloudfront-s3"): "origins are read from the distribution list; not traced here",
-    ("TARGETS", "l7-cloudfront-origin"): "origins are read from the distribution list; not traced here",
-    ("TARGETS", "l7-apigatewayv2-lambda"): "integrations are read per API; not traced here",
-    ("EXPOSED_TO", "static-credential"): "derived by fusing identity findings, not from one read",
-    ("HAS_ROLE", "ai-execution-role"): "read in the AI sections; not traced here",
+    ("HAS_ROLE", "ai-execution-role"): "the role is read by a different call for each AI "
+                                       "service (SageMaker, Bedrock agents, AgentCore); not traced here",
 }
 
 NO_RULE_TEXT = ("No proof rule is written for this kind of hop yet, so only what the graph "
@@ -317,6 +524,8 @@ def _strength(edge: Optional[dict]) -> Tuple[str, str]:
     conf = edge.get("confidence")
     if isinstance(conf, str) and "verify" in conf:
         return UNVERIFIED, f"The scanner labels this edge '{conf}'. " + STRENGTH_MEANING[UNVERIFIED]
+    if conf == "exposed-secret":
+        return ASSUMED, f"The scanner labels this edge '{conf}'. " + STRENGTH_MEANING[ASSUMED]
     if edge.get("observed") is True:
         return OBSERVED, STRENGTH_MEANING[OBSERVED]
     return ESTABLISHED, STRENGTH_MEANING[ESTABLISHED]

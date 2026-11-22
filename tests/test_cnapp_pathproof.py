@@ -118,6 +118,7 @@ def test_a_rule_the_catalogue_does_not_hold_keeps_its_id_and_no_invented_name():
     ({"has_condition": True}, "conditioned"),
     ({"verified": False}, "unverified"),
     ({"confidence": "paths-to-verify"}, "unverified"),
+    ({"confidence": "exposed-secret"}, "assumed"),
     ({"observed": True}, "observed"),
     ({"verified": True}, "established"),
     ({}, "established"),
@@ -179,11 +180,13 @@ def test_an_edge_with_no_rule_shows_its_facts_and_says_no_rule_is_written():
 
 
 def test_a_rule_does_not_apply_to_an_edge_it_was_not_written_for():
-    # HAS_ROLE with no basis is the instance-profile rule only when it leaves a profile
-    task = f"arn:aws:ecs:us-east-1:{ACCT}:task/t-1"
-    edges = [(task, ROLE, "HAS_ROLE", {"role_type": "task"})]
-    path = {"terminal": ROLE, "nodes": [task, ROLE], "edges": [[task, ROLE, "HAS_ROLE"]]}
-    assert _prove(edges, path, **{task: {"kind": "ECSFargateTask"}})["hops"][0]["rule_written"] is False
+    # HAS_ROLE with no basis has a rule per source it was traced for (a profile, a task, a
+    # pod). From any other kind of node it gets none, rather than the nearest one.
+    other = f"arn:aws:sagemaker:us-east-1:{ACCT}:notebook-instance/nb"
+    edges = [(other, ROLE, "HAS_ROLE", {})]
+    path = {"terminal": ROLE, "nodes": [other, ROLE], "edges": [[other, ROLE, "HAS_ROLE"]]}
+    h = _prove(edges, path, **{other: {"kind": "SageMakerNotebook"}})["hops"][0]
+    assert h["rule_written"] is False and h["claim"] == pp.NO_RULE_TEXT
 
 
 def test_a_bucket_read_is_never_stronger_than_the_scanners_own_label():
@@ -201,6 +204,135 @@ def test_a_bucket_read_is_never_stronger_than_the_scanners_own_label():
 
 def test_the_admin_terminal_is_said_to_be_synthetic():
     assert _prove()["terminal_basis"]["basis"] == "synthetic"
+
+
+# ── the hops beyond the instance path ───────────────────────────────────────
+
+CLUSTER = f"arn:aws:eks:us-east-1:{ACCT}:cluster/prod"
+SA = f"k8s:sa:{CLUSTER}:pay:api"
+POD = f"k8s:pod:{CLUSTER}:pay:api-1"
+KCAP = f"capability:k8s-admin:{CLUSTER}"
+TASK = f"arn:aws:ecs:us-east-1:{ACCT}:task/web/abc123"
+FN = f"arn:aws:lambda:us-east-1:{ACCT}:function:checkout"
+LB = f"lb/arn:aws:elasticloadbalancing:us-east-1:{ACCT}:loadbalancer/app/web/abc"
+USER = f"arn:aws:iam::{ACCT}:user/al"
+MORE = {
+    SA: {"kind": "KubeServiceAccount", "cluster_arn": CLUSTER, "namespace": "pay", "name": "api"},
+    POD: {"kind": "KubePod", "cluster_arn": CLUSTER, "namespace": "pay", "name": "api-1"},
+    KCAP: {"kind": "KubeAdminCapability", "cluster_arn": CLUSTER, "crown_jewel": True},
+    TASK: {"kind": "ECSFargateTask"}, FN: {"kind": "LambdaFunction"}, LB: {"kind": "LoadBalancer"},
+    USER: {"kind": "IAMUser"}, "cf/E123": {"kind": "CloudFrontDistribution"},
+    "apigw/a1": {"kind": "ApiGateway"}, "apigwv2/b2": {"kind": "ApiGateway"},
+}
+# (source, target, kind, properties, operations it reads, commands to re-check it)
+BEYOND = [
+    (ENI, TASK, "ATTACHED_TO", {}, ["ecs.ListTasks", "ecs.DescribeTasks", "ec2.DescribeNetworkInterfaces"],
+     [f"aws ecs describe-tasks --cluster web --tasks {TASK}",
+      "aws ec2 describe-network-interfaces --network-interface-ids eni-1"]),
+    (TASK, ROLE, "HAS_ROLE", {"role_type": "task"},
+     ["ecs.ListTasks", "ecs.DescribeTasks", "ecs.DescribeTaskDefinition"],
+     [f"aws ecs describe-tasks --cluster web --tasks {TASK}"]),
+    (POD, SA, "HAS_ROLE", {"role_type": "k8s-sa"}, [], []),
+    (FN, ROLE, "HAS_ROLE", {"basis": "lambda-execution-role"}, ["lambda.ListFunctions"],
+     [f"aws lambda get-function-configuration --function-name {FN}"]),
+    (LB, INST, "TARGETS", {"basis": "l7-elbv2-ip"},
+     ["elbv2.DescribeTargetGroups", "elbv2.DescribeTargetHealth", "ec2.DescribeNetworkInterfaces"],
+     [f"aws elbv2 describe-target-groups --load-balancer-arn {LB[3:]}"]),
+    (LB, TASK, "TARGETS", {"basis": "l7-elbv2-ip-fargate"},
+     ["elbv2.DescribeTargetGroups", "elbv2.DescribeTargetHealth", "ec2.DescribeNetworkInterfaces"],
+     [f"aws elbv2 describe-target-groups --load-balancer-arn {LB[3:]}"]),
+    (LB, POD, "TARGETS", {"basis": "l7-elbv2-ip-kube"},
+     ["elbv2.DescribeTargetGroups", "elbv2.DescribeTargetHealth", "ec2.DescribeNetworkInterfaces"],
+     [f"aws elbv2 describe-target-groups --load-balancer-arn {LB[3:]}"]),
+    (LB, LB + "2", "TARGETS", {"basis": "l7-elbv2-alb"},
+     ["elbv2.DescribeTargetGroups", "elbv2.DescribeTargetHealth"],
+     [f"aws elbv2 describe-target-groups --load-balancer-arn {LB[3:]}"]),
+    (LB, FN, "TARGETS", {"basis": "l7-elbv2-lambda"},
+     ["elbv2.DescribeTargetGroups", "elbv2.DescribeTargetHealth"],
+     [f"aws elbv2 describe-target-groups --load-balancer-arn {LB[3:]}"]),
+    ("cf/E123", BUCKET, "TARGETS", {"basis": "l7-cloudfront-s3"}, ["cloudfront.ListDistributions"],
+     ["aws cloudfront get-distribution --id E123"]),
+    ("cf/E123", LB, "TARGETS", {"basis": "l7-cloudfront-origin"},
+     ["cloudfront.ListDistributions", "elbv2.DescribeLoadBalancers"],
+     ["aws cloudfront get-distribution --id E123"]),
+    ("apigw/a1", FN, "TARGETS", {"basis": "l7-apigateway-lambda", "auth": "none"},
+     ["apigateway.GetRestApis", "apigateway.GetResources"],
+     ["aws apigateway get-resources --rest-api-id a1 --embed methods"]),
+    ("apigw/a1", LB, "TARGETS", {"basis": "l7-apigateway-http", "auth": "iam"},
+     ["apigateway.GetRestApis", "apigateway.GetResources"],
+     ["aws apigateway get-resources --rest-api-id a1 --embed methods"]),
+    ("apigwv2/b2", FN, "TARGETS", {"basis": "l7-apigatewayv2-lambda", "auth": "jwt"},
+     ["apigatewayv2.GetApis", "apigatewayv2.GetIntegrations", "apigatewayv2.GetRoutes"],
+     ["aws apigatewayv2 get-integrations --api-id b2", "aws apigatewayv2 get-routes --api-id b2"]),
+    ("apigwv2/b2", LB, "TARGETS", {"basis": "l7-apigatewayv2-http", "auth": "none"},
+     ["apigatewayv2.GetApis", "apigatewayv2.GetIntegrations", "apigatewayv2.GetRoutes"],
+     ["aws apigatewayv2 get-integrations --api-id b2", "aws apigatewayv2 get-routes --api-id b2"]),
+    (ROLE, KCAP, "CAN_PRIVESC_TO", {"basis": "eks-access-entry"},
+     ["eks.ListAccessEntries", "eks.DescribeAccessEntry", "eks.ListAssociatedAccessPolicies"],
+     [f"aws eks describe-access-entry --cluster-name prod --principal-arn {ROLE}",
+      f"aws eks list-associated-access-policies --cluster-name prod --principal-arn {ROLE}"]),
+    (SA, KCAP, "CAN_PRIVESC_TO", {"basis": "k8s-rbac"}, [], []),
+    (SA, ROLE, "CAN_ASSUME", {"basis": "irsa"}, ["iam.GetAccountAuthorizationDetails"],
+     ["aws iam get-role --role-name app-role"]),
+    (SA, ROLE, "CAN_ASSUME", {"basis": "irsa-trust", "conditioned": True},
+     ["iam.GetAccountAuthorizationDetails"], ["aws iam get-role --role-name app-role"]),
+    (SA, ROLE, "CAN_ASSUME", {"basis": "pod-identity"}, ["eks.ListPodIdentityAssociations"],
+     ["aws eks list-pod-identity-associations --cluster-name prod --namespace pay --service-account api"]),
+    ("internet", USER, "EXPOSED_TO", {"basis": "static-credential", "confidence": "exposed-secret"},
+     ["iam.GetCredentialReport"], ["aws iam list-access-keys --user-name al"]),
+]
+
+
+def _one(s, t, k, props, **over):
+    g = _graph([(s, t, k, props)], **{**MORE, LB + "2": {"kind": "LoadBalancer"}, **over})
+    return pp.prove_path({"terminal": t, "nodes": [s, t], "edges": [[s, t, k]]}, g, [])["hops"][0]
+
+
+@pytest.mark.parametrize("s,t,k,props,reads,commands", BEYOND,
+                         ids=[f"{b[2]}:{b[3].get('basis') or b[3].get('role_type') or 'task'}" for b in BEYOND])
+def test_a_hop_beyond_the_instance_path_states_its_reads_and_commands(s, t, k, props, reads, commands):
+    h = _one(s, t, k, props)
+    assert h["rule_written"] and h["claim"] != pp.NO_RULE_TEXT
+    assert h["reads"] == reads
+    assert [v["command"] for v in h["verify"]] == commands
+    assert h["verify_withheld"] == 0
+
+
+def test_a_long_lived_key_is_an_assumed_way_in_and_says_no_leak_is_known():
+    h = _one("internet", USER, "EXPOSED_TO", {"basis": "static-credential", "confidence": "exposed-secret"})
+    assert h["strength"] == "assumed"
+    assert any("does not know that this key has leaked" in lim for lim in h["limits"])
+
+
+def test_a_hop_read_from_the_cluster_says_no_aws_call_rechecks_it():
+    for s, t, k, props in ((SA, KCAP, "CAN_PRIVESC_TO", {"basis": "k8s-rbac"}), (POD, SA, "HAS_ROLE", {})):
+        h = _one(s, t, k, props)
+        assert h["reads"] == [] and h["verify"] == []
+        assert h["limits"] == ["This is read through the cluster's own API. No AWS call re-reads it."]
+        assert "pay/api" in h["claim"]
+
+
+def test_an_api_edge_drawn_without_its_routes_says_it_carries_no_auth_posture():
+    with_auth = _one("apigwv2/b2", FN, "TARGETS", {"basis": "l7-apigatewayv2-lambda", "auth": "jwt"})
+    without = _one("apigwv2/b2", FN, "TARGETS", {"basis": "l7-apigatewayv2-lambda"})
+    assert "weakest route auth: jwt" in with_auth["claim"]
+    assert not any("no auth posture" in lim for lim in with_auth["limits"])
+    assert any("no auth posture" in lim for lim in without["limits"])
+
+
+def test_a_short_task_arn_withholds_the_command_that_needs_its_cluster():
+    short = f"arn:aws:ecs:us-east-1:{ACCT}:task/abc123"
+    h = _one(short, ROLE, "HAS_ROLE", {"role_type": "task"}, **{short: {"kind": "ECSFargateTask"}})
+    assert h["rule_written"] and h["verify"] == [] and h["verify_withheld"] == 1
+
+
+def test_a_kubernetes_hop_without_its_cluster_withholds_the_commands():
+    h = _one(ROLE, KCAP, "CAN_PRIVESC_TO", {"basis": "eks-access-entry"}, **{KCAP: {"cluster_arn": None}})
+    assert h["verify"] == [] and h["verify_withheld"] == 2
+
+
+def test_only_the_ai_execution_role_is_left_without_a_rule():
+    assert list(pp.NO_RULE) == [("HAS_ROLE", "ai-execution-role")]
 
 
 # ── the table against the provider's service model and the scanner source ───
@@ -221,7 +353,9 @@ def _operations():
         if basis and basis.startswith("l7-") and basis != "l7-elbv2" or basis in (
                 "access-analyzer", "cloudtrail-bucket-policy", "cognito-unauth-identity-pool"):
             probes.append(("internet", ROLE, _k, {"basis": basis}))
-    over = {f"arn:aws:iam::{ACCT}:user/al": {"kind": "IAMUser"}, lb: {"kind": "LoadBalancer"}}
+    probes += [(b[0], b[1], b[2], b[3]) for b in BEYOND]
+    over = {**MORE, f"arn:aws:iam::{ACCT}:user/al": {"kind": "IAMUser"}, lb: {"kind": "LoadBalancer"},
+            LB + "2": {"kind": "LoadBalancer"}}
     for s, t, k, props in probes:
         g = _graph([(s, t, k, props)], **over)
         h = pp.prove_path({"terminal": t, "nodes": [s, t], "edges": [[s, t, k]]}, g, [])["hops"][0]
@@ -241,7 +375,7 @@ def test_every_operation_named_is_a_read_the_service_model_has():
     from botocore import xform_name
     sess = botocore.get_session()
     ops = _operations()
-    assert len(ops) >= 25
+    assert len(ops) >= 45
     for op in sorted(ops):
         service, name = op.split(".", 1)
         model = sess.get_service_model(service)             # raises on an unknown service
@@ -288,14 +422,30 @@ def test_every_hop_edge_the_scanner_writes_has_a_rule_or_a_stated_reason_for_non
     written = _scanner_hop_edges()
     assert len(written) >= 30                     # the parse found the scanner's edges
     ruled = {(k, b or "-") for (k, b), _a, _r in pp.RULES}
-    missing = sorted(e for e in written if e not in ruled and e not in pp.NO_RULE)
+    missing = sorted(e for e in written
+                     if e not in ruled and e not in pp.NO_RULE and e not in pp.DYNAMIC_BASIS)
     assert not missing, f"hop edges with neither a proof rule nor a NO_RULE reason: {missing}"
+
+
+def test_a_basis_computed_at_the_edge_site_has_a_rule_for_every_value_it_takes():
+    written = _scanner_hop_edges()
+    ruled = {(k, b) for (k, b), _a, _r in pp.RULES}
+    src = open(os.path.join(ROOT, "engine", "aws_live_scanner.py"), encoding="utf-8").read()
+    for (kind, token), values in pp.DYNAMIC_BASIS.items():
+        assert (kind, token) in written, f"the scanner no longer writes {kind} with basis {token}"
+        for v in values:
+            assert (kind, v) in ruled, f"{kind} basis {v} has no rule"
+            # the value is one the source can produce: spelled whole, or as its stem
+            stem = v.rsplit("-", 1)[0]
+            assert f'"{v}"' in src or f'"{stem}"' in src, v
 
 
 def test_no_declared_gap_has_gone_stale_or_unexplained():
     written = _scanner_hop_edges()
+    ruled = {(k, b or "-") for (k, b), _a, _r in pp.RULES}
     for key, reason in pp.NO_RULE.items():
         assert key in written, f"NO_RULE lists {key}, which the scanner no longer writes"
+        assert key not in ruled, f"{key} has a rule now; remove it from NO_RULE"
         assert len(reason) > 15
 
 

@@ -32,7 +32,7 @@ export interface HopProof {
   to: string
   kind: string
   known: boolean
-  /** established | observed | conditioned | unverified | unknown */
+  /** established | observed | conditioned | unverified | assumed | unknown */
   strength: string
   strength_reason: string
   basis: string | null
