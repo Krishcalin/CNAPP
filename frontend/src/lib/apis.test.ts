@@ -11,7 +11,7 @@ import path from 'node:path'
 import {
   cellOf, withheldOf, issuesOf, summarize, filterEntries, sortEntries, bindingLabel,
   specsFor, sortFindings, fromOrg, emptyView, reasonOf, kindLabel, issueLabel, hostText,
-  PROPERTIES, ISSUES,
+  PROPERTIES, ISSUES, entryHeadline, postureTiles, establishedCount,
   type ApiEntry, type ApiInventoryView, type SpecBinding, type SpecFinding,
 } from './apis'
 
@@ -221,5 +221,52 @@ describe('views', () => {
 
   it('the open-route column of a fixture entry with routes is its total, not the inline count', () => {
     expect(cellOf(byId('apigw/a1b2c3d4e5'), 'unauthenticated').text).toBe('1')
+  })
+})
+
+describe('the detail page', () => {
+  const base: ApiEntry = {
+    provider: 'gcp', entry_id: 'x', kind: 'gcp.cloud_run', name: 'public-web', region: 'us-central1',
+    hosts: [], exposure: 'public', auth: ['none'],
+    unauthenticated_routes: { items: ['ANY /{proxy+}'], total: 1, truncated: false },
+    api_key_only_routes: { items: [], total: 0, truncated: false },
+    routes: { items: ['$default'], total: 1, truncated: false },
+    throttling: null, waf: null, tls: { policy: null, weak: null }, access_logging: null,
+    backends: [], graph_node: null, detail: {},
+    not_established: { throttling: 'no request-rate setting', waf: 'not in the read', tls: 'managed', access_logging: 'judged elsewhere' },
+    issues: ['unauthenticated'],
+  }
+
+  it('says the entry in one sentence from what was established', () => {
+    expect(entryHeadline(base)).toEqual({ text: 'This API is reachable from the internet, and 1 route accepts a request with no credential.', tone: 'bad' })
+    expect(entryHeadline({ ...base, exposure: 'private' }).tone).toBe('warn')
+    const closed = { ...base, auth: ['iam'], unauthenticated_routes: { items: [], total: 0, truncated: false } }
+    expect(entryHeadline(closed)).toEqual({ text: 'This API is reachable from the internet. Every route this scan read asks for a credential.', tone: 'ok' })
+    expect(entryHeadline({ ...closed, api_key_only_routes: { items: ['GET /a', 'GET /b'], total: 2, truncated: false } }).text)
+      .toBe('This API is reachable from the internet. 2 routes ask only for an API key.')
+  })
+
+  it('says which half was not established, and never calls that half fine', () => {
+    const h = entryHeadline({ ...base, unauthenticated_routes: null })
+    expect(h.text).toBe('This API is reachable from the internet. Whether its routes ask for a credential was not established.')
+    expect(h.tone).toBe('warn')
+    const unknown = entryHeadline({ ...base, exposure: null, auth: ['iam'], unauthenticated_routes: { items: [], total: 0, truncated: false } })
+    expect(unknown.text).toMatch(/^Whether this API is reachable from the internet was not established\./)
+    expect(unknown.tone).toBe('unknown')
+  })
+
+  it('gives a tile per posture property, and a withheld one carries no value', () => {
+    const tiles = postureTiles(base)
+    expect(tiles.map((t) => t.prop)).toEqual(['exposure', 'auth', 'throttling', 'waf', 'tls', 'access_logging'])
+    expect(tiles[0]).toMatchObject({ established: true, value: 'Public', meaning: 'Reachable from the internet.' })
+    expect(tiles[1]).toMatchObject({ established: true, value: 'none', tone: 'bad' })
+    expect(tiles[2]).toMatchObject({ established: false, value: 'Not established', tone: 'unknown' })
+    expect(establishedCount(base)).toEqual({ established: 2, total: 6 })
+  })
+
+  it('does not call a missing firewall bad on an API that is not public', () => {
+    const t = postureTiles({ ...base, exposure: 'private', waf: false }).find((x) => x.prop === 'waf')!
+    expect(t.tone).toBe('neutral')
+    expect(t.meaning).toBe('No web application firewall is attached. The API is not public.')
   })
 })

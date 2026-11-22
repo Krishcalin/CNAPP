@@ -346,3 +346,33 @@ counted, never repaired, and a field the document did not state is absent, not e
   `lib/sbomDocument.ts`), which also holds the explanations of each field and the glossary.
   The Detected SBOMs tab explains its own figures (`estateNotes`): coverage counts only SBOMs
   OverWatch built by side-scan, and an uploaded SBOM does not raise it.
+
+### Proof-carrying attack paths
+
+A ranked path says an attacker can walk it. `engine/cnapp_pathproof.py` (pure) says, per hop,
+what the scan read to believe that. It reads only the stored path and the stored graph, so
+nothing is rescanned and the scan payload, the goldens and `aws_correlate` are untouched.
+
+- **Route:** `GET /accounts/{id}/paths/proof` (`PlatformService.path_proofs`). The list is
+  parallel to `/accounts/{id}/paths`. The console matches a path to its proof by its exact
+  node sequence (`lib/pathProof.ts`) and shows it in the path detail (`components/PathProof.tsx`).
+- **Strength comes from the edge's own properties, never from its kind:** `conditioned` or
+  `has_condition` gives *conditioned*; `verified: false` or a `confidence` such as
+  `paths-to-verify` gives *unverified*; `confidence: exposed-secret` (a long-lived key
+  modelled as the way in) gives *assumed*; `observed: true` gives *observed*; an edge the
+  stored graph does not hold is *unknown*. A path is as proven as its weakest hop.
+- **To add a proof rule:** read the function in `aws_live_scanner.py` that writes the edge,
+  add an entry to `RULES` keyed by `(kind, basis)`, and remove its line from `NO_RULE`. A
+  rule lists the API operations as `service.Operation` in botocore's names. A verify command
+  is built with `_cmd`, which returns nothing when an id is missing: never emit a command
+  with a placeholder.
+- **The tests read the scanner source and botocore** (`tests/test_cnapp_pathproof.py`): a hop
+  edge the scanner writes with neither a rule nor a `NO_RULE` reason fails the build, as does
+  an operation that is not a describe/get/list read, one the service model lacks, or a CLI
+  flag that is not an input member of the operation.
+- **A basis computed at the edge site** (`basis=pl[...]`, `f"{basis}-lambda"`) is listed in
+  `DYNAMIC_BASIS` with every value it can take, and each value needs a rule.
+- **A hop read from a cluster's own API** (a ClusterRoleBinding, a pod's ServiceAccount) has a
+  rule with no AWS read and no command, and says that no AWS call re-reads it.
+- **Not done:** the AI execution-role hop (the one entry left in `NO_RULE`: each AI service
+  reads its role by a different call), any other cloud, and paths that span accounts.

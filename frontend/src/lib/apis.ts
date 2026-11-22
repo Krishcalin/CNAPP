@@ -253,6 +253,86 @@ export function withheldOf(e: ApiEntry): { prop: string; label: string; reason: 
   return keys.map((p) => ({ prop: p, label: PROPERTY_LABEL[p] ?? p, reason: reasonOf(e, p) }))
 }
 
+// ── the detail page ───────────────────────────────────────────────────────────
+/** The six posture properties the detail page shows as tiles, in reading order. */
+export const POSTURE = ['exposure', 'auth', 'throttling', 'waf', 'tls', 'access_logging'] as const
+
+/** What an established value means, in a line. Keyed by property, then by the cell's tone. */
+const MEANING: Record<string, Partial<Record<Cell['tone'], string>>> = {
+  exposure: { warn: 'Reachable from the internet.', ok: 'Not reachable from the internet.' },
+  auth: {
+    bad: 'At least one route accepts a request with no credential.',
+    warn: 'Callers present only a key, which identifies an application and not a user.',
+    ok: 'Every route this scan read asks for a credential.',
+  },
+  throttling: { ok: 'A request-rate limit is configured.', bad: 'No request-rate limit is configured.' },
+  waf: {
+    ok: 'A web application firewall is attached.', bad: 'No web application firewall is attached, and the API is public.',
+    neutral: 'No web application firewall is attached. The API is not public.',
+  },
+  tls: { ok: 'The minimum TLS version is current.', bad: 'The endpoint still accepts an outdated TLS version.' },
+  access_logging: { ok: 'Requests are logged.', bad: 'Requests are not logged.' },
+}
+
+export interface PostureTile {
+  prop: string
+  label: string
+  /** false when the scan did not establish the property: the tile says so, the reason is listed once below */
+  established: boolean
+  value: string
+  tone: Cell['tone']
+  meaning: string
+}
+
+/** One tile per posture property. A withheld one carries no value and no reason here. */
+export function postureTiles(e: ApiEntry): PostureTile[] {
+  return POSTURE.map((prop) => {
+    const c = cellOf(e, prop)
+    const established = c.tone !== 'unknown'
+    return {
+      prop, label: PROPERTY_LABEL[prop] ?? prop, established,
+      value: established ? c.text : 'Not established', tone: c.tone,
+      meaning: established ? (MEANING[prop]?.[c.tone] ?? '') : 'See “What this scan could not establish” below.',
+    }
+  })
+}
+
+export interface Headline { text: string; tone: 'bad' | 'warn' | 'ok' | 'unknown' }
+
+const nRoutes = (n: number) => `${n.toLocaleString()} route${n === 1 ? '' : 's'}`
+
+/**
+ * The entry in one sentence, from what was established and nothing else: whether it is
+ * reachable from the internet, and whether its routes ask for a credential. Either half
+ * that the scan did not establish is said to be so.
+ */
+export function entryHeadline(e: ApiEntry): Headline {
+  const reach = e.exposure === 'public' ? 'This API is reachable from the internet'
+    : e.exposure === 'private' ? 'This API is not reachable from the internet'
+      : 'Whether this API is reachable from the internet was not established'
+  const u = e.unauthenticated_routes
+  const k = e.api_key_only_routes
+  if (!u) {
+    return { text: `${reach}. Whether its routes ask for a credential was not established.`, tone: e.exposure === 'public' ? 'warn' : 'unknown' }
+  }
+  if (u.total > 0) {
+    return {
+      text: `${reach}, and ${nRoutes(u.total)} ${u.total === 1 ? 'accepts' : 'accept'} a request with no credential.`,
+      tone: e.exposure === 'public' ? 'bad' : 'warn',
+    }
+  }
+  if (k && k.total > 0) {
+    return { text: `${reach}. ${nRoutes(k.total)} ${k.total === 1 ? 'asks' : 'ask'} only for an API key.`, tone: 'warn' }
+  }
+  return { text: `${reach}. Every route this scan read asks for a credential.`, tone: e.exposure === null || e.exposure === undefined ? 'unknown' : 'ok' }
+}
+
+/** "4 of 6 posture properties established", for the line under the headline. */
+export function establishedCount(e: ApiEntry): { established: number; total: number } {
+  const tiles = postureTiles(e)
+  return { established: tiles.filter((t) => t.established).length, total: tiles.length }
+}
+
 // ── the hub's arithmetic, mirrored ─────────────────────────────────────────────
 /** cnapp_api_inventory.issues: only ESTABLISHED facts raise an issue. */
 export function issuesOf(e: ApiEntry): string[] {

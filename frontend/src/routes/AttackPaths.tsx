@@ -9,6 +9,7 @@ import { SeverityChip, PathBadges, PathChain, ChokeRow } from '../components/pat
 import { PathGraph } from '../components/PathGraph'
 import { AttackPathCanvas } from '../components/AttackPathCanvas'
 import { BlastRadius } from '../components/BlastRadius'
+import { PathProof } from '../components/PathProof'
 import { sevColor } from '../lib/format'
 import { shortLabel } from '../lib/nodes'
 import { useDeepLinkPanel, pathId, matchPath } from '../lib/deeplink'
@@ -90,7 +91,7 @@ function FactorBar({ label, hint, value }: { label: string; hint: string; value:
 }
 
 // ── detail slide-over ─────────────────────────────────────────────────────────
-function PathDetail({ p, chokes, onClose, onFocusNode, onExpand }: { p: AttackPath; chokes: ChokePoint[]; onClose: () => void; onFocusNode?: (nodeId: string) => void; onExpand?: () => void }) {
+function PathDetail({ p, chokes, account, onClose, onFocusNode, onExpand }: { p: AttackPath; chokes: ChokePoint[]; account: string | null; onClose: () => void; onFocusNode?: (nodeId: string) => void; onExpand?: () => void }) {
   const onPath = chokes.filter((c) => p.nodes.includes(c.node_id))
   return (
     <div className="fixed inset-0 z-40">
@@ -150,6 +151,9 @@ function PathDetail({ p, chokes, onClose, onFocusNode, onExpand }: { p: AttackPa
             </div>
             <p className="text-sm text-ink2 mt-4 leading-relaxed">{p.rationale}</p>
           </Card>
+
+          {/* what was read to believe each hop, and how to re-read it */}
+          <PathProof path={p} account={account} />
 
           {p.driving_findings?.length > 0 && (
             <div>
@@ -394,6 +398,9 @@ export function AttackPaths() {
         <PathDetail
           p={open}
           chokes={chokes}
+          // the AWS account whose stored scan holds this path: the path's own in the
+          // organization view, the selected scope otherwise; none for another cloud
+          account={open.account && isAwsScope(open.account) ? open.account : isAwsScope(scope) ? scope : null}
           onClose={() => setOpenId(null)}
           onExpand={() => setCanvas(open)}
           onFocusNode={

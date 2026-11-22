@@ -14,7 +14,7 @@ import type {
   CopilotAnswer, BlastRadius, Project, ProjectDetail, ControlRow, OrgAttackPaths, MitreCoverage,
   EdrCoverage, OrgEdrCoverage, RuntimeIncident, IncidentDetail, DataInventory, OrgDataInventory, DataSharing, DataMovement, PolicyRow,
   CiemView, OrgCiemView, CodeRemediationView,
-  Application, ApplicationInput, ScorecardPack, AppFindings, CloudRisk, SbomDocument, CveDetail, ThreatIntelStatus, ExternalSurface, ImageAssurance, ThreatIntelView,
+  Application, ApplicationInput, ScorecardPack, AppFindings, CloudRisk, SbomDocument, CveDetail, PathProofs, ThreatIntelStatus, ExternalSurface, ImageAssurance, ThreatIntelView,
   SensorFleet, RemediationLedger, Remediation, BreakGlass, AdmissionLedger,
   AidrView, OrgAidr, CustomFramework, CustomFrameworkCompliance,
   CorrelationRule, CorrelatedCases,
@@ -1204,6 +1204,11 @@ export const api = {
     get<AttackPath[]>(endpoint(safePath`/accounts/${id}/paths`, safePath`account_${id}_paths.json`)),
   graph: (id: string) =>
     get<GraphFull>(endpoint(safePath`/accounts/${id}/graph`, safePath`account_${id}_graph.json`)),
+  // What was read to establish each hop of each ranked path. The hub works it out from
+  // the stored scan; sample mode has no hub, so it shows no proof rather than a made one.
+  pathProofs: (id: string): Promise<PathProofs> =>
+    SAMPLE ? Promise.reject(new Error('The proof is worked out by a live hub from its stored scan. Sample mode has no hub, so none is shown.'))
+      : get<PathProofs>(API_BASE + safePath`/accounts/${id}/paths/proof`),
   // Signed compliance evidence bundle. LIVE-ONLY BY DESIGN: signing happens on the hub,
   // where the key lives. There is no sample fixture because a fake signature that
   // verified would teach exactly the wrong lesson about what the artifact means.
