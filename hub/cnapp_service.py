@@ -2650,7 +2650,40 @@ class PlatformService(AspmService):
         return {"account": account_id, "graph_held": graph is not None,
                 "strengths": [{"id": sid, "meaning": cnapp_pathproof.STRENGTH_MEANING[sid]}
                               for sid in cnapp_pathproof.STRENGTH_ORDER],
-                "paths": cnapp_pathproof.prove_paths(p.get("attack_paths", []), graph, rules)}
+                "paths": cnapp_pathproof.prove_paths(p.get("attack_paths", []), graph, rules,
+                                                     als.SCP_STATUSES)}
+
+    def path_whatif(self, account_id: str, changes: List[dict]) -> Optional[dict]:
+        """What a proposed fix would sever: ``changes`` applied to a COPY of the account's
+        stored graph, the scan's own path search run on it, and the result compared with
+        the search run on the unchanged graph (``engine/cnapp_whatif``).
+
+        Nothing is rescanned, nothing is stored and nothing in the customer's cloud is
+        touched: it is a question asked of the last scan. The search is ``aws_correlate``'s,
+        called exactly as ``_check_correlate`` calls it, so a simulation ranks what the scan
+        ranked; the result says so itself when that does not reproduce the stored paths.
+        None (a 404) when the account has no scan. Raises ``cnapp_whatif.ChangeError`` for
+        a change the stored graph cannot take, which the API answers 422."""
+        from engine import (aws_correlate, aws_deepplane, aws_graph, cnapp_whatif,
+                            aws_live_scanner as als)
+        p = self.results.get_latest(account_id)
+        if not p:
+            return None
+        admin = f"capability:admin:{account_id}"
+
+        def evaluate(graph: dict) -> List[dict]:
+            g = aws_graph.SecurityGraph.from_dict(graph)
+            if g.node("internet") is None:
+                return []
+            threatened = {e["dst"] for e in g.edges("THREAT_ON")}
+            return [x.to_dict() for x in aws_correlate.enumerate_paths(
+                g, {"internet"}, admin, aws_correlate.crown_nodes(g),
+                als.AWSLiveScanner._edge_unconditioned, aws_deepplane.is_exploitable,
+                lambda nid: nid in threatened)]
+
+        return {"account": account_id,
+                **cnapp_whatif.simulate(p.get("graph_full"), p.get("attack_paths", []), changes,
+                                        evaluate=evaluate, path_kinds=aws_correlate.E_PATH)}
 
     def get_graph(self, account_id: str) -> Optional[dict]:
         p = self.results.get_latest(account_id)
@@ -3929,6 +3962,115 @@ class PlatformService(AspmService):
     CLOUD_RISK_ACCOUNTS_CAP = 50
     #: The most vulnerability rows read per account (``list_ingested_vulns``'s own limit).
     CLOUD_RISK_VULN_ROWS = 2000
+
+    #: The most rows ``work_queue`` returns; its summary counts every row.
+    WORK_QUEUE_ROWS = 200
+
+    def work_queue(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
+        """Every open finding of the workspace in one order: what to fix first.
+
+        The order is ``engine/cnapp_workqueue``'s and is lexicographic over facts the hub
+        already holds (drives a ranked path, a known-exploited vulnerability on the same
+        resource, the SLA clock, severity, age); no new score is computed. Each row says
+        why it sits where it does and who owns it.
+
+        What goes in: findings the lifecycle store holds as open with a FAIL. An open WARN
+        is a check that could not establish its answer; it is counted in
+        ``not_established`` and is not work to be ranked. An account with no stored graph
+        has no path list, so its rows carry ``path: null`` with the reason and are ranked
+        without the first tier, never as "not on a path". Ownership needs the application
+        registry; without one every row says ownership is not established.
+        Raises ``ValueError`` without a lifecycle store (the API answers 501)."""
+        from engine import aws_ownership, aws_sla, cnapp_workqueue
+        if self.state is None:
+            raise ValueError("the work queue needs the lifecycle store, which records when "
+                             "each finding was first seen")
+        now = self.clock()
+        apps = (self.applications.applications(self._scoped_ws(workspace_id))
+                if self.applications is not None else None)
+        items: List[dict] = []
+        not_established = 0
+        accounts_without_paths: List[str] = []
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
+            acct = a["account_id"]
+            rows = self.state.open_findings(acct)
+            if not rows:
+                continue
+            p = self.results.get_latest(acct)
+            # a list only when a scan with a graph is stored: [] then means "ranked, none"
+            paths = (list(p.get("attack_paths") or [])
+                     if p is not None and p.get("graph") is not None else None)
+            index = cnapp_workqueue.path_index(paths)
+            if index is None:
+                accounts_without_paths.append(acct)
+            exploited: Dict[str, int] = {}
+            for v in self.state.list_ingested_vulns(acct):
+                if v.get("kev") and not v.get("suppressed"):
+                    exploited[v.get("node_id")] = exploited.get(v.get("node_id"), 0) + 1
+            windows: Dict[str, list] = {}
+            for w in self.state.list_waivers(acct, scan_epoch=now):
+                if w.get("state") == "active" and w.get("finding_key"):
+                    windows.setdefault(w["finding_key"], []).append(
+                        (w.get("created_epoch") or 0, w.get("expires_epoch")))
+            for f in rows:
+                if f.get("result_status") != "FAIL":
+                    not_established += 1
+                    continue
+                st = aws_sla.evaluate(f, now, exception_windows=windows.get(f["finding_key"], ()))
+                if apps is None:
+                    owner = {"app_id": None, "name": None, "owner": None,
+                             "basis": "no application registry is configured on this hub"}
+                else:
+                    att = aws_ownership.attribute(f.get("resource") or "", None, acct, apps)
+                    app = next((x for x in apps if x.app_id == att.app_id), None)
+                    owner = {"app_id": att.app_id, "name": app.name if app else None,
+                             "owner": (app.owner or None) if app else None, "basis": att.basis}
+                items.append({
+                    "account": acct, "finding_key": f["finding_key"], "check_id": f["check_id"],
+                    "section": f.get("section"), "resource": f.get("resource"),
+                    "severity": f.get("severity"), "first_seen_epoch": f.get("first_seen_epoch"),
+                    "path": (index or {}).get(f["check_id"]) if index is not None else None,
+                    "path_why": (None if index is not None else
+                                 "this account's scan stored no graph, so no path was ranked"),
+                    "exploited": exploited.get(f.get("resource"), 0),
+                    "sla": {"state": st.state, "due_epoch": st.due_epoch,
+                            "remaining_seconds": st.remaining_seconds,
+                            "pct_elapsed": st.pct_elapsed, "reason": st.reason},
+                    "owner": owner,
+                })
+        ranked = cnapp_workqueue.rank(items, now)
+        return {"summary": {**cnapp_workqueue.summarize(ranked),
+                            "not_established": not_established,
+                            "accounts_without_paths": sorted(accounts_without_paths)},
+                "order": list(cnapp_workqueue.ORDER_EXPLAINED),
+                "sla_days": dict(aws_sla.DEFAULT_SLA_DAYS),
+                "ownership_established": apps is not None,
+                **capped(ranked, self.WORK_QUEUE_ROWS, "items")}
+
+    #: The most accounts ``org_coverage_gate`` lists; the roll-up counts all of them.
+    COVERAGE_ROWS = 200
+
+    def org_coverage_gate(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
+        """What the workspace's headline figures rest on: one coverage verdict per active
+        account, and how many of those verdicts are qualified.
+
+        Every figure the console quotes (a posture score, a grade, a compliance rate, a
+        path count) is computed over the accounts' latest scans, and reads the same
+        whether a scan examined everything or withheld a tenth of its checks. The scan
+        already stores what it withheld and the risk model already stores whether the
+        grade survived; ``engine/cnapp_coverage_gate`` folds the two into a verdict. An
+        account with no scan is listed as ``not_scanned``: it is in no figure, and a list
+        that left it out would read as an estate fully accounted for. Least assured
+        first, so a capped list keeps the rows that most need reading."""
+        from engine import cnapp_coverage_gate as gate
+        rows = []
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
+            v = gate.verdict(self.results.get_latest(a["account_id"]))
+            rows.append({"account": a["account_id"], "alias": a.get("alias") or "", **v})
+        rows.sort(key=lambda r: (gate.STATES.index(r["state"]), r["account"]))
+        return {"summary": gate.rollup(rows),
+                "states": [{"id": sid, "meaning": gate.STATE_MEANING[sid]} for sid in gate.STATES],
+                **capped(rows, self.COVERAGE_ROWS, "accounts")}
 
     def cloud_risk(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """The CloudRisk Score: ``aws_riskscore``'s composite (docs/RISK_MODEL.md) for the

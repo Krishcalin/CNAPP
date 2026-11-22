@@ -54,6 +54,20 @@ function Hop({ h, n }: { h: HopProof; n: number }) {
       <p className="text-sm text-ink2 leading-relaxed">{h.claim}</p>
       <p className="text-[12px] text-ink3 -mt-1.5">{h.strength_reason}</p>
 
+      {(h.depends_on ?? []).length > 0 && (
+        <div>
+          <Label>Evaluated under</Label>
+          <div className="flex flex-col gap-1">
+            {(h.depends_on ?? []).map((d) => (
+              <div key={d.layer} className="text-[12px] flex items-start gap-1.5" style={{ color: d.gap ? 'var(--med)' : 'var(--ink2)' }}>
+                {d.gap ? <TriangleAlert size={12} className="shrink-0 mt-0.5" /> : <CheckCircle2 size={12} className="shrink-0 mt-0.5 text-ink3" />}
+                <span><b>{d.layer}:</b> {d.statement ?? `recorded as “${d.status}”, an outcome this hub has no description for`}.</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {h.escalation_rules.length > 0 && (
         <div>
           <Label>Escalation rules it satisfies</Label>
@@ -149,6 +163,17 @@ export function PathProof({ path, account }: { path: AttackPath; account: string
               <div className="mt-3 rounded-lg border border-line px-3 py-2.5">
                 <Label>Why the end of the path matters</Label>
                 <div className="text-sm text-ink2"><span className="font-mono text-[12px] text-ink3">{shortLabel(proof.terminal_basis.node)}</span> · {proof.terminal_basis.statement}</div>
+                {(proof.terminal_basis.data_categories ?? []).length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                    <span className="text-[12px] text-ink3">Reported contents:</span>
+                    {(proof.terminal_basis.data_categories ?? []).map((c) => (
+                      <span key={c} className="text-[12px] font-semibold rounded-full px-2 py-0.5" style={{ color: 'var(--crit)', background: 'var(--critbg)' }}>{c.replace(/_/g, ' ').toLowerCase()}</span>
+                    ))}
+                  </div>
+                )}
+                {proof.terminal_basis.contents_established === false && proof.terminal_basis.basis !== 'synthetic' && proof.terminal_basis.kind && (
+                  <div className="text-[12px] text-ink3 mt-1.5 flex items-center gap-1"><CircleHelp size={12} /> What this resource holds has not been read by any scan.</div>
+                )}
               </div>
             </>
           )}

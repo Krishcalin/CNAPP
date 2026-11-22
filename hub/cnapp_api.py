@@ -506,6 +506,11 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
         compliance: Optional[dict] = None
         enabled: Optional[bool] = None
 
+    class WhatIfReq(BaseModel):
+        """Changes to try on a copy of an account's stored graph (cnapp_whatif.validate
+        checks each against what the graph holds)."""
+        changes: List[dict] = Field(default_factory=list)
+
     class CustomFrameworkReq(BaseModel):
         """A user-authored compliance framework. Each control references existing checks
         (check_ids) and/or saved custom controls (control_ids); cnapp_customframework.validate
@@ -865,6 +870,21 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
             raise HTTPException(status_code=404, detail="no scan results for account")
         return out
 
+    @app.post("/accounts/{account_id}/paths/whatif",
+              dependencies=[Depends(account_gate("auditor"))])
+    def path_whatif(account_id: str, body: WhatIfReq):
+        """What removing a hop or a node would sever, worked out on a copy of the stored
+        graph. A POST because it carries a body, not because it writes: nothing is
+        stored and nothing outside the hub is called."""
+        from engine import cnapp_whatif
+        try:
+            out = service.path_whatif(account_id, body.changes)
+        except cnapp_whatif.ChangeError as e:
+            raise HTTPException(status_code=422, detail=str(e))
+        if out is None:
+            raise HTTPException(status_code=404, detail="no scan results for account")
+        return out
+
     @app.get("/accounts/{account_id}/graph", dependencies=[Depends(account_gate("auditor"))])
     def graph(account_id: str):
         return service.get_graph(account_id)
@@ -936,6 +956,24 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
         """Posture by cloud for the caller's workspace: every provider with scopes, how
         many a scan covers, and the posture of the covered ones."""
         return declared(scope, service.clouds(
+            workspace_id=scope.workspace_id, visible=scope.visibility))
+
+    @app.get("/org/workqueue")
+    def org_work_queue(scope: Scope = Depends(require("auditor"))):
+        """Every open finding of the workspace in one order, each row saying why it is
+        there and who owns it. Accounts a visibility group hides contribute nothing."""
+        try:
+            return declared(scope, service.work_queue(
+                workspace_id=scope.workspace_id, visible=scope.visibility))
+        except ValueError as e:
+            raise HTTPException(status_code=501, detail=str(e))
+
+    @app.get("/org/coverage-gate")
+    def org_coverage_gate(scope: Scope = Depends(require("auditor"))):
+        """What the headline figures rest on: each account's coverage verdict, and how
+        many are qualified. Accounts a visibility group hides are neither judged nor
+        listed."""
+        return declared(scope, service.org_coverage_gate(
             workspace_id=scope.workspace_id, visible=scope.visibility))
 
     @app.get("/org/cloudrisk")

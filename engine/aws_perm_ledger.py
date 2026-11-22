@@ -1072,6 +1072,11 @@ class CoverageManifest:
     missing_actions: List[str] = field(default_factory=list)
     enumerated: List[str] = field(default_factory=list)           # resource types seen
     not_enumerable: Dict[str, str] = field(default_factory=dict)  # type -> action
+    #: "single" (one region, the others not listed) or "all" (a sweep of every enabled
+    #: region). Without it an empty ``unscanned_regions`` cannot be told from a list
+    #: nobody computed, and a one-region scan reads as a whole-account one. None on a
+    #: record written before the field existed: unknown, not "all".
+    region_scope: Optional[str] = None
 
     def note_denied(self, check_id: str, action: str,
                     scope: Optional[str] = None) -> None:
@@ -1116,6 +1121,7 @@ class CoverageManifest:
             "missing_actions": sorted(self.missing_actions),
             "enumerated": sorted(self.enumerated),
             "not_enumerable": dict(sorted(self.not_enumerable.items())),
+            **({"region_scope": self.region_scope} if self.region_scope else {}),
         }
 
     @classmethod
@@ -1128,4 +1134,5 @@ class CoverageManifest:
             missing_actions=list(d.get("missing_actions", [])),
             enumerated=list(d.get("enumerated", [])),
             not_enumerable=dict(d.get("not_enumerable", {})),
+            region_scope=d.get("region_scope"),
         )

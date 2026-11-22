@@ -35,6 +35,7 @@ const ThreatIntel = lazyRoute('Threat Intel', () => import('./routes/ThreatIntel
 const CveDetail = lazyRoute('CVE', () => import('./routes/CveDetail'), 'CveDetail')
 const PenTest = lazyRoute('Pen Test Planner', () => import('./routes/PenTest'), 'PenTest')
 const NistCsf = lazyRoute('NIST CSF', () => import('./routes/NistCsf'), 'NistCsf')
+const WorkQueue = lazyRoute('Work Queue', () => import('./routes/WorkQueue'), 'WorkQueue')
 const Sensors = lazyRoute('Sensors', () => import('./routes/Sensors'), 'Sensors')
 const AiDetections = lazyRoute('AI Detections', () => import('./routes/AiDetections'), 'AiDetections')
 const Correlation = lazyRoute('Correlation', () => import('./routes/Correlation'), 'Correlation')
@@ -140,6 +141,7 @@ export default function App() {
               <Route path="/nist-csf" element={<NistCsf />} />
               <Route path="/frameworks" element={<CustomFrameworks />} />
               <Route path="/frameworks/detail" element={<CustomFrameworkDetail />} />
+              <Route path="/work-queue" element={<WorkQueue />} />
               <Route path="/remediation" element={<Remediation />} />
               <Route path="/code-fixes" element={<CodeFixes />} />
               <Route path="/reports" element={<Reports />} />

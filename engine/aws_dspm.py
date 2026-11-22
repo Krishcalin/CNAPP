@@ -155,6 +155,22 @@ def compute_inventory(graph, account: Optional[str] = None) -> dict:
             "classifier": c["classifier"],
             "public": bool(props.get("public")), "encrypted": encrypted,
             "encrypted_reason": ENCRYPTION_NOT_STATED if encrypted is None else None,
+            # Whether the scan RECORDED each of the two. ``encrypted`` and ``public`` are
+            # booleans, so an absent property reads as False: "not encrypted" for a store
+            # nobody asked, and "not public" for one nobody checked. A reader needs the
+            # difference, and the console was telling users a store "reports that it is not
+            # encrypted" on no record at all.
+            "encryption_known": encrypted is not None,
+            "public_known": "public" in props,
+            # why the scan calls it a crown jewel, and what Macie's findings report it
+            # holds, where the scan recorded them (None on a scan from before it did)
+            "crown_basis": props.get("crown_basis"),
+            "crown_tag": props.get("crown_tag"),
+            "sensitivity_score": (props.get("sensitivity")
+                                  if isinstance(props.get("sensitivity"), (int, float))
+                                  and not isinstance(props.get("sensitivity"), bool) else None),
+            "data_categories": list(props.get("data_categories") or []),
+            "macie_findings": props.get("macie_findings"),
             "reachable_from_internet": is_exposed,
             "reader_count": readers.get(nid, 0),
             "_unencrypted": known_unencrypted,

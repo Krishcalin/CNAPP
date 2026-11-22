@@ -15,6 +15,7 @@ import { ShieldCheck, ShieldAlert, KeyRound, Globe, Info, ScanSearch } from 'luc
 import { api } from '../api/client'
 import type { AccountSummary } from '../api/types'
 import { useScope } from '../state/scope'
+import { EstateCoverage } from '../components/CoverageGate'
 import { Card, Chip, CopyField, Empty, ErrorNote, Loader, SectionLabel, StackBar } from '../components/ui'
 
 export function Coverage() {
@@ -36,12 +37,8 @@ export function Coverage() {
     return (
       <div className="p-6 md:p-8 max-w-[1440px] mx-auto flex flex-col gap-4">
         <Header />
-        <Card className="p-5">
-          <Empty icon={<Info size={16} />}>
-            Coverage belongs to one scan of one account. It records which regions the scan
-            reached and which permissions it held. Pick an account in the scope switcher above.
-          </Empty>
-        </Card>
+        {/* every account's verdict; one account's regions, checks and permissions are a click away */}
+        <EstateCoverage />
       </div>
     )
   }

@@ -8,8 +8,8 @@ import { Card, Empty, Chip, StackBar } from './ui'
 import { nodeMeta } from '../lib/nodes'
 import { useDeepLinkPanel } from '../lib/deeplink'
 import {
-  byDataType, encryptionNotEstablished, encryptionOf, encryptionReason, encryptionText, filterStores,
-  filtersActive, isExposed, isGap, stateCounts, stateOf, NO_FILTERS,
+  basisText, byDataType, encryptionNotEstablished, encryptionOf, encryptionReason, filterStores,
+  filtersActive, isExposed, isGap, publicOf, stateCounts, stateOf, storeHeadline, storeIssues, storeTiles, NO_FILTERS,
   STATE_LABEL, STATE_MEANING, STATE_ORDER, STATE_TONE, type Store, type StoreFilters, type StoreState,
 } from '../lib/dataStores'
 
@@ -98,83 +98,187 @@ function StoreCard({ s, org, onOpen }: { s: Store; org: boolean; onOpen: () => v
   )
 }
 
-// ── detail drawer ────────────────────────────────────────────────────────────────
-function Row({ k, children }: { k: string; children: ReactNode }) {
-  return <div className="flex justify-between gap-3"><span className="text-ink3 shrink-0">{k}</span><span className="text-ink2 text-right break-words min-w-0">{children}</span></div>
+// ── detail page ──────────────────────────────────────────────────────────────────
+// Laid out as a reader asks about a store: is it a problem (one sentence), its posture
+// (four tiles), what it holds and why the scan thinks so, who and what can reach it, and
+// where to go next. A value the scan did not record is shown as not recorded, never as
+// "no" or "yes".
+const HEAD = {
+  bad: { fg: 'var(--crit)', bg: 'var(--critbg)', icon: ShieldAlert },
+  warn: { fg: 'var(--high)', bg: 'var(--highbg)', icon: ShieldAlert },
+  ok: { fg: 'var(--low)', bg: 'var(--lowbg)', icon: ShieldCheck },
+  unknown: { fg: 'var(--ink2)', bg: 'var(--panel2)', icon: HelpCircle },
+} as const
+const TILE_TONE = { bad: 'var(--crit)', warn: 'var(--high)', ok: 'var(--low)', unknown: 'var(--ink3)', neutral: 'var(--ink)' } as const
+
+function Block({ title, sub, icon, children }: { title: string; sub?: string; icon?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="rounded-xl border border-line bg-panel p-4 flex flex-col gap-3">
+      <div>
+        <h3 className="text-sm font-bold text-ink flex items-center gap-1.5">{icon}{title}</h3>
+        {sub && <div className="text-[12px] text-ink3 mt-0.5">{sub}</div>}
+      </div>
+      {children}
+    </section>
+  )
 }
+
+function Fact({ k, children }: { k: string; children: ReactNode }) {
+  return (
+    <div className="grid grid-cols-[minmax(7rem,11rem)_1fr] gap-x-4 items-baseline">
+      <dt className="text-[12px] font-semibold uppercase tracking-wide text-ink3">{k}</dt>
+      <dd className="text-sm text-ink2 min-w-0 break-words">{children}</dd>
+    </div>
+  )
+}
+
+const NotRecorded = ({ what }: { what: string }) => (
+  <span className="text-ink3"><HelpCircle size={12} className="inline mr-1 -mt-0.5" />Not recorded. {what}</span>
+)
 
 function Drawer({ s, onClose }: { s: Store; onClose: () => void }) {
   const M = nodeMeta(s.kind)
   const Icon = M.icon
-  const st = stateOf(s)
+  const head = storeHeadline(s)
+  const H = HEAD[head.tone]
+  const issues = storeIssues(s)
+  const pub = publicOf(s)
+  const enc = encryptionOf(s)
+  const encReason = encryptionReason(s)
+  const tiles = storeTiles(s)
   const hits = s.content?.hits ?? []
-  const enc = encryptionText(s)
   return (
     <>
       <div className="fixed inset-0 z-40 bg-black/40" onClick={onClose} />
-      <aside className="ow-fullpanel fixed inset-0 z-50 h-full w-full bg-panel border-l border-line shadow-2xl flex flex-col" role="dialog" aria-label={s.label}>
-        <div className="flex items-start gap-3 p-4 border-b border-line">
-          <span className="h-9 w-9 rounded-lg grid place-items-center shrink-0" style={{ background: 'var(--panel2)', color: M.tone }}><Icon size={17} /></span>
+      <aside className="ow-fullpanel fixed inset-0 z-50 h-full w-full bg-canvas border-l border-line shadow-2xl flex flex-col" role="dialog" aria-label={s.label}>
+        <div className="flex items-start gap-3 py-4 border-b border-line bg-panel">
+          <span className="h-10 w-10 rounded-xl grid place-items-center shrink-0" style={{ background: 'var(--panel2)', color: M.tone }}><Icon size={19} /></span>
           <div className="min-w-0 flex-1">
-            <div className="text-sm font-bold text-ink truncate">{s.label}</div>
-            <div className="text-[12px] text-ink3">{M.label}</div>
+            <div className="text-lg font-extrabold tracking-tight text-ink truncate">{s.label}</div>
+            <div className="flex flex-wrap items-center gap-1.5 mt-1">
+              <Chip>{M.label}</Chip>
+              <Chip mono>{s.account}</Chip>
+              {s.sensitivity_tier && <Chip>{s.sensitivity_tier}</Chip>}
+            </div>
+            <div className="font-mono text-[12px] text-ink3 truncate mt-1.5" title={s.node_id}>{s.node_id}</div>
           </div>
-          <button onClick={onClose} className="h-7 w-7 grid place-items-center rounded-lg border border-line text-ink2 hover:bg-panel2 shrink-0"><X size={15} /></button>
+          <button onClick={onClose} aria-label="Close" className="h-8 w-8 grid place-items-center rounded-lg border border-line text-ink2 hover:bg-panel2 shrink-0"><X size={16} /></button>
         </div>
-        <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-4">
-          <div className="rounded-lg px-3 py-2 text-sm" style={{ background: 'var(--panel2)' }}>
-            <b style={{ color: st === 'protected' ? 'var(--low)' : STATE_TONE[st] }}>{STATE_LABEL[st]}. </b>
-            <span className="text-ink2">{STATE_MEANING[st]}</span>
-            {st === 'unverified' && enc.reason && <span className="text-ink2"> {enc.reason}</span>}
+
+        <div className="flex-1 overflow-y-auto py-5 flex flex-col gap-4">
+          {/* the store in one sentence, from what the scan recorded */}
+          <div className="rounded-xl px-4 py-3.5 flex items-start gap-3" style={{ background: H.bg }}>
+            <H.icon size={20} className="shrink-0 mt-0.5" style={{ color: H.fg }} />
+            <div className="min-w-0">
+              <div className="text-[15px] font-bold leading-snug" style={{ color: H.fg }}>{head.text}</div>
+              {issues.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5 mt-2">
+                  {issues.map((i) => (
+                    <span key={i} title={STATE_MEANING[i]} className="text-[12px] font-bold px-2 py-0.5 rounded-full" style={{ color: STATE_TONE[i], background: 'var(--panel)' }}>{STATE_LABEL[i]}</span>
+                  ))}
+                </div>
+              ) : <div className="text-[12px] text-ink2 mt-1">{STATE_MEANING.protected}</div>}
+            </div>
           </div>
 
-          <div className="flex flex-col gap-1.5 text-sm">
-            <Row k="Identifier"><span className="font-mono text-[12px]">{s.node_id}</span></Row>
-            <Row k="Account"><span className="font-mono">{s.account}</span></Row>
-            <Row k="Sensitivity">{s.sensitivity_tier || 'not stated'}</Row>
-            <Row k="Classified by">{s.classifier || 'not stated'}</Row>
-          </div>
-
-          <div className="flex flex-col gap-2">
-            <div className="text-[12px] font-bold uppercase tracking-wide text-ink3">Regulated data</div>
-            {s.data_types.length
-              ? <div className="flex flex-wrap gap-1.5">{s.data_types.map((t) => <TypeChip key={t} t={t} />)}<Verified s={s} /></div>
-              : <p className="text-sm text-ink2">The store is classified as sensitive, and the kind of data in it is not known. Enable Amazon Macie discovery, tag the store, or run the opt-in content sampler.</p>}
-            {s.content && (
-              <div className="text-xs text-ink3">
-                The content sampler read {s.content.sampled} object{s.content.sampled === 1 ? '' : 's'} ({s.content.confidence} confidence). Only the classes and counts below left the account; examples are redacted.
-              </div>
-            )}
-            {hits.length > 0 && (
-              <div className="flex flex-col divide-y divide-line/60">
-                {hits.map((h) => (
-                  <div key={h.data_class} className="py-1.5 flex items-center gap-2 text-sm">
-                    <span className="font-mono text-xs text-ink">{h.data_class}</span>
-                    {h.data_type && <TypeChip t={h.data_type} />}
-                    {h.example && <span className="font-mono text-[12px] text-ink3 truncate">e.g. {h.example}</span>}
-                    <span className="ml-auto tabular-nums text-ink2">{h.count}</span>
+          {/* posture: four tiles, a value or "not recorded" */}
+          <div>
+            <div className="text-[12px] font-bold uppercase tracking-wide text-ink3 mb-2">Posture</div>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+              {tiles.map((t) => (
+                <div key={t.key} className="rounded-xl border bg-panel px-3.5 py-3"
+                  style={t.tone === 'unknown' ? { borderColor: 'var(--line2)', borderStyle: 'dashed' } : { borderColor: 'var(--line)', borderLeftWidth: 3, borderLeftColor: TILE_TONE[t.tone] }}>
+                  <div className="text-[12px] font-semibold uppercase tracking-wide text-ink3">{t.label}</div>
+                  <div className={`mt-1 font-extrabold leading-tight ${t.tone === 'unknown' ? 'text-sm' : 'text-lg'}`} style={{ color: TILE_TONE[t.tone] }}>
+                    {t.tone === 'unknown' && <HelpCircle size={13} className="inline mr-1 -mt-0.5" />}{t.value}
                   </div>
-                ))}
-              </div>
-            )}
+                  <div className="text-[12px] text-ink3 mt-1 leading-snug">{t.meaning}</div>
+                </div>
+              ))}
+            </div>
           </div>
 
-          <div className="flex flex-col gap-1.5 text-sm">
-            <div className="text-[12px] font-bold uppercase tracking-wide text-ink3">Protection</div>
-            <Row k="Public">{s.public ? <b style={{ color: 'var(--crit)' }}>Yes</b> : 'No'}</Row>
-            <Row k="Reachable from the internet">{s.reachable_from_internet ? <b style={{ color: 'var(--crit)' }}>Yes</b> : 'No'}</Row>
-            <Row k="Encrypted at rest">
-              {enc.reason
-                ? <><b style={{ color: STATE_TONE.unverified }}>{enc.label}.</b> {enc.reason}</>
-                : enc.label === 'No' ? <b style={{ color: 'var(--high)' }}>No</b> : enc.label}
-            </Row>
-            <Row k="Roles that can read it">{s.reader_count}</Row>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+            <Block title="What it holds" sub="The kinds of data, and what that classification rests on" icon={<Database size={15} className="text-ink3" />}>
+              <dl className="flex flex-col gap-2.5">
+                <Fact k="Data types">
+                  {s.data_types.length
+                    ? <span className="inline-flex flex-wrap items-center gap-1.5">{s.data_types.map((t) => <TypeChip key={t} t={t} />)}<Verified s={s} /></span>
+                    : <span className="text-ink3">Not known. Nothing the scan read says which kind of data is here.</span>}
+                </Fact>
+                <Fact k="Sensitivity">{s.sensitivity_tier ? <span className="capitalize">{s.sensitivity_tier}</span> : <span className="text-ink3">No tier is recorded.</span>}</Fact>
+                <Fact k="Why it is listed">{basisText(s)}</Fact>
+              </dl>
+              {s.data_types.length === 0 && (
+                <div className="rounded-lg px-3 py-2.5 text-[12px] text-ink2" style={{ background: 'var(--panel2)' }}>
+                  <b className="text-ink">To learn what it holds:</b> enable Amazon Macie discovery for the bucket, tag the store with its data classification, or run the opt-in content sampler. Any one of them fills this in on the next scan.
+                </div>
+              )}
+              {s.content && (
+                <div>
+                  <div className="text-[12px] font-bold uppercase tracking-wide text-ink3 mb-1">Content sample</div>
+                  <div className="text-[12px] text-ink3 mb-1.5">
+                    The sampler read {s.content.sampled} object{s.content.sampled === 1 ? '' : 's'} inside your account ({s.content.confidence} confidence). Only the classes and counts below left it; examples are redacted.
+                  </div>
+                  {hits.length > 0 && (
+                    <div className="rounded-lg border border-line divide-y divide-line/60">
+                      {hits.map((h) => (
+                        <div key={h.data_class} className="px-3 py-1.5 flex items-center gap-2 text-sm">
+                          <span className="font-mono text-xs text-ink">{h.data_class}</span>
+                          {h.data_type && <TypeChip t={h.data_type} />}
+                          {h.example && <span className="font-mono text-[12px] text-ink3 truncate">e.g. {h.example}</span>}
+                          <span className="ml-auto tabular-nums font-semibold text-ink2">{h.count}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </Block>
+
+            <Block title="Who and what can reach it" sub="Its own access settings, and the paths that end at it" icon={<Users size={15} className="text-ink3" />}>
+              <dl className="flex flex-col gap-2.5">
+                <Fact k="Public access">
+                  {pub === 'public' ? <b style={{ color: 'var(--crit)' }}>Public. Its own settings allow access from outside the account.</b>
+                    : pub === 'unknown' ? <NotRecorded what="The scan did not read this store’s public-access setting." />
+                      : 'Not public.'}
+                </Fact>
+                <Fact k="From the internet">
+                  {s.reachable_from_internet
+                    ? <b style={{ color: 'var(--crit)' }}>Reachable. A ranked attack path from the internet ends here.</b>
+                    : 'No ranked attack path from the internet ends here.'}
+                </Fact>
+                <Fact k="Encryption at rest">
+                  {enc === 'unencrypted' ? <b style={{ color: 'var(--high)' }}>Not encrypted.</b>
+                    : enc === 'not_established' ? <NotRecorded what={encReason ?? 'It is not established whether this store is encrypted at rest.'} />
+                      : 'Encrypted.'}
+                </Fact>
+                <Fact k="Roles that can read it">
+                  <b className="text-ink tabular-nums">{s.reader_count}</b>{' '}
+                  <span className="text-ink3">{s.reader_count === 0 ? 'No role’s own policies allow the read.' : 'by their own policies. Each is a grant to verify: a bucket policy or a key policy can still refuse it.'}</span>
+                </Fact>
+              </dl>
+            </Block>
           </div>
 
-          <Link to={`/explorer?scope=${encodeURIComponent(s.account)}&node=${encodeURIComponent(s.node_id)}`} onClick={onClose}
-            className="mt-1 inline-flex items-center justify-center gap-1.5 rounded-lg border border-line px-3 py-2 text-sm font-semibold text-ink2 hover:bg-panel2">
-            <Network size={14} /> Open in Graph Explorer
-          </Link>
+          <Block title="Where to go next" icon={<Network size={15} className="text-ink3" />}>
+            <div className="flex flex-wrap gap-2">
+              <Link to={`/explorer?scope=${encodeURIComponent(s.account)}&node=${encodeURIComponent(s.node_id)}`} onClick={onClose}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-2 text-sm font-semibold text-ink2 hover:bg-panel2">
+                <Network size={14} /> See it in the graph, with the roles that read it
+              </Link>
+              <Link to={`/findings?q=${encodeURIComponent(s.label)}`} onClick={onClose}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-2 text-sm font-semibold text-ink2 hover:bg-panel2">
+                <FileSearch size={14} /> Findings that name it, with their fixes
+              </Link>
+              {s.reachable_from_internet && (
+                <Link to="/attack-paths" onClick={onClose}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-2 text-sm font-semibold text-ink2 hover:bg-panel2">
+                  <Globe size={14} /> The attack paths that end here
+                </Link>
+              )}
+            </div>
+          </Block>
         </div>
       </aside>
     </>

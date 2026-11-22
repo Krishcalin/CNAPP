@@ -12,6 +12,7 @@ import { CloudRiskScore } from '../components/CloudRiskScore'
 import { CodeSecretsPanel, CompliancePanel, CoverageStrip as SourcesStrip, CustomizePanels, DastPanel, RunningVulnerablePanel, RuntimePanel, TrendsPanel } from '../components/DashboardPanels'
 import { AiOverviewPanel } from '../components/AiPanels'
 import { arrange, type ArrangedPanel } from '../lib/dashboard'
+import { CoverageBanner } from '../components/CoverageGate'
 import { SEVERITIES, sevColor, scoreColor, gradeColor } from '../lib/format'
 import { serverCapNote } from '../lib/cap'
 import type { OrgOverview as TOrg, AccountSummary, AttackPath, IngestedVuln, ScopeRow, Clouds, CloudRollup } from '../api/types'
@@ -306,6 +307,8 @@ function OrgView() {
       {panels.filter((p) => !p.hidden).map((p) => {
         const sections: Record<string, ReactNode> = {
           'cloud-risk': (<>
+      {/* what the figures below were computed over */}
+      <CoverageBanner what="these figures" />
       <CloudRiskScore />
           </>),
           insights: (<>

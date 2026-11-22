@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { ShieldCheck, ChevronRight, Waypoints, Info, ExternalLink } from 'lucide-react'
 import { useScope } from '../state/scope'
+import { CoverageBanner } from '../components/CoverageGate'
 import { useFetch } from '../lib/useFetch'
 import { useScopedTo } from '../lib/deeplink'
 import { api } from '../api/client'
@@ -140,6 +141,8 @@ export function Compliance() {
             className="w-16 rounded-lg border border-line bg-panel px-2 py-1 text-sm text-ink text-right tabular-nums" /> %
         </label>
       </div>
+
+      {isOrg && <CoverageBanner what="these pass rates" />}
 
       {/* the heatmap first: every framework for every account at a glance, then the cards */}
       {heat && <ComplianceHeatmap map={heat} singleScope={isOrg ? null : scope} />}

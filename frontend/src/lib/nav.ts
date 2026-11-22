@@ -7,7 +7,7 @@ import {
   Swords, ShieldHalf, ShieldPlus, Target, BadgeCheck, Crosshair, Cpu, Webhook, ListChecks,
   GitMerge, DatabaseZap, Biohazard, GitPullRequest, UserRoundCog, GitPullRequestArrow,
   Workflow, GitBranch, Plug,
-  Layers, Cable, FlaskConical, Landmark,
+  Layers, Cable, FlaskConical, Landmark, ListOrdered,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -145,6 +145,9 @@ export const NAV_GROUPS: NavGroup[] = [
     fn: 'Respond',
     color: 'var(--csf-respond)',
     items: [
+      // First under Respond: every open finding in one order, so a team knows which
+      // to open next before it reads how to fix it.
+      { to: '/work-queue', label: 'Work Queue', icon: ListOrdered },
       { to: '/remediation', label: 'Remediation', icon: Wrench },
       // Closed-loop code-to-cloud: a finding becomes a PR against the provisioning
       // repo, beside Remediation (which fixes the live resource at runtime).

@@ -786,3 +786,44 @@ nothing is rescanned, and the scan payload, the goldens and `aws_correlate` are 
   `null` stores in `encryption_unknown`. The console reads anything that is not exactly
   `true` or `false` as "Encryption not established" (`lib/dataStores.encryptionOf`) and
   shows the reason.
+
+### What the figures rest on, and what to do first (the five AWS slices)
+
+Five slices that share one aim: every claim the console makes says what it was computed
+over. Each is computed at read time from what a scan already stored, except where noted.
+
+- **Coverage gate.** `engine/cnapp_coverage_gate.py` gives each account one verdict from its
+  stored coverage manifest and the risk model's own qualification of the grade:
+  `not_scanned`, `no_record`, `withheld`, `provisional`, `partial`, `complete`. It holds no
+  threshold of its own (a test greps for one). `GET /org/coverage-gate` serves the verdicts and
+  a roll-up; `components/CoverageGate.tsx` draws a banner beside the headline figures
+  (Overview, Compliance, NIST CSF, Work Queue) and the Coverage screen's organization
+  view. An empty `unscanned_regions` is "not recorded", never "none", unless the record
+  carries `region_scope`.
+- **What a scan records about its own evidence** (changes scan output; goldens regenerated).
+  `CoverageManifest.region_scope` is `single` or `all`. `_get_scp_context` names its outcome
+  in `_scp_status` (`SCP_STATUSES`): written to `effective_permissions.scp_status` and to
+  `scp_layer` on every `CAN_PRIVESC_TO` edge and every in-account `CAN_ASSUME` edge. The
+  path proof reads it as `depends_on`, and an escalation evaluated without readable SCPs
+  is `unverified`, not `established`. To add an exit to the SCP read, add its status to
+  `SCP_STATUSES` (a test compares the two).
+- **Test a fix.** `engine/cnapp_whatif.py` applies `remove_edge` / `remove_node` changes to
+  a COPY of the stored graph and runs the scan's own search (`aws_correlate.enumerate_paths`,
+  called as `_check_correlate` calls it). `POST /accounts/{id}/paths/whatif`; a POST because
+  it carries a body, it stores nothing. It refuses a change the graph does not hold (422),
+  reports routes the bounded search had hidden as `surfaced`, answers "cut off" from an
+  unbounded reachability walk, and checks that the unchanged graph reproduces the stored
+  paths. The golden estate is the test that it does.
+- **Work queue.** `engine/cnapp_workqueue.py` orders every open FAIL lexicographically:
+  drives a ranked path (by score), a known-exploited vulnerability on the same resource,
+  the SLA clock, severity, age. No blended score (a test greps for a weight).
+  `GET /org/workqueue`, screen at `/work-queue`. An account with no stored graph has
+  `path: null` and a reason. An open WARN is counted in `not_established`, not ranked.
+- **Why a crown jewel is one.** Every `crown_jewel=True` node records `crown_basis`
+  (`macie`, `tag` with `crown_tag`, `secret`, `ai-data`; a test reads the scanner source).
+  A Macie bucket also carries what its unarchived classification findings report
+  (`data_categories`, `data_types`) and `macie_findings` (`read`, `partial`, `not_read`).
+  This needs `macie2:ListFindings` and `macie2:GetFindings`, granted in both role
+  templates. No `findingCriteria` is sent: its field names are not in the service model.
+  A sensitive-data finding now qualifies a bucket whose score is still the default, which
+  `aws_deepplane.is_crown_jewel` always allowed and no caller used.

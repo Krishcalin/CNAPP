@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   byDataType, encryptionNotEstablished, encryptionOf, encryptionReason, encryptionText, filterStores,
   filtersActive, NO_ENCRYPTION_REASON, NO_FILTERS, STATE_LABEL, STATE_MEANING, STATE_ORDER, stateCounts,
-  stateOf, type Store,
+  stateOf, basisText, publicOf, storeHeadline, storeIssues, storeTiles, type Store,
 } from './dataStores'
 
 function store(over: Partial<Store> = {}): Store {
@@ -23,7 +23,7 @@ const ALL = [OK, GAP, PLAIN, REACH, EXPOSED]
 describe('stateOf', () => {
   it('colours a store by its worst state: exposed, then unencrypted, then type unknown', () => {
     expect(ALL.map(stateOf)).toEqual(['protected', 'gap', 'unencrypted', 'exposed', 'exposed'])
-    expect(stateCounts(ALL)).toEqual({ exposed: 2, unencrypted: 1, unverified: 0, gap: 1, protected: 1 })
+    expect(stateCounts(ALL)).toEqual({ exposed: 2, unencrypted: 1, unverified: 0, gap: 1, unread: 0, protected: 1 })
   })
 
   it('does not call a store unencrypted when it does not say so, and not encrypted either', () => {
@@ -67,7 +67,7 @@ describe('encryption that is not established', () => {
   })
 
   it('is counted on its own, with each distinct reason once', () => {
-    expect(stateCounts(WITH)).toEqual({ exposed: 2, unencrypted: 1, unverified: 2, gap: 1, protected: 1 })
+    expect(stateCounts(WITH)).toEqual({ exposed: 2, unencrypted: 1, unverified: 2, gap: 1, unread: 0, protected: 1 })
     expect(encryptionNotEstablished(WITH)).toEqual({ count: 2, reasons: [WHY, NO_ENCRYPTION_REASON].sort() })
     expect(encryptionNotEstablished(ALL)).toEqual({ count: 0, reasons: [] })
     // an exposed store with unknown encryption is coloured exposed and still counted here
@@ -89,7 +89,7 @@ describe('byDataType', () => {
   it('counts a store under each of its types, and an untyped one under Unknown', () => {
     const rows = byDataType(ALL)
     expect(rows.map((r) => [r.type, r.total])).toEqual([['PII', 4], ['PCI', 1], ['Unknown', 1]])
-    expect(rows[0].counts).toEqual({ exposed: 2, unencrypted: 1, unverified: 0, gap: 0, protected: 1 })
+    expect(rows[0].counts).toEqual({ exposed: 2, unencrypted: 1, unverified: 0, gap: 0, unread: 0, protected: 1 })
   })
 })
 
@@ -111,5 +111,72 @@ describe('filterStores', () => {
     expect(filtersActive(NO_FILTERS)).toBe(false)
     expect(filtersActive({ ...NO_FILTERS, q: '  ' })).toBe(false)
     expect(filtersActive({ ...NO_FILTERS, verified: true })).toBe(true)
+  })
+})
+
+describe('what the scan did not record', () => {
+  // the store behind the redesign: no encryption record and no public-access record
+  const BARE = store({ label: 'bare', data_types: [], classifier: 'unclassified', sensitivity_tier: '', encrypted: false, encryption_known: false, public_known: false })
+
+  it('is not called unencrypted, and not called not-public', () => {
+    expect(encryptionOf(BARE)).toBe('not_established')
+    expect(publicOf(BARE)).toBe('unknown')
+    expect(storeIssues(BARE)).toEqual(['unverified', 'gap', 'unread'])
+    expect(filterStores([BARE], { ...NO_FILTERS, unencrypted: true })).toEqual([])
+  })
+
+  it('is never "no issue found" just because nothing was read', () => {
+    expect(stateOf(store({ encryption_known: false, encrypted: false }))).toBe('unverified')
+    expect(stateOf(store({ encrypted: null }))).toBe('unverified')
+    expect(stateOf(store({ public_known: false }))).toBe('unread')
+  })
+
+  it('still reads a recorded value as recorded, and an older hub as before', () => {
+    expect(encryptionOf(store({ encrypted: false, encryption_known: true }))).toBe('unencrypted')
+    expect(encryptionOf(store({ encrypted: false }))).toBe('unencrypted')     // no flag sent
+    expect(publicOf(store({ public: true, public_known: false }))).toBe('public')
+  })
+
+  it('says so in its tiles and its sentence', () => {
+    const tiles = Object.fromEntries(storeTiles(BARE).map((t) => [t.key, t]))
+    expect(tiles.encryption).toMatchObject({ value: 'Not established', tone: 'unknown' })
+    expect(tiles.exposure).toMatchObject({ value: 'Not recorded', tone: 'unknown' })
+    expect(tiles.data).toMatchObject({ value: 'Not known', tone: 'unknown' })
+    expect(storeHeadline(BARE)).toEqual({
+      text: 'No attack path from the internet reaches this store, whether it is encrypted at rest is not established, and 1 role can read it. Which kind of data it holds is not known.',
+      tone: 'unknown',
+    })
+  })
+})
+
+describe('the detail page', () => {
+  it('lists every state that applies, not only the worst', () => {
+    expect(storeIssues(store({ public: true, encrypted: false, data_types: [] }))).toEqual(['exposed', 'unencrypted', 'gap'])
+    expect(storeIssues(store())).toEqual([])
+  })
+
+  it('says a clean store in one sentence and tones it ok', () => {
+    expect(storeHeadline(store({ reader_count: 3 }))).toEqual({
+      text: 'This store is not exposed to the internet, it is encrypted at rest, and 3 roles can read it.', tone: 'ok' })
+    expect(storeHeadline(store({ reachable_from_internet: true })).tone).toBe('bad')
+    expect(storeHeadline(store({ encrypted: false })).tone).toBe('warn')
+  })
+
+  it('words the read-access tile as grants to verify', () => {
+    const t = storeTiles(store({ reader_count: 2 })).find((x) => x.key === 'readers')!
+    expect(t.value).toBe('2 roles')
+    expect(t.meaning).toMatch(/a grant to verify, not a confirmed read/)
+    expect(storeTiles(store({ reader_count: 0 })).find((x) => x.key === 'readers')!.meaning).toMatch(/found no role/)
+  })
+
+  it('says what the sensitivity rests on', () => {
+    expect(basisText(store({ crown_basis: 'tag', crown_tag: 'DataClassification=confidential' })))
+      .toBe('A tag on the resource marks it sensitive (DataClassification=confidential). A tag is its owner’s statement; nothing read the contents.')
+    expect(basisText(store({ crown_basis: 'macie', sensitivity_score: 92, data_categories: ['FINANCIAL_INFORMATION', 'CREDENTIALS'] })))
+      .toBe('Amazon Macie classifies it as sensitive (sensitivity score 92), and its findings report financial information, credentials.')
+    expect(basisText(store({ crown_basis: 'macie', sensitivity_score: 80, macie_findings: 'not_read' }))).toMatch(/could not be read/)
+    // an older scan: the classifier is all there is to go on
+    expect(basisText(store({ classifier: 'macie-auto' }))).toMatch(/^Amazon Macie classifies it as sensitive\./)
+    expect(basisText(store({ classifier: 'unclassified' }))).toMatch(/did not record what that rests on/)
   })
 })

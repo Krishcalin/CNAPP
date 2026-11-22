@@ -10,6 +10,7 @@ import { PathGraph } from '../components/PathGraph'
 import { AttackPathCanvas } from '../components/AttackPathCanvas'
 import { BlastRadius } from '../components/BlastRadius'
 import { PathProof } from '../components/PathProof'
+import { PathWhatIf } from '../components/PathWhatIf'
 import { sevColor } from '../lib/format'
 import { shortLabel } from '../lib/nodes'
 import { useDeepLinkPanel, pathId, matchPath } from '../lib/deeplink'
@@ -158,6 +159,9 @@ function PathDetail({ p, chokes, account, onClose, onFocusNode, onExpand }: { p:
 
           {/* what was read to believe each hop, and how to re-read it */}
           <PathProof path={p} account={account} />
+
+          {/* what removing a hop or a choke point would sever, on a copy of the graph */}
+          <PathWhatIf path={p} chokes={chokes} account={account} />
 
           {p.driving_findings?.length > 0 && (
             <div>
