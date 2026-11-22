@@ -39,6 +39,10 @@ console's own test files.
   "not known" over a cut list. The risk trend leaves out withheld scans. Toxic Risks names
   unscanned accounts and a cut cross-account list. Cloud Assets joins every finding of a
   resource's own account. Headlines are no longer cut at "e.g.".
+- **Pen Test Planner tools.** The 11 tools the repository named nowhere but the planner are
+  removed (CloudFox, Pacu, enumerate-iam, S3Scanner, Cloudsplaining, awspx, kube-hunter,
+  Peirates, Stratus Red Team, Leonidas, Atomic Red Team). Four plays now name no tool, and
+  say so.
 - **Scanners.** A cut image layer fails the registry scan closed. K8S-TLS-06 exempts only
   Kubernetes' own namespaces. An AI detection with no request count reads "not recorded".
 
