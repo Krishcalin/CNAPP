@@ -10,7 +10,8 @@ DSPM + **AI-SPM** + CDR) whose north star is AWS-deep **toxic-combination attack
 over a unified security graph, with multi-account onboarding, choke-point
 remediation, and code-to-cloud mapping. It ships as the live scanner + its
 `aws_*` / `cnapp_*` engine modules + a hosted platform backend. (Brand assets:
-`docs/banner.svg`; palette navy `#0b1120`, cyan→indigo `#38bdf8`→`#6366f1`, crown
+`docs/banner.svg`; palette navy `#0b1120`, the logo's red→navy lifted for a dark card `#f2475e`→`#7c9cdb`
+(logo itself: red `#c90523`, navy `#092348`), crown
 gold `#f5b53d`, critical red `#ff3b5c`. Python module names stay `aws_*`/`cnapp_*` —
 no code rename.) The repo also includes a separate pre-deploy IaC static scanner.
 - **IaC Scanner** (`aws_offline_scanner.py` v1.1.0) -- static analysis of CloudFormation + Terraform files (100+ checks, 25+ services)
