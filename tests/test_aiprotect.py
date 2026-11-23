@@ -9,7 +9,7 @@ it").
 The slice's claim is narrow and worth keeping narrow: GuardDuty's Low is the *right*
 default for a detector holding the event and not the environment. This does not re-detect
 anything and does not second-guess the detection. It reads two facts already inside the
-finding, joins the identity reach OverWatch already computes, and says why the Low is
+finding, joins the identity reach MonitorCloud already computes, and says why the Low is
 wrong *for this account* — which is the one thing a log cannot carry.
 """
 from __future__ import annotations

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """aws_segmentation.py — Phase 5 · slice 5.4: segmentation derived from attack paths.
 
-OverWatch already ranks **choke points**: nodes that many attack paths run through. The
+MonitorCloud already ranks **choke points**: nodes that many attack paths run through. The
 trouble with a choke point is that you usually cannot delete it. It is a production role,
 an instance that serves traffic, a load balancer somebody depends on. "This node is
 central" is a true observation that converts into no action at all.

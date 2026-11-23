@@ -2,7 +2,7 @@
 
 A tenant is bound to a workspace only by the consent redirect's ``state``: issued to one
 workspace, used once, expiring. Then the connection the redirect creates, how the hub
-signs in as the OverWatch app with no secret (an AWS-signed JWT, checked here against
+signs in as the MonitorCloud app with no secret (an AWS-signed JWT, checked here against
 botocore's own model of the call, since no tenant is available to check it against), and
 validation, which says what a connection can see right now.
 """

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""seed_demo_data.py — synthetic multi-tenant demo data for the OverWatch hub.
+"""seed_demo_data.py — synthetic multi-tenant demo data for the MonitorCloud hub.
 
     python scripts/seed_demo_data.py                    # 5 orgs x 10 accounts
     python scripts/seed_demo_data.py --dry-run          # counts only, no writes
@@ -1267,7 +1267,7 @@ def main(argv=None) -> int:
     finally:
         conn.close()
 
-    print("Seeded the OverWatch hub with synthetic demo data:")
+    print("Seeded the MonitorCloud hub with synthetic demo data:")
     for table in _ORDER:
         print(f"  {table:20s} {written[table]:>7,}")
     print()

@@ -38,7 +38,7 @@ VERDICT_LABEL = {
 
 PREAMBLE = """# CIS AWS Database Services Benchmark v2.0.0 — coverage
 
-**All 98 recommendations across ten services, and what OverWatch does about each.**
+**All 98 recommendations across ten services, and what MonitorCloud does about each.**
 Nothing is listed as covered without naming the check that covers it, and a check that
 cannot FAIL is never counted as covering anything — it can tell you a setting's value, but
 it can never tell an operator they are non-compliant.
@@ -127,7 +127,7 @@ audit, which its empty fields make plain.
 """
 
 FINDINGS = """
-## What the mapping found in OverWatch, and what was done about it
+## What the mapping found in MonitorCloud, and what was done about it
 
 **The RDS instance loop scored Neptune and DocumentDB instances as RDS.** *Fixed.* This was
 the same defect tranche 1 fixed for *clusters*, still present one level down. Neptune and
@@ -189,7 +189,7 @@ def build() -> str:
         out.append(f"\n## {num} — {name}")
         out.append(f"\n*{len(recs)} recommendations; {got} covered by a check that can "
                    f"fail.*\n")
-        out.append("| # | Control | Verdict | OverWatch | Note |")
+        out.append("| # | Control | Verdict | MonitorCloud | Note |")
         out.append("|---|---|---|---|---|")
         for r in recs:
             label, verdict, checks, note = M.RECOMMENDATIONS[r]

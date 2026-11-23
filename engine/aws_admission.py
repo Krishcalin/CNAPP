@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """aws_admission.py — the K8s admission-control decision engine (opt-in in-cluster SKU).
 
-OverWatch is agentless by default. For teams that accept an in-cluster component, this is
+MonitorCloud is agentless by default. For teams that accept an in-cluster component, this is
 the decision brain of a ValidatingAdmissionWebhook: given the object the API server is
 about to admit (a Pod, or a workload whose template is a Pod), it evaluates it against a
 policy and returns allow / deny + reasons — KSPM enforced at admission time, so a
@@ -151,10 +151,10 @@ def evaluate(obj: dict, policy: Optional[dict] = None) -> dict:
 
 def decision_message(d: dict) -> str:
     if d["denials"]:
-        return "OverWatch admission: DENIED — " + "; ".join(d["denials"])
+        return "MonitorCloud admission: DENIED — " + "; ".join(d["denials"])
     if d["warnings"]:
-        return "OverWatch admission: admitted with warnings"
-    return "OverWatch admission: admitted"
+        return "MonitorCloud admission: admitted with warnings"
+    return "MonitorCloud admission: admitted"
 
 
 def admission_response(review: dict, policy: Optional[dict] = None) -> dict:

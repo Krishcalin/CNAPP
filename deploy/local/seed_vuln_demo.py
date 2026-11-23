@@ -228,7 +228,7 @@ def inventory(subject: str, purls: List[str]) -> dict:
         "bomFormat": "CycloneDX", "specVersion": "1.5", "version": 1,
         "serialNumber": f"urn:uuid:{serial[:8]}-{serial[8:12]}-4{serial[13:16]}-8{serial[17:20]}-{serial[20:32]}",
         "metadata": {"component": {"type": "application", "name": subject, "version": "demo"},
-                     "tools": [{"vendor": "OverWatch demo seeder", "name": TOOL, "version": "1"}]},
+                     "tools": [{"vendor": "MonitorCloud demo seeder", "name": TOOL, "version": "1"}]},
         "components": comps,
     }
 

@@ -1,6 +1,6 @@
 # Red Hat OpenShift — certified image and Helm chart
 
-OverWatch is certified for OpenShift as two components: a **container image** built on Red
+MonitorCloud is certified for OpenShift as two components: a **container image** built on Red
 Hat's Universal Base Image, and the **Helm chart** `deploy/helm/overwatch-hub`. There is no
 Operator: Red Hat lists products managed by Operators or by Helm charts, and a chart is the
 lighter route for a product that ships no CRDs.

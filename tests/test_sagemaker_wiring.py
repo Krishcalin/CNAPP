@@ -3,7 +3,7 @@
 Three things land here.
 
 **Parity is a checkable claim, not an assertion.** `SECURITY_HUB_PARITY` maps all 25
-published controls to the OverWatch check that answers each, with AWS's own severity. A
+published controls to the MonitorCloud check that answers each, with AWS's own severity. A
 test fails the build if a control is listed without a check behind it, and another fails
 if our severity disagrees with the standard we claim to match — a scanner that quietly
 re-rates a control is disagreeing with the standard where nobody can see it.

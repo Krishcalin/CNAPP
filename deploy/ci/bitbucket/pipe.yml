@@ -1,4 +1,4 @@
-# OverWatch scan, as a Bitbucket Pipe (AccuKnox parity P1.2).
+# MonitorCloud scan, as a Bitbucket Pipe (AccuKnox parity P1.2).
 #
 # The pipe IS the overwatch-scan image: Bitbucket runs its entrypoint (the runner) with no
 # arguments and the pipe's variables as its environment, and the runner reads every setting
@@ -8,16 +8,16 @@
 #
 # `image` is the reference you built and pushed, pinned by digest. The all-zero digest below
 # is a placeholder that matches no image: it fails the pull until you replace it.
-name: OverWatch Scan
+name: MonitorCloud Scan
 image: registry.example.internal/overwatch-scan@sha256:0000000000000000000000000000000000000000000000000000000000000000
 category: Security
 description: >-
-  Run pinned open-source scanners (Opengrep with OverWatch-authored rules, Gitleaks, Trivy,
+  Run pinned open-source scanners (Opengrep with MonitorCloud-authored rules, Gitleaks, Trivy,
   Syft, Checkov, the pipeline auditor) over the clone and post normalised SARIF and
-  CycloneDX to your own OverWatch hub. Exit 0 complete, 1 findings at or above OW_FAIL_ON,
+  CycloneDX to your own MonitorCloud hub. Exit 0 complete, 1 findings at or above OW_FAIL_ON,
   2 incomplete (never a pass).
 maintainer:
-  name: OverWatch
+  name: MonitorCloud
 tags:
   - security
   - sast
@@ -29,7 +29,7 @@ variables:
   - name: OW_TARGET
     description: Directory to scan. Use $BITBUCKET_CLONE_DIR.
   - name: OW_HUB_URL
-    description: Base URL of your OverWatch hub (https only). Empty writes to OW_OUT only.
+    description: Base URL of your MonitorCloud hub (https only). Empty writes to OW_OUT only.
   - name: OW_ACCOUNT
     description: The 12-digit account id the code deploys into.
   - name: OW_TOKEN
@@ -63,6 +63,6 @@ variables:
   - name: OW_OUT
     description: Directory for the normalised documents and summary.json. Optional.
   - name: OW_SCM_RUN
-    description: The run id an OverWatch hub passed to a custom pipeline it started ($OW_SCM_RUN). Optional (deploy/scm/).
+    description: The run id a MonitorCloud hub passed to a custom pipeline it started ($OW_SCM_RUN). Optional (deploy/scm/).
   - name: OW_SCM_SHA
     description: The commit this pipeline checked out ($BITBUCKET_COMMIT), when OW_SCM_RUN is set. Optional.

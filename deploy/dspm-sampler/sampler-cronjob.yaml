@@ -1,4 +1,4 @@
-# OverWatch deep-content DSPM sampler — the opt-in content-classification job (off by
+# MonitorCloud deep-content DSPM sampler — the opt-in content-classification job (off by
 # default). A scheduled job that assumes the scoped CnappDspmSamplerRole, reads a BOUNDED
 # sample of objects from the in-scope (tagged) stores, classifies the bytes LOCALLY, and
 # pushes only the CLASSIFICATION (data classes + counts + a redacted example) to the hub

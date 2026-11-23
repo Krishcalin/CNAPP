@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """aws_cis_compute.py — the CIS AWS Compute Services Benchmark v2.0.0 controls that
-OverWatch did not already hold.
+MonitorCloud did not already hold.
 
 WHY A SEPARATE BENCHMARK AT ALL. The 99 checks carrying a ``CIS`` compliance key are all
 CIS AWS **Foundations** numbering, and the Compute benchmark re-uses the same section

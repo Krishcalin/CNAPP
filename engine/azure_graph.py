@@ -144,13 +144,13 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
              "service account can exchange its projected token for this identity's, so "
              "whatever the identity may do in Azure is reachable from inside the cluster. "
              "This is the trust that carries a cluster compromise into the subscription; "
-             "OverWatch draws the whole path once the cluster is also connected.",
+             "MonitorCloud draws the whole path once the cluster is also connected.",
         impact="A pod using the trusted service account inherits this identity's Azure "
                "access.",
         steps=("Confirm the credential names the intended cluster issuer and the exact "
                "service-account subject, not a wider or stale one.",
                "Scope the managed identity to least privilege, and connect the cluster so "
-               "OverWatch can trace the full cross-cloud path."),
+               "MonitorCloud can trace the full cross-cloud path."),
         permissions=(
             D.Perm(QUERIES["managed_identity"].action, "list the user-assigned managed "
                    "identities", provider="azure"),

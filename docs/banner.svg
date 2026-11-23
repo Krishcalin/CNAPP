@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 240" width="800" height="240" role="img" aria-label="OverWatch — agentless AWS CNAPP: correlates internet to exposed workload to exploitable CVE to over-privileged role to crown-jewel data into ranked attack paths and choke points">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 240" width="800" height="240" role="img" aria-label="MonitorCloud — agentless AWS CNAPP: correlates internet to exposed workload to exploitable CVE to over-privileged role to crown-jewel data into ranked attack paths and choke points">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#0b1120"/>
@@ -133,7 +133,7 @@
       </g>
     </g>
 
-    <!-- ===== Choke-point insight (the headline OverWatch produces) ===== -->
+    <!-- ===== Choke-point insight (the headline MonitorCloud produces) ===== -->
     <path d="M513 118 C548 108 560 92 588 92" fill="none" stroke="#f5b53d" stroke-width="1.6" stroke-dasharray="3 3"/>
     <circle cx="588" cy="92" r="2.2" fill="#f5b53d"/>
     <g text-anchor="end">

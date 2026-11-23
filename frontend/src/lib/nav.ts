@@ -32,7 +32,7 @@ export interface NavGroup {
 export const NAV_OVERVIEW: NavItem = { to: '/', label: 'Overview', icon: LayoutDashboard }
 
 // The six CSF 2.0 functions in canonical order. RECOVER (backup / disaster-recovery
-// orchestration) has no OverWatch surface today, so it is omitted rather than shown
+// orchestration) has no MonitorCloud surface today, so it is omitted rather than shown
 // empty; add a group here if one ever ships.
 export const NAV_GROUPS: NavGroup[] = [
   {
@@ -46,7 +46,7 @@ export const NAV_GROUPS: NavGroup[] = [
       // Scorecards sits beside Projects: both answer "whose is this".
       { to: '/scorecards', label: 'Scorecards', icon: ClipboardCheck },
       { to: '/compliance', label: 'Compliance', icon: ShieldCheck },
-      // The NIST CSF 2.0 lens over every cloud: each subcategory OverWatch's checks reach,
+      // The NIST CSF 2.0 lens over every cloud: each subcategory MonitorCloud's checks reach,
       // mapped to the findings behind it per AWS / Azure / GCP / Kubernetes scope.
       { to: '/nist-csf', label: 'NIST CSF', icon: Landmark },
       // Build your own framework from existing checks/controls (per-workspace) and grade
@@ -123,7 +123,7 @@ export const NAV_GROUPS: NavGroup[] = [
       // health; their detections feed the same incidents as Runtime.
       { to: '/sensors', label: 'Sensors', icon: Cpu },
       // AI-runtime-detection verdicts (opt-in lane) — a sibling runtime detector's
-      // content-blind BLOCKED/FLAGGED/ALLOWED stream; OverWatch consumes, never inspects.
+      // content-blind BLOCKED/FLAGGED/ALLOWED stream; MonitorCloud consumes, never inspects.
       { to: '/ai-detections', label: 'AI Detections', icon: BrainCircuit },
       // SIEM correlation — author rules that stitch multiple detections on one entity within a
       // window into a single case (cross-source offenses the per-detection incident view misses).

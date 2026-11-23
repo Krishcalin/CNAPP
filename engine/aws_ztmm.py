@@ -32,7 +32,7 @@ THE DEVICES PROBLEM, STATED RATHER THAN AVERAGED AWAY
 ------------------------------------------------------
 The Devices pillar is endpoint management — device inventory, compliance monitoring,
 device threat detection, resource access from a *device*. An agentless AWS configuration
-scanner can say almost nothing about it, and OverWatch's charter forbids the agent that
+scanner can say almost nothing about it, and MonitorCloud's charter forbids the agent that
 could. That is not a gap to be closed later; it is a structural limit of this vantage
 point.
 
@@ -136,7 +136,7 @@ AGENTLESS_BLIND: Dict[Tuple[str, str], str] = {
         "device procurement and lifecycle policy is an organizational artefact "
         "outside any cloud API",
     ("Data", "Data categorization"):
-        "labelling and classification of file CONTENT; OverWatch classifies data "
+        "labelling and classification of file CONTENT; MonitorCloud classifies data "
         "STORES from configuration and never reads objects (see D8)",
 }
 
@@ -170,7 +170,7 @@ def score_function(pillar: str, function: str,
     if not per_stage:
         return {
             "pillar": pillar, "function": function, "stage": UNSCORED,
-            "why": (f"no OverWatch check maps to this function — it was NOT assessed"
+            "why": (f"no MonitorCloud check maps to this function — it was NOT assessed"
                     + (f"; {blind}" if blind else "")),
             "blind_spot": blind or "",
             "evidence": {}, "failing": [], "blocked": [],
@@ -265,7 +265,7 @@ def describe_pillar(pillar, stage, scored, total, unscored) -> str:
     if not scored:
         names = ", ".join(r["function"] for r in (unscored or []))
         return (f"{pillar}: NOT SCORED. None of its {total} function(s) is evidenced by "
-                f"an OverWatch check ({names}). This is a limit of what an agentless "
+                f"a MonitorCloud check ({names}). This is a limit of what an agentless "
                 f"configuration scan can see, not a finding about the estate")
     tail = ""
     if unscored:
@@ -296,7 +296,7 @@ def score_estate(mapping: Optional[Mapping], results: Optional[Sequence],
         "overall_stage": None,
         "statement": (
             f"{scored} of {TOTAL_FUNCTIONS} ZTMM function(s) are evidenced by at least "
-            f"one OverWatch check. There is deliberately NO overall maturity score: an "
+            f"one MonitorCloud check. There is deliberately NO overall maturity score: an "
             f"estate strong on four pillars and unscoreable on a fifth does not have a "
             f"single maturity level, and a number that hides which pillar is which is "
             f"worse than no number."),
@@ -309,14 +309,14 @@ def score_estate(mapping: Optional[Mapping], results: Optional[Sequence],
 #:
 #: Scoped deliberately. Authoring a mapping for all 37 functions from a reading of the
 #: model would reproduce the error this codebase keeps catching: a table that looks
-#: right and names things that do not exist. Every id below is a check OverWatch
+#: right and names things that do not exist. Every id below is a check MonitorCloud
 #: actually ships, and ``test_the_mapping_names_only_real_checks`` fails the build if
 #: one stops existing. Functions absent from this table score UNSCORED and say so.
 #:
 #: On the STAGE assignments: they follow the model's own descriptions rather than a
 #: severity ranking. CISA's Initial for Authentication is "MFA, which may include
 #: passwords"; Advanced is "phishing-resistant MFA". So root MFA lands at Initial and
-#: nothing OverWatch reads from configuration can evidence Advanced there — a scanner
+#: nothing MonitorCloud reads from configuration can evidence Advanced there — a scanner
 #: cannot see whether the second factor is phishing-resistant. Where that is true the
 #: stage is simply absent, which caps the function honestly rather than inventing
 #: evidence for it.

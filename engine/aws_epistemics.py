@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""aws_epistemics.py — how much OverWatch actually KNOWS about a finding.
+"""aws_epistemics.py — how much MonitorCloud actually KNOWS about a finding.
 
 The scoring engine is already open about *how it weights* a finding: every path
 score prints its own factor decomposition. It is silent about a different question,
@@ -34,7 +34,7 @@ from typing import Dict, Optional
 # ── the four classes ─────────────────────────────────────────────────────────
 OBSERVED = "observed"
 """Someone watched it happen. Ingested runtime evidence — a GuardDuty finding, an
-EDR detection, a CloudTrail event. OverWatch did not derive this; it received it."""
+EDR detection, a CloudTrail event. MonitorCloud did not derive this; it received it."""
 
 CONFIGURED = "configured"
 """An API returned this value. The check asserts something about a configuration we
@@ -104,7 +104,7 @@ _CONDITIONAL_IDS = frozenset({
 AIPATH-01 is the first member, and it arrived by correction rather than by design.
 It sat in _INFERRED_IDS, which was half right: both of its legs ARE inferred — an
 escalation verdict reasoned over policy, a crown-data reach read off CAN_READ_DATA
-edges. What is not inferred is the thing that JOINS them. Nothing OverWatch reads
+edges. What is not inferred is the thing that JOINS them. Nothing MonitorCloud reads
 says the resource can be reached; the fusion assumes a compromise lands and traces
 what follows. That is a premise, and a premise makes the finding conditional however
 sound the reasoning downstream of it is.

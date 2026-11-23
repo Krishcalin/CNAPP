@@ -1,4 +1,4 @@
-# OverWatch admission webhook — the in-cluster forwarder (opt-in). A thin pod the API
+# MonitorCloud admission webhook — the in-cluster forwarder (opt-in). A thin pod the API
 # server calls over mTLS (/validate); it forwards each AdmissionReview to the hub
 # (POST /api/clusters/$OW_CLUSTER/admission/review) with an ingest-scoped token and returns
 # the hub's verdict. The decision logic lives in the hub (aws_admission); this holds no

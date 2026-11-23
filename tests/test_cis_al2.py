@@ -1,7 +1,7 @@
 """The CIS Amazon Linux 2 Benchmark v4.0.0 mapping, and the three checks that can fire.
 
 THE INTERESTING PROPERTY OF THIS BATCH IS WHAT IT DID NOT BUILD. The benchmark has 287
-recommendations and 252 of them read state OverWatch cannot see — file content, file
+recommendations and 252 of them read state MonitorCloud cannot see — file content, file
 modes, running kernel parameters. Registering checks for those would have put the largest
 block of registered-but-unreachable ids in this product's history into the catalogue,
 which is the exact failure `docs/CHECK_FIRING.md` measures. So the mapping records them

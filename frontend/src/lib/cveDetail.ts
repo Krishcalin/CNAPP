@@ -76,7 +76,7 @@ export function impactLines(d: Pick<CveDetail, 'summary'>): string[] {
   const out = [`${plural(s.resources, 'resource')} in ${plural(s.accounts, 'account')} ${s.resources === 1 ? 'carries' : 'carry'} this vulnerability.`]
   out.push(s.reachable_from_internet > 0
     ? `${s.reachable_from_internet} of them ${s.reachable_from_internet === 1 ? 'is' : 'are'} reachable from the internet.`
-    : 'None of them is reachable from the internet on a path OverWatch found.')
+    : 'None of them is reachable from the internet on a path MonitorCloud found.')
   out.push(s.on_attack_path > 0
     ? `${s.on_attack_path} ${s.on_attack_path === 1 ? 'sits' : 'sit'} on an attack path${s.reaches_crown > 0 ? `, and ${s.reaches_crown} can reach crown-jewel data or admin` : ''}.`
     : 'None sits on a ranked attack path.')
@@ -90,7 +90,7 @@ export function impactLines(d: Pick<CveDetail, 'summary'>): string[] {
 export function noAffectedText(d: Pick<CveDetail, 'summary'>): string {
   return d.summary.suppressed > 0
     ? `No resource is counted as affected: the ${plural(d.summary.suppressed, 'match', 'matches')} found ${d.summary.suppressed === 1 ? 'is' : 'are'} set aside by a VEX statement or a suppression, and listed below.`
-    : 'No resource in the accounts you can see is recorded with this vulnerability. That covers what has been scanned or uploaded, not software OverWatch has not inventoried.'
+    : 'No resource in the accounts you can see is recorded with this vulnerability. That covers what has been scanned or uploaded, not software MonitorCloud has not inventoried.'
 }
 
 export interface ExposureTag { key: string; label: string; sev: string }

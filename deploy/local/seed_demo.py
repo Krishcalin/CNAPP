@@ -468,7 +468,7 @@ def main() -> int:
     try:
         fw = svc.create_custom_framework("ws-default", {
             "name": "ACME Baseline", "version": "1.0",
-            "description": "Example customer framework mapped to OverWatch checks.",
+            "description": "Example customer framework mapped to MonitorCloud checks.",
             "controls": [
                 {"id": "ACME-1", "title": "No public object storage", "check_ids": ["S3-01", "S3-03"]},
                 {"id": "ACME-2", "title": "Databases encrypted + private", "check_ids": ["RDS-01", "RDS-02"]},

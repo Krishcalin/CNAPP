@@ -1,6 +1,6 @@
 # CIS AWS End User Compute Services Benchmark v1.2.0 — coverage
 
-**All 34 recommendations, and what OverWatch does about each one.**
+**All 34 recommendations, and what MonitorCloud does about each one.**
 
 > **On the source document.** CIS Benchmarks may not be redistributed, and the PDF is deliberately not in this repository. This document cites recommendation *numbers*, which are references, and pairs each with a label and a verdict that are this project's own analysis. No recommendation title, rationale, audit or remediation text is reproduced.
 
@@ -8,7 +8,7 @@
 
 ## What this benchmark is about
 
-Managed desktops and streamed applications: WorkSpaces, WorkSpaces Web, WorkDocs and AppStream 2.0. That is an employee's whole working environment — the machine they read mail on, the browser they are phished in, the documents they keep — running in your account and reachable from any device on the internet unless somebody narrowed that. Before this mapping, OverWatch could see exactly one of the four (WorkSpaces Web, two checks).
+Managed desktops and streamed applications: WorkSpaces, WorkSpaces Web, WorkDocs and AppStream 2.0. That is an employee's whole working environment — the machine they read mail on, the browser they are phished in, the documents they keep — running in your account and reachable from any device on the internet unless somebody narrowed that. Before this mapping, MonitorCloud could see exactly one of the four (WorkSpaces Web, two checks).
 
 It is a **better document than its Storage sibling**. 13 of its 34 recommendations are Automated where Storage had none, and most of section 5 maps onto fields the API returns plainly.
 

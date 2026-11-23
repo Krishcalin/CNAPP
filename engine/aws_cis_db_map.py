@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """aws_cis_db_map.py — the CIS AWS Database Services Benchmark v2.0.0 mapping, as DATA.
 
-All 98 recommendations across the benchmark's ten services, and what OverWatch does about
+All 98 recommendations across the benchmark's ten services, and what MonitorCloud does about
 each one. This is the join `docs/CIS_DATABASE_INVENTORY.md` was built as the left-hand
 column of, and `scripts/cis_db_benchmark.py` renders it into `docs/CIS_DATABASE_BENCHMARK.md`.
 

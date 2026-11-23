@@ -2,12 +2,12 @@
 #
 # A container the CUSTOMER runs (in CI, or as a scheduled job) over source they already
 # hold. It runs pinned open-source engines, normalises their output to SARIF 2.1.0 and
-# CycloneDX, and posts each document once, inbound, to the operator's own OverWatch hub
+# CycloneDX, and posts each document once, inbound, to the operator's own MonitorCloud hub
 # (/api/accounts/{id}/ingest, the `ingest` RBAC tier). The hub gains no egress.
 #
 # Build it with build.sh, never `docker build` on this directory by hand: build.sh stages
 # the context (this file, engines.lock, the verified artefacts, the rules and the three
-# OverWatch Python files) and, with --offline, builds with --network=none.
+# MonitorCloud Python files) and, with --offline, builds with --network=none.
 #
 #   deploy/scan-runner/fetch_artefacts.sh            # connected host: download + verify
 #   deploy/scan-runner/build.sh [--offline] [tag]    # no network needed for the engines
@@ -48,7 +48,7 @@ RUN set -eu; \
 # ---- stage 2: the runtime ----
 FROM ${BASE_IMAGE} AS runtime
 LABEL org.opencontainers.image.title="overwatch-scan" \
-      org.opencontainers.image.description="OverWatch Plane B scan runner: pinned OSS engines, normalised SARIF/CycloneDX, posted inbound to your own hub" \
+      org.opencontainers.image.description="MonitorCloud Plane B scan runner: pinned OSS engines, normalised SARIF/CycloneDX, posted inbound to your own hub" \
       org.opencontainers.image.licenses="GPL-3.0-only"
 COPY --from=engines /out/bin/ /usr/local/bin/
 COPY --from=engines /out/licenses/ /usr/share/doc/overwatch-scan/licenses/

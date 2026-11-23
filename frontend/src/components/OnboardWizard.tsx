@@ -104,7 +104,7 @@ export function OnboardWizard({ onClose, onComplete }: { onClose: () => void; on
         {/* step rail */}
         <div data-tour="wizard-rail" className="w-52 shrink-0 border-r border-line p-5 hidden sm:flex flex-col gap-1" style={{ background: 'var(--panel)' }}>
           <div className="flex items-center gap-2 mb-4">
-            <img src="/overwatch-mark.png" alt="OverWatch" className="h-7 w-7 rounded-lg object-cover" />
+            <img src="/monitorcloud-mark.png" alt="MonitorCloud" className="h-7 w-7 rounded-lg object-cover" />
             <span className="font-bold text-ink text-sm">Onboard account</span>
           </div>
           {STEPS.map((s, i) => (
@@ -138,7 +138,7 @@ export function OnboardWizard({ onClose, onComplete }: { onClose: () => void; on
             {/* STEP 0 — scope */}
             {step === 0 && (
               <div className="flex flex-col gap-3">
-                <p className="text-sm text-ink2">How do you want to connect? OverWatch never uses access keys — it assumes a read-only role you deploy.</p>
+                <p className="text-sm text-ink2">How do you want to connect? MonitorCloud never uses access keys — it assumes a read-only role you deploy.</p>
                 {([
                   { k: 'single', icon: <Cloud size={18} />, t: 'Single AWS account', d: 'Deploy one CloudFormation stack that creates the read-only role.' },
                   { k: 'org', icon: <Building2 size={18} />, t: 'AWS Organization', d: 'A service-managed StackSet auto-enrolls every member account (and future ones).' },
@@ -223,7 +223,7 @@ export function OnboardWizard({ onClose, onComplete }: { onClose: () => void; on
             {/* STEP 3 — validate */}
             {step === 3 && (
               <div className="flex flex-col gap-4">
-                <p className="text-sm text-ink2">Once the stack shows <b>CREATE_COMPLETE</b>, validate the connection. OverWatch assumes the role, confirms the account id matches (a fail-closed hard stop), and runs a read canary.</p>
+                <p className="text-sm text-ink2">Once the stack shows <b>CREATE_COMPLETE</b>, validate the connection. MonitorCloud assumes the role, confirms the account id matches (a fail-closed hard stop), and runs a read canary.</p>
                 <button onClick={doValidate} disabled={busy}
                   className="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white ow-grad disabled:opacity-60 w-fit">
                   {busy ? <Loader2 size={15} className="animate-spin" /> : <ShieldCheck size={15} />}

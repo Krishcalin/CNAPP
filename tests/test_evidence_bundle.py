@@ -48,7 +48,7 @@ COVERAGE = {"not_evaluated": {"BDR-04": "AccessDenied on bedrock:GetGuardrail"},
             "regions_skipped": ["ap-south-1"]}
 PERMS = {"forfeited": ["bedrock:GetGuardrail"]}
 SCOPE = {"account": "123456789012", "scan_id": "scan-1"}
-PRODUCER = {"scanner": "OverWatch", "version": "2.36.0"}
+PRODUCER = {"scanner": "MonitorCloud", "version": "2.36.0"}
 
 
 def _make(seed, **kw):

@@ -1,4 +1,4 @@
-OverWatch hub {{ .Chart.AppVersion }} is installed as {{ include "overwatch.fullname" . }} in {{ .Release.Namespace }}.
+MonitorCloud hub {{ .Chart.AppVersion }} is installed as {{ include "overwatch.fullname" . }} in {{ .Release.Namespace }}.
 
 Reach the console:
   kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "overwatch.fullname" . }} 8080:{{ .Values.service.port }}

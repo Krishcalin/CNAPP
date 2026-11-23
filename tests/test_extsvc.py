@@ -1,6 +1,6 @@
 """Extended AWS service coverage, batch 1 — the classifiers.
 
-OverWatch instantiates 60 boto3 clients; botocore ships models for 426 services, and 116
+MonitorCloud instantiates 60 boto3 clients; botocore ships models for 426 services, and 116
 of the uncovered ones expose read APIs that answer a real security question. This is the
 first batch off that gap analysis.
 

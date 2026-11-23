@@ -1,4 +1,4 @@
-<p>Runs the OverWatch scan runner image over the workspace and posts SARIF and CycloneDX to your OverWatch hub.</p>
+<p>Runs the MonitorCloud scan runner image over the workspace and posts SARIF and CycloneDX to your MonitorCloud hub.</p>
 <p><code>overwatchScan(runnerImage: 'registry/overwatch-scan@sha256:&lt;64 hex&gt;', hubUrl: 'https://...', accountId: '123456789012', tokenCredentialsId: 'overwatch-ingest-token', failOn: 'HIGH')</code></p>
 <ul>
 <li><b>runnerImage</b> (required): the image you built, pinned by digest. A tag is refused.</li>

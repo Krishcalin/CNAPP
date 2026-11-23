@@ -153,7 +153,7 @@ const TYPES: Record<ConnectorType, TypeMeta> = {
   },
   webhook: {
     label: 'Webhook', color: '#0f766e', group: 'Paging & webhooks', secretLabel: 'Signing secret', secretOptional: true,
-    blurb: 'POST a signed OverWatch event envelope to an HTTPS URL. Standard-Webhooks + X-Hub-Signature-256 headers. https-only; the IMDS address is always blocked.',
+    blurb: 'POST a signed MonitorCloud event envelope to an HTTPS URL. Standard-Webhooks + X-Hub-Signature-256 headers. https-only; the IMDS address is always blocked.',
     fields: [{ key: 'url', label: 'Endpoint URL', placeholder: 'https://hooks.example.com/overwatch', hint: 'https only · no link-local hosts' }],
   },
   splunk: {
@@ -202,7 +202,7 @@ const TYPES: Record<ConnectorType, TypeMeta> = {
   },
   sumologic: {
     label: 'Sumo Logic', color: '#000099', group: 'SIEM', secretLabel: 'HTTP source URL',
-    blurb: 'POST the OverWatch event envelope to a Hosted Collector HTTP Logs source. The source URL carries its own token, so it is the secret.',
+    blurb: 'POST the MonitorCloud event envelope to a Hosted Collector HTTP Logs source. The source URL carries its own token, so it is the secret.',
     fields: [
       { key: 'category', label: 'Source category (optional)', placeholder: 'security/overwatch' },
       { key: 'source_name', label: 'Source name (optional)', placeholder: 'overwatch' },
@@ -673,7 +673,7 @@ function TicketsTab({ account, accountScoped }: { account: string; accountScoped
   const header = (
     <div className="mb-3 flex items-start gap-3">
       <p className="text-sm text-ink2">
-        What your tracker says about each ticket OverWatch filed. A closed ticket <b>never</b> resolves
+        What your tracker says about each ticket MonitorCloud filed. A closed ticket <b>never</b> resolves
         a finding — only a rescan that no longer sees it does — so a disagreement is shown, not obeyed.
       </p>
       <button onClick={sync} disabled={syncing}
@@ -777,7 +777,7 @@ export function Settings() {
       <div className="mb-5 flex items-start gap-3">
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2"><Settings2 size={22} className="text-accent" /> Settings — Integrations</h1>
-          <p className="text-ink2 text-sm mt-1">Route findings to your own tools. Connectors are outbound-only; OverWatch never writes to a scanned AWS account. Secrets are stored as references and never shown again.</p>
+          <p className="text-ink2 text-sm mt-1">Route findings to your own tools. Connectors are outbound-only; MonitorCloud never writes to a scanned AWS account. Secrets are stored as references and never shown again.</p>
         </div>
         {tab === 'integrations' && (
           <button onClick={() => setConnParam('new')} data-tour="add-connector"

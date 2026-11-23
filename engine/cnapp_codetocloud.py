@@ -446,7 +446,7 @@ def plan(finding_catalog: Sequence[Mapping], iac_files: Mapping[str, str],
     returns, so the console's Code Fixes screen reads both.
 
     Every failing finding whose resource is a type IaC can declare is listed. Matched, it
-    names its file, line and confidence and is ADVISORY: OverWatch writes no automated
+    names its file, line and confidence and is ADVISORY: MonitorCloud writes no automated
     source patch for Azure or GCP yet, so ``deliverable`` is always False and the reason
     says what to change, never a guessed diff. Unmatched, it says why."""
     provenance = provenance or {}
@@ -486,7 +486,7 @@ def plan(finding_catalog: Sequence[Mapping], iac_files: Mapping[str, str],
             fix = str(entry.get("remediation_cmd") or "")
             proposals.append(dict(
                 common, deliverable=False,
-                reason=("matched to its source; OverWatch writes no automated source patch for "
+                reason=("matched to its source; MonitorCloud writes no automated source patch for "
                         "this cloud yet, so change the block by hand"
                         + (f" (the runtime fix is: {fix})" if fix else "")),
                 provenance={"repo": repo, "ref": ref, "resource": resource, "file": m.file,

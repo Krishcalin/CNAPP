@@ -4,7 +4,7 @@
  *
  * Laid out like Cloud Assets: a posture summary, a panel that filters (here, by property),
  * filter chips, then the resources as cards in tier sections, each opening a panel with
- * what stacks on it and why. Everything is fused from the attack paths OverWatch already
+ * what stacks on it and why. Everything is fused from the attack paths MonitorCloud already
  * computes (lib/toxic.ts); this screen invents no score.
  *
  * Two things it will not do. With no scan behind it, it does not say "nothing toxic": it

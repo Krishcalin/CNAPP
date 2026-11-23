@@ -1,18 +1,18 @@
-# OverWatch — Vulnerability & Misconfiguration Coverage Roadmap
+# MonitorCloud — Vulnerability & Misconfiguration Coverage Roadmap
 
 _Implementation plan of action for deepening vulnerability-detection + security-misconfiguration
-detection across every AWS service OverWatch covers. Produced from a read-only 7-agent code audit
+detection across every AWS service MonitorCloud covers. Produced from a read-only 7-agent code audit
 (line-cited) benchmarked against **CIS AWS Foundations Benchmark v3.0**, **AWS Foundational Security
 Best Practices (FSBP)**, and open CNAPP catalogs (**Prowler / ScoutSuite / Trivy**). Baseline: v2.10.0,
 ~197 check IDs across 41 `_check_*` sections._
 
-> Interactive version: OverWatch Coverage Roadmap artifact.
+> Interactive version: MonitorCloud Coverage Roadmap artifact.
 
 ---
 
 ## Executive assessment
 
-OverWatch is an architecturally sophisticated agentless AWS CNAPP with **genuinely best-in-class IAM
+MonitorCloud is an architecturally sophisticated agentless AWS CNAPP with **genuinely best-in-class IAM
 privilege-escalation analysis** (IAMPE-01..22 over GAAD-derived effective permissions with
 boundary/SCP ceilings and transitive assume→privesc chains) and an **Inspector-shaped CWPP core**
 (OSV range matching, ecosystem-correct dpkg/rpm/apk comparators, EPSS/KEV/exploit/fix enrichment

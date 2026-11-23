@@ -63,7 +63,7 @@ def _k(kind, provider, cls, **flags) -> Tuple[str, KindInfo]:
 
 _AWS_DATASTORE = dict(public_crown_capable=True, choke_eligible=False)
 
-#: Every node kind OverWatch draws today (tests/test_console_node_parity.KNOWN_KINDS).
+#: Every node kind MonitorCloud draws today (tests/test_console_node_parity.KNOWN_KINDS).
 KINDS: Dict[str, KindInfo] = dict([
     # entry points + capabilities
     _k("InternetSource", "shared", "Entry", choke_eligible=False),

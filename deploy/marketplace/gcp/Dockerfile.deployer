@@ -1,4 +1,4 @@
-# Google Cloud Marketplace — the Helm deployer image for OverWatch.
+# Google Cloud Marketplace — the Helm deployer image for MonitorCloud.
 #
 # Build from a STAGING directory that holds this file, schema.yaml and the chart as ./chart
 # (deploy/helm/overwatch-hub, with the listing's values set — see README.md):

@@ -34,7 +34,7 @@ number added each time. Suite 6018 → 6151 passing.
 **All seven tranches are now done.** Tranches 0 and 2 were blocked on the benchmark
 document and are complete as of its arrival: see
 [`CIS_DATABASE_BENCHMARK.md`](CIS_DATABASE_BENCHMARK.md) for all 98 recommendations
-and what OverWatch does about each, and `engine/aws_cis_db_map.py` for the mapping
+and what MonitorCloud does about each, and `engine/aws_cis_db_map.py` for the mapping
 held as data so it cannot drift from the catalogue.
 
 The mapping pass found one thing worth its own line: **the RDS instance loop still
@@ -62,7 +62,7 @@ replaced by its equivalent (`docs/CIS_DATABASE_BENCHMARK.md`) once tranche 0 can
 
 98 recommendations across ten service sections:
 
-| § | Service | Recs | OverWatch today |
+| § | Service | Recs | MonitorCloud today |
 |---|---|---:|---|
 | 2 | Aurora | 11 | AUR-01..05, plus RDS-0x at instance level |
 | 3 | RDS | 14 | RDS-01..06, 08, 11, 12, 13 |
@@ -102,7 +102,7 @@ implementation:
 - **5.7 and 5.10** share the same title.
 - **7.3** instructs you to Modify an existing DocumentDB cluster to turn on encryption at
   rest. That is not possible — DocumentDB encryption is creation-time only, which
-  OverWatch's own DOCDB-02 remediation text already states correctly.
+  MonitorCloud's own DOCDB-02 remediation text already states correctly.
 - **3.13**'s audit command is `describe-db-clusters`, which returns nothing at all for a
   non-clustered RDS instance — the exact resource the section is about.
 - **10.10**'s remediation carries leftover point-in-time-recovery text from 4.9.
@@ -141,7 +141,7 @@ Ranked by value:
    RDS, DocumentDB and Neptune, it is one of the five flagged v2.0.0 additions, and it is
    cleanly readable from `describe_db_parameters` / `describe_db_cluster_parameters`
    (`rds.force_ssl` for Postgres, `require_secure_transport` for MySQL/Aurora-MySQL, `tls`
-   for DocumentDB/Neptune). **OverWatch has zero coverage of it** — a repo-wide search for
+   for DocumentDB/Neptune). **MonitorCloud has zero coverage of it** — a repo-wide search for
    `force_ssl`, `require_secure_transport`, `describe_db_parameters` and
    `describe_db_cluster_parameters` returns nothing. Note that ElastiCache in-transit
    encryption *is* covered, at `engine/aws_live_scanner.py:8510`, via the

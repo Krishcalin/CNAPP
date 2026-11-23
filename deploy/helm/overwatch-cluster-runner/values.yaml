@@ -1,4 +1,4 @@
-# OverWatch in-cluster runner — default values.
+# MonitorCloud in-cluster runner — default values.
 #
 # Nothing is deployed until hub.url is set: with it empty the chart renders only its notes.
 # What each part asks of the cluster is in README.md; read it before enabling nodeScan.

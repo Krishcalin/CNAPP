@@ -1,4 +1,4 @@
-# OverWatch — local stack (app + worker + Postgres) for Docker Desktop.
+# MonitorCloud — local stack (app + worker + Postgres) for Docker Desktop.
 #
 #     docker compose -f deploy/local/docker-compose.yml up --build
 #     open http://127.0.0.1:8080

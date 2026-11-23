@@ -74,7 +74,7 @@ def test_the_real_transport_is_built_from_the_secret_and_pinned_to_its_ca(monkey
 
 
 @pytest.mark.parametrize("secret, says", [
-    ("not json", "not an OverWatch cluster credential"),
+    ("not json", "not a MonitorCloud cluster credential"),
     (json.dumps({"token": F.TOKEN}), "no token or no CA"),
     (json.dumps(["x"]), "no token or no CA"),
     (_secret(ca=F.CA.replace("MIIB", "MIIC")), "not the one this connection was made with"),

@@ -174,7 +174,7 @@ def test_the_ticket_deep_links_back_to_the_finding():
 
 def test_no_hub_base_means_no_broken_link():
     r = C.render_sdp(conn(), finding())["request"]
-    assert "Open in OverWatch" not in r["description"]
+    assert "Open in MonitorCloud" not in r["description"]
 
 
 def test_the_due_date_mirrors_the_sla_policy():

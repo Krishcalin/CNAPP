@@ -1,6 +1,6 @@
 """Phase 4 · slice 4.1 — SageMaker depth to Security Hub parity, the classifier.
 
-OverWatch shipped four of the twenty-five published SageMaker controls. This module
+MonitorCloud shipped four of the twenty-five published SageMaker controls. This module
 answers the other twenty-one, and most of these tests are about the readings that could
 have gone the other way.
 

@@ -5,7 +5,7 @@ Part A pins the correctness fix: `role_privesc_capable` reads identity statement
 alone, so it ignores permission boundaries and SCPs. Enterprises boundary AI
 execution roles precisely because those roles are new, which means the raw signal
 over-reported on exactly the accounts most likely to be evaluating the product —
-and contradicted the CIEM verdict OverWatch already computed for the same role.
+and contradicted the CIEM verdict MonitorCloud already computed for the same role.
 
 Part B pins the epistemic class: a GuardDuty detection and a capability analysis are
 not the same kind of claim, and a product that averages them will eventually assert
@@ -232,7 +232,7 @@ def test_the_conditional_class_is_enforceable_before_its_first_member():
 
 
 def _shipped_check_ids():
-    """Every check id OverWatch actually emits.
+    """Every check id MonitorCloud actually emits.
 
     NOT `CHECK_SEVERITY` — that dict holds only the ids the live scanner scores, and
     real ids live outside it too (CIEM- in aws_unused.py, FORENSIC- in

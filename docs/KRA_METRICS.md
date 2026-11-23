@@ -129,7 +129,7 @@ the estate for a permissions problem and would drive the wrong remediation.
 
 ---
 
-## 4. Where this rule already applies in OverWatch
+## 4. Where this rule already applies in MonitorCloud
 
 `OW2-KM-007` generalises a discipline the codebase already applies in four places,
 which is why it can be met on day one rather than being a commitment to build:

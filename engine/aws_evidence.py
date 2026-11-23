@@ -6,10 +6,10 @@ An auditor does not want a list of failures. They want to know, control by contr
 **what was not assessed**. Findings are what a scanner produces; evidence is what
 survives a question.
 
-WHY THIS IS THE SLICE OVERWATCH CAN ACTUALLY WIN
+WHY THIS IS THE SLICE MONITORCLOUD CAN ACTUALLY WIN
 ------------------------------------------------
 Every compliance product maps controls to checks and paints the result green. Almost none
-can tell you which controls their scan never reached, because they do not know. OverWatch
+can tell you which controls their scan never reached, because they do not know. MonitorCloud
 does, from three artefacts it already maintains and which exist for exactly this reason:
 
 * the **permission ledger** — which checks the role could not evaluate, and which action
@@ -30,7 +30,7 @@ produced no failures. Producing no failures and being satisfied are different fa
 So this module has **no status meaning "compliant"**. The strongest thing it will say is
 ``ASSESSED_PASS`` — *these checks ran and passed* — and every row carries the mapping's
 own confidence and provenance alongside it. The crosswalk is candid that the AI-framework
-mappings are OverWatch's reading of two texts rather than an official crosswalk, because
+mappings are MonitorCloud's reading of two texts rather than an official crosswalk, because
 none exists; an evidence pack that dropped that caveat would be laundering an opinion into
 a finding.
 
@@ -61,7 +61,7 @@ ASSESSED_PASS = "ASSESSED_PASS"      # mapped checks ran, none failed
 ASSESSED_FAIL = "ASSESSED_FAIL"      # mapped checks ran, at least one failed
 PARTIAL = "PARTIAL"                  # some mapped checks ran, others could not
 NOT_EVALUATED = "NOT_EVALUATED"      # mapped, but nothing could be evaluated
-NOT_ASSESSED = "NOT_ASSESSED"        # no OverWatch check maps here at all
+NOT_ASSESSED = "NOT_ASSESSED"        # no MonitorCloud check maps here at all
 STATUSES: Tuple[str, ...] = (ASSESSED_FAIL, PARTIAL, NOT_EVALUATED,
                              NOT_ASSESSED, ASSESSED_PASS)
 
@@ -74,7 +74,7 @@ _HUMAN = {
               "is incomplete, not clean"),
     NOT_EVALUATED: ("this control is mapped, but no mapped check could be evaluated in "
                     "this scan — an absence of evidence, not an absence of findings"),
-    NOT_ASSESSED: ("no OverWatch check maps to this control — it was NOT looked at, "
+    NOT_ASSESSED: ("no MonitorCloud check maps to this control — it was NOT looked at, "
                    "and producing no failures is not the same as being satisfied"),
 }
 
@@ -228,12 +228,12 @@ def coverage_summary(rows: Optional[Sequence[dict]],
     unmapped = (total - mapped) if total is not None else None
 
     if total is None:
-        head = (f"{mapped} control(s) in this framework have at least one OverWatch "
+        head = (f"{mapped} control(s) in this framework have at least one MonitorCloud "
                 f"check mapped to them. The framework's full control count was not "
                 f"supplied, so what fraction of it that represents is UNKNOWN")
     else:
         head = (f"{mapped} of {total} control(s) in this framework have at least one "
-                f"OverWatch check mapped to them; the remaining {unmapped} are not "
+                f"MonitorCloud check mapped to them; the remaining {unmapped} are not "
                 f"reached by the crosswalk at all and were NOT looked at")
     return {
         "controls_in_framework": total,

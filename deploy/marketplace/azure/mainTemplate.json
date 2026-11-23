@@ -18,7 +18,7 @@
     },
     "extensionResourceName": {
       "type": "string",
-      "metadata": {"description": "The name of the OverWatch cluster extension."}
+      "metadata": {"description": "The name of the MonitorCloud cluster extension."}
     },
     "kubernetesVersion": {
       "type": "string",
@@ -52,7 +52,7 @@
       "type": "string",
       "defaultValue": "local",
       "allowedValues": ["local", "idp"],
-      "metadata": {"description": "How people sign in to the OverWatch console."}
+      "metadata": {"description": "How people sign in to the MonitorCloud console."}
     },
     "app-persistenceSize": {
       "type": "string",

@@ -1,4 +1,4 @@
-# OverWatch — scanner CORE runtime (the pure engine; everything else is stdlib).
+# MonitorCloud — scanner CORE runtime (the pure engine; everything else is stdlib).
 # Fully pinned. Regenerate the offline wheelhouse with scripts/build_offline_bundle.sh
 # on a connected host (pip download resolves + hashes the transitive deps).
 boto3==1.43.51

@@ -1,6 +1,6 @@
 # CIS AWS Foundations Benchmark v7.0.0 — coverage
 
-**All 70 recommendations, and what OverWatch does about each.** Nothing is listed as
+**All 70 recommendations, and what MonitorCloud does about each.** Nothing is listed as
 covered without naming the check that covers it, and a check that cannot FAIL is never
 counted as covering anything — it can tell you a setting's value, but it can never tell an
 operator they are non-compliant.
@@ -31,7 +31,7 @@ operator they are non-compliant.
 
 Every `CIS` citation in this product used to read against **v3.0**, and the framework
 registry said so. That was honest, not stale — but v7.0.0 renumbers *every* section, so an
-estate audited against the current document could not reconcile a single OverWatch
+estate audited against the current document could not reconcile a single MonitorCloud
 citation with it. Section 1 is now the Introduction and carries no recommendations at all,
 which means every `1.x` citation the product used to emit now points at nothing.
 
@@ -46,9 +46,9 @@ Anyone assuming a constant offset would mis-cite both. The full table is `RENUMB
 
 *26 recommendations; 23 covered by a check that can fail.*
 
-| # | Control | Profile | Verdict | OverWatch | Note |
+| # | Control | Profile | Verdict | MonitorCloud | Note |
 |---|---|---|---|---|---|
-| 2.1.1 | Root credentials removed from member accounts and managed centrally | Manual | covered | **ORG-01** ★ | Central root management is readable — iam:ListOrganizationsFeatures returns the enabled feature set — so this is one of the Manual recommendations OverWatch decides automatically |
+| 2.1.1 | Root credentials removed from member accounts and managed centrally | Manual | covered | **ORG-01** ★ | Central root management is readable — iam:ListOrganizationsFeatures returns the enabled feature set — so this is one of the Manual recommendations MonitorCloud decides automatically |
 | 2.1.2 | Every account sits under an authorization guardrail (SCP or RCP) | Manual | covered | **ORG-02** ★ | ORG-02 fails an account whose inherited policy set is nothing but the FullAWSAccess default, which is the state that LOOKS governed -- a policy IS attached -- while restricting nothing |
 | 2.1.3 | The management account runs no workloads | Manual | covered | **ORG-03** ★ | Decidable only while scanning the management account itself, and ORG-03 says which of the two it did rather than reporting a silent pass from a member account |
 | 2.1.4 | Accounts are organised into OUs rather than parented to the root | Manual | narrowed | **ORG-04** ★ | Whether an OU tree reflects environment and sensitivity is a judgement about names, and ORG-04 does not make it. What it decides is the objectively readable half: an account parented directly to the root is in no OU, so no OU-scoped guardrail can reach it |
@@ -80,7 +80,7 @@ Anyone assuming a constant offset would mis-cite both. The full table is `RENUMB
 
 *9 recommendations; 8 covered by a check that can fail.*
 
-| # | Control | Profile | Verdict | OverWatch | Note |
+| # | Control | Profile | Verdict | MonitorCloud | Note |
 |---|---|---|---|---|---|
 | 3.1.1 | Bucket policy denies requests that are not over TLS | Automated | covered | **S3-07** | S3-07 reads the policy for an effective deny on aws:SecureTransport false, rather than for the presence of a policy, because a policy that grants TLS access without denying plaintext satisfies neither the control nor the threat |
 | 3.1.2 | MFA Delete is enabled on the bucket | Manual | covered | **S3-11** ★ | Readable from GetBucketVersioning, which returns MFADelete alongside Status. S3-11 states the precondition when versioning is off, because MFA Delete is unreachable without it and 'enable MFA Delete' is not actionable advice on an unversioned bucket |
@@ -97,7 +97,7 @@ Anyone assuming a constant offset would mis-cite both. The full table is `RENUMB
 
 *10 recommendations; 9 covered by a check that can fail.*
 
-| # | Control | Profile | Verdict | OverWatch | Note |
+| # | Control | Profile | Verdict | MonitorCloud | Note |
 |---|---|---|---|---|---|
 | 4.1 | A multi-region CloudTrail is enabled and logging | Manual | covered | **LOG-01**, **LOG-10** | LOG-10 is here because a trail can be configured correctly and silently failing to deliver, which reads as compliant to every audit that stops at the trail's own configuration |
 | 4.2 | CloudTrail log file validation is enabled | Automated | covered | **LOG-11** ★ |  |
@@ -115,7 +115,7 @@ Anyone assuming a constant offset would mis-cite both. The full table is `RENUMB
 
 *16 recommendations; 16 covered by a check that can fail.*
 
-| # | Control | Profile | Verdict | OverWatch | Note |
+| # | Control | Profile | Verdict | MonitorCloud | Note |
 |---|---|---|---|---|---|
 | 5.1 | Unauthorized API calls raise an alarm | Manual | covered | **CW-01**, **CW-02** | CW-01 decides the precondition the whole section rests on -- a multi-region trail delivering into a CloudWatch Logs group. Without it every filter in 5.1-5.15 can exist and match nothing, so a section that is 100% compliant on paper can be entirely inert |
 | 5.2 | Console sign-in without MFA raises an alarm | Manual | covered | **CW-03** |  |
@@ -139,7 +139,7 @@ Anyone assuming a constant offset would mis-cite both. The full table is `RENUMB
 
 *9 recommendations; 8 covered by a check that can fail.*
 
-| # | Control | Profile | Verdict | OverWatch | Note |
+| # | Control | Profile | Verdict | MonitorCloud | Note |
 |---|---|---|---|---|---|
 | 6.1.1 | EBS encryption by default is on, and volumes are encrypted | Automated | covered | **EBS-01**, **EBS-02**, **EC2-06**, **AMI-02** | EBS-01 decides the regional default and EBS-02 the volumes that already exist. Only checking the default would pass an account that turned it on yesterday and has a thousand unencrypted volumes from before |
 | 6.1.2 | SMB/CIFS is not reachable from untrusted networks | Automated | covered | **VPC-01** | New in v7.0.0, and already decided: port 445 has been in VPC-01's risky-port set since before this mapping, so the check that answers it predates the recommendation |
@@ -165,7 +165,7 @@ Anyone assuming a constant offset would mis-cite both. The full table is `RENUMB
 | decided elsewhere | 3 |
 | **total** | **70** |
 
-The benchmark marks 34 of these Automated and 36 Manual. OverWatch decides 35 of the 36 Manual ones automatically, which is the number worth looking at: Manual is the benchmark's judgement that a single API read does not settle the question, and it is where an auditor working the document by hand spends their time.
+The benchmark marks 34 of these Automated and 36 Manual. MonitorCloud decides 35 of the 36 Manual ones automatically, which is the number worth looking at: Manual is the benchmark's judgement that a single API read does not settle the question, and it is where an auditor working the document by hand spends their time.
 
 99 checks carry a `CIS` compliance key.
 
@@ -247,7 +247,7 @@ rounding up:
 
 ## The renumbering, in full
 
-Every recommendation OverWatch cited under v3.0, and where it went. A reader holding an older report can reconcile it with this.
+Every recommendation MonitorCloud cited under v3.0, and where it went. A reader holding an older report can reconcile it with this.
 
 | v3.0 | v7.0.0 | Control |
 |---|---|---|

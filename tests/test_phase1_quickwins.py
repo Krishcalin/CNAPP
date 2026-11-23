@@ -1,4 +1,4 @@
-"""Phase 1 quick-win checks (OverWatch vuln/misconfig roadmap): EC2-08 (SSRF choke),
+"""Phase 1 quick-win checks (MonitorCloud vuln/misconfig roadmap): EC2-08 (SSRF choke),
 IAM-07/08 (root recent-use + unused-credential-45d), KMS-03 (pending-deletion/disabled
 CMK), ACM-04/05 (unhealthy status + renewal risk). Reuses the mocked-boto3 harness
 from test_live_scanner; no AWS credentials, no network."""

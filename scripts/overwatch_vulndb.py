@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """overwatch-vulndb — assemble + sign an OFFLINE vulnerability feed bundle for the
-air-gapped OverWatch runtime.
+air-gapped MonitorCloud runtime.
 
 The runtime ships without a vuln catalog (it has a best-in-class MATCHING engine but BYO
 feed). This build-host tool turns "BYO feed" into a turnkey, signed artifact: it merges

@@ -1,11 +1,11 @@
-# OverWatch reader: what a customer tenant grants OverWatch's multi-tenant Entra app, as
+# MonitorCloud reader: what a customer tenant grants MonitorCloud's multi-tenant Entra app, as
 # code. The read-only Microsoft Graph application permissions that admin consent grants,
 # and Reader at a management group (the Tenant Root Group unless you name another), so
 # every subscription under it, today's and tomorrow's, is in scope. Nothing here can
 # write: no ReadWrite Graph permission, and no role that can change a resource or an
 # assignment.
 #
-# Binding the tenant to your OverWatch workspace still goes through the console's consent
+# Binding the tenant to your MonitorCloud workspace still goes through the console's consent
 # link. That redirect carries the single-use state the hub checks (hub/cnapp_consent.py);
 # without it the hub has no proof the tenant is yours. Apply this before or after the
 # consent: both converge on the same service principal.
@@ -33,7 +33,7 @@ locals {
 
 data "azuread_client_config" "current" {}
 
-# The OverWatch app's service principal in this tenant: created here, or adopted when admin
+# The MonitorCloud app's service principal in this tenant: created here, or adopted when admin
 # consent has already created it.
 resource "azuread_service_principal" "overwatch" {
   client_id    = var.overwatch_client_id

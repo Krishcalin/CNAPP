@@ -225,7 +225,7 @@ KNOWN_UNRESOLVED_FLAGS = {
     ("elasticache", "increase-replica-count", "--multi-az-enabled"),
     ("elb", "set-load-balancer-policies-of-listener", "--script"),
     ("elbv2", "modify-listener", "--script"),
-    ("lambda", "list-functions", "--side-scan-lambda"),   # an OverWatch flag, in prose
+    ("lambda", "list-functions", "--side-scan-lambda"),   # a MonitorCloud flag, in prose
     ("lightsail", "disable-add-on", "--add-on-request"),  # named to say it is NOT the path
     ("memorydb", "describe-engine-versions", "--maintenance-window"),
     ("rds", "modify-db-cluster-parameter-group", "--ssl-mode"),

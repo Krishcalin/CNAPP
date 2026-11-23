@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
-"""cnapp_iac_rulemap.py — Checkov and KICS rule ids -> OverWatch check ids (P1.3).
+"""cnapp_iac_rulemap.py — Checkov and KICS rule ids -> MonitorCloud check ids (P1.3).
 
 The customer-side scan runner (P1.1) may run Checkov or KICS for IaC breadth. Their SARIF
 names rules by the engine's own id (``CKV_AZURE_59``; KICS a query UUID). This table says
-which of those decide the SAME control as an OverWatch check, so a result from either
+which of those decide the SAME control as a MonitorCloud check, so a result from either
 engine is filed under the control id the live scan and ``aws_offline_scanner`` use, and
 the same misconfiguration found by two engines converges on one row
 (``aws_ingest.parse_sarif`` reads it). The scanner's own SARIF lists, per rule, the engine
 ids that mean the same thing (``equivalents``).
 
 WHAT COUNTS AS THE SAME CONTROL. An entry is here only when the engine rule firing implies
-the OverWatch control fails: same resource type, same setting, same direction. An engine
+the MonitorCloud control fails: same resource type, same setting, same direction. An engine
 rule that is NARROWER (fires on a subset: port 80 where the control is 80 or 443, one of the
 two azurerm attribute names) is kept, with the caveat recorded. One that is BROADER, or
-that decides half of a conjunction OverWatch judges whole, is left out, because filing its
-result under the OverWatch id would report a control as failing that has not failed.
+that decides half of a conjunction MonitorCloud judges whole, is left out, because filing its
+result under the MonitorCloud id would report a control as failing that has not failed.
 Left out on that ground: KICS 17f75827 (public storage also fires on network rules),
 CKV_AZURE_115 / KICS 599318f2 (private cluster only, ignoring authorized ranges, so a
 public cluster restricted to ranges fails them and passes AZ-AKS-02), CKV_AZURE_6 on ARM
@@ -51,7 +51,7 @@ TF, ARM, K8S, DOCKER = "terraform", "arm", "kubernetes", "dockerfile"
 class EngineRule:
     engine: str                    # checkov | kics
     rule_id: str
-    controls: Tuple[str, ...]      # the OverWatch check ids it decides
+    controls: Tuple[str, ...]      # the MonitorCloud check ids it decides
     formats: Tuple[str, ...]
     name: str = ""                 # the engine's own name (KICS queryName)
     caveat: str = ""
@@ -324,7 +324,7 @@ def _engine_of(tool: str) -> str:
 
 
 def overwatch_ids(tool: str, rule_id: str) -> Tuple[str, ...]:
-    """The OverWatch check ids an engine's rule decides; () when it is not mapped (an
+    """The MonitorCloud check ids an engine's rule decides; () when it is not mapped (an
     unmapped rule keeps its engine id -- it is never guessed onto a control)."""
     r = _BY_ID.get((_engine_of(tool), str(rule_id or "").strip().lower()))
     return r.controls if r else ()

@@ -35,7 +35,7 @@ function groupFeeds(feeds: VulnDbFeed[]): { group: string; feeds: VulnDbFeed[] }
 }
 
 // ── Vulnerability signature database — a grouped, per-feed catalogue of the public feeds
-//    (CISA KEV, FIRST EPSS, OSV) OverWatch matches your inventory against, each refreshable
+//    (CISA KEV, FIRST EPSS, OSV) MonitorCloud matches your inventory against, each refreshable
 //    on its own so the small KEV catalog can update without re-pulling the heavy OSV archives ──
 export function Signatures() {
   const [status, setStatus] = useState<VulnDbStatus | null>(null)
@@ -87,7 +87,7 @@ export function Signatures() {
             <DatabaseZap size={22} className="text-accent" /> Vulnerability Signatures
           </h1>
           <p className="text-ink2 text-sm mt-1">
-            The public feeds OverWatch matches your Windows, Linux and software inventory against.
+            The public feeds MonitorCloud matches your Windows, Linux and software inventory against.
             The database is platform-global: one refresh updates CVE matching for every workspace.
             Each feed updates on its own over HTTPS — public data in, nothing about your estate leaves.
           </p>

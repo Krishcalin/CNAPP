@@ -1,4 +1,4 @@
-# OverWatch scan: Google Cloud Build
+# MonitorCloud scan: Google Cloud Build
 
 [`cloudbuild.yaml`](cloudbuild.yaml) is one step that runs **in** the overwatch-scan image.
 The image's entrypoint is the runner, so the step's `args` is the runner's command line,

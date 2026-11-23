@@ -1,4 +1,4 @@
-// OverWatch IaC — reference VS Code stub. Runs the offline IaC scanner on the open Terraform /
+// MonitorCloud IaC — reference VS Code stub. Runs the offline IaC scanner on the open Terraform /
 // CloudFormation file and publishes findings as inline diagnostics. Pure local analysis: the only
 // I/O is spawning the scanner (no network, no hub, no token) — the same shell-only discipline as
 // the GitHub Actions. NOT a published extension; see ../README.md.
@@ -51,7 +51,7 @@ async function scan(doc: vscode.TextDocument, dc: vscode.DiagnosticCollection): 
   try {
     report = await runScanner(doc.fileName)
   } catch (e) {
-    vscode.window.showWarningMessage(`OverWatch IaC scan failed: ${e instanceof Error ? e.message : e}`)
+    vscode.window.showWarningMessage(`MonitorCloud IaC scan failed: ${e instanceof Error ? e.message : e}`)
     return
   }
   const diags: vscode.Diagnostic[] = []
@@ -66,7 +66,7 @@ async function scan(doc: vscode.TextDocument, dc: vscode.DiagnosticCollection): 
       sevOf(f.severity),
     )
     d.code = f.id
-    d.source = 'OverWatch IaC'
+    d.source = 'MonitorCloud IaC'
     diags.push(d)
   }
   dc.set(doc.uri, diags)

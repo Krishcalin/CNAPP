@@ -10,7 +10,7 @@ x-google-marketplace:
   publishedVersion: "$TAG"
   publishedVersionMetadata:
     releaseNote: >-
-      OverWatch hub on Google Cloud Marketplace: the self-hosted control plane of an
+      MonitorCloud hub on Google Cloud Marketplace: the self-hosted control plane of an
       agentless, read-only CNAPP, billed per account or scope under management per hour.
     releaseTypes:
       - Feature
@@ -48,7 +48,7 @@ properties:
     type: string
     title: Console sign-in
     description: >-
-      How people sign in to the OverWatch console: local accounts, or your OIDC identity
+      How people sign in to the MonitorCloud console: local accounts, or your OIDC identity
       provider. The hub ships fail-closed and will not start without one.
     default: local
     enum:

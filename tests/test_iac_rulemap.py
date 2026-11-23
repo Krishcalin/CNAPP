@@ -1,9 +1,9 @@
-"""Checkov / KICS rule ids -> OverWatch check ids (P1.3), and the SARIF ingest that uses them.
+"""Checkov / KICS rule ids -> MonitorCloud check ids (P1.3), and the SARIF ingest that uses them.
 
 The map is data that was verified against the engines' published catalogues on one day;
 these tests keep it internally honest: every target is a real check, every id has the
 engine's shape, the rules left out for being broader than the control stay out, and an
-engine result is filed under the OverWatch control so two engines and OverWatch reporting
+engine result is filed under the MonitorCloud control so two engines and MonitorCloud reporting
 one misconfiguration at one line converge on one row.
 """
 import os
@@ -39,7 +39,7 @@ def test_every_entry_is_well_formed_and_targets_a_real_check(rule):
 
 
 def test_a_mapped_control_is_one_the_iac_scanner_decides_on_that_format():
-    """So an engine's result and OverWatch's own land on the same control and format.
+    """So an engine's result and MonitorCloud's own land on the same control and format.
     The one exception is stated: GCP-STG-03 is not an IaC check (a file cannot fail it)."""
     iac = {(c.id, c.fmt) for c in I.checks_for()}
     missing = {(c, f) for r in M.RULES for c in r.controls for f in r.formats
@@ -122,7 +122,7 @@ def test_a_kics_rule_that_decides_two_controls_is_two_rows():
 
 
 def test_the_same_control_at_the_same_line_converges_across_engines():
-    ow = aws_ingest.parse_sarif(_sarif("OverWatch IaC Scanner", [_res("AZ-STG-07")]), "a")
+    ow = aws_ingest.parse_sarif(_sarif("MonitorCloud IaC Scanner", [_res("AZ-STG-07")]), "a")
     ck = aws_ingest.parse_sarif(_sarif("Checkov", [_res("CKV_AZURE_59")]), "b")
     kx = aws_ingest.parse_sarif(_sarif("KICS", [_res("a5613650-32ec-4975-a305-31af783153ea")]),
                                 "c")

@@ -2,7 +2,7 @@
 """cnapp_consent.py — admin-consent requests, the only way a tenant is bound to a workspace
 (Phase 1, Azure slice 3, of docs/MULTICLOUD_ROADMAP.md; §6.1 "Onboarding").
 
-OverWatch reaches an Azure tenant as a multi-tenant Entra app, one registration per cloud
+MonitorCloud reaches an Azure tenant as a multi-tenant Entra app, one registration per cloud
 (Public, US Government, China). A customer's Global Administrator grants it read access by
 ADMIN CONSENT: the hub hands the console a consent link, Microsoft asks the administrator,
 and the browser comes back to the console with the tenant's id and the ``state`` the hub
@@ -32,7 +32,7 @@ from urllib.parse import quote, urlencode
 from engine import cnapp_endpoints
 
 TTL_SECONDS = 900
-#: The Azure roles a customer grants OverWatch's service principal after consent (consent
+#: The Azure roles a customer grants MonitorCloud's service principal after consent (consent
 #: grants Graph permissions only): Reader, which Resource Graph needs (deploy/azure).
 AZURE_ARM_ROLES = ("Reader",)
 _GUID = re.compile(r"^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$")
@@ -54,7 +54,7 @@ def is_tenant_id(value: str) -> bool:
 
 
 def azure_consent_url(environment: str, client_id: str, redirect_uri: str, state: str) -> str:
-    """The admin-consent link for the OverWatch app in ``environment``: that cloud's own
+    """The admin-consent link for the MonitorCloud app in ``environment``: that cloud's own
     login host, consenting to the app's Microsoft Graph permissions (``.default``)."""
     env = cnapp_endpoints.get("azure", environment)
     query = urlencode({"client_id": client_id,

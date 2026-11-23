@@ -1,5 +1,5 @@
-// OverWatch reader, the Azure Resource Manager half: Reader at this management group for
-// OverWatch's service principal. Deploy it at the Tenant Root Group so every subscription
+// MonitorCloud reader, the Azure Resource Manager half: Reader at this management group for
+// MonitorCloud's service principal. Deploy it at the Tenant Root Group so every subscription
 // inherits it, including ones created later. The Microsoft Graph permissions come from
 // admin consent (the console's consent link), not from ARM, so this template grants none.
 // Nothing here can write.
@@ -8,10 +8,10 @@
 //     --template-file overwatch-reader.bicep --parameters principalId=<object-id>
 targetScope = 'managementGroup'
 
-@description('Object id of the OverWatch service principal in this tenant (Enterprise applications, OverWatch, Object ID). Admin consent creates it.')
+@description('Object id of the MonitorCloud service principal in this tenant (Enterprise applications, MonitorCloud, Object ID). Admin consent creates it.')
 param principalId string
 
-@description('Also grant Security Reader (Defender for Cloud assessments). Off by default: nothing OverWatch reads today needs it.')
+@description('Also grant Security Reader (Defender for Cloud assessments). Off by default: nothing MonitorCloud reads today needs it.')
 param grantSecurityReader bool = false
 
 // Built-in role definition ids, the same in every tenant and cloud.

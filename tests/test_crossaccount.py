@@ -1,6 +1,6 @@
 """Cross-account attack paths: union the per-account graphs and stitch the assume-role
 hops so a path can run from a foothold in one account, across a trust, to crown data in
-another — the canonical multi-account toxic combination Wiz surfaces and OverWatch did not.
+another — the canonical multi-account toxic combination Wiz surfaces and MonitorCloud did not.
 
 The invariants that matter:
   * a hop is stitched ONLY between two onboarded accounts (never a guess into an unscanned

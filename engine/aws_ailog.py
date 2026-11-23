@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """aws_ailog.py — Phase 4 · slice 4.3: where the prompts land, and who saw the call.
 
-Two gaps, one theme: OverWatch already tells operators to turn AI logging **on** and
+Two gaps, one theme: MonitorCloud already tells operators to turn AI logging **on** and
 never asks what that produces.
 
 **`BDR-01` names a destination and stops there.** It checks that Bedrock model invocation
@@ -97,7 +97,7 @@ AGENTCORE_DATA_TYPES: Tuple[str, ...] = (
 )
 
 CONTENTS_NOT_READ = (
-    "OverWatch reads the logging CONFIGURATION and never the logs: what the prompts say "
+    "MonitorCloud reads the logging CONFIGURATION and never the logs: what the prompts say "
     "is not a question this scan asks"
 )
 

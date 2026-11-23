@@ -5,7 +5,7 @@ variable "project_id" {
 
 variable "root_scope_kind" {
   type        = string
-  description = "What OverWatch reads: org, folder or project."
+  description = "What MonitorCloud reads: org, folder or project."
   validation {
     condition     = contains(["org", "folder", "project"], var.root_scope_kind)
     error_message = "root_scope_kind must be org, folder or project."
@@ -19,7 +19,7 @@ variable "root_scope_native_id" {
 
 variable "hub_token_issuer" {
   type        = string
-  description = "The issuer in the OverWatch hub's identity token. For a hub in AWS it is your hub account's outbound identity federation issuer. Read it from the hub's cloud; it is not derived here."
+  description = "The issuer in the MonitorCloud hub's identity token. For a hub in AWS it is your hub account's outbound identity federation issuer. Read it from the hub's cloud; it is not derived here."
   validation {
     condition     = startswith(var.hub_token_issuer, "https://")
     error_message = "hub_token_issuer must be an https URL."
@@ -28,7 +28,7 @@ variable "hub_token_issuer" {
 
 variable "hub_token_subject" {
   type        = string
-  description = "The subject in the OverWatch hub's identity token: the hub's own identity. Read it from a token the hub was issued; it is not derived here."
+  description = "The subject in the MonitorCloud hub's identity token: the hub's own identity. Read it from a token the hub was issued; it is not derived here."
   validation {
     condition     = length(var.hub_token_subject) > 0 && length(var.hub_token_subject) <= 127
     error_message = "hub_token_subject must be 1 to 127 characters (the limit of google.subject)."

@@ -1,6 +1,6 @@
 # CIS Microsoft Azure Foundations Benchmark v6.0.0 — coverage
 
-**All 127 recommendations, and what OverWatch does about each one.**
+**All 127 recommendations, and what MonitorCloud does about each one.**
 
 > **On the source document.** CIS Benchmarks may not be redistributed, and the PDF is not in this repository. This document cites recommendation *numbers*, which are references; every label is this project's own description of the Azure behaviour, not the benchmark's title.
 
@@ -27,7 +27,7 @@ CIS lists 7.0.0 as current. No public list of its recommendations exists yet, so
 
 * **covered** — a named check decides it and can FAIL on it.
 * **narrowed** — a check decides a defensible subset and can FAIL; the note says what it leaves out.
-* **blocked** — decidable only through something OverWatch does not hold today; the blocker below names it.
+* **blocked** — decidable only through something MonitorCloud does not hold today; the blocker below names it.
 * **process** — a review cadence or a judgement no read can settle.
 * **declined** — deliberately not built, for the reason given.
 
@@ -45,7 +45,7 @@ CIS lists 7.0.0 as current. No public list of its recommendations exists yet, so
 
 ### 2.1 — Azure Databricks workspaces (12)
 
-| # | Level | Status | Verdict | Check | What OverWatch decides |
+| # | Level | Status | Verdict | Check | What MonitorCloud decides |
 |---|---|---|---|---|---|
 | 2.1.1 | 1 | Automated | covered | `AZ-DBX-01` (MEDIUM) | Workspace deployed into a customer-managed virtual network |
 | 2.1.2 | 1 | Automated | covered | `AZ-DBX-02` (MEDIUM) | Both workspace subnets carry a network security group |
@@ -62,13 +62,13 @@ CIS lists 7.0.0 as current. No public list of its recommendations exists yet, so
 
 ### 3.1 — Virtual machines (1)
 
-| # | Level | Status | Verdict | Check | What OverWatch decides |
+| # | Level | Status | Verdict | Check | What MonitorCloud decides |
 |---|---|---|---|---|---|
 | 3.1.1 | 2 | Manual | narrowed | `AZ-VM-01` (HIGH) | Only MFA-registered users can sign in to virtual machines — decides it for users holding a VM sign-in role (Virtual Machine Administrator Login or User Login), directly or through a group, at a scope covering a VM, against the MFA registration report. Which VMs are privileged is the operator's call, so every VM counts |
 
 ### 5.1 — Security defaults and per-user MFA (4)
 
-| # | Level | Status | Verdict | Check | What OverWatch decides |
+| # | Level | Status | Verdict | Check | What MonitorCloud decides |
 |---|---|---|---|---|---|
 | 5.1.1 | 1 | Automated | covered | `AZ-ENT-01` (HIGH) | Security defaults on, or Conditional Access requiring MFA instead — the section applies to tenants without Conditional Access; AZ-ENT-01 accepts either, because a tenant using Conditional Access must turn security defaults off |
 | 5.1.2 | 1 | Manual | blocked | — | MFA required to register or join devices — waits on DEVICE_POLICY |
@@ -77,7 +77,7 @@ CIS lists 7.0.0 as current. No public list of its recommendations exists yet, so
 
 ### 5.3 — Periodic identity reviews (7)
 
-| # | Level | Status | Verdict | Check | What OverWatch decides |
+| # | Level | Status | Verdict | Check | What MonitorCloud decides |
 |---|---|---|---|---|---|
 | 5.3.1 | 1 | Manual | process | — | Administrators use separate accounts for daily work — how people use their accounts |
 | 5.3.2 | 1 | Manual | process | — | Guest users reviewed on a schedule — a review cadence |
@@ -89,7 +89,7 @@ CIS lists 7.0.0 as current. No public list of its recommendations exists yet, so
 
 ### 5 — Azure RBAC and subscription governance (4)
 
-| # | Level | Status | Verdict | Check | What OverWatch decides |
+| # | Level | Status | Verdict | Check | What MonitorCloud decides |
 |---|---|---|---|---|---|
 | 5.4 | 1 | Automated | covered | `AZ-RBAC-02` (HIGH) | No custom role grants subscription-owner powers |
 | 5.5 | 2 | Manual | covered | `AZ-RBAC-03` (LOW) | A custom role exists for administering resource locks |
@@ -98,7 +98,7 @@ CIS lists 7.0.0 as current. No public list of its recommendations exists yet, so
 
 ### 6.1 — Logging and monitoring (23)
 
-| # | Level | Status | Verdict | Check | What OverWatch decides |
+| # | Level | Status | Verdict | Check | What MonitorCloud decides |
 |---|---|---|---|---|---|
 | 6.1.1.1 | 1 | Automated | covered | `AZ-MON-01` (HIGH) | A diagnostic setting exports the subscription's activity log |
 | 6.1.1.2 | 1 | Automated | covered | `AZ-MON-02` (MEDIUM) | The activity-log export carries the security-relevant categories |
@@ -126,13 +126,13 @@ CIS lists 7.0.0 as current. No public list of its recommendations exists yet, so
 
 ### 6 — Resource locks (1)
 
-| # | Level | Status | Verdict | Check | What OverWatch decides |
+| # | Level | Status | Verdict | Check | What MonitorCloud decides |
 |---|---|---|---|---|---|
 | 6.2 | 2 | Manual | process | — | Mission-critical resources are locked — which resources are mission-critical is the operator's call; storage accounts, which the benchmark names, are decided at 9.3.9 |
 
 ### 7 — Networking (16)
 
-| # | Level | Status | Verdict | Check | What OverWatch decides |
+| # | Level | Status | Verdict | Check | What MonitorCloud decides |
 |---|---|---|---|---|---|
 | 7.1 | 1 | Automated | covered | `AZ-NSG-02` (HIGH) | No NSG admits RDP from the internet |
 | 7.2 | 1 | Automated | covered | `AZ-NSG-01` (HIGH) | No NSG admits SSH from the internet |
@@ -153,7 +153,7 @@ CIS lists 7.0.0 as current. No public list of its recommendations exists yet, so
 
 ### 8.1 — Microsoft Defender for Cloud (24)
 
-| # | Level | Status | Verdict | Check | What OverWatch decides |
+| # | Level | Status | Verdict | Check | What MonitorCloud decides |
 |---|---|---|---|---|---|
 | 8.1.1.1 | 2 | Automated | covered | `AZ-DEF-01` (MEDIUM) | Defender CSPM plan on |
 | 8.1.2.1 | 2 | Automated | covered | `AZ-DEF-02` (MEDIUM) | Defender for APIs on |
@@ -182,13 +182,13 @@ CIS lists 7.0.0 as current. No public list of its recommendations exists yet, so
 
 ### 8.2 — Microsoft Defender for IoT (1)
 
-| # | Level | Status | Verdict | Check | What OverWatch decides |
+| # | Level | Status | Verdict | Check | What MonitorCloud decides |
 |---|---|---|---|---|---|
 | 8.2.1 | 2 | Manual | covered | `AZ-IOT-01` (LOW) | Defender for IoT covers every IoT hub |
 
 ### 8.3 — Key Vault (11)
 
-| # | Level | Status | Verdict | Check | What OverWatch decides |
+| # | Level | Status | Verdict | Check | What MonitorCloud decides |
 |---|---|---|---|---|---|
 | 8.3.1 | 1 | Automated | covered | `AZ-KV-04` (MEDIUM) | Keys in RBAC vaults expire |
 | 8.3.2 | 1 | Automated | covered | `AZ-KV-05` (MEDIUM) | Keys in access-policy vaults expire |
@@ -204,19 +204,19 @@ CIS lists 7.0.0 as current. No public list of its recommendations exists yet, so
 
 ### 8.4 — Azure Bastion (1)
 
-| # | Level | Status | Verdict | Check | What OverWatch decides |
+| # | Level | Status | Verdict | Check | What MonitorCloud decides |
 |---|---|---|---|---|---|
 | 8.4.1 | 2 | Automated | covered | `AZ-NET-06` (LOW) | An Azure Bastion host serves each subscription with VMs |
 
 ### 8 — DDoS protection (1)
 
-| # | Level | Status | Verdict | Check | What OverWatch decides |
+| # | Level | Status | Verdict | Check | What MonitorCloud decides |
 |---|---|---|---|---|---|
 | 8.5 | 2 | Automated | covered | `AZ-NET-07` (LOW) | Virtual networks have DDoS Network Protection |
 
 ### 9.1 — Azure Files (3)
 
-| # | Level | Status | Verdict | Check | What OverWatch decides |
+| # | Level | Status | Verdict | Check | What MonitorCloud decides |
 |---|---|---|---|---|---|
 | 9.1.1 | 1 | Automated | covered | `AZ-STG-08` (MEDIUM) | File share soft delete on |
 | 9.1.2 | 1 | Automated | covered | `AZ-STG-09` (MEDIUM) | File shares accept SMB 3.1.1 or later only |
@@ -224,7 +224,7 @@ CIS lists 7.0.0 as current. No public list of its recommendations exists yet, so
 
 ### 9.2 — Blob storage (3)
 
-| # | Level | Status | Verdict | Check | What OverWatch decides |
+| # | Level | Status | Verdict | Check | What MonitorCloud decides |
 |---|---|---|---|---|---|
 | 9.2.1 | 1 | Automated | covered | `AZ-STG-11` (MEDIUM) | Blob soft delete on |
 | 9.2.2 | 1 | Automated | covered | `AZ-STG-12` (MEDIUM) | Container soft delete on |
@@ -232,7 +232,7 @@ CIS lists 7.0.0 as current. No public list of its recommendations exists yet, so
 
 ### 9.3 — Storage accounts (15)
 
-| # | Level | Status | Verdict | Check | What OverWatch decides |
+| # | Level | Status | Verdict | Check | What MonitorCloud decides |
 |---|---|---|---|---|---|
 | 9.3.1.1 | 1 | Automated | covered | `AZ-STG-14` (LOW) | Access-key expiration policy set |
 | 9.3.1.2 | 1 | Automated | covered | `AZ-STG-15` (MEDIUM) | Access keys regenerated within 90 days |

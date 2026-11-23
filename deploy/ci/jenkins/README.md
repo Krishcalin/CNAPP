@@ -1,4 +1,4 @@
-# OverWatch scan: Jenkins shared library
+# MonitorCloud scan: Jenkins shared library
 
 `vars/overwatchScan.groovy` is a global step. It runs the shared docker-run script, carried
 as the library resource `resources/io/overwatch/ci/overwatch-docker-run.sh`, which is a
@@ -10,7 +10,7 @@ CLI and daemon.
 Add a Global Pipeline Library under *Manage Jenkins > System*:
 
 * **Name:** `overwatch-ci`.
-* **Retrieval:** Modern SCM, pointing at the OverWatch repository.
+* **Retrieval:** Modern SCM, pointing at the MonitorCloud repository.
 * **Library path:** `deploy/ci/jenkins`.
 
 Load it at a commit, not a branch. The pipeline auditor's JK-02 reports an unversioned
@@ -22,7 +22,7 @@ library.
 pipeline {
   agent { label 'docker' }
   stages {
-    stage('OverWatch') {
+    stage('MonitorCloud') {
       steps {
         overwatchScan(
           runnerImage: 'registry.example.internal/overwatch-scan@sha256:<64 hex>',

@@ -39,7 +39,7 @@ HONESTY RULES
 * No network: it reads the checkout. No secrets are read or printed.
 
 Standalone on purpose: stdlib + PyYAML (imported lazily), and no ``engine.`` import, so a
-CI runner can execute this one file from a checkout of the OverWatch repository
+CI runner can execute this one file from a checkout of the MonitorCloud repository
 (``.github/actions/overwatch-pipeline-audit`` does exactly that). Without PyYAML the YAML
 formats are reported as gaps and the CLI exits 2; Jenkinsfiles are read without it.
 

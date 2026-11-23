@@ -1,5 +1,5 @@
-# OverWatch scanner identity for Google Cloud: a read-only service account that the
-# OverWatch hub impersonates through a workload identity pool. No key is created.
+# MonitorCloud scanner identity for Google Cloud: a read-only service account that the
+# MonitorCloud hub impersonates through a workload identity pool. No key is created.
 #
 # What this module creates, and nothing else:
 #   - one service account (the scanner);
@@ -39,22 +39,22 @@ locals {
 resource "google_service_account" "scanner" {
   project      = var.project_id
   account_id   = var.service_account_id
-  display_name = "OverWatch scanner (read-only)"
-  description  = "Impersonated by the OverWatch hub through workload identity federation. Holds read-only roles."
+  display_name = "MonitorCloud scanner (read-only)"
+  description  = "Impersonated by the MonitorCloud hub through workload identity federation. Holds read-only roles."
 }
 
 resource "google_iam_workload_identity_pool" "overwatch" {
   project                   = var.project_id
   workload_identity_pool_id = var.pool_id
-  display_name              = "OverWatch"
-  description               = "Trusts the OverWatch hub's identity, and nothing else."
+  display_name              = "MonitorCloud"
+  description               = "Trusts the MonitorCloud hub's identity, and nothing else."
 }
 
 resource "google_iam_workload_identity_pool_provider" "hub" {
   project                            = var.project_id
   workload_identity_pool_id          = google_iam_workload_identity_pool.overwatch.workload_identity_pool_id
   workload_identity_pool_provider_id = var.provider_id
-  display_name                       = "OverWatch hub"
+  display_name                       = "MonitorCloud hub"
 
   attribute_mapping = {
     "google.subject" = "assertion.sub"

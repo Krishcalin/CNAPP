@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """aws_cis_foundations.py — the CIS AWS Foundations Benchmark v7.0.0 controls that
-OverWatch did not already hold.
+MonitorCloud did not already hold.
 
 WHAT THIS MODULE IS FOR. `engine/aws_cis_foundations_map.py` maps all 70 recommendations
 in v7.0.0 against the catalogue. Fifty-one were already decided by checks that existed —

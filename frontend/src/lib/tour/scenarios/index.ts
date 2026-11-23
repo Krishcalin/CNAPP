@@ -17,7 +17,7 @@ const attackPath101: TourScenario = {
   estMinutes: 2,
   steps: [
     { id: 'intro', route: '/', scope: 'org', title: 'Ranked by attack path, not check count',
-      body: 'OverWatch scores toxic combinations end-to-end. Let’s trace the worst one in this org.' },
+      body: 'MonitorCloud scores toxic combinations end-to-end. Let’s trace the worst one in this org.' },
     { id: 'posture', route: '/', scope: 'org', anchor: 'org-grade', placement: 'right',
       title: 'Organization posture: F',
       body: 'Grade F, driven by 3 critical attack paths across 3 scanned accounts.' },
@@ -107,7 +107,7 @@ const onboarding: TourScenario = {
   steps: [
     { id: 'accounts', route: '/accounts', scope: 'org',
       title: 'Connect an account — keyless',
-      body: '3 active, 1 pending, 1 unauthorized. OverWatch assumes a read-only role you deploy; it never uses static access keys.' },
+      body: '3 active, 1 pending, 1 unauthorized. MonitorCloud assumes a read-only role you deploy; it never uses static access keys.' },
     { id: 'add', route: '/accounts', scope: 'org', anchor: 'add-account', placement: 'bottom',
       mode: { kind: 'interactive', hint: 'Click “Add account”.' },
       title: 'Your turn', body: 'Open the onboarding wizard.' },

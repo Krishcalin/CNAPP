@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""OverWatch Azure audit-log forwarder — reference recipe (AccuKnox parity P7.1).
+"""MonitorCloud Azure audit-log forwarder — reference recipe (AccuKnox parity P7.1).
 
 CUSTOMER-SIDE code. It runs in your subscription as an Azure Container Apps job on a
 5-minute cron, drains one Event Hubs consumer group that Diagnostic Settings feed (the
 subscription Activity Log, Key Vault ``AuditEvent``, and the tenant's Entra
 ``SignInLogs`` / ``NonInteractiveUserSignInLogs`` / ``AuditLogs``), posts the records to
-your OverWatch hub in windowed batches, and advances the Event Hubs checkpoint only after
+your MonitorCloud hub in windowed batches, and advances the Event Hubs checkpoint only after
 the hub answers 200. Traffic is outbound from your subscription and INBOUND to your own
 hub; the hub calls nothing.
 
@@ -23,7 +23,7 @@ Event Hubs delivered to this consumer group in it is in the batch WHEN the run d
 every partition (``complete: true``). A run that hit its record limit, or a partition that
 did not go quiet before the deadline, posts ``complete: false``. A run that did not happen
 leaves a gap the hub reports. Reference recipe: not run against a live Event Hubs
-namespace by OverWatch's tests.
+namespace by MonitorCloud's tests.
 
 Requires: azure-eventhub, azure-eventhub-checkpointstoreblob, azure-identity.
 """

@@ -6,6 +6,34 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased — AccuKnox parity
 
+### Changed — the product is now MonitorCloud
+
+OverWatch is renamed MonitorCloud, with a new logo.
+
+- **Every name a person reads** says MonitorCloud: the console, the sign-in page, reports
+  (HTML, JSON, SARIF, ASFF, the evidence pack), notifications, the CLI's output, the
+  README, every markdown document, the design guide (now
+  `docs/MonitorCloud_System_Design_and_Architecture.docx` and `.pdf`) and its figures.
+- **The logo.** `docs/monitorcloud-logo.png` and `monitorcloud-mark.png` /
+  `monitorcloud-mark-96.png` replace the old images. The sign-in page shows the full logo,
+  the console's sidebar and the favicon the shield, and the HTML report embeds the shield.
+- **Unchanged on purpose: technical names that installed copies depend on.** The
+  Kubernetes role `overwatch-reader`, the `OVERWATCH_*` environment variables, the secret
+  prefix `overwatch/` and the tag that marks secrets the hub created, the CLI
+  `overwatchctl`, the Helm chart, CI action and container names, the Sentinel table
+  `OverWatchFindings_CL`, the IAM role names, the pull-request status name `OVERWATCH`,
+  the HTTP headers `X-OverWatch-*` (visibility, account, check, report, digest, severity)
+  and the Azure Marketplace extension type `OverWatch.Hub`. Renaming them would break
+  every deployment or integration until it was re-applied.
+- **Integrations see the new name** where it is a label: AWS API calls carry the user
+  agent `MonitorCloud/<version>` and connector requests `MonitorCloud-Connector/1`, so a
+  CloudTrail or SIEM rule that matched `OverWatch/` needs updating; SARIF's tool name is
+  MonitorCloud, so GitHub code scanning starts a new alert history for it; new
+  authenticator enrolments show MonitorCloud (existing ones keep working).
+
+The AWS goldens were regenerated for this: the brand text, the embedded report logo, and
+the crosswalk's version hash (its notes name the product).
+
 ### Fixed — the follow-up review of the code merged after the 2026-11-22 review
 
 The record is `docs/reviews/2026-11-22-followup-review.md`: 48 findings, 40 fixed, 2 partly
@@ -397,13 +425,13 @@ Eleven more destinations on the existing render → request → interpret seams
   `tf_reference`), parses every `.tf` file in this repository (a test holds that), and
   raises rather than guesses on text it cannot walk. The AWS extractor is unchanged.
 - **Checkov and KICS rule ids** (`engine/cnapp_iac_rulemap.py`): 77 Checkov and 71 KICS ids
-  mapped to the OverWatch control they decide, each verified on 2026-11-11 against the
+  mapped to the MonitorCloud control they decide, each verified on 2026-11-11 against the
   published catalogues (Checkov's policy index and check source; KICS's query catalogue,
   `metadata.json` and `query.rego`). Only a rule whose firing implies the control fails is
   mapped; broader ones (KICS's public-storage rule, Checkov's private-cluster-only AKS rule,
   the halves of `AZ-AI-01`, a stricter TLS rule) are left out and named. `aws_ingest` now
-  takes Checkov, KICS and OverWatch IaC SARIF in the SAST lane (they were dropped as
-  "non-advisory") under the OverWatch id, and one control at one line from several engines
+  takes Checkov, KICS and MonitorCloud IaC SARIF in the SAST lane (they were dropped as
+  "non-advisory") under the MonitorCloud id, and one control at one line from several engines
   converges on one row. The scanner's SARIF lists each rule's engine equivalents.
 - **Code-to-cloud for Azure and GCP** (`engine/cnapp_codetocloud.py`): an ARM resource id or
   a Cloud Asset Inventory name is traced to its `azurerm_*` / `google_*` block or ARM
@@ -1000,7 +1028,7 @@ exist; the ASFF export carried a `ProductArn` Security Hub in GovCloud rejects.
 - **Licence review first** (`docs/SCAN_RUNNER_LICENSES.md`). Opengrep (LGPL-2.1), Gitleaks
   (MIT), Trivy, Syft and Checkov (Apache-2.0) ship in the image. The Semgrep registry rules
   (Semgrep Rules License: internal use only, no distribution) and the `opengrep-rules` fork
-  (Commons Clause) do not, and are never fetched: Opengrep runs OverWatch-authored rules
+  (Commons Clause) do not, and are never fetched: Opengrep runs MonitorCloud-authored rules
   only (`deploy/scan-runner/rules/opengrep/`). KICS is deferred for packaging (no release
   binaries after v2.1.20), not licensing.
 - **`deploy/scan-runner/`**: a Dockerfile on a digest-pinned base, every engine pinned by
@@ -1015,7 +1043,7 @@ exist; the ASFF export carried a `ProductArn` Security Hub in GovCloud rejects.
   naming it) and the run exits 2 (D5); `--fail-on` gives 1. HTTPS only, TLS verified, no
   redirect followed, the token never in argv, a log line or an engine's environment.
 - **Secrets (P1.4)**: gitleaks with `--redact` (behaviour verified in the 8.30.1 source),
-  plus OverWatch's own rules `OW-SEC-01..07` for Kubernetes Secret and ConfigMap
+  plus MonitorCloud's own rules `OW-SEC-01..07` for Kubernetes Secret and ConfigMap
   manifests, workload and compose env, Terraform, CloudFormation, Helm values and
   Dockerfile `ENV`/`ARG`; Trivy's secret scanner for images. Detection only, never
   verified against the service (D20). The value never reaches the hub: the runner keeps a
@@ -1448,7 +1476,7 @@ defects they exposed.
 **The existing actions:**
 
 * **`overwatch-sast-scan` no longer runs a scanner.** Its default was Semgrep's registry
-  ruleset `p/security-audit`, under the Semgrep Rules License, which OverWatch may not
+  ruleset `p/security-audit`, under the Semgrep Rules License, which MonitorCloud may not
   ship. It now posts an existing SARIF (`sarif-file`, as the pipeline-audit action
   already used it). Without one, it exits 2 and names `overwatch-scan`. The Semgrep inputs
   carry a `deprecationMessage`.
@@ -1463,7 +1491,7 @@ defects they exposed.
   * the image-scan gate's own 0/1/2 is unchanged.
 
 **Decision D27 (open):** should the runner image and the wrappers be published under an
-OverWatch name? Until the owner decides, no wrapper defaults to an image.
+MonitorCloud name? Until the owner decides, no wrapper defaults to an image.
 
 **Tests.** `tests/test_ci_wrappers.py` is the conformance test the plan asks for. For each
 template it does the following:
@@ -1489,7 +1517,7 @@ It also asserts the following:
 * no host and no downloader;
 * the air-gapped options are offered and reach the runner;
 * every embedded copy of the shared script matches the original;
-* OverWatch's own pipeline auditor finds nothing in the templates it reads.
+* MonitorCloud's own pipeline auditor finds nothing in the templates it reads.
 
 Any file or directory under `deploy/ci/`, or any action, that is not registered fails the
 test.
@@ -1830,7 +1858,7 @@ SonarQube and Snyk, by an API pull (`hub/cnapp_scanner_pull.py`, decision **D31*
 **v44**.
 
 - **SARIF.** A run is recognised by its driver name and split PER RESULT into lanes: a
-  Checkmarx One document carries SAST, KICS (IaC, filed under the OverWatch control its
+  Checkmarx One document carries SAST, KICS (IaC, filed under the MonitorCloud control its
   query decides), SCA (the CVE lane) and secret detection (rebuilt from an allowlist, like
   a secret scanner's). The vendor's rule id is kept.
 - **What the document says is kept.** A result with accepted `suppressions`, or
@@ -1957,7 +1985,7 @@ the ledgers and talks to the provider.
   on changed lines. Scanning happens in the customer's runner (P1.1 / P1.2); the
   dispatch templates are in `deploy/scm/` (GitHub `workflow_dispatch`, the GitLab
   pipeline trigger API, Bitbucket "Run a pipeline").
-- **No OverWatch app is published (D29, open, the owner's call).** Each workspace
+- **No MonitorCloud app is published (D29, open, the owner's call).** Each workspace
   registers its own private GitHub App from `deploy/scm/github/app-manifest.json`, or
   gives its own GitLab / Bitbucket access token. The hub signs in as the App before it
   accepts the connection, an App is registered by one workspace only, and a repository
@@ -2127,7 +2155,7 @@ under the same `roles/cloudasset.viewer` grant.
 - **`engine/gcp_osvuln.py`** (pure) — Google's **VM Manager vulnerability reports**
   (`osconfig.googleapis.com/VulnerabilityReport`: exact package and fix state per CVE, the
   Inspector analogue) and the **OS inventory** (the `OS_INVENTORY` content type on the
-  instance) matched by OverWatch's own OSV pipeline through `aws_sidescan` (dpkg/rpm
+  instance) matched by MonitorCloud's own OSV pipeline through `aws_sidescan` (dpkg/rpm
   comparators, EPSS, KEV, exploit sets). One row per CVE per instance, Google's row
   winning and both sources kept. The own match's limitation is stated on every result:
   VM Manager reports binary package names and OSV keys Linux advisories by source
@@ -2181,7 +2209,7 @@ real estate. This slice is the oracle the fixtures could not be.
 
 ### Added — Google Cloud provider (Phase 2, slice 1: CSPM over Cloud Asset Inventory)
 
-OverWatch scans Google Cloud. The provider follows the Azure one on the same contract:
+MonitorCloud scans Google Cloud. The provider follows the Azure one on the same contract:
 one client factory, one inventory module, pure check families, the plugin conformance
 suite, and a CIS mapping held as data.
 
@@ -2214,7 +2242,7 @@ suite, and a CIS mapping held as data.
 
 ### Added — "Update signatures": opt-in live refresh of the vuln signature DB
 
-The Vulnerabilities screen can now update OverWatch's vulnerability signature database
+The Vulnerabilities screen can now update MonitorCloud's vulnerability signature database
 (CISA KEV · FIRST.org EPSS · OSV) from the public feeds with one click, instead of only
 loading a pre-built offline bundle. This keeps Windows, Linux and software-package CVE
 matching current without a build-host round trip.
@@ -2377,7 +2405,7 @@ registered, across 102 sections.
 All 34 recommendations mapped, **15 new checks** across two new sections, and a
 blind spot closed: WorkSpaces and AppStream 2.0 are managed **desktops** — an
 employee's whole working environment, running in the account, reachable from any
-device on the internet unless somebody narrowed that — and OverWatch could see
+device on the internet unless somebody narrowed that — and MonitorCloud could see
 neither. 572 → 587 checks, 100 → 102 sections.
 
 This is a better document than its Storage sibling: **13 of its 34 recommendations
@@ -2600,7 +2628,7 @@ remediation text. And two would **reduce security if followed**.
   protected disk — production data living outside production, under a template nobody
   administers alongside the workloads it shadows. `ebsEncryption` carries a real `NONE`
   value, so "all of it, unencrypted, where nobody looks" is a state the API will report
-  if asked, and nothing in OverWatch asked until now. Also public replication routing
+  if asked, and nothing in MonitorCloud asked until now. Also public replication routing
   (`DRS-02`), stalled replication (`DRS-03`), and whether recovery has **ever** been
   exercised (`DRS-04`, from `lastLaunchResult`, which answers benchmark 6.8 directly
   rather than by inference).
@@ -2694,7 +2722,7 @@ most, which was also the one most likely to be handed the fabricated findings ab
 - `retries={"mode": "adaptive", "max_attempts": 10}` — adaptive adds the rate limiter
   that slows down *before* being throttled; more attempts alone just spends the budget
   faster.
-- `user_agent_extra="OverWatch/<version>"`, so an operator reviewing their own
+- `user_agent_extra="MonitorCloud/<version>"`, so an operator reviewing their own
   CloudTrail can tell our reads from anything else using the same role.
 
 Note for contributors: **boto3 is not installed in the test environment**, so
@@ -2824,7 +2852,7 @@ The framework registry said v3.0 and a test asserted the rendered citation read
 was still a problem, because **v7.0.0 renumbers every section**. Section 1 is now the
 Introduction and carries no recommendations at all, so every `1.x` citation this
 product emitted pointed at nothing, and an estate audited against the current document
-could not reconcile a single OverWatch finding with it.
+could not reconcile a single MonitorCloud finding with it.
 
 - **The move is not a constant offset, which is the trap.** IAM `1.x`→`2.x`, Storage
   `2.x`→`3.x`, Logging `3.x`→`4.x`, Monitoring `4.x`→`5.x`, Networking `5.x`→`6.x` —
@@ -2896,7 +2924,7 @@ a check that can FAIL.
 ### Added — CIS Amazon Linux 2 Benchmark v4.0.0: 287 recommendations classified, 35 decidable
 
 **The ratio is the result, not an embarrassment.** This is an *operating system*
-benchmark and OverWatch is an *agentless control-plane scanner*. Classifying all 287 by
+benchmark and MonitorCloud is an *agentless control-plane scanner*. Classifying all 287 by
 the state their own audit commands read settles it: file content 125, running kernel 46,
 file permissions 41, installed packages 37, account files 21, systemd units 7,
 unclassified 10. Only packages and services are visible from outside the instance,
@@ -2939,7 +2967,7 @@ write, outside the read-only-of-CONFIG charter the scanning role is built on.
 - **`MEMORYDB` (section 96), `MDB-01`..`MDB-06`.** The `memorydb` client had been
   constructed exactly once in the entire codebase, for DSPM crown-jewel discovery. An
   account could hold a durable Redis datastore with unauthenticated access, no snapshots
-  and TLS off, and OverWatch reported nothing about any of it. **`MDB-02` is why the
+  and TLS off, and MonitorCloud reported nothing about any of it. **`MDB-02` is why the
   section is worth having**: botocore's own enum for `Authentication.Type` is
   `['password', 'no-password', 'iam']`, and a `no-password` user can be connected as by
   anything that reaches the endpoint — a direct observation rather than an inference.
@@ -3191,7 +3219,7 @@ three were configuration.
   and reported **the whole of AWS as an uncovered gap** — a confident wrong
   answer. It now scans the three layers and refuses on an empty scan.
 - **Three root-walking guards could scan nothing and still report clean** —
-  including the D11 mutation-surface ratchet, the control behind "OverWatch
+  including the D11 mutation-surface ratchet, the control behind "MonitorCloud
   mutates only resources it created". Each now asserts a floor before it sweeps.
 - **`requirements-dev.txt` was uninstallable**: `python-hcl2==7.4.0` exists on no
   platform (published versions jump 7.3.1 → 8.1.0), so
@@ -3357,7 +3385,7 @@ discovered.
     correction to how this product describes itself. The blanket "read-only" claim
     is **false**: `aws_sidescan_ebs` calls `create_snapshot` / `detach_volume` /
     `delete_snapshot`. The rule actually kept is narrower and sharper —
-    **OverWatch mutates only resources it created, never a customer's** — held true
+    **MonitorCloud mutates only resources it created, never a customer's** — held true
     by `is_owned()` and the `cnapp:sidescan=<scan_id>` tag. Auto-fix would be the
     first time it touches a *customer* resource, which is a cleaner line than
     "read-only" ever was. A frozen `MUTATION_SURFACE` of three modules, each with a
@@ -3393,7 +3421,7 @@ discovered.
 
 ## [2.38.0] — 2026-08-26
 
-The **OverWatch Phase II SRS** (`OW2-SRS-001 v0.1`) arrived for review. Reading it
+The **MonitorCloud Phase II SRS** (`OW2-SRS-001 v0.1`) arrived for review. Reading it
 against the codebase produced two findings worth stating before the changelog proper.
 
 First, the specification misjudges its own difficulty. Of its nine functional modules,
@@ -3611,7 +3639,7 @@ commits behind the `v2.36.0` tag — the same drift that release fixed, restarti
     published for counter-signing instead.
   - A **digest tree** under the signature, so verification reports *which* section was
     edited. "Invalid" is not an actionable answer for an auditor.
-  - The verifier is **stdlib-only** and runs with no OverWatch install, no AWS access and
+  - The verifier is **stdlib-only** and runs with no MonitorCloud install, no AWS access and
     no network. An auditor should not have to trust the tool that produced the evidence in
     order to check it.
   - Signing happens on the **hub**, never in the browser: every other export on the Reports
@@ -4002,7 +4030,7 @@ commits behind the `v2.36.0` tag — the same drift that release fixed, restarti
     its subnets is far quieter than deleting it.
   - **Lightsail** (`LSAIL-01/02`) — its own console and its own firewall model, which is
     *not* security groups, so these rules are invisible to an EC2 security-group audit
-    including OverWatch's own. Plus publicly-accessible managed databases, where the
+    including MonitorCloud's own. Plus publicly-accessible managed databases, where the
     master password is the only control in front of the data.
   - **ACM Private CA** (`PCA-01`) — a private CA is a **trust root**. A wildcard
     principal lets anyone mint certificates the estate trusts by construction, and the
@@ -4026,7 +4054,7 @@ commits behind the `v2.36.0` tag — the same drift that release fixed, restarti
     client/endpoint name grants nothing and looks correct in review.
 
 - **Extended service coverage, batch 1** (`aws_extsvc.py`, 6 new sections, 14 checks).
-  OverWatch instantiated **60** boto3 clients. botocore ships service models for
+  MonitorCloud instantiated **60** boto3 clients. botocore ships service models for
   **426** services, and **116** of the uncovered ones expose read APIs that answer a
   real security question. This is the first batch off that gap analysis.
   - **The catalog page was the wrong source.** `aws.amazon.com/products` is
@@ -4052,7 +4080,7 @@ commits behind the `v2.36.0` tag — the same drift that release fixed, restarti
     and `artifacts.encryptionDisabled`, an explicit opt-out rather than a default.
   - **Amazon DocumentDB** (`DOCDB-01/02/03`) — a snapshot whose `restore` attribute
     contains `all` is **public to every AWS account**. This is one of very few checks
-    in OverWatch that is a direct **observation** rather than an inference, which is why
+    in MonitorCloud that is a direct **observation** rather than an inference, which is why
     it is the batch's only CRITICAL. Also creation-time-only storage encryption, and
     absent audit-log export.
   - **EC2 Image Builder** (`IMGB-01`) — wildcard-principal resource policies, which
@@ -4074,7 +4102,7 @@ commits behind the `v2.36.0` tag — the same drift that release fixed, restarti
     read-only — no Put/Create/Delete/Modify appears in the list.
 
 - **Phase 5 · slice 5.2 — data-perimeter posture** (`aws_perimeter.py`,
-  `PERIM-01/02/03`). OverWatch has been *recommending* `aws:PrincipalOrgID` in some
+  `PERIM-01/02/03`). MonitorCloud has been *recommending* `aws:PrincipalOrgID` in some
   twenty remediation strings and has never once **checked** whether the estate has one.
   This reads the policies that would constitute a data perimeter and reports which of
   AWS's three objectives actually have controls.
@@ -4111,7 +4139,7 @@ commits behind the `v2.36.0` tag — the same drift that release fixed, restarti
     which is exactly what a data perimeter is.
 
 - **Phase 5 · slice 5.4 — segmentation derived from attack paths**
-  (`aws_segmentation.py`, `SEGREC-00/01`). OverWatch already ranks **choke points**, but
+  (`aws_segmentation.py`, `SEGREC-00/01`). MonitorCloud already ranks **choke points**, but
   a choke point is usually something you cannot delete — a production role, an instance
   serving traffic. "This node is central" converts into no action. A **network hop** is
   different: a security-group rule is a thing an operator can change on a Tuesday
@@ -4153,7 +4181,7 @@ commits behind the `v2.36.0` tag — the same drift that release fixed, restarti
     function could not have reached Optimal before this slice existed — the mapping now
     carries them there.
   - **A capability claim, never an observation.** The field says the type encrypts
-    automatically; it does not say any particular flow was encrypted, and OverWatch cannot
+    automatically; it does not say any particular flow was encrypted, and MonitorCloud cannot
     watch a packet. A test asserts no finding ever says *"exposed"* or *"intercepted"*.
   - **An absent field is unknown, not unsupported**, and unknown is counted apart from
     unencrypted throughout: an instance whose type could not be described is not an
@@ -4182,7 +4210,7 @@ commits behind the `v2.36.0` tag — the same drift that release fixed, restarti
     estate with Optimal authentication and Traditional access management is not Advanced,
     and averaging is how a scorer flatters an estate into a number nobody can act on.
   - **`Unscored` is not a stage** and is not on the scale at all. Calling a function
-    nothing maps to *"Traditional"* would turn OverWatch's own blind spot into a finding
+    nothing maps to *"Traditional"* would turn MonitorCloud's own blind spot into a finding
     about the customer. Stages are cumulative, so a gap stops the climb — passing the
     Optimal checks does not skip an unevidenced Advanced.
   - **The Devices problem is stated per function, not waved at.** Five of its seven
@@ -4200,11 +4228,11 @@ commits behind the `v2.36.0` tag — the same drift that release fixed, restarti
   `AIDR-01`, `--ai-detections`). **Phase 4 complete.**
   - **The roadmap asked for "sibling Guardrail event ingest", and that could not be
     built.** `D7` measured the sibling — 11 commits, no Dockerfile, no console entry
-    point, no publish workflow — and ruled OverWatch takes no dependency on it, with
+    point, no publish workflow — and ruled MonitorCloud takes no dependency on it, with
     `test_decisions.py` failing the build if any application module so much as names it.
     A product-specific reader would have introduced exactly that reference. So this reads
     a **vendor-neutral** schema, `overwatch.ai-detection/v1`, that any AI-runtime detector
-    can emit — the sibling on the same footing as anything else, and OverWatch depending
+    can emit — the sibling on the same footing as anything else, and MonitorCloud depending
     on none of them. That is what D7's standing rule permits, and *a detection ingest
     that accepts only one vendor's format is a dependency wearing an ingest's clothes.*
   - **`AIDR-01`** (HIGH · SI-4) — the operator's own detector recognised a request as an
@@ -4265,9 +4293,9 @@ commits behind the `v2.36.0` tag — the same drift that release fixed, restarti
   does not want a list of failures. They want to know, control by control, whether it was
   assessed, by what, and what the answer rests on — and above all **what was not
   assessed**.
-  - **The thing OverWatch can actually win on.** Every product maps controls to checks and
+  - **The thing MonitorCloud can actually win on.** Every product maps controls to checks and
     paints the result green; almost none can say which controls their scan never reached,
-    because they do not know. OverWatch does, from three artefacts it already maintains
+    because they do not know. MonitorCloud does, from three artefacts it already maintains
     for exactly this reason: the **permission ledger** (which checks the role could not
     evaluate), the **coverage manifest** (regions never looked at, checks that returned
     AccessDenied), and **`aws_epistemics`** (whether a claim is `OBSERVED`, `CONFIGURED`,
@@ -4279,7 +4307,7 @@ commits behind the `v2.36.0` tag — the same drift that release fixed, restarti
     tool that pre-empts it is selling an opinion as a fact. `PARTIAL` and `NOT_EVALUATED`
     keep *incomplete* and *could not look* apart from *clean*.
   - **Mapping provenance is carried, not dropped.** The crosswalk is candid that no
-    official NIST 800-53 → AI RMF crosswalk exists and these are OverWatch's reading of
+    official NIST 800-53 → AI RMF crosswalk exists and these are MonitorCloud's reading of
     two texts; every evidence row carries that note and the mapping's confidence. Where a
     control is reached through several spine controls it keeps the **lowest** confidence
     of them, so one confident mapping cannot launder several speculative ones.
@@ -4317,7 +4345,7 @@ commits behind the `v2.36.0` tag — the same drift that release fixed, restarti
 
 - **Phase 4 · slice 4.3 — where the prompts land, and who saw the call**
   (`aws_ailog.py`, `AILOG-01`…`AILOG-06`, new `AI_LOGGING` section). Both halves close a
-  gap in advice OverWatch already gives.
+  gap in advice MonitorCloud already gives.
   - **`BDR-01` names a destination and stops there.** It is right that invocation logging
     should be on — it is the only control in the AI pillar producing evidence after an
     incident. But with `textDataDeliveryEnabled`, that bucket or log group receives
@@ -4382,7 +4410,7 @@ commits behind the `v2.36.0` tag — the same drift that release fixed, restarti
     SecurityAudit and ViewOnlyAccess, so neither managed policy grants any of them.
 
 - **Phase 4 · slice 4.1 — SageMaker depth to Security Hub parity** (`aws_sagemaker.py`,
-  `SM-08`…`SM-28`). OverWatch shipped seven SageMaker checks; four answered a published
+  `SM-08`…`SM-28`). MonitorCloud shipped seven SageMaker checks; four answered a published
   control (SageMaker.1/2/3/21) and three are ours with no Security Hub equivalent. That
   left **21 of the 25 published controls unanswered**, across eight resource types the
   scanner never opened: models, feature groups, inference experiments, four kinds of
@@ -4445,7 +4473,7 @@ commits behind the `v2.36.0` tag — the same drift that release fixed, restarti
     set. This is `3.2`'s channel one level up: what the *server* tells the model about
     using the whole gateway, while the operator reading the console sees a field that
     documents how to use it. `aws_toolpoison.assess_text()` was extracted so the same
-    classifier serves both — the rule that **OverWatch authors no injection phrasings** is
+    classifier serves both — the rule that **MonitorCloud authors no injection phrasings** is
     only worth having if every caller inherits it. The finding never quotes the string
     back.
   - **`MCP-04`** (LOW · SI-7) — **the blind spot, stated rather than implied.** For a
@@ -4496,7 +4524,7 @@ commits behind the `v2.36.0` tag — the same drift that release fixed, restarti
     for `AGC-05/06`.
 
 - **Phase 3 · slice 3.5 — adversarial-test ingest** (`aws_ingest_pentest.py`,
-  `PENT-01/02`, `--pentest-results`). **Decision D4's third leg.** OverWatch will not
+  `PENT-01/02`, `--pentest-results`). **Decision D4's third leg.** MonitorCloud will not
   probe a customer's models; when the customer probes their own, the **results** land on
   the same graph as everything else, so a probe that succeeded can be read next to what
   the probed identity actually reaches.
@@ -4518,7 +4546,7 @@ commits behind the `v2.36.0` tag — the same drift that release fixed, restarti
     the boundary had to be built rather than assumed. `aws_ingest_pentest.py` is policed
     by Section F of the zero-telemetry tripwire.
   - **Provenance is stated in the finding text** — *"this is a result you produced,
-    ingested as reported"*. A row reading like OverWatch's own verdict, in a product that
+    ingested as reported"*. A row reading like MonitorCloud's own verdict, in a product that
     refuses to probe, is a claim it did not earn. For the same reason a generic result
     file that declares no `tool` is **refused outright**, exactly as `3.2` refuses a
     pattern set without a `source`.
@@ -4782,7 +4810,7 @@ commits behind the `v2.36.0` tag — the same drift that release fixed, restarti
 
 - **Slice 3.3 destroyed slice 1.5's test module, and the suite reported green.**
   `tests/test_mcp.py` already existed — 402 lines covering **decision D6**, the
-  enforcement boundary on OverWatch's own local MCP server: that it *refuses to start*
+  enforcement boundary on MonitorCloud's own local MCP server: that it *refuses to start*
   without an explicit acknowledgement, redacts identifiers by default, and audits every
   call. Writing the 3.3 classifier tests over that path took it from **34 test functions
   to 22**.
@@ -4879,7 +4907,7 @@ commits behind the `v2.36.0` tag — the same drift that release fixed, restarti
     attributed to the `source` that file declares. A set without a `source` is refused
     outright: a finding that cannot say where its rule came from is one nobody can argue
     with.
-  - **OverWatch authors no injection phrasings, and that is the product position.** They
+  - **MonitorCloud authors no injection phrasings, and that is the product position.** They
     are unbounded, multilingual and adversarially chosen; a list written here would be a
     detection product whose every miss reads as a clean bill of health and whose every
     over-match teaches operators to skip the category. A test asserts no phrasing creeps
@@ -4955,7 +4983,7 @@ commits behind the `v2.36.0` tag — the same drift that release fixed, restarti
   - **`AITHR-03`** (HIGH · SI-4) — an AI Protection finding whose acting identity can
     escalate privilege or reach crown-jewel data. GuardDuty's `Low` is *correct* for a
     detector holding the event and not the environment; what changes the answer is the
-    blast radius, which OverWatch already computes. When the identity is scoped, the
+    blast radius, which MonitorCloud already computes. When the identity is scoped, the
     finding says **the Low stands** — a tool that escalated everything would be as
     useless as one that escalated nothing.
   - **`AITHR-04`** (CRITICAL · SI-4) — a prompt injection the guardrail **detected and did
@@ -4977,7 +5005,7 @@ commits behind the `v2.36.0` tag — the same drift that release fixed, restarti
     not a control catalog → an edge means the control **mitigates** the technique, and only
     the three technique IDs AWS publishes are used.
   - **No edge claims `high` confidence.** There is no official NIST 800-53 → AI RMF
-    crosswalk; these are OverWatch's reading, and every note says so rather than borrowing
+    crosswalk; these are MonitorCloud's reading, and every note says so rather than borrowing
     an authority that does not exist.
 - **Phase 2 · slice 2.4 — excessive agency and the human-in-the-loop gate**
   (`aws_agency.py`). OWASP LLM06 splits excessive agency into functionality, permissions
@@ -5074,7 +5102,7 @@ commits behind the `v2.36.0` tag — the same drift that release fixed, restarti
     being worth reading.
   - **D7 · the Guardrail sibling dependency — DECOUPLED.** Measured rather than recalled:
     11 commits, 2,524 LOC, no Dockerfile, no console entry point, no release workflow.
-    OverWatch contains **zero** references to it, and `aws_airules.py` imports only
+    MonitorCloud contains **zero** references to it, and `aws_airules.py` imports only
     `aws_cdr` and `aws_deepplane`. If ever integrated it is an *optional* detection source
     behind the connector plane, never a prerequisite.
   - **D3 · CBOM — BUILT.** Recorded first as deferred, then overruled: build it. The
@@ -5170,7 +5198,7 @@ commits behind the `v2.36.0` tag — the same drift that release fixed, restarti
   **decision D6**. An analyst can ask a scan questions in natural language instead of
   reading JSON. The server cannot scan, cannot change anything, and never talks to AWS —
   it reads a finished report.
-  - **D6 was ruled "ship it enforced".** The server is inside the OverWatch boundary; an
+  - **D6 was ruled "ship it enforced".** The server is inside the MonitorCloud boundary; an
     MCP client never is, and there is no version of this product where we control it.
     The roadmap proposed a warning inside the tool descriptions, but those are read by
     the *model*, not by the engineer editing a config file — a disclaimer, not a
@@ -5195,7 +5223,7 @@ commits behind the `v2.36.0` tag — the same drift that release fixed, restarti
     default *construction*, and nothing calls `print()` (the MCP spec requires that
     stdout carry protocol messages only). The section header states plainly what it
     **cannot** prove — that the client kept the data inside the boundary — because
-    Sections A–F prove OverWatch sends nothing, and a local stdio server passes every one
+    Sections A–F prove MonitorCloud sends nothing, and a local stdio server passes every one
     of them trivially while being the largest egress decision in the product.
   - Stdlib only, no MCP SDK: the transport is newline-delimited JSON-RPC 2.0, and a
     dependency whose transitive imports could reach a network would undercut the very
@@ -5304,7 +5332,7 @@ commits behind the `v2.36.0` tag — the same drift that release fixed, restarti
 ## [2.35.0] — 2026
 
 **Coverage-close Batch 1 — "surface over existing engines"** (from the Wiz use-case gap
-analysis). Ten use-case gaps closed by exposing signals OverWatch's engines already produce
+analysis). Ten use-case gaps closed by exposing signals MonitorCloud's engines already produce
 — no new scanning capability, no charter change. Everything stays agentless, read-only, and
 zero-telemetry.
 
@@ -5342,7 +5370,7 @@ zero-telemetry.
 
 ## [2.34.0] — 2026
 
-**Phase-1 "turnkey the wedge + productize the graph"** — four builds that make OverWatch's
+**Phase-1 "turnkey the wedge + productize the graph"** — four builds that make MonitorCloud's
 sovereign wedge complete and its existing engine legible: a signed offline vuln-feed bundle,
 an interactive blast-radius query, the grounded copilot wired into the console, and the
 read-only-by-default posture for the (in-progress) agentless EBS side-scan.
@@ -5365,7 +5393,7 @@ read-only-by-default posture for the (in-progress) agentless EBS side-scan.
   `@xyflow` panel launched from any attack-path node: "what can this node reach (crown-jewels /
   admin) and what can reach it," over the frozen `aws_correlate.E_PATH` edge universe. The
   client computes it identically to the hub in sample mode (code-point-exact ordering parity).
-- **"Ask OverWatch" copilot in the console** — the grounded, abstain-guarded RAG copilot was
+- **"Ask MonitorCloud" copilot in the console** — the grounded, abstain-guarded RAG copilot was
   API-wired but had no UI; now a slide-over chat panel renders its answers + citations + a
   "grounded · retrieval-only" chip. The LLM stays a backend-only seam — the browser never
   calls a model host, so the air-gap holds.
@@ -5450,7 +5478,7 @@ behind every other. No behavior change; the sqlite path is byte-identical.
 ## [2.31.0] — 2026
 
 **Phase-4 Slice-5: agentless ECR registry enumeration + opt-in layer-pull.** Closes the
-supply-chain loop — OverWatch now discovers and scans the registry itself, not only SBOMs a
+supply-chain loop — MonitorCloud now discovers and scans the registry itself, not only SBOMs a
 CI pipeline pushes. Two tiers; `aws_correlate.py` byte-frozen; `SCHEMA_VERSION` stays 8; the
 no-flag default path is unchanged except for the intended Tier-A coverage widening.
 
@@ -5466,7 +5494,7 @@ no-flag default path is unchanged except for the intended Tier-A coverage wideni
 ### Added — Tier B: opt-in layer-pull → own SBOM (Inspector-independent)
 - Two-key gate (both required): the `--side-scan-images` flag **and** the opt-in
   `CnappImageLayerPull` IAM grant. Pulls image layers, reconstructs the rootfs, and runs
-  OverWatch's own SBOM→OSV/EPSS/KEV pipeline — coverage even when a registry uses basic
+  MonitorCloud's own SBOM→OSV/EPSS/KEV pipeline — coverage even when a registry uses basic
   scanning or none. New pure `aws_registry_sbom.py` (`select_registry_images` /
   `scan_registry_image` / `_package_to_component` / `registry_sbom_doc_id` / `to_cyclonedx`).
 - New checks **CWPP-05** (HIGH) / **CWPP-06** (CRITICAL, KEV) for registry-image CVEs
@@ -5616,12 +5644,12 @@ and refresh-safe. Frontend-only; `aws_live_scanner.py` and the hub API are uncha
 ## [2.28.0] — 2026
 
 **Phase-4 Slice-2: air-gapped / zero-telemetry packaging + a Terraform onboarding module + an
-AWS Marketplace listing.** Packages OverWatch for offline / air-gapped deployment and adds a
+AWS Marketplace listing.** Packages MonitorCloud for offline / air-gapped deployment and adds a
 second onboarding path (Terraform) and a distribution path (Marketplace). No scanner-engine
 change; `aws_live_scanner.py`'s logic is untouched.
 
 ### Added — zero-telemetry proof + air-gapped packaging
-- **`NETWORK.md`** — the complete egress inventory. OverWatch makes ZERO telemetry / analytics /
+- **`NETWORK.md`** — the complete egress inventory. MonitorCloud makes ZERO telemetry / analytics /
   phone-home / update-check calls; every egress is either an AWS API (boto3) or an
   operator-configured, opt-in, injected seam pointed at the operator's own resources. Enforced by
   **`tests/test_zero_telemetry.py`** — a tripwire that fails the moment a telemetry SDK, a network
@@ -5915,7 +5943,7 @@ guarantee.
 ## [2.22.0] — 2026
 
 **Agentless KSPM + KIEM — CIS-EKS + Kubernetes RBAC via the read-only Kubernetes API, folded
-into the attack-path graph (Phase-3 · agentless coverage).** OverWatch now reads Kubernetes
+into the attack-path graph (Phase-3 · agentless coverage).** MonitorCloud now reads Kubernetes
 posture without an in-cluster agent, and discovers cross-plane attack paths that bridge a
 compromised pod into the AWS account.
 
@@ -6001,8 +6029,8 @@ gap" blind spot, agentlessly.
 
 ## [2.20.0] — 2026
 
-**OverWatch — external vulnerability ingest, ranked by reachability not CVSS (Phase-2 capstone).**
-Upload any SCA scanner's output and OverWatch owns its CVEs against your AWS estate and ranks
+**MonitorCloud — external vulnerability ingest, ranked by reachability not CVSS (Phase-2 capstone).**
+Upload any SCA scanner's output and MonitorCloud owns its CVEs against your AWS estate and ranks
 them by *actual* attack-path exploitability.
 
 ### Added — `aws_ingest.py` (pure, offline, boto3-free)
@@ -6015,7 +6043,7 @@ them by *actual* attack-path exploitability.
   byte-identically against the same OSV feed a native side-scan uses.
 - **Two lanes, one convergence** on `aws_sidescan.EnrichedMatch`: the *findings* lane enriches
   a doc-named CVE via `enrich_match` (native-parity severity/CVSS on a feed HIT, doc band on a
-  MISS); the *inventory* lane runs purls through `match_vulns` (OverWatch's own matcher decides
+  MISS); the *inventory* lane runs purls through `match_vulns` (MonitorCloud's own matcher decides
   the CVEs). Either way KEV/EPSS/exploit come **only** from the shared vuln bundle — never
   inferred from the doc.
 - **Own + dedup + VEX**: `resolve_owner` binds a doc to the graph node it belongs to (explicit

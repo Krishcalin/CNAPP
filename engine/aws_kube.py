@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """aws_kube.py — pure core for the agentless KSPM + KIEM slice (Phase 3).
 
-OverWatch reads Kubernetes posture WITHOUT an in-cluster agent, in two layers:
+MonitorCloud reads Kubernetes posture WITHOUT an in-cluster agent, in two layers:
 
   * **Layer A (always on, no grant, no cluster reachability):** the AWS **EKS Access
     Entries** API maps an AWS principal → a K8s access policy / group, and **EKS Pod

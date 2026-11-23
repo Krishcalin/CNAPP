@@ -14,7 +14,7 @@ WHY LOGIN IS A PROVIDER, NOT A REPLACEMENT FOR THE IdP HOOK
 403s, with the instruction that a real deployment MUST inject a hook mapping the
 authenticated caller to a Principal. This module is one such hook — the built-in one,
 for a self-hosted install with no IdP in front of it. The contract is unchanged: an
-operator who fronts OverWatch with their own IdP injects theirs instead and never
+operator who fronts MonitorCloud with their own IdP injects theirs instead and never
 creates a local user.
 
 That is why local auth is not wired into `create_app_from_env` by default. The

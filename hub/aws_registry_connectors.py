@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """aws_registry_connectors.py — operator-declared NON-AWS registry connectors (Batch 6 · R2).
 
-A registry connector tells OverWatch *which* non-AWS OCI registry to pull from and *where its
+A registry connector tells MonitorCloud *which* non-AWS OCI registry to pull from and *where its
 pull credential lives* — never the credential itself. It resolves a connector's ``secret_ref``
 (``secretsmanager://`` / ``ssm://``, the SAME scheme cnapp_connectors/cnapp_onboarding use) to a
 transient plaintext and shapes it into the ``creds`` dict ``aws_registry_oci`` consumes. That's the

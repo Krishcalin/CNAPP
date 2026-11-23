@@ -251,7 +251,7 @@ function UploadModal({ account, onClose }: { account: string; onClose: () => voi
           <button onClick={onClose} className="text-ink3 hover:text-ink"><X size={18} /></button>
         </div>
         <div className="p-5 flex flex-col gap-3">
-          <p className="text-xs text-ink2">Paste a <b>SARIF</b> (Trivy/Grype/Snyk), <b>CycloneDX</b>, or <b>SPDX</b> document. OverWatch owns its CVEs against this account's graph and ranks them by attack-path reachability.</p>
+          <p className="text-xs text-ink2">Paste a <b>SARIF</b> (Trivy/Grype/Snyk), <b>CycloneDX</b>, or <b>SPDX</b> document. MonitorCloud owns its CVEs against this account's graph and ranks them by attack-path reachability.</p>
           <input value={target} onChange={(e) => setTarget(e.target.value)}
             placeholder="Target resource (optional) â€” EC2/Lambda ARN or image ref"
             className="rounded-lg border border-line bg-panel px-3 py-2 text-sm text-ink placeholder:text-ink3 outline-none focus:border-accent/50 font-mono" />

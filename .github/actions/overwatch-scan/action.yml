@@ -1,9 +1,9 @@
-name: "OverWatch Scan"
+name: "MonitorCloud Scan"
 description: >-
-  Run the overwatch-scan runner image (Opengrep with OverWatch-authored rules, Gitleaks and
-  OverWatch's own secret rules, Trivy, Syft, Checkov and the pipeline auditor) over this
+  Run the overwatch-scan runner image (Opengrep with MonitorCloud-authored rules, Gitleaks and
+  MonitorCloud's own secret rules, Trivy, Syft, Checkov and the pipeline auditor) over this
   checkout and an optional image, and post the normalised SARIF and CycloneDX to your
-  self-hosted OverWatch hub. The image must be pinned by digest. The token reaches the
+  self-hosted MonitorCloud hub. The image must be pinned by digest. The token reaches the
   container by name, never on a command line. Exit codes pass through unchanged: 0 complete,
   1 findings at or above fail-on, 2 incomplete (never a pass).
 branding:
@@ -18,7 +18,7 @@ inputs:
     required: false
     default: "."
   hub-url:
-    description: "Base URL of your OverWatch hub (https only). Leave empty to write results to `out` without posting. Pass from `vars`."
+    description: "Base URL of your MonitorCloud hub (https only). Leave empty to write results to `out` without posting. Pass from `vars`."
     required: false
     default: ""
   account-id:
@@ -26,7 +26,7 @@ inputs:
     required: false
     default: ""
   token:
-    description: "An OverWatch ingest-scoped token (the below-admin `ingest` RBAC tier). Pass from `secrets`; it reaches the runner only through its environment."
+    description: "A MonitorCloud ingest-scoped token (the below-admin `ingest` RBAC tier). Pass from `secrets`; it reaches the runner only through its environment."
     required: false
     default: ""
   secret-salt:
@@ -78,7 +78,7 @@ inputs:
     required: false
     default: ""
   opengrep-rules:
-    description: "Your own Opengrep rules file or directory, run in addition to OverWatch's."
+    description: "Your own Opengrep rules file or directory, run in addition to MonitorCloud's."
     required: false
     default: ""
   out:
@@ -88,7 +88,7 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: OverWatch scan
+    - name: MonitorCloud scan
       shell: sh
       env:
         OW_RUNNER_IMAGE: ${{ inputs.runner-image }}

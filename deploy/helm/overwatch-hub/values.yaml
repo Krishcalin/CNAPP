@@ -1,10 +1,10 @@
-# OverWatch hub — default values. Every marketplace value is EMPTY here, so a plain install
+# MonitorCloud hub — default values. Every marketplace value is EMPTY here, so a plain install
 # (and every OpenShift install) bills nothing: the worker emits usage only when exactly one
 # marketplace's billing identity is present (hub/cnapp_marketplace_metering.settings_from_env).
 
 # The hub image (the API/console and the scan worker run from the same image).
 image:
-  # REPLACE with your registry's OverWatch hub repository (Red Hat: the certified UBI image
+  # REPLACE with your registry's MonitorCloud hub repository (Red Hat: the certified UBI image
   # built from deploy/marketplace/redhat/Dockerfile.ubi).
   repository: overwatch/hub
   tag: "4.1.0"

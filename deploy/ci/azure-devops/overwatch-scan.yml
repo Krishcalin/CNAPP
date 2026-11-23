@@ -1,4 +1,4 @@
-# OverWatch scan, as an Azure DevOps step template (AccuKnox parity P1.2).
+# MonitorCloud scan, as an Azure DevOps step template (AccuKnox parity P1.2).
 #
 #   steps:
 #     - checkout: self
@@ -204,7 +204,7 @@ steps:
           ;;
       esac
       exit "$rc"
-    displayName: OverWatch scan
+    displayName: MonitorCloud scan
     env:
       OW_RUNNER_IMAGE: ${{ parameters.runnerImage }}
       OW_SRC: ${{ parameters.path }}

@@ -1,4 +1,4 @@
-# OverWatch scan, as a Google Cloud Build step (AccuKnox parity P1.2).
+# MonitorCloud scan, as a Google Cloud Build step (AccuKnox parity P1.2).
 #
 #   gcloud builds submit --config deploy/ci/google-cloud-build/cloudbuild.yaml \
 #     --substitutions=_OW_RUNNER_IMAGE=REGION-docker.pkg.dev/PROJECT/REPO/overwatch-scan@sha256:<64 hex>,_OW_HUB_URL=https://overwatch.example.internal,_OW_ACCOUNT=123456789012

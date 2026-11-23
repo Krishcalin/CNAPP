@@ -742,7 +742,7 @@ REQUIREMENTS: Mapping[str, Tuple[Requirement, ...]] = {
     "VEC-05": (
         _req("s3vectors:ListVectorBuckets",
              "find S3 Vectors buckets -- the other place a RAG corpus lives, and "
-             "one no existing OverWatch section enumerates"),
+             "one no existing MonitorCloud section enumerates"),
         _req("s3vectors:GetVectorBucketPolicy",
              "read the resource policy -- whether the corpus is exposed to anyone"),
     ),

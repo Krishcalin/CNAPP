@@ -1,11 +1,11 @@
-# OverWatch AI-runtime-detection verdict lane (opt-in)
+# MonitorCloud AI-runtime-detection verdict lane (opt-in)
 
-OverWatch does **not** inspect prompts. An inline LLM gateway that terminates and can
+MonitorCloud does **not** inspect prompts. An inline LLM gateway that terminates and can
 mutate live model traffic is a deliberately **declined** non-goal here (`docs/DECISIONS.md`
 D2; the skip list in `docs/AI_CNAPP_ROADMAP.md`) — it is a sibling product's job, and
-prompt text never enters OverWatch (`tests/test_zero_telemetry.py` Section F fences it).
+prompt text never enters MonitorCloud (`tests/test_zero_telemetry.py` Section F fences it).
 
-What OverWatch provides is the **control plane that consumes** a runtime AI detector's
+What MonitorCloud provides is the **control plane that consumes** a runtime AI detector's
 verdicts: a vendor-neutral, **content-blind** push of BLOCKED / FLAGGED / ALLOWED decisions
 it records and rolls up, so a team sees — in the CNAPP, next to everything else — whether
 their runtime AI control is holding and what it is seeing, **without a single prompt leaving
@@ -22,7 +22,7 @@ to deploy from here.
   the operator can see content was present and deliberately dropped.
 - **Zero-telemetry holds.** The verdict is pushed **inbound** to **your own** hub; the hub
   only receives and makes no outbound call. Your detections never leave your boundary.
-- **Vendor-neutral.** OverWatch names no detector and depends on none. Any AI-runtime
+- **Vendor-neutral.** MonitorCloud names no detector and depends on none. Any AI-runtime
   detector that can emit the documented schema — the sibling firewall included, on the same
   footing as anything else — is an optional source behind this contract.
 
@@ -74,4 +74,4 @@ stream + roll-up: block-rate, reached-model count, categories) and the org roll-
 
 The runtime detector that produces these verdicts — inline prompt-injection / jailbreak /
 data-egress inspection with real allow/block/flag enforcement on live text — is a **separate
-product**, not OverWatch. Point its verdict sink at the endpoint above; OverWatch consumes.
+product**, not MonitorCloud. Point its verdict sink at the endpoint above; MonitorCloud consumes.

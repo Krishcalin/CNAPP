@@ -2,7 +2,7 @@
  * Cloud connections (the v2 API) and Azure onboarding.
  *
  * SEPARATE FROM api/client.ts, AND WITH NO SAMPLE FALLBACK, for the reason
- * api/roles.ts gives: connecting a tenant grants OverWatch access to it, and a
+ * api/roles.ts gives: connecting a tenant grants MonitorCloud access to it, and a
  * flow that "worked" against a fixture would be the worst thing to demo. In sample
  * mode the screens say a hub is needed and call nothing here.
  *

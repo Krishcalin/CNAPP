@@ -31,7 +31,7 @@ import _report_readers as RR  # noqa: E402
 OPERATORS = {"rg", "RG", "BT", "ET", "Tf", "Td", "Tj", "re", "f", "S", "w"}
 
 
-def _doc(*blocks, title="Report", footer="OverWatch test | generated 2026-11-10T09:30:00Z"):
+def _doc(*blocks, title="Report", footer="MonitorCloud test | generated 2026-11-10T09:30:00Z"):
     return D.Document(title=title, blocks=tuple(blocks), footer=footer)
 
 
@@ -39,7 +39,7 @@ def _render(*blocks, **kw):
     return P.render(_doc(*blocks, **kw), created="2026-11-10T09:30:00Z")
 
 
-def _shown(pdf, doc_footer="OverWatch test | generated 2026-11-10T09:30:00Z"):
+def _shown(pdf, doc_footer="MonitorCloud test | generated 2026-11-10T09:30:00Z"):
     return RR.pdf_strings(pdf, drop={doc_footer})
 
 
@@ -88,7 +88,7 @@ def test_the_trailer_names_catalog_and_info_and_size():
     m = re.search(rb"trailer\n<< /Size (\d+) /Root (\d+) 0 R /Info (\d+) 0 R >>", pdf)
     assert int(m.group(1)) == len(objs) + 1
     assert b"/Type /Catalog" in objs[int(m.group(2))]
-    assert b"/Producer (OverWatch CNAPP)" in objs[int(m.group(3))]
+    assert b"/Producer (MonitorCloud CNAPP)" in objs[int(m.group(3))]
 
 
 def test_fonts_are_the_standard_fourteen_with_winansi():
@@ -231,7 +231,7 @@ def test_every_page_carries_its_footer_and_number():
     for i, s in enumerate(RR.pdf_streams(pdf), 1):
         shown = [v for k, v in RR.tokens(s) if k == "str"]
         assert b"page %d of %d" % (i, total) in shown
-        assert b"OverWatch test | generated 2026-11-10T09:30:00Z" in shown
+        assert b"MonitorCloud test | generated 2026-11-10T09:30:00Z" in shown
 
 
 def test_tones_draw_a_bar_and_body_does_not():

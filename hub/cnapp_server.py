@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""cnapp_server.py — the ASGI entrypoint for the hosted OverWatch hub.
+"""cnapp_server.py — the ASGI entrypoint for the hosted MonitorCloud hub.
 
     uvicorn cnapp_server:create_app_from_env --factory --host 0.0.0.0 --port 8080
 
@@ -511,7 +511,7 @@ def build_service():
         # A connection's credential_ref must be one this deployment's backend resolves.
         scopes=cnapp_scopes.ScopeStore(
             be, resolvable_schemes=cnapp_secrets.resolvable_schemes()),
-        # Azure onboarding (Phase 1, Azure slice 3): one OverWatch app registration per
+        # Azure onboarding (Phase 1, Azure slice 3): one MonitorCloud app registration per
         # cloud, the console URL Microsoft redirects back to, and how the hub signs in as
         # the app: keyless through AWS outbound federation (the default), or a certificate
         # behind a secret ref. Nothing here calls AWS or Entra until a session is opened.

@@ -13,7 +13,7 @@ WHAT EACH SERVICE CONTRIBUTES
 ------------------------------
 * **S3 Tables** — a table bucket is S3 with an Iceberg catalog on top, holding analytical
   data. It has its *own* policy and its *own* encryption settings, entirely separate from
-  the S3 checks OverWatch already runs, so an S3 audit says nothing about it.
+  the S3 checks MonitorCloud already runs, so an S3 audit says nothing about it.
 * **VPC Lattice** — ``authType`` has exactly two values, and one of them is ``NONE``.
   A Lattice service with ``NONE`` accepts requests from anything that can reach it on the
   network, with no caller identity involved at all.
@@ -340,7 +340,7 @@ CHECKS = _cd.register(
            "S3 Tables is worth checking separately rather than folding into the S3 "
            "review, because a table bucket is a distinct resource type with its own "
            "policy API, its own encryption settings and its own permission model -- the "
-           "S3 bucket-policy checks OverWatch already runs do not see it at all, so an "
+           "S3 bucket-policy checks MonitorCloud already runs do not see it at all, so an "
            "account can pass every S3 check while its analytical data is world-readable. "
            "What sits behind a table bucket also tends to be the aggregated end of the "
            "data estate: Iceberg tables built for analytics generally contain the joined "

@@ -1,9 +1,9 @@
 <p align="center">
-  <img src="docs/overwatch-logo.png" alt="OverWatch — Agentless AWS CNAPP" width="460"/>
+  <img src="docs/monitorcloud-logo.png" alt="MonitorCloud — Agentless AWS CNAPP" width="460"/>
 </p>
 
 <p align="center">
-  <strong>OverWatch</strong> — an agentless <strong>AWS CNAPP</strong>: it collapses a whole cloud estate into the ranked
+  <strong>MonitorCloud</strong> — an agentless <strong>AWS CNAPP</strong>: it collapses a whole cloud estate into the ranked
   handful of internet&nbsp;&rarr;&nbsp;exposed&nbsp;workload&nbsp;&rarr;&nbsp;exploitable&nbsp;CVE&nbsp;&rarr;&nbsp;over-privileged&nbsp;role&nbsp;&rarr;&nbsp;crown-jewel
   attack paths and names the <strong>choke point</strong> that severs the most &mdash; plus an IaC static-analysis scanner.
 </p>
@@ -11,7 +11,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/python-3.10%2B-blue?style=flat-square&logo=python&logoColor=white" alt="Python 3.10+"/>
   <img src="https://img.shields.io/badge/license-GPL--3.0-orange?style=flat-square" alt="GPL-3.0 License"/>
-  <img src="https://img.shields.io/badge/OverWatch-CNAPP%20v4.1.0-38bdf8?style=flat-square" alt="OverWatch CNAPP v4.1.0"/>
+  <img src="https://img.shields.io/badge/MonitorCloud-CNAPP%20v4.1.0-38bdf8?style=flat-square" alt="MonitorCloud CNAPP v4.1.0"/>
   <img src="https://img.shields.io/badge/pillars-CSPM%20%7C%20CIEM%20%7C%20CWPP%20%7C%20DSPM%20%7C%20AI--SPM%20%7C%20CDR-6366f1?style=flat-square" alt="CNAPP pillars"/>
   <img src="https://img.shields.io/badge/compliance-CIS%20%7C%20PCI--DSS%20%7C%20HIPAA%20%7C%20SOC2%20%7C%20NIST-purple?style=flat-square" alt="5 Compliance Frameworks"/>
   <img src="https://img.shields.io/badge/checks-603%20severity--mapped-red?style=flat-square" alt="603 severity-mapped checks"/>
@@ -39,7 +39,7 @@
   - [Compliance Framework Mapping](#compliance-framework-mapping)
   - [Risk Scoring](#risk-scoring)
   - [CI/CD & AWS Security Hub Integration](#cicd--aws-security-hub-integration)
-- [OverWatch — Hosted CNAPP Platform (multi-account, agentless)](#overwatch--hosted-cnapp-platform-multi-account-agentless)
+- [MonitorCloud — Hosted CNAPP Platform (multi-account, agentless)](#overwatch--hosted-cnapp-platform-multi-account-agentless)
   - [Architecture: hub-and-spoke](#architecture-hub-and-spoke)
   - [Onboarding](#onboarding)
   - [Air-gapped, zero-telemetry packaging](#air-gapped-zero-telemetry-packaging)
@@ -65,7 +65,7 @@
 
 ## Overview
 
-**OverWatch** is the product name for the CNAPP: a full Cloud-Native Application Protection Platform for AWS
+**MonitorCloud** is the product name for the CNAPP: a full Cloud-Native Application Protection Platform for AWS
 (CSPM + CIEM + agentless CWPP + DSPM + **AI-SPM** + CDR) built around a unified security graph and
 toxic-combination **attack-path** correlation, with multi-account onboarding, choke-point remediation, and
 code-to-cloud mapping. Beyond posture it adds an **AI-SPM pillar** (the blast radius of an AI resource's
@@ -73,20 +73,20 @@ execution role, fused into the graph), **CDR-lite streaming detection ingest** (
 CloudTrail-anomaly events → ranked incidents), a **cloud-forensics timeline**, and a **grounded-RAG copilot**
 that answers only from an account's own scan. It ships as the live scanner (`aws_live_scanner.py`) + its
 `aws_*` / `cnapp_*` engine modules, and a hosted platform backend
-(see [OverWatch — Hosted CNAPP Platform](#overwatch--hosted-cnapp-platform-multi-account-agentless)).
+(see [MonitorCloud — Hosted CNAPP Platform](#overwatch--hosted-cnapp-platform-multi-account-agentless)).
 
 This repository contains **two complementary AWS security scanners**:
 
 | Scanner | File | Type | Input | Checks |
 |---------|------|------|-------|--------|
-| **OverWatch** (Live CNAPP) | `aws_live_scanner.py` | Live AWS API audit + security graph + attack-path CNAPP | Running AWS account (multi-account via AssumeRole) | 603 severity-mapped across 103 sections |
+| **MonitorCloud** (Live CNAPP) | `aws_live_scanner.py` | Live AWS API audit + security graph + attack-path CNAPP | Running AWS account (multi-account via AssumeRole) | 603 severity-mapped across 103 sections |
 | **IaC Security Scanner** | `aws_offline_scanner.py` | Static analysis | CloudFormation + Terraform files | 100+ (60+ TF regex + 42 CF structural) |
 
-Use **OverWatch** to audit a running AWS estate — CIS/compliance posture, effective-permissions CIEM, agentless
+Use **MonitorCloud** to audit a running AWS estate — CIS/compliance posture, effective-permissions CIEM, agentless
 workload vulnerabilities, and the ranked attack paths + choke points. Use the **IaC scanner** to catch
 misconfigurations in CloudFormation templates and Terraform files before deployment.
 
-> **Multi-cloud is in progress.** OverWatch scans AWS today. The plan of record extends it to Azure, Google
+> **Multi-cloud is in progress.** MonitorCloud scans AWS today. The plan of record extends it to Azure, Google
 > Cloud, Oracle Cloud, Alibaba Cloud and Kubernetes without losing AWS depth:
 > [`docs/MULTICLOUD_ROADMAP.md`](docs/MULTICLOUD_ROADMAP.md). The status is under
 > [Multi-cloud roadmap](#multi-cloud-roadmap).
@@ -95,10 +95,10 @@ misconfigurations in CloudFormation templates and Terraform files before deploym
 
 ## Architecture at a glance
 
-OverWatch is a three-tier system — a React console over a fail-closed control plane over a pure, **agentless**
+MonitorCloud is a three-tier system — a React console over a fail-closed control plane over a pure, **agentless**
 scanning engine — that turns read-only AWS reads into a ranked handful of attack paths.
 
-![OverWatch logical architecture](docs/diagrams/fig1_architecture.png)
+![MonitorCloud logical architecture](docs/diagrams/fig1_architecture.png)
 
 *Logical architecture: React console → fail-closed control plane → pure scanning engine → read-only sources.*
 
@@ -133,7 +133,7 @@ Other clouds' SDKs are confined to their own provider modules, under decision D1
 
 *Egress containment — internet / telemetry / phone-home is blocked.*
 
-> **Full detail:** the **[System Design &amp; Architecture guide](docs/OverWatch_System_Design_and_Architecture.docx)**
+> **Full detail:** the **[System Design &amp; Architecture guide](docs/MonitorCloud_System_Design_and_Architecture.docx)**
 > (Word — 21 chapters, 13 tables, and these five figures) is regenerable, offline, from
 > [`docs/diagrams/`](docs/diagrams/).
 
@@ -517,14 +517,14 @@ on the open file and shows the findings inline as diagnostics (shell-only, netwo
 
 ---
 
-## OverWatch — Hosted CNAPP Platform (multi-account, agentless)
+## MonitorCloud — Hosted CNAPP Platform (multi-account, agentless)
 
-**OverWatch** is the product name for this CNAPP: the attack-path-graph layer that
+**MonitorCloud** is the product name for this CNAPP: the attack-path-graph layer that
 collapses a whole AWS estate into the ranked handful of internet → exposed workload
 → exploitable CVE → over-privileged role → crown-jewel-data paths, and names the
 **choke point** that severs the most.
 
-Beyond the CLI, OverWatch ships a **self-hosted platform backend** for onboarding and
+Beyond the CLI, MonitorCloud ships a **self-hosted platform backend** for onboarding and
 continuously scanning many AWS accounts — the Wiz/Orca model, agentless and with no
 access keys.
 
@@ -550,7 +550,7 @@ ViewOnlyAccess** (read-only of configuration/IAM — never workload data).
 
 ### Air-gapped, zero-telemetry packaging
 
-OverWatch makes **zero** telemetry / phone-home / update-check
+MonitorCloud makes **zero** telemetry / phone-home / update-check
 calls — every egress is an AWS API or an operator-configured opt-in seam (see
 [`NETWORK.md`](NETWORK.md), enforced by `tests/test_zero_telemetry.py`). It packages for **fully
 offline** deployment: a multi-stage [`Dockerfile`](Dockerfile) that installs from a pre-downloaded
@@ -576,7 +576,7 @@ Pure, dependency-injected, offline-testable:
 | `cnapp_metering.py` | **Usage metering** — fail-open `MeteringStore` (append-only, exactly-once ledger); billable = *accounts under management* (`account.active` monthly gauge) + idempotent `reconcile` |
 | `cnapp_connectors.py` | **Connector framework** — route findings to Jira / Slack / PagerDuty / Splunk / webhook (pure renderers + injected `http_post` seam + rules engine + idempotent delivery ledger) |
 | `compliance_crosswalk.py` | **Compliance breadth** — sourced NIST 800-53 → 30+ framework crosswalk loader (accuracy-gated, fail-open); `aws_live_scanner.crosswalk_scorecard` derives per-framework coverage |
-| `aws_ingest.py` | **External-vuln ingest** — pure SARIF/CycloneDX/SPDX parsers (per-tool adapters) → own each CVE onto a graph node → enrich from OverWatch's own OSV/EPSS/KEV bundle → re-run reachability so CVEs rank by attack-path exploitability, not CVSS |
+| `aws_ingest.py` | **External-vuln ingest** — pure SARIF/CycloneDX/SPDX parsers (per-tool adapters) → own each CVE onto a graph node → enrich from MonitorCloud's own OSV/EPSS/KEV bundle → re-run reachability so CVEs rank by attack-path exploitability, not CVSS |
 | `aws_copilot.py` | **Grounded-RAG copilot** — self-contained BM25 retrieval over the account's own scan (findings / paths / choke points); extractive-by-default (abstains rather than hallucinating), optional injected LLM seam |
 | `aws_aispm.py` | **AI-SPM pillar** — pure classifiers for the blast radius of an AI resource's execution role (privesc-capable / reaches-crown-data / no-network-isolation) fused onto the graph post-clobber; emits `AISPM-01..03` + the conditional `AIPATH-01` |
 | `aws_cdr.py` | **CDR-lite** — normalize GuardDuty / Security Hub ASFF / CloudTrail-anomaly detections, fold onto the stored graph as `THREAT_ON`, re-run reachability so a detection on an internet→crown/admin path escalates to a ranked **incident** (reuses `aws_ingest` predicates; no `aws_correlate` change) |
@@ -633,7 +633,7 @@ and the legacy single-role auth hook keep working unchanged.
 ### Continuous scanning and drift digests (CTEM)
 
 Set a per-account scan **cadence** (hourly /
-daily / weekly / custom) and OverWatch scans on a schedule — a `scheduler_tick` enqueues due
+daily / weekly / custom) and MonitorCloud scans on a schedule — a `scheduler_tick` enqueues due
 accounts (a failing scan backs off exponentially, never flapping) and drains the queue. Each
 scan folds into the finding-lifecycle store (**drift / trend / MTTR**), and one **drift digest**
 — *"what changed since last scan"* (new / resolved / reopened, posture Δ, newly-exposed on an
@@ -649,7 +649,7 @@ selector, and a digest toggle per connector. Routes: `POST /scans/schedule-tick`
 
 Every check is tagged
 with a **NIST 800-53 Rev 5** control, so instead of hand-tagging every check against every
-regime, OverWatch cross-walks its 38 in-use NIST controls to **34 more frameworks** (ISO
+regime, MonitorCloud cross-walks its 38 in-use NIST controls to **34 more frameworks** (ISO
 27001:2022, FedRAMP, NIST 800-171 / CMMC, NIST CSF 2.0, PCI-DSS 4.0, SWIFT, DORA, HIPAA,
 HITRUST, GDPR/CCPA, CSA CCM v4, CIS Controls v8, COBIT, NIS2, ATT&CK-Cloud, …) and **derives**
 coverage transitively — each derived control reads *"satisfied via NIST 800-53 AC-3
@@ -665,7 +665,7 @@ confidence filters, per-control provenance, source links).
 
 ### Connectors
 
-Notify your own tools (agentless, read-only on targets). OverWatch can
+Notify your own tools (agentless, read-only on targets). MonitorCloud can
 route findings to the **operator's own** Jira Cloud, Slack, PagerDuty (Events v2), Splunk
 HEC, or a signed generic webhook, under a rules engine (severity floor / section / check
 glob / account glob / on-attack-path / framework). It makes **no** AWS call against a
@@ -680,7 +680,7 @@ routing rules with a dry-run preview, and a deliveries audit log).
 
 Rank CVEs by reachability, not CVSS. Upload the
 output of *any* SCA scanner — **SARIF** (Trivy / Grype / Snyk), **CycloneDX** (with a
-`vulnerabilities[]` array or VEX `analysis.state`), or **SPDX / Syft** SBOMs — and OverWatch
+`vulnerabilities[]` array or VEX `analysis.state`), or **SPDX / Syft** SBOMs — and MonitorCloud
 **owns** each CVE against the AWS resource it belongs to, **dedups** it across sources (one
 row per `(account, node_id, cve)`; N reporters = a `sources` set-union), and **enriches** it
 from the **same** OSV / EPSS / KEV bundle a native side-scan uses (so KEV/EPSS/exploit are
@@ -724,7 +724,7 @@ display-only) and in the Graph Explorer as `CodeWeakness` nodes on their owning 
 
 The scanners themselves run in the **overwatch-scan runner** ([`deploy/scan-runner`](deploy/scan-runner/README.md)):
 
-* Opengrep, with OverWatch-authored rules;
+* Opengrep, with MonitorCloud-authored rules;
 * Gitleaks;
 * Trivy;
 * Syft;
@@ -751,14 +751,14 @@ Every wrapper follows the same rules:
 
 [`.github/actions/overwatch-sast-scan/`](.github/actions/overwatch-sast-scan/) now only
 posts a SARIF file you already have, such as a CodeQL upload. It no longer runs Semgrep,
-because its default was Semgrep's registry rules, which OverWatch may not ship.
+because its default was Semgrep's registry rules, which MonitorCloud may not ship.
 
 ### Supply-chain ingest: SBOM diff, license, VEX
 
 The same ingest seam also **owns the software bill of materials** itself, not just the
 CVEs inside it. Each uploaded **CycloneDX / SPDX / Syft** SBOM is persisted as an
 **account-scoped snapshot** (`aws_ingest.py` walks the doc — including bom-ref-less and
-nested components — and mints a canonical `purl` identity per component), so OverWatch can
+nested components — and mints a canonical `purl` identity per component), so MonitorCloud can
 answer three supply-chain questions no single scan can:
 
 - **SBOM diff over time** (`aws_sbom_diff.py`) — compare two snapshots of the *same subject*
@@ -788,12 +788,12 @@ image SBOM and pushes it in one CI step. Read routes (viewer):
 **Supply Chain** screen (snapshot picker + diff, component inventory with license chips,
 license-policy findings, VEX ledger).
 
-**Agentless ECR registry enumeration + opt-in layer-pull.** Beyond CI-pushed SBOMs, OverWatch
+**Agentless ECR registry enumeration + opt-in layer-pull.** Beyond CI-pushed SBOMs, MonitorCloud
 scans the registry itself. **Tier A** (always on, no new grant) widens the native ECR
 scan-finding sweep from the newest image to the newest-N *tagged* images per repo (bounded per
 repo + a per-scan aggregate budget). **Tier B** (opt-in **two-key**: the `--side-scan-images`
 flag *and* the `CnappImageLayerPull` grant — repo-scoped, tag-gated on `cnapp:imagescan`) pulls
-image layers, reconstructs the rootfs, and runs OverWatch's own SBOM→OSV pipeline
+image layers, reconstructs the rootfs, and runs MonitorCloud's own SBOM→OSV pipeline
 (Inspector-independent) — fail-closed on a partial/corrupt rootfs, and the layer bytes are
 fetched through one hardened, allowlisted `aws_layer_fetch.http_get` (HTTPS + `*.amazonaws.com`
 only, re-validated on every redirect). Native (`ecr-native-scan`) and own-SBOM (`ecr-sidescan`)
@@ -909,7 +909,7 @@ gates PRs offline via `aws_offline_scanner.py --policy` (see *CI/CD*).
 
 ### Runtime (EDR-ingest correlator)
 
-OverWatch is agentless — it never deploys a runtime/eBPF sensor (that would break the
+MonitorCloud is agentless — it never deploys a runtime/eBPF sensor (that would break the
 zero-telemetry charter). Instead it **ingests the customer's EXISTING runtime sensor** and
 correlates it onto the attack-path graph — the in-charter substitute for runtime protection.
 Two push-ingest feeds via **`POST /accounts/{id}/edr/ingest`** (machine `ingest` tier):
@@ -935,7 +935,7 @@ you exactly which workloads it's blind to.
 Both engines ship the buildable-now, agentless surface; native scanning over file *bytes* stays
 deferred behind the pre-committed EBS-filesystem-parse seam (`aws_sidescan_fs.DissectExtractor`).
 
-- **DSPM (`aws_dspm.py`)** — OverWatch already classifies crown-jewel data stores agentlessly
+- **DSPM (`aws_dspm.py`)** — MonitorCloud already classifies crown-jewel data stores agentlessly
   during a scan (Amazon Macie automated scores + data-classification tags → `crown_jewel` +
   `sensitivity`, across 13 store kinds, with `CAN_READ_DATA` reader edges). This is the **read-time
   surface** over that signal: it normalizes the heterogeneous `sensitivity` into explicit
@@ -949,7 +949,7 @@ deferred behind the pre-committed EBS-filesystem-parse seam (`aws_sidescan_fs.Di
   Malware Protection, ClamAV, YARA; EICAR-suppressed) → fold as `THREAT_ON` → reachability-ranked
   **malware incident**: `MAL-01` (on a critical attack path), `MAL-02` (on a reachable workload),
   **`MAL-03`** (a malicious object IN a Macie-classified crown store — the malware∩DSPM win). It
-  reuses the exact `aws_cdr` incident spine; `aws_correlate` stays byte-frozen. OverWatch running
+  reuses the exact `aws_cdr` incident spine; `aws_correlate` stays byte-frozen. MonitorCloud running
   its *own* YARA/ClamAV over file bytes is the piece that waits on the filesystem parse.
 
 ### Web console
@@ -1000,7 +1000,7 @@ cd frontend && npm install && npm run dev     # http://localhost:5173  (sample d
 
 ## Multi-cloud roadmap
 
-OverWatch is being extended into a multi-cloud CNAPP covering Azure, Google Cloud, Oracle Cloud (OCI), Alibaba
+MonitorCloud is being extended into a multi-cloud CNAPP covering Azure, Google Cloud, Oracle Cloud (OCI), Alibaba
 Cloud and Kubernetes (every managed distribution, plus self-managed clusters). The full plan, with its effort
 estimates, open decisions and phase gates, is [`docs/MULTICLOUD_ROADMAP.md`](docs/MULTICLOUD_ROADMAP.md).
 
@@ -1023,7 +1023,7 @@ Azure China and Alibaba China follow only on customer demand.
 |---|---|
 | Phase −1 · defect fixes | Done and merged (PR #19). Eight defects fixed, each with a regression in `tests/test_phase_minus1_defects.py`:<br>• admission webhook admitted `capabilities.add: [ALL]`<br>• `kubectl debug` bypassed the webhook<br>• org onboarding returned a 500<br>• the estate graph kept one admin terminal<br>• IRSA edges ignored the role's trust policy<br>• denied K8s reads looked clean<br>• MCP redaction knew only AWS identifiers<br>• cloud SDK imports were unguarded |
 | Phase 0 · foundation | Done, apart from the deferrals the roadmap lists under Phase 1.<br>• Slice 1 (merged): decision D15, guard scoping, and the golden AWS parity harness.<br>• Slice 2 (merged): provider-neutral scope and node ids, the provider plugin registry with AWS as the first plugin in a new `providers/` layer, and SDK-aware read-only guards.<br>• Slice 3 (merged): schema v27, so non-AWS cloud connections and scopes can be stored (`/connections`, `/scopes`); check definitions validated per cloud; a provider-neutral finding format.<br>• Slice 4 (merged): the three decisions every cloud shares — attack-path correlation, effective permissions and internet exposure — as provider-neutral engines, with AWS rebuilt on the latter two and differential tests proving it unchanged.<br>• Slice 5 (merged): scan jobs claimed atomically, so several workers can share one Postgres queue; a registry of every cloud's endpoints per sovereign environment, from which NETWORK.md's multi-cloud section is generated; a provider-neutral detection contract; and connection credentials checked against the secret store this hub actually has.<br>• Slice 6 (branch `feat/foundation-slice-6`): a provider filter on the connection and scope lists, with every one of those routes tested for tenant isolation; a conformance suite every provider plugin must pass (read only, a denied read is never a pass, every page is read), which found and fixed five false-cleans in the AWS scanner; a synthetic estate with planted attack paths; and a replay that fails if anything resolves a hostname.<br>• Next: Phase 1, Azure with the Kubernetes core in parallel |
-| Phase 1 · Azure + Kubernetes core | In progress.<br>• Azure slice 1 (branch `feat/phase1-azure-1`): an Azure plugin that reads inventory through Azure Resource Graph with the official SDK and evaluates 15 checks across storage, network security groups, public IPs, Key Vault, App Service, container registries and AKS. A refused, throttled or truncated read is reported as not evaluated, never as a pass.<br>• Azure slice 2 (branch `feat/phase1-azure-2`): the hub scans an Azure connection on request, checks that every token is for the connection's own tenant, and stores the findings per subscription. Scan jobs now carry a lease, so a worker that dies mid-scan no longer stops its account from being scanned again.<br>• Azure slice 4 (branch `feat/phase1-azure-4`): Entra ID posture through Microsoft Graph, nine checks: MFA enforcement, Global Administrator count and kind, application registration, guest invitations and access, long-lived client secrets, service principals that can make themselves Global Administrator, and administrators without MFA.<br>• Azure slice 5 (branch `feat/phase1-azure-5`): the Azure attack-path graph and its first toxic path, an internet-reachable VM whose managed identity can make itself Owner of a subscription, built on the same provider-neutral engines as AWS.<br>• Azure slice 3 (branch `feat/phase1-azure-3`): onboarding. An administrator consents through a single-use link bound to their workspace, the hub signs in without a stored secret, a connection can be validated on demand, and Terraform and Bicep modules grant read-only access. Built and tested offline; not yet run against a real tenant.<br>• Kubernetes slice 1 (branch `feat/phase1-k8s-1`): the Kubernetes posture logic is split from the EKS code so any cluster can use it, and every Kubernetes read is paged and says whether it completed, was refused or failed, so a large or locked-down cluster is never reported as clean.<br>• The console's Cloud Connections page: connect an Azure tenant by admin consent, see exactly which read-only permissions it grants, grant Reader with a copied command, and validate the connection.<br>• Kubernetes slice 2 (branch `feat/phase1-k8s-2`): connect any Kubernetes cluster with a read-only token, and scan it with 31 checks across RBAC, Pod Security, admission control, network policy and secrets, each cited against the CIS Kubernetes Benchmark.<br>• Kubernetes slice 3 (branch `feat/phase1-k8s-3`): Kubernetes identity. OverWatch now reports who inside a cluster can become its administrator, and which running workloads carry that power, from the eleven grants that lead there. Where a cluster workload is trusted by an Azure managed identity, it traces the whole path — pod to service account to cloud identity to owner of a subscription — and it draws that path only when the trust is confirmed on the cloud side, never from a label on the pod.<br>• Platform slice 1 (branch `feat/phase1-platform-estate`): the estate-wide attack-path views are computed once and kept, recomputed only when a scan changes them, and refreshed in the background after each scan. They are searched one connected part of the estate at a time, which finds every path on a million-node estate in about a minute: a single search over the whole estate used to stop early and silently return a fraction of them. A view now also says when its list was capped, or when any part of its search could not be finished.<br>• Next: the multi-cloud console |
+| Phase 1 · Azure + Kubernetes core | In progress.<br>• Azure slice 1 (branch `feat/phase1-azure-1`): an Azure plugin that reads inventory through Azure Resource Graph with the official SDK and evaluates 15 checks across storage, network security groups, public IPs, Key Vault, App Service, container registries and AKS. A refused, throttled or truncated read is reported as not evaluated, never as a pass.<br>• Azure slice 2 (branch `feat/phase1-azure-2`): the hub scans an Azure connection on request, checks that every token is for the connection's own tenant, and stores the findings per subscription. Scan jobs now carry a lease, so a worker that dies mid-scan no longer stops its account from being scanned again.<br>• Azure slice 4 (branch `feat/phase1-azure-4`): Entra ID posture through Microsoft Graph, nine checks: MFA enforcement, Global Administrator count and kind, application registration, guest invitations and access, long-lived client secrets, service principals that can make themselves Global Administrator, and administrators without MFA.<br>• Azure slice 5 (branch `feat/phase1-azure-5`): the Azure attack-path graph and its first toxic path, an internet-reachable VM whose managed identity can make itself Owner of a subscription, built on the same provider-neutral engines as AWS.<br>• Azure slice 3 (branch `feat/phase1-azure-3`): onboarding. An administrator consents through a single-use link bound to their workspace, the hub signs in without a stored secret, a connection can be validated on demand, and Terraform and Bicep modules grant read-only access. Built and tested offline; not yet run against a real tenant.<br>• Kubernetes slice 1 (branch `feat/phase1-k8s-1`): the Kubernetes posture logic is split from the EKS code so any cluster can use it, and every Kubernetes read is paged and says whether it completed, was refused or failed, so a large or locked-down cluster is never reported as clean.<br>• The console's Cloud Connections page: connect an Azure tenant by admin consent, see exactly which read-only permissions it grants, grant Reader with a copied command, and validate the connection.<br>• Kubernetes slice 2 (branch `feat/phase1-k8s-2`): connect any Kubernetes cluster with a read-only token, and scan it with 31 checks across RBAC, Pod Security, admission control, network policy and secrets, each cited against the CIS Kubernetes Benchmark.<br>• Kubernetes slice 3 (branch `feat/phase1-k8s-3`): Kubernetes identity. MonitorCloud now reports who inside a cluster can become its administrator, and which running workloads carry that power, from the eleven grants that lead there. Where a cluster workload is trusted by an Azure managed identity, it traces the whole path — pod to service account to cloud identity to owner of a subscription — and it draws that path only when the trust is confirmed on the cloud side, never from a label on the pod.<br>• Platform slice 1 (branch `feat/phase1-platform-estate`): the estate-wide attack-path views are computed once and kept, recomputed only when a scan changes them, and refreshed in the background after each scan. They are searched one connected part of the estate at a time, which finds every path on a million-node estate in about a minute: a single search over the whole estate used to stop early and silently return a fraction of them. A view now also says when its list was capped, or when any part of its search could not be finished.<br>• Next: the multi-cloud console |
 | Phase 2–4 · GCP → Oracle Cloud → Alibaba | Not started |
 
 **Guarantees carried to every cloud:**
@@ -1098,7 +1098,7 @@ AWS-Security-Scanner/
 ├── ide/                     # VS Code reference stub (shift-left IaC diagnostics via the offline scanner) — spec + stub, unpublished
 │   ├── cnapp_onboarding.py · cnapp_validate.py · cnapp_registry.py · cnapp_service.py · cnapp_worker.py · cnapp_api.py · cnapp_connectors.py · cnapp_secrets.py  # Hosted platform backend
 │   └── (cnapp_backend.py lives in store/ with aws_state — the persistence trio is mutually recursive)
-├── frontend/                # OverWatch web console — React 19 + Vite + TS + Tailwind SPA (Overview / Attack Paths / Findings / Cloud Accounts + onboarding wizard)
+├── frontend/                # MonitorCloud web console — React 19 + Vite + TS + Tailwind SPA (Overview / Attack Paths / Findings / Cloud Accounts + onboarding wizard)
 ├── deploy/                  # CloudFormation scanner-role + Org StackSet + hub-role templates
 ├── tests/
 │   ├── test_live_scanner.py # 69 unit tests (mock boto3, no credentials needed)
@@ -1125,7 +1125,7 @@ AWS-Security-Scanner/
 ├── docs/
 │   ├── MULTICLOUD_ROADMAP.md # multi-cloud CNAPP plan of action (Azure, GCP, OCI, Alibaba, Kubernetes)
 │   ├── DECISIONS.md         # product decisions and the tests that enforce them (D1–D15)
-│   ├── overwatch-logo.png   # brand logo (README banner) + overwatch-mark* (console + report)
+│   ├── monitorcloud-logo.png   # brand logo (README banner) + monitorcloud-mark* (console + report)
 │   └── banner.svg
 ├── CLAUDE.md                # Developer documentation
 ├── CHANGELOG.md             # Release notes

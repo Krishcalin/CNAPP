@@ -19,7 +19,7 @@ THE RULE THAT SHAPES EVERY FIELD: NOT ESTABLISHED IS NOT FALSE
 --------------------------------------------------------------
 A property the read did not state is ``None`` and carries a reason in ``not_established``.
 It is never filled with the cloud's documented default, and never with the answer that
-would look tidiest. A throttling value of ``None`` means "OverWatch did not read this", and
+would look tidiest. A throttling value of ``None`` means "MonitorCloud did not read this", and
 the console shows the reason in its place; ``False`` means "read, and there is none". The
 two read the same in a table of ticks and crosses, which is exactly why they are kept apart
 here and why ``issues`` only ever counts a property that was established.

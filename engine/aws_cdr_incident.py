@@ -2,7 +2,7 @@
 """aws_cdr_incident.py — bring the CDR plane to detection-and-response parity: take a
 ranked incident (the verdict dict from ``aws_cdr.compute_detection_verdicts`` /
 ``state.list_cdr_detections``) and enrich it with the three things a SOC expects on an
-incident and OverWatch did not yet produce:
+incident and MonitorCloud did not yet produce:
 
   * **MITRE ATT&CK techniques** — classify the detection (GuardDuty threat-purpose,
     CloudTrail anomaly signal, runtime/malware source, or ASFF title keyword) into a
@@ -97,7 +97,7 @@ def classify_detection(*, type_: str = "", source: str = "", title: str = "",
         if cat:
             return cat
 
-    # OverWatch's OWN eBPF-sensor runtime rule pack emits type "runtime:<signal>".
+    # MonitorCloud's OWN eBPF-sensor runtime rule pack emits type "runtime:<signal>".
     if src == "owned-sensor" and t.startswith("runtime:"):
         cat = (m.get("runtime_signal") or {}).get(t[len("runtime:"):])
         if cat:
@@ -262,7 +262,7 @@ _KIND_STEPS: Dict[str, Dict[str, list]] = {
         ],
         "recover": [
             ("Redeploy from source", "Bring the workload back from your pipeline or a known-good image, never from the compromised disk.", None),
-            ("Re-scan", "Run an OverWatch scan to confirm the replacement is clean and no longer on an attack path.", None),
+            ("Re-scan", "Run a MonitorCloud scan to confirm the replacement is clean and no longer on an attack path.", None),
         ],
     },
     "iam": {
@@ -278,7 +278,7 @@ _KIND_STEPS: Dict[str, Dict[str, list]] = {
         ],
         "recover": [
             ("Rotate credentials", "Issue fresh credentials for the legitimate owner of {t} and store them in Secrets Manager.", None),
-            ("Re-grant least privilege", "Replace the quarantine policy with a least-privilege policy from OverWatch's right-sizing output.", None),
+            ("Re-grant least privilege", "Replace the quarantine policy with a least-privilege policy from MonitorCloud's right-sizing output.", None),
         ],
     },
     "s3": {
@@ -293,7 +293,7 @@ _KIND_STEPS: Dict[str, Dict[str, list]] = {
         ],
         "recover": [
             ("Enable protections", "Turn on default encryption, versioning and access logging on {t}.", None),
-            ("Re-scan", "Confirm {t} is no longer internet-exposed on the OverWatch graph.", None),
+            ("Re-scan", "Confirm {t} is no longer internet-exposed on the MonitorCloud graph.", None),
         ],
     },
     "lambda": {
@@ -375,7 +375,7 @@ def containment_runbook(incident: dict, m: Optional[dict] = None) -> dict:
     return {
         "category": cat, "node": incident.get("node_id"), "node_kind": kind,
         "phases": phases,
-        "note": "OverWatch generates this runbook as guidance. It is read-only and executes nothing — run each step after confirming it fits your environment.",
+        "note": "MonitorCloud generates this runbook as guidance. It is read-only and executes nothing — run each step after confirming it fits your environment.",
     }
 
 

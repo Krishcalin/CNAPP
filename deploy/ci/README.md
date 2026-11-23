@@ -40,7 +40,7 @@ and pass. Rebuild the image before you use it as a Pipe.
 
 ## The contract every wrapper keeps
 
-**The image is pinned by digest.** OverWatch publishes no image (decision D27): you build
+**The image is pinned by digest.** MonitorCloud publishes no image (decision D27): you build
 the runner (`deploy/scan-runner/build.sh`), push it to your registry and give every wrapper
 `registry/overwatch-scan@sha256:<64 hex>`. A tag, `:latest` or a short digest is refused at
 one of three points:
@@ -103,7 +103,7 @@ the `OW_*` variable in the table in `deploy/scan-runner/README.md`, and an empty
 * `trivy-cache-dir`: a Trivy database you copied in from a connected host;
 * `trivy-db-repository`: your mirror;
 * `image-archive`: a `docker save` tarball, so nothing is pulled from a registry;
-* `opengrep-rules`: your own rules, run as well as OverWatch's.
+* `opengrep-rules`: your own rules, run as well as MonitorCloud's.
 
 The runner image comes from your own registry.
 

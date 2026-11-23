@@ -3,9 +3,9 @@
 
 ``aws_sensor`` folds a runtime event that ALREADY carries a verdict (title + severity +
 technique) into the CDR spine. But raw kernel telemetry — a process exec, an outbound
-connect, a file write — arrives with NO verdict, and OverWatch had no detection logic of its
+connect, a file write — arrives with NO verdict, and MonitorCloud had no detection logic of its
 own over it: it relied on the vendor sensor (CrowdStrike / Falco) to decide. This is the gap
-versus those products. This module is OverWatch's OWN behavioral rule engine over the raw
+versus those products. This module is MonitorCloud's OWN behavioral rule engine over the raw
 owned-sensor telemetry — the runtime analog of ``aws_cdr_rules`` for CloudTrail — turning
 process/file/network events into ATT&CK-mapped detections that flow through the existing
 incident pipeline (reachability rank, ATT&CK label, timeline, advise-only containment).

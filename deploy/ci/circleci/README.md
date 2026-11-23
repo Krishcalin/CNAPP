@@ -1,4 +1,4 @@
-# OverWatch scan: CircleCI orb
+# MonitorCloud scan: CircleCI orb
 
 [`orb.yml`](orb.yml) is an orb in packed form. It provides:
 

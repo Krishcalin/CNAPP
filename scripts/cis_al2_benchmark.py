@@ -41,7 +41,7 @@ VERDICT_LABEL = {M.COVERED: "decided", M.CONFIGURED: "decided (on disk)",
 PREAMBLE = """# CIS Amazon Linux 2 Benchmark v4.0.0 — coverage
 
 **All 287 recommendations, what kind of state each one's audit reads, and whether
-OverWatch decides it.**
+MonitorCloud decides it.**
 
 > **On the source document.** CIS Benchmarks may not be redistributed, and the PDF is
 > deliberately not in this repository. This document cites recommendation *numbers*,
@@ -56,7 +56,7 @@ hand-edit.**
 
 ## The headline
 
-This is an **operating system** benchmark, and OverWatch is an agentless scanner. Until
+This is an **operating system** benchmark, and MonitorCloud is an agentless scanner. Until
 the side-scan could read an instance's disk, only the 35 package rows SSM Inventory
 reports were decidable. P2.1 made the filesystem of an EBS snapshot readable in pure
 Python; P2.2 (`engine/aws_cis_al2_fs.py`) reads it against the benchmark. **{decided} of

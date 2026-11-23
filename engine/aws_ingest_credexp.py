@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """aws_ingest_credexp.py — leaked-credential exposure, ingested and joined to identity.
 
-Breach-corpus services (DeHashed and its peers) know something OverWatch structurally
+Breach-corpus services (DeHashed and its peers) know something MonitorCloud structurally
 cannot: that a credential belonging to somebody in this organisation is sitting in a
-public compilation. OverWatch knows something they cannot: what that identity can reach
+public compilation. MonitorCloud knows something they cannot: what that identity can reach
 in this AWS estate. Neither half is worth much alone -- an email in a 2019 dump is noise
 without knowing it belongs to an account with admin, and an over-privileged identity is a
 theoretical risk until you learn its password is in a stealer log. This module is the join.
@@ -13,7 +13,7 @@ THREE DESIGN DECISIONS, EACH OF WHICH COULD HAVE GONE WRONG
 
 1. **THIS MODULE MAKES NO NETWORK CALLS, AND THAT IS NOT AN OVERSIGHT.**
    ``tests/test_zero_telemetry.py`` allows egress primitives in exactly three files.
-   Adding a fourth to poll a breach API would widen the tripwire that is OverWatch's
+   Adding a fourth to poll a breach API would widen the tripwire that is MonitorCloud's
    most load-bearing claim, and it would push a decision onto the product that belongs
    to the operator: *querying a breach service for "does anyone at acme.com appear in
    your corpus" sends acme.com's people to a third party.* That is real egress of real
@@ -37,7 +37,7 @@ THREE DESIGN DECISIONS, EACH OF WHICH COULD HAVE GONE WRONG
    recycled filler that appears in every compilation. So every finding here carries
    ``aws_epistemics.OBSERVED`` for the *breach* (somebody genuinely saw it in a corpus)
    and states plainly that whether the credential still works is unknown. Ranking is by
-   what the matched identity can REACH, which OverWatch does know, rather than by the
+   what the matched identity can REACH, which MonitorCloud does know, rather than by the
    breach's own drama.
 
 VENDOR-NEUTRAL BY CONSTRUCTION

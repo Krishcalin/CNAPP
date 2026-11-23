@@ -1,6 +1,6 @@
-# OverWatch IDE plugin — spec + reference stub
+# MonitorCloud IDE plugin — spec + reference stub
 
-A **shift-left VS Code extension** that runs OverWatch's offline IaC scanner on the file you're
+A **shift-left VS Code extension** that runs MonitorCloud's offline IaC scanner on the file you're
 editing and surfaces findings **inline as diagnostics** — the exact "no AWS credentials, only code
 to review" persona, in the editor. Pure local static analysis: no hub, no token, no network.
 
@@ -13,7 +13,7 @@ to review" persona, in the editor. Pure local static analysis: no hub, no token,
 
 The extension is a thin TypeScript client over the already-blessed offline scanner. It never
 opens a socket; its only I/O is spawning the scanner. It follows the same discipline as
-`.github/actions/` — a non-Python satellite that stays off OverWatch's Python network surface.
+`.github/actions/` — a non-Python satellite that stays off MonitorCloud's Python network surface.
 
 ```
 save a .tf file
@@ -41,7 +41,7 @@ maps to a `vscode.Diagnostic`:
 | `id` | `Diagnostic.code` (e.g. `AWS-S3-TF-001`) |
 | `name` + `description` | `Diagnostic.message` |
 | `recommendation` | `relatedInformation` / hover |
-| — | `Diagnostic.source = "OverWatch IaC"` |
+| — | `Diagnostic.source = "MonitorCloud IaC"` |
 
 **Terraform-first.** Terraform findings carry a real 1-indexed line → crisp inline diagnostics.
 **CloudFormation** structural findings have `line: null` and anchor to a resource, not a source

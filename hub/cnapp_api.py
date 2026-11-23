@@ -608,7 +608,7 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
 
     class AidrIngestReq(BaseModel):
         """AI-runtime-detection verdict push — the vendor-neutral overwatch.ai-detection/v1
-        document. OverWatch reads ONLY the verdict fields; any content field is counted and
+        document. MonitorCloud reads ONLY the verdict fields; any content field is counted and
         left unread. Accepts the document fields directly (schema + detections)."""
         schema_: Optional[str] = Field(default=None, alias="schema")
         detections: List[dict]
@@ -1227,7 +1227,7 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
 
     @app.post("/connections/azure/consent", status_code=201)
     def start_azure_consent(body: AzureConsentReq, scope: Scope = Depends(require("admin"))):
-        """The admin-consent link for the OverWatch app, carrying a single-use state bound
+        """The admin-consent link for the MonitorCloud app, carrying a single-use state bound
         to the caller's workspace."""
         _onboarding()
         try:
@@ -1782,7 +1782,7 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
 
     @app.post("/scm/{provider}/webhook")
     async def scm_webhook(provider: str, request: Request, connection: str = ""):
-        """UNAUTHENTICATED by design: GitHub, GitLab and Bitbucket hold no OverWatch
+        """UNAUTHENTICATED by design: GitHub, GitLab and Bitbucket hold no MonitorCloud
         session. The request authenticates itself, with the named connection's own
         secret, BEFORE the body is parsed; every failure to do so is the same 401."""
         from starlette.concurrency import run_in_threadpool
@@ -2414,7 +2414,7 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
         rather than an error, because integrity alone is still worth exporting.
 
         Verify it with `scripts/overwatch_evidence.py verify --in <file> --pub <key>`,
-        which is stdlib-only and needs no OverWatch install."""
+        which is stdlib-only and needs no MonitorCloud install."""
         import os as _os
         import time as _time
         from engine import aws_evidence_bundle
@@ -3306,7 +3306,7 @@ def create_hosted_app(service, *, static_dir: Optional[str] = None, current_role
         configure_api(api)
     # The root holds only the mount and the SPA: no docs of its own, ever (R-82). The
     # opt-in docs live on the API sub-app, at /api/docs, behind authentication.
-    root = FastAPI(title="OverWatch CNAPP", version="1.0.0",
+    root = FastAPI(title="MonitorCloud CNAPP", version="1.0.0",
                    openapi_url=None, docs_url=None, redoc_url=None)
     root.mount("/api", api)
 

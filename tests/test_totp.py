@@ -54,7 +54,7 @@ def test_the_provisioning_uri_advertises_sha1():
     uri = aws_totp.provisioning_uri("ABCDEFGH", "admin")
     assert uri.startswith("otpauth://totp/")
     assert "algorithm=SHA1" in uri and "digits=6" in uri and "period=30" in uri
-    assert "secret=ABCDEFGH" in uri and "issuer=OverWatch" in uri
+    assert "secret=ABCDEFGH" in uri and "issuer=MonitorCloud" in uri
 
 
 def test_a_typed_secret_survives_human_formatting():

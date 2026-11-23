@@ -1,6 +1,6 @@
-# OverWatch IaC Gate
+# MonitorCloud IaC Gate
 
-A **shift-left PR gate** for infrastructure-as-code. It runs OverWatch's offline IaC SAST
+A **shift-left PR gate** for infrastructure-as-code. It runs MonitorCloud's offline IaC SAST
 (`aws_offline_scanner.py`) on your Terraform / CloudFormation, **fails the build** when findings
 exceed a severity threshold (or a policy-as-code rule fires), and posts **inline SARIF
 annotations** on the offending lines in the PR diff.
@@ -8,7 +8,7 @@ annotations** on the offending lines in the PR diff.
 **Formats.** Terraform for AWS (`aws_*`), Azure (`azurerm_*`), GCP (`google_*`) and Kubernetes
 (`kubernetes_*`); CloudFormation; ARM templates; Kubernetes manifests, including the
 **rendered** output of Helm and Kustomize; Dockerfiles. An Azure, GCP or Kubernetes finding
-carries the **same check id** the live OverWatch scan reports for that resource once it is
+carries the **same check id** the live MonitorCloud scan reports for that resource once it is
 deployed (`AZ-STG-01`, `GCP-SQL-02`, `K8S-POD-01`), decided by the live check's own function.
 A check the file cannot decide (a variable, a reference into another module) is reported as
 **not established** and never gates. IaC that is recognised and **not** evaluated — Bicep source
@@ -16,7 +16,7 @@ A check the file cannot decide (a variable, a reference into another module) is 
 (`kustomize build`), an Ansible playbook, a file that does not parse — is a **coverage gap**: the
 run exits `2` (unverified), never `0`. Exclude a path deliberately with `exclude:`.
 
-**Charter-clean by construction:** pure local static analysis — no cloud API, **no OverWatch
+**Charter-clean by construction:** pure local static analysis — no cloud API, **no MonitorCloud
 hub, no token, zero telemetry**. This is the *opposite* of [`overwatch-image-scan`](../overwatch-image-scan)
 (which ingests an SBOM to the hub); the gate egresses nothing. Findings reach the PR only through
 GitHub's own code-scanning upload.
@@ -34,7 +34,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4          # your IaC repo
-      - uses: actions/checkout@v4          # the OverWatch scanner
+      - uses: actions/checkout@v4          # the MonitorCloud scanner
         with:
           repository: Krishcalin/AWS-Security-Scanner
           path: .overwatch

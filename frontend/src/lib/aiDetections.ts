@@ -2,7 +2,7 @@
  * aiDetections — the AI Detections screen as a list of verdicts, laid out like Cloud Assets.
  *
  * A verdict is what a runtime detector decided about one kind of request: it blocked it,
- * flagged it, or allowed it. OverWatch holds the verdict and never the prompt. This only
+ * flagged it, or allowed it. MonitorCloud holds the verdict and never the prompt. This only
  * counts, groups and filters the verdicts the hub serves; it decides nothing about them.
  */
 import type { AidrDecision } from '../api/types'

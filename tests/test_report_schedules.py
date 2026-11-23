@@ -166,7 +166,7 @@ def test_the_attachment_is_the_reports_own_bytes(hub):
     assert att.get_filename() == expected["filename"]
     assert att.get_content() == expected["content"]
     assert hub.sent[0]["password"] == "smtp-pass-9"
-    assert msg["Subject"].startswith("[OverWatch] posture report")
+    assert msg["Subject"].startswith("[MonitorCloud] posture report")
 
 
 def test_the_message_is_deterministic_for_a_retry():

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# OverWatch Cloud Audit Logs forwarder (Google Cloud) — reference recipe, P7.1.
+# MonitorCloud Cloud Audit Logs forwarder (Google Cloud) — reference recipe, P7.1.
 #
 # Runs on the CUSTOMER's side as a Cloud Run job on a Cloud Scheduler cron (every 5 min).
 # It drains the Pub/Sub subscription a Log Router sink feeds, posts the messages to the
-# OverWatch hub in windowed batches, and acknowledges them only after the hub answers 200.
+# MonitorCloud hub in windowed batches, and acknowledges them only after the hub answers 200.
 # Traffic is outbound from your project and INBOUND to your own hub; the hub calls nothing.
 #
 # The ingest token is read from Secret Manager, mounted as an environment variable by the

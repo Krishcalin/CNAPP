@@ -402,7 +402,7 @@ right for entirely the wrong reason.
 Mapped in `engine/aws_cis_al2_map.py`; checks in `engine/aws_cis_al2.py`;
 `docs/CIS_AL2_BENCHMARK.md` is **GENERATED** by `scripts/cis_al2_benchmark.py`.
 
-**This is an operating-system benchmark and OverWatch is an agentless control-plane
+**This is an operating-system benchmark and MonitorCloud is an agentless control-plane
 scanner.** Those two facts decide the whole shape of it. Classifying all 287
 recommendations by the state their own audit commands read:
 

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""aws_mitre.py — align OverWatch findings to the MITRE ATT&CK and D3FEND frameworks.
+"""aws_mitre.py — align MonitorCloud findings to the MITRE ATT&CK and D3FEND frameworks.
 
 WHY THIS WORKS WITHOUT HAND-MAPPING 500 CHECKS
-Every OverWatch finding already carries a NIST SP 800-53 control (the compliance *spine*).
+Every MonitorCloud finding already carries a NIST SP 800-53 control (the compliance *spine*).
 ATT&CK and D3FEND both publish NIST 800-53 crosswalks, so a finding's existing control is
 all we need: its control yields the ATT&CK technique(s) it leaves exposed and the D3FEND
 countermeasure(s) it leaves as a gap. The two bundled maps (``mitre/attack_map.json`` and

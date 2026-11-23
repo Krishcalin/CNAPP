@@ -102,7 +102,7 @@
             "family": "cloud",
             "native": true,
             "near_identity": false,
-            "description": "AWS account-hardening benchmark, and the native CIS tags on OverWatch checks. 70 recommendations across five numbered sections -- section 1 is the Introduction and carries none -- covering Identity and Access Management, Storage, Logging, Monitoring and Networking. v7.0.0 renumbers every section relative to v3.0-v6.0 and adds an Organizations subsection; engine/aws_cis_foundations_map.py holds the mapping and the renumbering table.",
+            "description": "AWS account-hardening benchmark, and the native CIS tags on MonitorCloud checks. 70 recommendations across five numbered sections -- section 1 is the Introduction and carries none -- covering Identity and Access Management, Storage, Logging, Monitoring and Networking. v7.0.0 renumbers every section relative to v3.0-v6.0 and adds an Organizations subsection; engine/aws_cis_foundations_map.py holds the mapping and the renumbering table.",
             "catalog_size": 70,
             "sources": [
                 "https://www.cisecurity.org/benchmark/amazon_web_services",
@@ -117,7 +117,7 @@
             "family": "os",
             "native": true,
             "near_identity": false,
-            "description": "CIS Amazon Linux 2 Benchmark: 287 recommendations covering in-guest operating-system hardening -- filesystem and kernel module configuration, package and service inventory, network parameters, logging and auditing, access control and user accounts. An OPERATING SYSTEM benchmark rather than an AWS-service one, so its section numbers are unrelated to the Foundations, Compute and Database benchmarks: 2.2 is special-purpose services here and the account contact record in Foundations. OverWatch reads the subset that SSM Inventory exposes; engine/aws_cis_al2_map.py records the rest and what each would need.",
+            "description": "CIS Amazon Linux 2 Benchmark: 287 recommendations covering in-guest operating-system hardening -- filesystem and kernel module configuration, package and service inventory, network parameters, logging and auditing, access control and user accounts. An OPERATING SYSTEM benchmark rather than an AWS-service one, so its section numbers are unrelated to the Foundations, Compute and Database benchmarks: 2.2 is special-purpose services here and the account contact record in Foundations. MonitorCloud reads the subset that SSM Inventory exposes; engine/aws_cis_al2_map.py records the rest and what each would need.",
             "catalog_size": 287,
             "sources": [
                 "https://www.cisecurity.org/benchmark/amazon_linux"
@@ -179,7 +179,7 @@
             "family": "container",
             "native": true,
             "near_identity": false,
-            "description": "CIS Kubernetes Benchmark: 131 recommendations. Sections 1 to 4 are control-plane, etcd and worker-node configuration (files on the nodes and process flags), which the Kubernetes API does not show and the in-cluster collector will read. Section 5, 34 recommendations on RBAC, service accounts, Pod Security, network policy, secrets and general policy, is what OverWatch decides through the API: 28 of them, each by a K8S- check, with the other six recorded as not decidable from the API and why. Edition 2.0, because its numbering could be verified against kube-bench's public cfg/cis-2.0; CIS lists 2.1.0 as current and its numbering is not yet verified here. engine/k8s_cis.py holds the catalogue and where each recommendation is decided.",
+            "description": "CIS Kubernetes Benchmark: 131 recommendations. Sections 1 to 4 are control-plane, etcd and worker-node configuration (files on the nodes and process flags), which the Kubernetes API does not show and the in-cluster collector will read. Section 5, 34 recommendations on RBAC, service accounts, Pod Security, network policy, secrets and general policy, is what MonitorCloud decides through the API: 28 of them, each by a K8S- check, with the other six recorded as not decidable from the API and why. Edition 2.0, because its numbering could be verified against kube-bench's public cfg/cis-2.0; CIS lists 2.1.0 as current and its numbering is not yet verified here. engine/k8s_cis.py holds the catalogue and where each recommendation is decided.",
             "catalog_size": 131,
             "sources": [
                 "https://www.cisecurity.org/benchmark/kubernetes",
@@ -316,7 +316,7 @@
             "family": "regional",
             "native": false,
             "near_identity": false,
-            "description": "Horizontal cybersecurity requirements for products with digital elements placed on the EU market. Annex I Part I is 13 essential product properties (a)-(m); Part II is 8 vulnerability-handling obligations (1)-(8), of which II(1) requires a machine-readable software bill of materials covering at least top-level dependencies. TWO DIFFERENT DATES, often conflated: the Article 14 reporting duties (24h early warning / 72h notification / 14-day final report, filed once via the Single Reporting Platform to the CSIRT of the manufacturer's main establishment and shared with ENISA) apply from 11 September 2026, while Annex I itself — including the SBOM requirement — applies from 11 December 2027. SCOPE CAVEAT, read this before quoting a score: CRA obligations attach to the PRODUCT a manufacturer places on the market, whereas OverWatch assesses the AWS ESTATE that product runs on. These mappings therefore produce SUPPORTING EVIDENCE for a conformity argument, never conformity itself, and they say nothing at all about the Article 14 reporting process, which is organisational rather than technical.",
+            "description": "Horizontal cybersecurity requirements for products with digital elements placed on the EU market. Annex I Part I is 13 essential product properties (a)-(m); Part II is 8 vulnerability-handling obligations (1)-(8), of which II(1) requires a machine-readable software bill of materials covering at least top-level dependencies. TWO DIFFERENT DATES, often conflated: the Article 14 reporting duties (24h early warning / 72h notification / 14-day final report, filed once via the Single Reporting Platform to the CSIRT of the manufacturer's main establishment and shared with ENISA) apply from 11 September 2026, while Annex I itself — including the SBOM requirement — applies from 11 December 2027. SCOPE CAVEAT, read this before quoting a score: CRA obligations attach to the PRODUCT a manufacturer places on the market, whereas MonitorCloud assesses the AWS ESTATE that product runs on. These mappings therefore produce SUPPORTING EVIDENCE for a conformity argument, never conformity itself, and they say nothing at all about the Article 14 reporting process, which is organisational rather than technical.",
             "catalog_size": 21,
             "sources": [
                 "https://eur-lex.europa.eu/eli/reg/2024/2847/oj",
@@ -547,7 +547,7 @@
             "family": "general",
             "native": false,
             "near_identity": false,
-            "description": "International AI management system (AIMS) certification standard. Annex A lists 38 controls across nine objectives (A.2-A.10). OverWatch maps to the OBJECTIVE level only: the individual control numbers sit behind the paywall and are not verifiable from public sources.",
+            "description": "International AI management system (AIMS) certification standard. Annex A lists 38 controls across nine objectives (A.2-A.10). MonitorCloud maps to the OBJECTIVE level only: the individual control numbers sit behind the paywall and are not verifiable from public sources.",
             "catalog_size": 9,
             "sources": [
                 "https://www.iso.org/standard/81230.html"
@@ -576,7 +576,7 @@
             "family": "general",
             "native": false,
             "near_identity": false,
-            "description": "Adversarial Threat Landscape for AI Systems - a knowledge base of tactics and techniques against AI, structured like ATT&CK. NOT a control catalog: an edge here means the NIST control MITIGATES the technique, not that the two are equivalent. OverWatch maps only techniques published by a primary source it can cite.",
+            "description": "Adversarial Threat Landscape for AI Systems - a knowledge base of tactics and techniques against AI, structured like ATT&CK. NOT a control catalog: an edge here means the NIST control MITIGATES the technique, not that the two are equivalent. MonitorCloud maps only techniques published by a primary source it can cite.",
             "catalog_size": 3,
             "sources": [
                 "https://atlas.mitre.org/",
@@ -623,7 +623,7 @@
             "family": "general",
             "native": true,
             "near_identity": false,
-            "description": "Federal control catalog; OverWatch's crosswalk spine — every check carries a NIST 800-53 control.",
+            "description": "Federal control catalog; MonitorCloud's crosswalk spine — every check carries a NIST 800-53 control.",
             "catalog_size": 0,
             "sources": []
         },
@@ -738,7 +738,7 @@
             "family": "financial",
             "native": false,
             "near_identity": false,
-            "description": "Reserve Bank of India (Information Technology Governance, Risk, Controls and Assurance Practices) Directions, 2023: RBI/2023-24/107, DoS.CO.CSITEG/SEC.7/31.01.015/2023-24, dated November 7, 2023, in effect from April 1, 2024, for commercial banks, small finance and payments banks, NBFCs in the top, upper and middle layers, credit information companies and the All India Financial Institutions. 32 numbered paragraphs in seven chapters; targets cite the paragraph and its lettered sub-paragraph, e.g. 19(c). SUPERSEDED: on July 31, 2026 the RBI repealed it for each of those entity types by entity-wise Cybersecurity, Technology: Risk, Resilience and Assurance Framework Directions, 2026 (the commercial-bank one is RBI-CTRRA-CB-2026), and the RBI's Master Directions index no longer lists it. Kept for audits of periods before that date. Mapped from the NIST 800-53 spine by OverWatch's own reading of the text; no official crosswalk exists, so no edge rests on an authority other than the paragraph it cites.",
+            "description": "Reserve Bank of India (Information Technology Governance, Risk, Controls and Assurance Practices) Directions, 2023: RBI/2023-24/107, DoS.CO.CSITEG/SEC.7/31.01.015/2023-24, dated November 7, 2023, in effect from April 1, 2024, for commercial banks, small finance and payments banks, NBFCs in the top, upper and middle layers, credit information companies and the All India Financial Institutions. 32 numbered paragraphs in seven chapters; targets cite the paragraph and its lettered sub-paragraph, e.g. 19(c). SUPERSEDED: on July 31, 2026 the RBI repealed it for each of those entity types by entity-wise Cybersecurity, Technology: Risk, Resilience and Assurance Framework Directions, 2026 (the commercial-bank one is RBI-CTRRA-CB-2026), and the RBI's Master Directions index no longer lists it. Kept for audits of periods before that date. Mapped from the NIST 800-53 spine by MonitorCloud's own reading of the text; no official crosswalk exists, so no edge rests on an authority other than the paragraph it cites.",
             "catalog_size": 32,
             "sources": [
                 "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=12562",
@@ -753,7 +753,7 @@
             "family": "financial",
             "native": false,
             "near_identity": false,
-            "description": "Reserve Bank of India (Commercial Banks - Cybersecurity, Technology: Risk, Resilience and Assurance Framework) Directions, 2026: RBI/DoS/2026-27/410, DoS.CO.CSITEG.4/31.01.015/2026-27, dated July 31, 2026, the text as updated on October 01, 2026. 233 continuously numbered paragraphs in eight chapters; targets cite the paragraph number, e.g. 110 (mandatory MFA for privileged users of critical systems). It repealed the 2023 IT Governance Master Direction and the cybersecurity framework for commercial banks (paragraph 230). Commercial banks only: the RBI issued separate 2026 Directions for small finance banks, payments banks, urban co-operative banks, NBFCs, credit information companies and the AIFIs, whose paragraph numbers are not verified here and are not cited. Mapped from the NIST 800-53 spine by OverWatch's own reading of the text; no official crosswalk exists.",
+            "description": "Reserve Bank of India (Commercial Banks - Cybersecurity, Technology: Risk, Resilience and Assurance Framework) Directions, 2026: RBI/DoS/2026-27/410, DoS.CO.CSITEG.4/31.01.015/2026-27, dated July 31, 2026, the text as updated on October 01, 2026. 233 continuously numbered paragraphs in eight chapters; targets cite the paragraph number, e.g. 110 (mandatory MFA for privileged users of critical systems). It repealed the 2023 IT Governance Master Direction and the cybersecurity framework for commercial banks (paragraph 230). Commercial banks only: the RBI issued separate 2026 Directions for small finance banks, payments banks, urban co-operative banks, NBFCs, credit information companies and the AIFIs, whose paragraph numbers are not verified here and are not cited. Mapped from the NIST 800-53 spine by MonitorCloud's own reading of the text; no official crosswalk exists.",
             "catalog_size": 233,
             "sources": [
                 "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643",
@@ -1732,7 +1732,7 @@
                     "GOVERN 1.4"
                 ],
                 "confidence": "low",
-                "note": "GOVERN 1.4 requires transparent policies and controls proportional to risk; access enforcement is one. No official NIST 800-53 -> AI RMF crosswalk exists; this is OverWatch's reading of the two texts."
+                "note": "GOVERN 1.4 requires transparent policies and controls proportional to risk; access enforcement is one. No official NIST 800-53 -> AI RMF crosswalk exists; this is MonitorCloud's reading of the two texts."
             },
             "ISO-42001-2023": {
                 "targets": [
@@ -2050,7 +2050,7 @@
                     "MAP 4.2"
                 ],
                 "confidence": "low",
-                "note": "MAP 4.2 requires internal risk controls for AI components to be identified and documented; least privilege bounds what a compromised component reaches. No official NIST 800-53 -> AI RMF crosswalk exists; this is OverWatch's reading of the two texts."
+                "note": "MAP 4.2 requires internal risk controls for AI components to be identified and documented; least privilege bounds what a compromised component reaches. No official NIST 800-53 -> AI RMF crosswalk exists; this is MonitorCloud's reading of the two texts."
             },
             "ISO-42001-2023": {
                 "targets": [
@@ -3192,7 +3192,7 @@
                     "MANAGE 4.1"
                 ],
                 "confidence": "low",
-                "note": "Audit-record generation is what makes MANAGE 4.1's incident response possible after the fact. No official NIST 800-53 -> AI RMF crosswalk exists; this is OverWatch's reading of the two texts."
+                "note": "Audit-record generation is what makes MANAGE 4.1's incident response possible after the fact. No official NIST 800-53 -> AI RMF crosswalk exists; this is MonitorCloud's reading of the two texts."
             },
             "RBI-MD-ITF-2023": {
                 "targets": [
@@ -3470,7 +3470,7 @@
                     "MEASURE 2.4"
                 ],
                 "confidence": "low",
-                "note": "Both require post-deployment observation; AU-2 decides what is recorded to observe it with. No official NIST 800-53 -> AI RMF crosswalk exists; this is OverWatch's reading of the two texts."
+                "note": "Both require post-deployment observation; AU-2 decides what is recorded to observe it with. No official NIST 800-53 -> AI RMF crosswalk exists; this is MonitorCloud's reading of the two texts."
             },
             "ISO-42001-2023": {
                 "targets": [
@@ -4483,7 +4483,7 @@
                     "MANAGE 4.3"
                 ],
                 "confidence": "low",
-                "note": "MANAGE 4.3 requires documented incident tracking; protecting the audit record is what keeps that record trustworthy. No official NIST 800-53 -> AI RMF crosswalk exists; this is OverWatch's reading of the two texts."
+                "note": "MANAGE 4.3 requires documented incident tracking; protecting the audit record is what keeps that record trustworthy. No official NIST 800-53 -> AI RMF crosswalk exists; this is MonitorCloud's reading of the two texts."
             },
             "RBI-MD-ITF-2023": {
                 "targets": [
@@ -4946,7 +4946,7 @@
                     "MEASURE 2.7"
                 ],
                 "confidence": "low",
-                "note": "Penetration testing is one way MEASURE 2.7's security evaluation is performed. No official NIST 800-53 -> AI RMF crosswalk exists; this is OverWatch's reading of the two texts."
+                "note": "Penetration testing is one way MEASURE 2.7's security evaluation is performed. No official NIST 800-53 -> AI RMF crosswalk exists; this is MonitorCloud's reading of the two texts."
             },
             "RBI-MD-ITF-2023": {
                 "targets": [
@@ -5479,7 +5479,7 @@
                     "GOVERN 1.4"
                 ],
                 "confidence": "low",
-                "note": "Configuration settings are how GOVERN 1.4's policies become enforceable. No official NIST 800-53 -> AI RMF crosswalk exists; this is OverWatch's reading of the two texts."
+                "note": "Configuration settings are how GOVERN 1.4's policies become enforceable. No official NIST 800-53 -> AI RMF crosswalk exists; this is MonitorCloud's reading of the two texts."
             },
             "ISO-42001-2023": {
                 "targets": [
@@ -5762,7 +5762,7 @@
                     "MANAGE 2.4"
                 ],
                 "confidence": "low",
-                "note": "MANAGE 2.4 covers mechanisms to supersede, disengage or deactivate a system; least functionality is the configuration-time form of the same idea. No official NIST 800-53 -> AI RMF crosswalk exists; this is OverWatch's reading of the two texts."
+                "note": "MANAGE 2.4 covers mechanisms to supersede, disengage or deactivate a system; least functionality is the configuration-time form of the same idea. No official NIST 800-53 -> AI RMF crosswalk exists; this is MonitorCloud's reading of the two texts."
             },
             "ISO-42001-2023": {
                 "targets": [
@@ -6010,7 +6010,7 @@
                     "II(1)"
                 ],
                 "confidence": "high",
-                "note": "II(1) requires identifying and documenting components via a machine-readable SBOM; CM-8 is the system component inventory control. OverWatch's CycloneDX/SPDX ingest and SBOM diff produce the artefact this asks for.",
+                "note": "II(1) requires identifying and documenting components via a machine-readable SBOM; CM-8 is the system component inventory control. MonitorCloud's CycloneDX/SPDX ingest and SBOM diff produce the artefact this asks for.",
                 "sources": [
                     "https://eur-lex.europa.eu/eli/reg/2024/2847/oj",
                     "https://digital-strategy.ec.europa.eu/en/policies/cra-summary",
@@ -6022,7 +6022,7 @@
                     "GOVERN 1.6"
                 ],
                 "confidence": "medium",
-                "note": "GOVERN 1.6 requires mechanisms to inventory AI systems by risk priority; CM-8 is the component-inventory control that carries it. No official NIST 800-53 -> AI RMF crosswalk exists; this is OverWatch's reading of the two texts."
+                "note": "GOVERN 1.6 requires mechanisms to inventory AI systems by risk priority; CM-8 is the component-inventory control that carries it. No official NIST 800-53 -> AI RMF crosswalk exists; this is MonitorCloud's reading of the two texts."
             },
             "ISO-42001-2023": {
                 "targets": [
@@ -6284,7 +6284,7 @@
                     "MANAGE 2.2"
                 ],
                 "confidence": "low",
-                "note": "MANAGE 2.2 requires mechanisms that sustain the value of a deployed system; backup is one. No official NIST 800-53 -> AI RMF crosswalk exists; this is OverWatch's reading of the two texts."
+                "note": "MANAGE 2.2 requires mechanisms that sustain the value of a deployed system; backup is one. No official NIST 800-53 -> AI RMF crosswalk exists; this is MonitorCloud's reading of the two texts."
             },
             "RBI-MD-ITF-2023": {
                 "targets": [
@@ -7170,7 +7170,7 @@
                     "GOVERN 6.1"
                 ],
                 "confidence": "low",
-                "note": "GOVERN 6.1 requires policies addressing third-party entity risk; authenticator management is one of them. No official NIST 800-53 -> AI RMF crosswalk exists; this is OverWatch's reading of the two texts."
+                "note": "GOVERN 6.1 requires policies addressing third-party entity risk; authenticator management is one of them. No official NIST 800-53 -> AI RMF crosswalk exists; this is MonitorCloud's reading of the two texts."
             },
             "RBI-CTRRA-CB-2026": {
                 "targets": [
@@ -7979,7 +7979,7 @@
                     "MEASURE 2.7"
                 ],
                 "confidence": "medium",
-                "note": "MEASURE 2.7 requires AI security and resilience to be evaluated and documented; vulnerability monitoring is the recurring form of that evaluation. No official NIST 800-53 -> AI RMF crosswalk exists; this is OverWatch's reading of the two texts."
+                "note": "MEASURE 2.7 requires AI security and resilience to be evaluated and documented; vulnerability monitoring is the recurring form of that evaluation. No official NIST 800-53 -> AI RMF crosswalk exists; this is MonitorCloud's reading of the two texts."
             },
             "ISO-42001-2023": {
                 "targets": [
@@ -9390,7 +9390,7 @@
                     "MEASURE 2.10"
                 ],
                 "confidence": "low",
-                "note": "MEASURE 2.10 requires privacy risk to be examined; encryption at rest is one of the controls that bounds it. No official NIST 800-53 -> AI RMF crosswalk exists; this is OverWatch's reading of the two texts."
+                "note": "MEASURE 2.10 requires privacy risk to be examined; encryption at rest is one of the controls that bounds it. No official NIST 800-53 -> AI RMF crosswalk exists; this is MonitorCloud's reading of the two texts."
             },
             "ISO-42001-2023": {
                 "targets": [
@@ -9632,7 +9632,7 @@
                     "MEASURE 2.7"
                 ],
                 "confidence": "low",
-                "note": "MEASURE 2.7 requires security and resilience to be evaluated and documented. No official NIST 800-53 -> AI RMF crosswalk exists; this is OverWatch's reading of the two texts."
+                "note": "MEASURE 2.7 requires security and resilience to be evaluated and documented. No official NIST 800-53 -> AI RMF crosswalk exists; this is MonitorCloud's reading of the two texts."
             },
             "RBI-CTRRA-CB-2026": {
                 "targets": [
@@ -9916,7 +9916,7 @@
                     "MEASURE 2.7"
                 ],
                 "confidence": "low",
-                "note": "Boundary protection is part of the resilience MEASURE 2.7 asks to be demonstrated. No official NIST 800-53 -> AI RMF crosswalk exists; this is OverWatch's reading of the two texts."
+                "note": "Boundary protection is part of the resilience MEASURE 2.7 asks to be demonstrated. No official NIST 800-53 -> AI RMF crosswalk exists; this is MonitorCloud's reading of the two texts."
             },
             "ISO-42001-2023": {
                 "targets": [
@@ -11259,7 +11259,7 @@
                     "MANAGE 4.1"
                 ],
                 "confidence": "medium",
-                "note": "MEASURE 2.4 requires production monitoring of AI behaviour and MANAGE 4.1 requires post-deployment monitoring including incident response; SI-4 is the monitoring control. No official NIST 800-53 -> AI RMF crosswalk exists; this is OverWatch's reading of the two texts."
+                "note": "MEASURE 2.4 requires production monitoring of AI behaviour and MANAGE 4.1 requires post-deployment monitoring including incident response; SI-4 is the monitoring control. No official NIST 800-53 -> AI RMF crosswalk exists; this is MonitorCloud's reading of the two texts."
             },
             "ISO-42001-2023": {
                 "targets": [
@@ -11550,7 +11550,7 @@
                     "MEASURE 2.5"
                 ],
                 "confidence": "low",
-                "note": "MEASURE 2.5 requires validity and reliability to be demonstrated; software and information integrity underpins it. No official NIST 800-53 -> AI RMF crosswalk exists; this is OverWatch's reading of the two texts."
+                "note": "MEASURE 2.5 requires validity and reliability to be demonstrated; software and information integrity underpins it. No official NIST 800-53 -> AI RMF crosswalk exists; this is MonitorCloud's reading of the two texts."
             },
             "ISO-42001-2023": {
                 "targets": [

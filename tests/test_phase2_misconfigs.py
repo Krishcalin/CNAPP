@@ -1,4 +1,4 @@
-"""Phase 2 marquee-misconfig checks (OverWatch vuln roadmap): KMS-02/04 key-policy
+"""Phase 2 marquee-misconfig checks (MonitorCloud vuln roadmap): KMS-02/04 key-policy
 public/cross-account, SEC-05 secret policy, IAMPE-23 federated trust, R53-06 dangling
 DNS, CW-01..16 CloudWatch CIS §4, LOG-07..10 CloudTrail depth, COG-05/06 Cognito
 identity pools. Reuses the mocked-boto3 harness from test_live_scanner; no AWS creds."""

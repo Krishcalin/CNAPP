@@ -1,4 +1,4 @@
-# OverWatch scan: Bitbucket Pipe
+# MonitorCloud scan: Bitbucket Pipe
 
 The Pipe is the overwatch-scan image itself. Bitbucket runs a Pipe's entrypoint with no
 arguments and with the Pipe's variables as its environment. The runner reads every setting

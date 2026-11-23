@@ -293,12 +293,12 @@ export function scanIac(text: string, policy: IacGatePolicy = DEFAULT_GATE): Iac
 export function prComment(result: IacScanResult): string {
   const g = result.gate
   if (result.error) {
-    return `### ❌ OverWatch IaC gate: BLOCKED\nThe template could not be scanned: ${result.error}\n` +
+    return `### ❌ MonitorCloud IaC gate: BLOCKED\nThe template could not be scanned: ${result.error}\n` +
       `A template that cannot be parsed is not a pass — fix the input (e.g. supply JSON) and re-run.`
   }
   const head = g.verdict === 'block'
-    ? `### ❌ OverWatch IaC gate: BLOCKED\n${g.blockedBy.length} finding(s) at or above ${g.policy.blockSeverity} must be fixed before merge.`
-    : `### ✅ OverWatch IaC gate: passed\nScanned ${g.resourcesScanned} resource(s); nothing at or above ${g.policy.blockSeverity}.`
+    ? `### ❌ MonitorCloud IaC gate: BLOCKED\n${g.blockedBy.length} finding(s) at or above ${g.policy.blockSeverity} must be fixed before merge.`
+    : `### ✅ MonitorCloud IaC gate: passed\nScanned ${g.resourcesScanned} resource(s); nothing at or above ${g.policy.blockSeverity}.`
   const tally = `\n\n**Findings:** ${g.counts.CRITICAL} critical · ${g.counts.HIGH} high · ${g.counts.MEDIUM} medium · ${g.counts.LOW} low`
   const rows = result.findings.slice(0, 20).map((f) =>
     `- **${f.severity}** \`${f.id}\` — ${f.title} (\`${f.address}\`)\n  - ${f.detail}\n  - _Fix:_ ${f.fix}`).join('\n')

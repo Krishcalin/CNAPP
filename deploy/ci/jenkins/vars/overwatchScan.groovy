@@ -1,4 +1,4 @@
-// overwatchScan: the OverWatch scan step for Jenkins pipelines (AccuKnox parity P1.2).
+// overwatchScan: the MonitorCloud scan step for Jenkins pipelines (AccuKnox parity P1.2).
 //
 //   @Library('overwatch-ci@<commit sha>') _
 //   overwatchScan(
@@ -78,7 +78,7 @@ def call(Map config = [:]) {
     int rc = 0
     withEnv(envs) {
         withCredentials(creds) {
-            rc = sh(script: 'sh "$OW_DOCKER_RUN"', returnStatus: true, label: 'OverWatch scan')
+            rc = sh(script: 'sh "$OW_DOCKER_RUN"', returnStatus: true, label: 'MonitorCloud scan')
         }
     }
     if (rc == 0) {

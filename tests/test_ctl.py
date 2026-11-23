@@ -942,7 +942,7 @@ def test_a_custom_header_and_scheme_reach_the_proxy(tmp_path):
     (500, b'Internal Server Error', C.EXIT_INCOMPLETE),
     (501, b'{"detail":"not enabled"}', C.EXIT_INCOMPLETE),
     (503, b'', C.EXIT_INCOMPLETE),
-    (200, b'<!doctype html><title>OverWatch</title>', C.EXIT_INCOMPLETE),
+    (200, b'<!doctype html><title>MonitorCloud</title>', C.EXIT_INCOMPLETE),
     (200, b'{"not": "a list"}', C.EXIT_INCOMPLETE),
 ])
 def test_each_hub_answer_maps_to_its_exit_code(tmp_path, status, body, code):

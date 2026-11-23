@@ -10,7 +10,7 @@ function status(over: Partial<ThreatIntelStatus> = {}): ThreatIntelStatus {
     triggered_by: 'root', auto_refresh_minutes: null, feed_sha256: 'abc',
     counts: { cves: 1, actors: 1, domains: 0, cidrs: 0, hashes: 0 },
     sources: [], reports: [], reports_total: 0, reports_truncated: false, any_source_failed: false,
-    pack: { name: 'OverWatch curated pack', curated_through: '2026-10', cves: 18, indicators: 5 },
+    pack: { name: 'MonitorCloud curated pack', curated_through: '2026-10', cves: 18, indicators: 5 },
     total: { cves: 19, indicators: 5 }, ...over,
   }
 }

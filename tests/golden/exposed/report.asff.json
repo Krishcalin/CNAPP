@@ -2464,7 +2464,7 @@
     "Severity": {
       "Label": "CRITICAL"
     },
-    "Title": "ATTACK-01: OverWatch traced a complete attack path: an internet-exposed EC2 instance carries an instance-profile role whose permissions allow escalation all the way to account administrator.",
+    "Title": "ATTACK-01: MonitorCloud traced a complete attack path: an internet-exposed EC2 instance carries an instance-profile role whose permissions allow escalation all the way to account administrator.",
     "Description": "ATTACK PATH: Internet -> exposed EC2 i-1 -> instance-profile role app-role -> privilege escalation to admin. An attacker reaching this host inherits a role that can become account administrator. | i-1 | Impact: This is a direct internet-to-admin takeover path: one compromised public host yields full control of the AWS account and every resource, dataset, and downstream environment it governs.",
     "Resources": [
       {
@@ -2685,7 +2685,7 @@
     "Severity": {
       "Label": "CRITICAL"
     },
-    "Title": "EASM-01: This internet-facing asset is not merely exposed -- OverWatch's correlation engine traced a VALIDATED exploit path from it to a crown-jewel datastore or an admin capability, and every hop on that path is proven by effective configuration...",
+    "Title": "EASM-01: This internet-facing asset is not merely exposed -- MonitorCloud's correlation engine traced a VALIDATED exploit path from it to a crown-jewel datastore or an admin capability, and every hop on that path is proven by effective configuration...",
     "Description": "VALIDATED EXTERNAL EXPLOIT PATH: internet-facing NetworkInterface eni-1 (4-gate-reachable) anchors 1 config-validated path(s) reaching admin takeover (top score 80). Every hop is proven by effective configuration, not assumed. | eni-1 | Impact: An external attacker with no prior foothold can reach a crown-jewel datastore or seize an administrative capability by walking a path whose every hop is already permitted by your configuration -- the highest-severity class of cloud exposure, and typically a PCI-DSS 1.3 / NIST SC-7 boundary-protection failure.",
     "Resources": [
       {
@@ -2729,7 +2729,7 @@
     "Severity": {
       "Label": "HIGH"
     },
-    "Title": "CHOKEPOINT-01: OverWatch's correlation engine identified this node as a choke point: a single resource (an over-privileged role, an exposed host, or a shared security group) that sits on multiple distinct attack paths, so fixing it alone severs many...",
+    "Title": "CHOKEPOINT-01: MonitorCloud's correlation engine identified this node as a choke point: a single resource (an over-privileged role, an exposed host, or a shared security group) that sits on multiple distinct attack paths, so fixing it alone severs many...",
     "Description": "CHOKE POINT: fixing NetworkInterface eni-1 severs 1/1 attack path(s) (1 CRITICAL/HIGH); removes EVERY known path to 1 target(s). Revoke the public ingress feeding this interface (aws ec2 revoke-security-group-ingress ...). | eni-1 | Impact: Leaving a choke point unaddressed keeps multiple independent attack paths to your most valuable assets open simultaneously; conversely, one well-targeted fix here delivers outsized risk reduction across the whole graph.",
     "Resources": [
       {
@@ -2773,7 +2773,7 @@
     "Severity": {
       "Label": "HIGH"
     },
-    "Title": "CHOKEPOINT-01: OverWatch's correlation engine identified this node as a choke point: a single resource (an over-privileged role, an exposed host, or a shared security group) that sits on multiple distinct attack paths, so fixing it alone severs many...",
+    "Title": "CHOKEPOINT-01: MonitorCloud's correlation engine identified this node as a choke point: a single resource (an over-privileged role, an exposed host, or a shared security group) that sits on multiple distinct attack paths, so fixing it alone severs many...",
     "Description": "CHOKE POINT: fixing IAMRole app-role severs 1/1 attack path(s) (1 CRITICAL/HIGH); removes EVERY known path to 1 target(s). Scope this role to least privilege / apply a permissions boundary (aws iam put-role-permissions-boundary ...). | app-role | Impact: Leaving a choke point unaddressed keeps multiple independent attack paths to your most valuable assets open simultaneously; conversely, one well-targeted fix here delivers outsized risk reduction across the whole graph.",
     "Resources": [
       {
@@ -2817,7 +2817,7 @@
     "Severity": {
       "Label": "HIGH"
     },
-    "Title": "CHOKEPOINT-01: OverWatch's correlation engine identified this node as a choke point: a single resource (an over-privileged role, an exposed host, or a shared security group) that sits on multiple distinct attack paths, so fixing it alone severs many...",
+    "Title": "CHOKEPOINT-01: MonitorCloud's correlation engine identified this node as a choke point: a single resource (an over-privileged role, an exposed host, or a shared security group) that sits on multiple distinct attack paths, so fixing it alone severs many...",
     "Description": "CHOKE POINT: fixing InstanceProfile app severs 1/1 attack path(s) (1 CRITICAL/HIGH); removes EVERY known path to 1 target(s). Detach or re-scope this instance profile so the workload no longer inherits the privileged role. | app | Impact: Leaving a choke point unaddressed keeps multiple independent attack paths to your most valuable assets open simultaneously; conversely, one well-targeted fix here delivers outsized risk reduction across the whole graph.",
     "Resources": [
       {

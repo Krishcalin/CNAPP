@@ -18,7 +18,7 @@ export function NotScanned({ uid, row, what }: { uid: string; row?: ScopeRow | n
         <div className="text-sm text-ink2 flex flex-col gap-2">
           <div className="font-semibold text-ink">No scan has reached this {scopeKindLabel(uid).toLowerCase()} yet</div>
           <p>
-            OverWatch has not scanned <b className="text-ink">{scopeLabel(row ?? null, uid)}</b>, so there are
+            MonitorCloud has not scanned <b className="text-ink">{scopeLabel(row ?? null, uid)}</b>, so there are
             no {what} to show. Nothing here is clean and nothing is a finding: there is no data until a scan completes.
           </p>
           <p className="text-xs text-ink3">

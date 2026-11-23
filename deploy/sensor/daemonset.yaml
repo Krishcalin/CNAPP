@@ -1,4 +1,4 @@
-# OverWatch owned eBPF runtime sensor — EKS DaemonSet (opt-in SKU).
+# MonitorCloud owned eBPF runtime sensor — EKS DaemonSet (opt-in SKU).
 # Runs one sensor per node. Privileged + hostPID are required for eBPF; nothing here
 # calls out except an inbound push to YOUR hub (OW_HUB_URL). Enable the SKU on the
 # workspace first (PUT /workspaces/<ws>/entitlements/owned-sensor {"enabled": true}),

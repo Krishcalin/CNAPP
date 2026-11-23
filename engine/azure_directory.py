@@ -103,7 +103,7 @@ READ_PERMISSIONS: Dict[str, str] = {**{q.name: q.permission for q in QUERIES.val
                                     GRANTS: GRANTS_PERMISSION, APP_FICS: GRANTS_PERMISSION,
                                     OWNERS: GRANTS_PERMISSION,
                                     GROUP_MEMBERS: GROUP_MEMBERS_PERMISSION}
-#: Every Graph application permission the reads above need: what the OverWatch app
+#: Every Graph application permission the reads above need: what the MonitorCloud app
 #: registration requests, and so what a customer's admin consent grants.
 GRAPH_PERMISSIONS: Tuple[str, ...] = tuple(sorted(set(READ_PERMISSIONS.values())))
 

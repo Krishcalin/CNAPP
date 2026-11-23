@@ -77,7 +77,7 @@ def test_a_non_encrypting_type_is_reported():
 
 
 def test_the_finding_never_claims_traffic_was_exposed():
-    """A capability claim, not an observation. OverWatch cannot watch a packet."""
+    """A capability claim, not an observation. MonitorCloud cannot watch a packet."""
     s = _run([inst("i-2", "t2.micro")], [tinfo("t2.micro", encrypts=False)])
     blob = " ".join(r.message for r in s.results).lower()
     assert "exposed" not in blob and "intercepted" not in blob

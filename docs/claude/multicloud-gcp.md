@@ -90,7 +90,7 @@ Moved out of `CLAUDE.md` word for word. `CLAUDE.md` holds the rules every task n
   - **`engine/gcp_osvuln.py`** (pure): Google's **vulnerability reports**
     (`osconfig.googleapis.com/VulnerabilityReport`, the Inspector analogue: exact package
     and fix state) and the **OS inventory** (the `OS_INVENTORY` content type on the
-    instance) matched by OverWatch's own OSV pipeline (`aws_sidescan`: dpkg/rpm
+    instance) matched by MonitorCloud's own OSV pipeline (`aws_sidescan`: dpkg/rpm
     comparators, EPSS, KEV, exploit sets). One row per CVE per instance; Google's row
     wins, both sources are kept. **Stated limitation:** VM Manager reports binary package
     names and OSV keys Linux advisories by source package, so the own match misses a CVE

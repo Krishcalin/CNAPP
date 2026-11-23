@@ -164,7 +164,7 @@ def test_a_vpc_without_a_bedrock_endpoint_warns():
 
 
 def test_the_finding_says_it_may_not_apply():
-    """OverWatch cannot tell from configuration which VPCs use Bedrock, and pretending
+    """MonitorCloud cannot tell from configuration which VPCs use Bedrock, and pretending
     otherwise would put a finding on every unrelated VPC in the account."""
     s = _scanner({"ec2": _ec2(endpoints=[], vpcs=["vpc-1"])})
     s._check_bedrock_private_path()

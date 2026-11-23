@@ -1,6 +1,6 @@
 # CIS AWS Storage Services Benchmark v1.0.0 — coverage
 
-**All 56 recommendations, and what OverWatch does about each one.**
+**All 56 recommendations, and what MonitorCloud does about each one.**
 
 > **On the source document.** CIS Benchmarks may not be redistributed, and the PDF is deliberately not in this repository. This document cites recommendation *numbers*, which are references, and pairs each with a label and a verdict that are this project's own analysis. No recommendation title, rationale, audit or remediation text is reproduced.
 
@@ -92,7 +92,7 @@ Two further facts shape every row below. **7 recommendations have no audit proce
 | 4.1 | Amazon File Cache provides high-speed access to remote data | `no audit procedure` | — | Audit is empty. The body describes what the service is and what it may be linked to |
 | 4.2 | File Cache is available in the region and the OS is compatible | `vacuous` | — | A list of regions and a list of supported Linux distributions. Neither is a property of an account, and both are stale the moment AWS adds a region |
 | 4.3 | The S3 bucket backing the cache blocks public access and is versioned | `decided elsewhere` | `S3-01`, `S3-08`, `S3-09` | Already decided for every bucket in the account, not just this one. S3-01 reads account Block Public Access, S3-09 a public bucket policy, S3-08 versioning |
-| 4.4 | The cache encrypts data at rest with a KMS key | `gap` | — | The one genuinely new, genuinely decidable thing section 4 asks for. fsx:DescribeFileCaches and fsx:DescribeFileSystems both return KmsKeyId, so whether a cache is on an AWS-owned key or a customer key is a plain read. OverWatch has no FSx section at all today |
+| 4.4 | The cache encrypts data at rest with a KMS key | `gap` | — | The one genuinely new, genuinely decidable thing section 4 asks for. fsx:DescribeFileCaches and fsx:DescribeFileSystems both return KmsKeyId, so whether a cache is on an AWS-owned key or a customer key is a plain read. MonitorCloud has no FSx section at all today |
 | 4.5 | The Lustre client is installed on the compute instance | `blocked` | — | An installed package inside the instance |
 | 4.6 | The instance kernel is one the Lustre client supports | `blocked` | — | The running kernel inside the instance. A disk image would show what is configured to boot, not what is running |
 | 4.7 | The cache is mounted at the expected path | `blocked` | — | The mount table inside the instance |
@@ -105,7 +105,7 @@ Two further facts shape every row below. **7 recommendations have no audit proce
 
 | # | What it reaches for | Verdict | Checks | Note |
 |---|---|---|---|---|
-| 5.1 | S3 stores objects in buckets and access is denied by default | `vacuous` | — | A description of how the service works. OverWatch carries eight S3 checks against this section's three recommendations |
+| 5.1 | S3 stores objects in buckets and access is denied by default | `vacuous` | — | A description of how the service works. MonitorCloud carries eight S3 checks against this section's three recommendations |
 | 5.2 | Access points are reviewed for public or cross-account exposure | `decided elsewhere` | `S3-09`, `S3-10`, `IAM-10` | The exposure the audit is reaching for is decided at bucket level by S3-09 and S3-10, and IAM-10 decides whether Access Analyzer -- the tool the audit names -- is switched on at all. Access-point-level policies specifically are not read |
 | 5.3 | Storage classes match the access pattern | `no audit procedure` | — | Audit and Remediation are both empty, and the subject is cost and latency rather than security. Its CIS Controls mapping is to DMARC |
 

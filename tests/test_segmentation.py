@@ -1,6 +1,6 @@
 """Phase 5 · slice 5.4 — segmentation derived from attack paths.
 
-OverWatch already ranks choke points. The trouble with a choke point is that you usually
+MonitorCloud already ranks choke points. The trouble with a choke point is that you usually
 cannot delete it — it is a production role or an instance that serves traffic. This slice
 asks the adjacent question that converts into action: which network boundary would you
 cut, and what actually dies if you cut it?

@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "OverWatch hub chart values",
+  "title": "MonitorCloud hub chart values",
   "type": "object",
   "required": ["image", "auth", "marketplace", "persistence", "worker", "service"],
   "properties": {

@@ -4,7 +4,7 @@ outbound identity federation (Phase 1, Azure slice 3, of docs/MULTICLOUD_ROADMAP
 §4.10 "Credentials by hub location", hub in AWS -> Azure).
 
 A hub running in AWS needs no secret to reach Azure. AWS STS signs a JWT for the hub's own
-IAM role (``GetWebIdentityToken``), and the OverWatch app registration carries a federated
+IAM role (``GetWebIdentityToken``), and the MonitorCloud app registration carries a federated
 identity credential that trusts that issuer and subject; the azure-identity
 ``ClientAssertionCredential`` presents the JWT and Entra returns a token. Nothing is
 stored, nothing rotates, and a leaked JWT expires in minutes.

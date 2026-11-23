@@ -1,6 +1,6 @@
-# Connecting an Azure tenant to OverWatch
+# Connecting an Azure tenant to MonitorCloud
 
-OverWatch reads an Azure tenant as a multi-tenant Entra app, one app registration per cloud
+MonitorCloud reads an Azure tenant as a multi-tenant Entra app, one app registration per cloud
 (Public, US Government, China). It reads Azure Resource Manager, mostly through Resource
 Graph, and the directory through Microsoft Graph, and it never writes to either.
 
@@ -11,7 +11,7 @@ Graph, and the directory through Microsoft Graph, and it never writes to either.
    permissions below and, on approval, sends you back to the console. That return trip
    carries a single-use code the hub issued to your workspace; it is the only thing that
    binds your tenant to your workspace, and it expires after 15 minutes.
-2. **Grant Reader.** Consent cannot grant Azure roles. Grant the OverWatch service principal
+2. **Grant Reader.** Consent cannot grant Azure roles. Grant the MonitorCloud service principal
    Reader at the Tenant Root Group, so every subscription is in scope, including ones created
    later. Use either module here:
    - [`terraform/`](terraform/): Reader at a management group, plus the same Graph
@@ -60,7 +60,7 @@ federated identity credential trusts that issuer and subject. The account needs 
 outbound identity federation turned on, and the hub's role needs
 `sts:GetWebIdentityToken`.
 
-**Not yet verified.** OverWatch has not been run against a real tenant. That Entra accepts
+**Not yet verified.** MonitorCloud has not been run against a real tenant. That Entra accepts
 the AWS-signed token, and the exact issuer and subject the federated credential must name,
 are open (docs/MULTICLOUD_ROADMAP.md §13), which is why `hub-app/` takes both as inputs. A
 certificate is the fallback until they are confirmed.

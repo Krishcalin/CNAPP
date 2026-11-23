@@ -1,6 +1,6 @@
 variable "display_name" {
   type        = string
-  default     = "OverWatch"
+  default     = "MonitorCloud"
   description = "What a customer's administrator sees on the consent prompt."
 }
 

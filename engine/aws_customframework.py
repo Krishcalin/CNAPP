@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """aws_customframework.py — evaluate a user-authored custom compliance framework.
 
-OverWatch ships 10 native + 38 crosswalk-derived frameworks, all frozen by ratchet tests
+MonitorCloud ships 10 native + 38 crosswalk-derived frameworks, all frozen by ratchet tests
 (`COMPLIANCE_MAP`, `crosswalk.json`, the 38-control NIST universe). This is the OTHER
 thing a customer wants: to express THEIR OWN framework — "ACME Baseline v1", control
 AC-1 = 'no public buckets', control AC-2 = 'all data encrypted' — as a named set of
-controls, each pointed at the OverWatch checks (and/or their own saved WQL Controls) that
+controls, each pointed at the MonitorCloud checks (and/or their own saved WQL Controls) that
 satisfy it, and get a pass/fail scorecard in their own language.
 
 A custom framework is a NEW, per-workspace, read-time artifact. It never enters
@@ -103,7 +103,7 @@ def evaluate(framework: dict, failing_check_ids: Iterable[str], *,
 def warnings(framework: dict, known_check_ids: Iterable[str],
              known_control_ids: Iterable[str]) -> List[str]:
     """Non-fatal authoring problems, surfaced WITH the saved framework (the Applications
-    pattern): a control that references a check id OverWatch does not emit, or a custom
+    pattern): a control that references a check id MonitorCloud does not emit, or a custom
     control id that does not exist in this workspace, will silently never fail — so say so
     at save time rather than letting the author infer it from a suspiciously clean grade."""
     checks = set(known_check_ids or ())

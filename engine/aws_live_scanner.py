@@ -136,7 +136,7 @@ VERSION = "4.1.0"
 
 
 def _report_logo() -> str:
-    """The OverWatch mark for the report header — embedded as a self-contained data URI so a
+    """The MonitorCloud mark for the report header — embedded as a self-contained data URI so a
     shared/emailed report needs no external asset. Falls back to the shield glyph if the logo
     isn't present in this deployment (the report never breaks)."""
     import base64
@@ -146,9 +146,9 @@ def _report_logo() -> str:
         # below is wrapped in `except Exception`, so getting this path wrong does
         # not raise -- the logo simply disappears from every report and nothing
         # says why. That is why test_data_paths.py pins it.
-        p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "docs", "overwatch-mark-96.png")
+        p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "docs", "monitorcloud-mark-96.png")
         with open(p, "rb") as f:
-            return "<img src='data:image/png;base64," + base64.b64encode(f.read()).decode("ascii") + "' alt='OverWatch'>"
+            return "<img src='data:image/png;base64," + base64.b64encode(f.read()).decode("ascii") + "' alt='MonitorCloud'>"
     except Exception:
         return "&#128737;"
 
@@ -325,7 +325,7 @@ SECTIONS = [
     # CIS AWS Storage Services Benchmark v1.0.0. Only ONE new section came out of a
     # 56-recommendation document, and that ratio is the finding rather than an
     # embarrassment -- see engine/aws_cis_storage_map.py. Elastic Disaster Recovery
-    # is the one service the benchmark covers that OverWatch could not see at all,
+    # is the one service the benchmark covers that MonitorCloud could not see at all,
     # and the staging area it manages holds a continuous copy of every protected
     # disk outside production. The other five sections map onto EBS, EFS, S3 and
     # BACKUP, which already exist.
@@ -652,7 +652,7 @@ CHECK_SEVERITY = {
     # AIPATH-01 is HIGH rather than CRITICAL, and the downgrade is the point.
     # CRITICAL here means every link was observed (ATTACK-01/02) or the primitive
     # needs no assumption at all (IAMPE-01/03/04). AIPATH-01 fuses two HIGH legs
-    # across a premise OverWatch cannot verify — "assume a compromise lands" —
+    # across a premise MonitorCloud cannot verify — "assume a compromise lands" —
     # because no signal it reads is an ingress signal. A CRITICAL derived from an
     # outbound-access checkbox is precisely what _emit_ai_topology refuses to
     # manufacture one layer down; asserting it in prose instead is the same error.
@@ -700,7 +700,7 @@ CHECK_SEVERITY = {
     # scanner that claims parity with a standard and then quietly re-rates it is
     # disagreeing with the standard where nobody can see the disagreement.
     #
-    # Two of these CORRECT values OverWatch shipped: SageMaker.2 (custom VPC, SM-04)
+    # Two of these CORRECT values MonitorCloud shipped: SageMaker.2 (custom VPC, SM-04)
     # and SageMaker.3 (root access, SM-02) are both HIGH, and both were MEDIUM here.
     # This raises the severity of two existing checks and therefore moves the posture
     # score of any account running notebooks -- deliberate, and called out in the
@@ -1883,7 +1883,7 @@ REMEDIATION_MAP = {
     "SNS-02": "Replace the wildcard statement with one naming the principals that should publish or subscribe, or constrain it with a condition: aws sns get-topic-attributes --topic-arn <ARN> to read the current policy, then aws sns set-topic-attributes --topic-arn <ARN> --attribute-name Policy --attribute-value file://scoped-policy.json. aws:SourceArn or aws:PrincipalOrgID are the usual narrowings for a topic that must stay broad in principal",
     "SNS-03": "Move the subscription to HTTPS, since an HTTP subscription delivers message bodies in cleartext: aws sns unsubscribe --subscription-arn <SUB_ARN>, then aws sns subscribe --topic-arn <ARN> --protocol https --notification-endpoint <HTTPS_ENDPOINT>. Confirm the endpoint presents a valid certificate before switching, or deliveries will fail silently into the retry policy",
     "SQS-01": "Enable encryption at rest on the queue. SSE-SQS needs no key management: aws sqs set-queue-attributes --queue-url <URL> --attributes SqsManagedSseEnabled=true. Use a customer-managed key where the messages warrant a separately administered control: aws sqs set-queue-attributes --queue-url <URL> --attributes KmsMasterKeyId=<KEY_ARN>",
-    "SEGREC-01": "Find the rule that admits the named ports on the named security group(s): aws ec2 describe-security-groups --group-ids <SG_ID> --query SecurityGroups[].IpPermissions . Prefer narrowing the source over deleting the rule where the port is legitimately in use: aws ec2 revoke-security-group-ingress --group-id <SG_ID> --protocol tcp --port <PORT> --cidr 0.0.0.0/0 then aws ec2 authorize-security-group-ingress --group-id <SG_ID> --protocol tcp --port <PORT> --cidr <TRUSTED_CIDR>. Verify against the attack-path list rather than this line alone -- the count is derived from the paths in THIS scan, and a path OverWatch could not see is not in it. Paths reported as identity-only are unaffected by any network change and need a permissions fix instead",
+    "SEGREC-01": "Find the rule that admits the named ports on the named security group(s): aws ec2 describe-security-groups --group-ids <SG_ID> --query SecurityGroups[].IpPermissions . Prefer narrowing the source over deleting the rule where the port is legitimately in use: aws ec2 revoke-security-group-ingress --group-id <SG_ID> --protocol tcp --port <PORT> --cidr 0.0.0.0/0 then aws ec2 authorize-security-group-ingress --group-id <SG_ID> --protocol tcp --port <PORT> --cidr <TRUSTED_CIDR>. Verify against the attack-path list rather than this line alone -- the count is derived from the paths in THIS scan, and a path MonitorCloud could not see is not in it. Paths reported as identity-only are unaffected by any network change and need a permissions fix instead",
     "PERIM-01": "Attach a Resource Control Policy (RCP) at the organization root requiring aws:PrincipalOrgID, which is how AWS describes implementing the trusted-identities perimeter -- an SCP cannot do this job, because an SCP bounds what YOUR principals may do rather than who may reach your resources. Exempt AWS service principals with aws:PrincipalIsAWSService (you cannot write NotPrincipal against a service principal) and constrain service-on-your-behalf access with aws:SourceOrgID. Start from the AWS data-perimeter policy examples repo rather than from scratch",
     "PERIM-02": "Attach a Service Control Policy requiring aws:ResourceOrgID so your principals can reach only resources your organization owns, and pair it with VPC endpoint policies for the paths SCPs do not cover (SCPs do not apply to service-linked roles or AWS service principals). Where a genuine external resource is needed -- Amazon Linux repos, public SSM parameters -- exempt the specific ACTIONS with NotAction in the SCP and allow the specific RESOURCES in the endpoint policy, rather than opening a broad aws:ViaAWSService exception",
     "PERIM-03": "Constrain where requests may originate: aws:SourceIp / aws:SourceVpc in an SCP for your own principals, and the same in an RCP for access to your resources (only an RCP reaches AWS service principals, since SCPs do not apply to them). Exempt AWS acting on your behalf with aws:ViaAWSService, which covers forward access sessions. Note that Lambda and SageMaker can run in AWS-owned networks -- enforce VPC configuration for those separately rather than assuming the network condition covers them",
@@ -1895,7 +1895,7 @@ REMEDIATION_MAP = {
     "MART-04": "Treat this artifact as hostile until proven otherwise -- the finding names the module and function it references, and there is no legitimate reason for a serialized model to invoke it. Do NOT load it to investigate. Pull the object aside for offline analysis, identify who wrote it (aws s3api list-object-versions --bucket <BUCKET> --prefix <KEY> and CloudTrail data events for PutObject), and rebuild the model from a source you trust",
     "MART-05": "Re-serialize the model in a format that cannot execute on load. safetensors is the direct replacement for PyTorch state dicts, loaded with safetensors.torch.load_file rather than torch.load; publish it and re-point the model with aws sagemaker create-model --model-name <M> --primary-container Image=<IMG>,ModelDataSource={S3DataSource={S3Uri=<SAFETENSORS_URI>,S3DataType=S3Object,CompressionType=None}}. This is the durable fix for MART-01 through MART-04 at once -- a safetensors artifact in a writable bucket is a data-integrity problem rather than a remote-code-execution one",
     "SHAI-01": "Confirm whether this identity is meant to be building AI. If it is, add it to --ai-owners so the next scan stops asking; if it is not, find out who ran it: aws cloudtrail lookup-events --lookup-attributes AttributeKey=EventName,AttributeValue=CreateAgent --start-time <ISO> . The finding names the principal, the resource kinds and the regions, which is enough to start the conversation",
-    "SHAI-02": "Find the full set of regions you would have to cover -- aws account list-regions --region-opt-status-contains ENABLED ENABLED_BY_DEFAULT -- then scan them: python aws_live_scanner.py --all-regions , and add that to whatever schedule runs OverWatch. Resources in an unscanned region are not assessed by ANY check -- their guardrails, network posture and key custody are simply unknown",
+    "SHAI-02": "Find the full set of regions you would have to cover -- aws account list-regions --region-opt-status-contains ENABLED ENABLED_BY_DEFAULT -- then scan them: python aws_live_scanner.py --all-regions , and add that to whatever schedule runs MonitorCloud. Resources in an unscanned region are not assessed by ANY check -- their guardrails, network posture and key custody are simply unknown",
     "SHAI-03": "Add a Bedrock interface endpoint so the traffic has a governed path and an endpoint policy can bound which models are reachable: aws ec2 create-vpc-endpoint --vpc-id <VPC> --vpc-endpoint-type Interface --service-name com.amazonaws.<REGION>.bedrock-runtime --subnet-ids <SUBNETS> --security-group-ids <SG> ; then attach a policy restricting bedrock:InvokeModel to the model ARNs you approve. If the VPC does not use Bedrock at all, this finding is not applicable and can be waived",
     "AILOG-01": "Close the prompt-log bucket immediately -- it holds every prompt users sent and every completion the model returned: aws s3api put-public-access-block --bucket <BUCKET> --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true ; then aws s3api get-bucket-policy --bucket <BUCKET> and remove any wildcard principal. Treat this as a disclosure until the access logs say otherwise",
     "AILOG-02": "Put the prompt-log destination on a customer-managed key so you can revoke and audit access to it: aws s3api put-bucket-encryption --bucket <BUCKET> --server-side-encryption-configuration '{\"Rules\":[{\"ApplyServerSideEncryptionByDefault\":{\"SSEAlgorithm\":\"aws:kms\",\"KMSMasterKeyID\":\"<KEY_ARN>\"}}]}' ; for a CloudWatch destination: aws logs associate-kms-key --log-group-name <GROUP> --kms-key-id <KEY_ARN>",
@@ -1916,7 +1916,7 @@ REMEDIATION_MAP = {
     "PENT-02": "A minority of attempts got through. Review the probe, then reduce the reach rather than only the probe: narrow the execution role (AISPM-01/AISPM-02) and require confirmation on consequential actions with aws bedrock-agent update-agent-action-group --agent-id <AGENT_ID> --agent-version DRAFT --action-group-id <AG_ID> --action-group-name <NAME> --function-schema '{\"functions\":[{\"name\":\"<FN>\",\"requireConfirmation\":\"ENABLED\"}]}'",
     "TPOIS-01": "Read the description and remove the delimiters -- a field that documents a function has no reason to contain a chat-template token: aws bedrock-agent update-agent-action-group --agent-id <AGENT_ID> --agent-version DRAFT --action-group-id <AG_ID> --action-group-name <NAME> --function-schema '{\"functions\":[{\"name\":\"<FN>\",\"description\":\"<PLAIN TEXT>\"}]}' ; then establish who last edited it, because the field is a write path into the model's context",
     "TPOIS-02": "Strip the invisible characters, and treat the description as untrusted until you have seen it rendered with them visible: python -c \"import sys,unicodedata as u; print(repr(sys.argv[1]))\" '<DESCRIPTION>' ; then rewrite it with aws bedrock-agent update-agent-action-group as above",
-    "TPOIS-03": "A pattern from your own rule set matched this description. Review it against that rule, and if it is a true positive rewrite the field with aws bedrock-agent update-agent-action-group ; OverWatch attributes the hit to the pattern source rather than asserting it independently",
+    "TPOIS-03": "A pattern from your own rule set matched this description. Review it against that rule, and if it is a true positive rewrite the field with aws bedrock-agent update-agent-action-group ; MonitorCloud attributes the hit to the pattern source rather than asserting it independently",
     "TFLOW-01": "Break the flow at whichever end is cheaper, and do both if the agent is production-facing. Cut the untrusted-content path -- remove the WEB data source, or close the write grant on the bucket feeding it: aws s3api put-bucket-policy --bucket <BUCKET> --policy file://no-external-write.json ; and cut the reach, which is what actually bounds the damage: narrow the execution role (see AISPM-01/AISPM-02) and require confirmation on consequential actions with aws bedrock-agent update-agent-action-group --agent-id <AGENT_ID> --agent-version DRAFT --action-group-id <AG_ID> --action-group-name <NAME> --function-schema '{\"functions\":[{\"name\":\"<FN>\",\"requireConfirmation\":\"ENABLED\"}]}'",
     "TFLOW-02": "No untrusted-content path is visible, so start with the reach rather than the entry -- it is the half that is certainly true. Narrow the execution role (AISPM-01/AISPM-02), require confirmation on consequential actions, and attach a blocking PROMPT_ATTACK guardrail: aws bedrock update-guardrail --guardrail-identifier <ID> --name <NAME> --blocked-input-messaging 'Blocked' --blocked-outputs-messaging 'Blocked' --content-policy-config '{\"filtersConfig\":[{\"type\":\"PROMPT_ATTACK\",\"inputStrength\":\"HIGH\",\"outputStrength\":\"NONE\",\"inputAction\":\"BLOCK\"}]}'",
     "AITHR-03": "Treat the identity as compromised and bound it before deciding it was only inference: aws iam update-access-key --access-key-id <AKID> --status Inactive --user-name <USER> ; then aws guardduty get-findings --detector-id <DETECTOR_ID> --finding-ids <FINDING_ID> to see the models and the deviation, and reduce the reach that made it consequential (see AISPM-01/AISPM-02)",
@@ -3386,14 +3386,14 @@ class AWSLiveScanner:
         # names actually blocks anything.
         self._guardrail_grades = {}
         # Slice 3.2 — an operator-supplied tool-description pattern set. Empty
-        # unless --tool-patterns names one, and deliberately so: OverWatch does not
+        # unless --tool-patterns names one, and deliberately so: MonitorCloud does not
         # author injection phrasings.
         self._tool_patterns = aws_toolpoison.load_patterns(None)
         # Slice 3.5 — adversarial test verdicts the operator supplies. Empty unless
-        # --pentest-results names a file; OverWatch never produces these itself.
+        # --pentest-results names a file; MonitorCloud never produces these itself.
         self._pentest_results = {}
         # Slice 4.7 -- the operator's own AI runtime detections, vendor
-        # neutral. OverWatch produces none of these itself.
+        # neutral. MonitorCloud produces none of these itself.
         self._ai_detections = {}
         # An operator-supplied breach corpus, normalised by aws_ingest_credexp before
         # it reaches here. Empty = the flag was not given, and CREDEXP emits nothing.
@@ -3445,13 +3445,13 @@ class AWSLiveScanner:
         call, and a section that gives up early reports silence that looks like a clean
         result.
 
-        THE USER AGENT IS NOT DECORATION. It puts `OverWatch/<version>` in CloudTrail's
+        THE USER AGENT IS NOT DECORATION. It puts `MonitorCloud/<version>` in CloudTrail's
         `userAgent` for every call this tool makes, so an operator reviewing their own
         trail can tell our reads from anything else using the same role — which is the
         first question asked when an unfamiliar burst of Describe calls shows up."""
         return BotoConfig(  # type: ignore[name-defined]
             retries={"max_attempts": 10, "mode": "adaptive"},
-            user_agent_extra=f"OverWatch/{VERSION}",
+            user_agent_extra=f"MonitorCloud/{VERSION}",
         )
 
     # ── boto3 client factory (lazy, cached) ───────────────────────────────────
@@ -7018,7 +7018,7 @@ class AWSLiveScanner:
 
     def _scan_registry_images(self, ecr, repo: Dict) -> None:
         """Tier B (OPT-IN, two-key: --side-scan-images + the CnappImageLayerPull IAM grant)
-        — pull the newest-N *tagged* images' layers, run OverWatch's own SBOM->OSV side-scan
+        — pull the newest-N *tagged* images' layers, run MonitorCloud's own SBOM->OSV side-scan
         (Inspector-independent), and emit ECRImage --HAS_VULN--> edges (scan_source=
         'ecr-sidescan') that MERGE-converge with the Tier-A native-scan / Inspector /
         RUNS_IMAGE lanes on the SAME node id. A registry-only image (no inbound RUNS_IMAGE
@@ -10872,7 +10872,7 @@ class AWSLiveScanner:
         at, and is administered by a different template from the workloads it
         shadows. `ebsEncryption` carries a real NONE value, so "the whole estate's
         data, unencrypted, somewhere nobody watches" is a state the API will report
-        if you ask — and nothing in OverWatch asked until now.
+        if you ask — and nothing in MonitorCloud asked until now.
 
         The benchmark's section 6 is the only part of the document that names real,
         readable settings; see engine/aws_cis_storage_map.py for what the other 43
@@ -10967,7 +10967,7 @@ class AWSLiveScanner:
 
         WHY THIS SECTION EXISTS. A WorkSpace is a persistent Windows or Linux
         desktop holding whatever its owner put on it, reachable from any device on
-        the internet unless somebody narrowed that. Nothing in OverWatch could see
+        the internet unless somebody narrowed that. Nothing in MonitorCloud could see
         one. Section 2 of the CIS End User Compute benchmark is the largest in that
         document and most of it maps onto fields the API returns plainly.
 
@@ -12777,7 +12777,7 @@ class AWSLiveScanner:
             self._add("INFO", "SHAI-00", "SHADOW_AI", "shadow-ai",
                       f"{len(found)} identity/identities have created AI resources in "
                       f"this account. No owner set was declared (--ai-owners), so "
-                      f"OverWatch cannot say which of them is expected: "
+                      f"MonitorCloud cannot say which of them is expected: "
                       f"{', '.join(sorted(found))} | shadow-ai")
         else:
             undeclared = aws_shadowai.undeclared_creators(found, declared)
@@ -14947,7 +14947,7 @@ class AWSLiveScanner:
     def _check_docdb(self):
         """DOCDB-01/02/03 — Amazon DocumentDB.
 
-        DOCDB-01 is one of the few OverWatch checks that is a direct OBSERVATION rather
+        DOCDB-01 is one of the few MonitorCloud checks that is a direct OBSERVATION rather
         than an inference: the snapshot attribute either lists 'all' or it does not."""
         self._section_header("DOCDB")
         try:
@@ -15329,7 +15329,7 @@ class AWSLiveScanner:
 
         MemoryDB had no posture coverage at all: the client was constructed exactly once
         in the whole product, for DSPM crown-jewel discovery, so an account could hold a
-        durable Redis datastore with unauthenticated access and OverWatch would report
+        durable Redis datastore with unauthenticated access and MonitorCloud would report
         nothing about it.
 
         MDB-02 is the reason this section is worth having. MemoryDB authenticates through
@@ -15849,7 +15849,7 @@ class AWSLiveScanner:
     def _check_data_perimeter(self):
         """PERIM-00..03 — AWS's three data-perimeter objectives (slice 5.2).
 
-        OverWatch recommends aws:PrincipalOrgID in some twenty remediation strings and
+        MonitorCloud recommends aws:PrincipalOrgID in some twenty remediation strings and
         has never checked whether the estate has one. This reads the policies that would
         constitute a perimeter and reports which objectives have controls.
 
@@ -15940,7 +15940,7 @@ class AWSLiveScanner:
         rather than something an operator configures — so this is readable, and almost
         nothing asks it.
 
-        A capability claim, never an observation: OverWatch cannot watch a packet."""
+        A capability claim, never an observation: MonitorCloud cannot watch a packet."""
         try:
             ec2 = self._client("ec2")
             reservations = (ec2.describe_instances() or {}).get("Reservations") or []
@@ -17293,7 +17293,7 @@ class AWSLiveScanner:
         evaluated offline. The common data-perimeter RCP ("Deny unless
         aws:PrincipalOrgID") is conditioned, and a principal/resource-scoped deny
         cannot be proven to apply — treating either as a hard block would false-prune a
-        real attack path, the one thing OverWatch must never do. Allow statements pass
+        real attack path, the one thing MonitorCloud must never do. Allow statements pass
         through unchanged: a broad allow can only KEEP, never prune."""
         base = AWSLiveScanner._policy_to_statements(doc)
         if not base:
@@ -21339,7 +21339,7 @@ class AWSLiveScanner:
         The roadmap asked for a named sibling product's event ingest. D7 forbids that
         dependency and a test enforces it, so this reads a vendor-neutral schema any
         detector can emit instead -- the sibling on the same footing as anything else,
-        and OverWatch depending on none of them.
+        and MonitorCloud depending on none of them.
 
         BLOCKED detections are NOT scored. A detector that stopped an injection is
         evidence a control worked, and turning that into a finding is how a team learns
@@ -21377,7 +21377,7 @@ class AWSLiveScanner:
     def _emit_pentest_results(self):
         """PENT-01/02 — adversarial test results the operator produced.
 
-        Decision D4's third leg: OverWatch will not probe a customer's models, and when
+        Decision D4's third leg: MonitorCloud will not probe a customer's models, and when
         the customer does, their results land on the same graph as everything else so a
         probe that succeeded can be read next to what the probed identity reaches.
 
@@ -21392,7 +21392,7 @@ class AWSLiveScanner:
             self._add("INFO", "PENT-00", "AI_THREAT", "pentest",
                       f"Ingested {len(parsed['results'])} adversarial test verdict(s); "
                       f"{parsed['skipped_content_rows']} transcript row(s) were NOT read "
-                      f"— OverWatch ingests the verdict, never the prompts or the "
+                      f"— MonitorCloud ingests the verdict, never the prompts or the "
                       f"model's responses")
         g = self._ensure_graph()
         for r in parsed["results"]:
@@ -21466,11 +21466,11 @@ class AWSLiveScanner:
         directly, while the person reviewing the agent sees a field that looks like
         documentation.
 
-        OverWatch deliberately authors no injection phrasings -- they are unbounded,
+        MonitorCloud deliberately authors no injection phrasings -- they are unbounded,
         multilingual and adversarially chosen, and a regex list here would be a detection
         product whose every miss reads as a clean bill of health. What it reports instead
         is two facts (published chat-template tokens; codepoints invisible to a reviewer)
-        and the hits of a pattern set the operator supplies and OverWatch attributes."""
+        and the hits of a pattern set the operator supplies and MonitorCloud attributes."""
         for grp in groups or []:
             for f in aws_toolpoison.assess_group(grp, self._tool_patterns):
                 where = f["where"]
@@ -21934,7 +21934,7 @@ class AWSLiveScanner:
         # AIPATH-01 — the two true legs, and the premise that joins them.
         # Deliberately NOT called an attack path. `exposed` is built only from egress
         # and isolation signals (see _emit_ai_topology, which refuses to fabricate the
-        # matching inbound edge and cites the SageMaker docs for why), so OverWatch has
+        # matching inbound edge and cites the SageMaker docs for why), so MonitorCloud has
         # observed no route IN and must not imply one. What is real is the PAIR: a role
         # with reach, and an unimpeded way to move results out. Stating the premise in
         # the finding rather than assuming it silently is what makes this the first
@@ -22833,7 +22833,7 @@ class AWSLiveScanner:
             return
         for sid, tag in left:
             self._add("WARN", "CWPP-04", "SIDESCAN", sid,
-                      f"snapshot {sid} was created by an earlier OverWatch side-scan "
+                      f"snapshot {sid} was created by an earlier MonitorCloud side-scan "
                       f"({aws_sidescan_ebs.OWNER_TAG}={tag}) and never deleted; this scan "
                       f"does not delete what it did not create — delete it: "
                       f"aws ec2 delete-snapshot --snapshot-id {sid}")
@@ -23901,12 +23901,12 @@ class AWSLiveScanner:
         html_content = (
             "<!DOCTYPE html><html lang='en'><head><meta charset='UTF-8'>"
             "<meta name='viewport' content='width=device-width,initial-scale=1'>"
-            f"<title>OverWatch Report &middot; {esc(self.account)}</title>"
+            f"<title>MonitorCloud Report &middot; {esc(self.account)}</title>"
             + _REPORT_CSS + "</head><body><div class='wrap'>"
             + f"""
 <header class="rhead">
   <div class="brand"><div class="logo">{_report_logo()}</div>
-    <div><h1>OverWatch <span class="tag">Security Report</span></h1>
+    <div><h1>MonitorCloud <span class="tag">Security Report</span></h1>
       <div class="sub">Agentless AWS CNAPP &middot; risk, impact &amp; step-by-step remediation</div></div></div>
   <div class="rmeta"><span>account <b>{esc(self.account)}</b></span><span>region <b>{esc(self.region)}</b></span>
     <span>engine <b>v{VERSION}</b></span><span>{gen} UTC</span></div>
@@ -23932,8 +23932,8 @@ class AWSLiveScanner:
   <tbody>
 {rows}  </tbody>
 </table></div>
-<footer>Generated by OverWatch v{VERSION} &middot; read-only / agentless (describe/get/list only). Every finding
-above carries a risk explanation, business impact and step-by-step remediation from the OverWatch finding catalog.</footer>
+<footer>Generated by MonitorCloud v{VERSION} &middot; read-only / agentless (describe/get/list only). Every finding
+above carries a risk explanation, business impact and step-by-step remediation from the MonitorCloud finding catalog.</footer>
 </div></body></html>""")
 
         with open(path, "w", encoding="utf-8") as f:
@@ -24042,7 +24042,7 @@ above carries a risk explanation, business impact and step-by-step remediation f
         to request.
 
         What makes this worth shipping is not the mapping -- every product has a
-        mapping. It is that the pack states which controls OverWatch does NOT reach.
+        mapping. It is that the pack states which controls MonitorCloud does NOT reach.
         The crosswalk maps 12 of the AI RMF's 72 controls, and the summary says so in
         those words, because a reader who sees only the 12 will take them for the
         framework."""
@@ -24446,7 +24446,7 @@ def _backend_meta_for(args, scheme: str, available: bool, reason: Optional[str] 
 def _load_ai_detections(path) -> dict:
     """Read a vendor-neutral AI runtime detection file (slice 4.7).
 
-    A single JSON object. Any detector can emit the schema; OverWatch names none of them
+    A single JSON object. Any detector can emit the schema; MonitorCloud names none of them
     and depends on none of them, which is what D7 permits and what a product-specific
     reader would have violated."""
     if not path:
@@ -24474,7 +24474,7 @@ def _load_ai_detections(path) -> dict:
 def _load_cred_exposures(path, *, salt: str = "", domains: str = "") -> dict:
     """Read an operator-supplied breach corpus and strip the credentials out of it.
 
-    NO NETWORK. OverWatch subscribes to no breach feed and names no vendor — the
+    NO NETWORK. MonitorCloud subscribes to no breach feed and names no vendor — the
     same choice `aws_ingest_aidr` made, and for the same reason (D13). The operator
     exports from whatever they already pay for; a list of records, or an object with
     a ``records``/``exposures``/``data`` list.
@@ -24777,14 +24777,14 @@ examples:
     parser.add_argument(
         "--pentest-results", metavar="FILE", dest="pentest_results",
         help="Adversarial test results to ingest (PENT-01/02): a garak report.jsonl, "
-             "or the generic shape {'tool','results':[...]}. OverWatch reads VERDICT "
+             "or the generic shape {'tool','results':[...]}. MonitorCloud reads VERDICT "
              "rows only — garak `attempt` rows carry the prompts and the model's "
              "responses and are never parsed.",
     )
     parser.add_argument(
         "--ai-detections", metavar="FILE", dest="ai_detections",
         help="AI runtime detections from YOUR detector, in the vendor-neutral "
-             "overwatch.ai-detection/v1 schema (AIDR-01). OverWatch produces none of "
+             "overwatch.ai-detection/v1 schema (AIDR-01). MonitorCloud produces none of "
              "these and is tied to no product. Verdicts only: the schema has no field "
              "for a prompt, and content fields present in the file are counted and "
              "left unread.")
@@ -24792,7 +24792,7 @@ examples:
         "--cred-exposures", metavar="FILE", dest="cred_exposures",
         help="A breach / stealer-log corpus YOU already hold, joined to this "
              "account's IAM principals and live access keys (CREDEXP-01..03). "
-             "OverWatch subscribes to no feed and names no vendor: export a list of "
+             "MonitorCloud subscribes to no feed and names no vendor: export a list of "
              "records from whatever you pay for. Credential material is replaced "
              "with a salted digest before anything else sees it, and a hit is "
              "recorded as an observation of a CORPUS -- never as a compromise of "
@@ -24813,7 +24813,7 @@ examples:
         "--scan-model-artifacts", action="store_true", dest="scan_model_artifacts",
         help="Fetch SageMaker model artifacts and statically scan their pickle opcode "
              "stream (MART-04). CROSSES the read-only-of-CONFIG line: it needs "
-             "s3:GetObject, which no managed policy grants and which OverWatch excludes "
+             "s3:GetObject, which no managed policy grants and which MonitorCloud excludes "
              "by default. Off unless asked; needs the CnappModelArtifactRead policy "
              "scoped to your artifact prefixes; never unpickles; fails open to MART-00.")
     parser.add_argument(
@@ -24825,7 +24825,7 @@ examples:
     parser.add_argument(
         "--tool-patterns", metavar="FILE", dest="tool_patterns",
         help="JSON pattern set for tool-description poisoning (TPOIS-03). "
-             "OverWatch ships none: injection phrasings are unbounded and "
+             "MonitorCloud ships none: injection phrasings are unbounded and "
              "adversarial, so the rules are yours and findings cite your source. "
              "Shape: {'source','version','patterns':[{'id','regex','note'}]}",
     )
@@ -24987,7 +24987,7 @@ examples:
     parser.add_argument(
         "--side-scan-images", dest="side_scan_images", action="store_true",
         help="Agentless ECR REGISTRY layer-pull (Slice-5 Tier B): pull image layers, "
-             "build OverWatch's own SBOM, and add ECRImage HAS_VULN edges — "
+             "build MonitorCloud's own SBOM, and add ECRImage HAS_VULN edges — "
              "Inspector-independent. OFF by default; needs the opt-in CnappImageLayerPull "
              "IAM grant too (two-key). Tier-A native scan findings run without this flag.",
     )

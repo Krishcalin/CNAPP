@@ -85,7 +85,7 @@ def test_d2_the_guard_it_cites_still_exists():
 
 
 # ── D4: never cross read-only into active probing ───────────────────────────
-#: Method calls that would mean OverWatch invoked a model, agent or guardrail rather
+#: Method calls that would mean MonitorCloud invoked a model, agent or guardrail rather
 #: than reading its configuration. Names, not substrings: `aws_aiguard` holds
 #: "bedrock:invokemodel" as a STRING because it analyses policy text, and `aws_airules`
 #: matches "InvokeModel" as a CloudTrail EVENT NAME. Neither is a call, and a grep
@@ -119,7 +119,7 @@ def test_d4_no_module_invokes_a_model_agent_or_guardrail():
                 offenders.append(f"{os.path.relpath(f, ROOT)}:{node.lineno} "
                                  f"-> .{node.func.attr}()")
     assert not offenders, (
-        "OverWatch invokes a model/agent/guardrail, crossing the read-only-of-CONFIG "
+        "MonitorCloud invokes a model/agent/guardrail, crossing the read-only-of-CONFIG "
         f"charter and contradicting D4: {offenders}")
 
 
@@ -271,7 +271,7 @@ def test_d7_nothing_depends_on_the_sibling_product():
             if m in low:
                 offenders.append(f"{os.path.relpath(f, ROOT)} -> {m}")
     assert not offenders, (
-        f"OverWatch references the sibling Guardrail product: {offenders}. D7 says it "
+        f"MonitorCloud references the sibling Guardrail product: {offenders}. D7 says it "
         f"may only ever be an OPTIONAL detection source behind the connector plane, "
         f"never a prerequisite.")
 
@@ -349,7 +349,7 @@ def test_d16_one_hub_serves_every_partition_without_crossing_them(monkeypatch):
 # ── D25: the AGPL dissect readers are not shipped while the decision is open ────
 def test_d25_no_agpl_dissect_in_the_shipped_tree():
     """D25 is the owner's: shipping Fox-IT's AGPL-3.0 dissect readers would change the
-    hub's distribution terms. Until it is answered, nothing OverWatch ships imports them
+    hub's distribution terms. Until it is answered, nothing MonitorCloud ships imports them
     or pins them, and the side-scan's filesystem readers stay stdlib-only."""
     offenders = []
     for f in _app_modules():
@@ -372,9 +372,9 @@ def test_d25_no_agpl_dissect_in_the_shipped_tree():
     assert "AGPL-3.0-or-later" in doc.split("## D25")[1]
 
 
-# ── D27: no CI wrapper defaults to an image OverWatch publishes ─────────────────
+# ── D27: no CI wrapper defaults to an image MonitorCloud publishes ─────────────────
 def test_d27_no_wrapper_defaults_to_a_runner_image():
-    """D27 is the owner's: publishing the runner image makes OverWatch the distributor of
+    """D27 is the owner's: publishing the runner image makes MonitorCloud the distributor of
     the engines in it, and a public digest a supply-chain promise. Until it is answered,
     every CI wrapper takes the image as an input the customer fills, with no default."""
     yaml = pytest.importorskip("yaml")
@@ -405,7 +405,7 @@ def test_d27_no_wrapper_defaults_to_a_runner_image():
 # ── D29: no shared SCM app; each workspace registers its own ────────────────────
 def test_d29_no_shared_scm_app_is_published_or_assumed():
     """D29 is the owner's: one public GitHub App is one private key for every customer and
-    a relay OverWatch would have to run. Until it is answered the shipped manifest is a
+    a relay MonitorCloud would have to run. Until it is answered the shipped manifest is a
     PRIVATE app the customer registers, it asks for no contents permission, and the hub
     holds no app identity of its own: every credential arrives with a connection."""
     import json as _json

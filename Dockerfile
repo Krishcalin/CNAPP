@@ -1,4 +1,4 @@
-# OverWatch hosted hub — offline / air-gap-installable, multi-stage, non-root.
+# MonitorCloud hosted hub — offline / air-gap-installable, multi-stage, non-root.
 #
 # On a CONNECTED build host, first populate ./wheelhouse and build the SPA:
 #     scripts/build_offline_bundle.sh

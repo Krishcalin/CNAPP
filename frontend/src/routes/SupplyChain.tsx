@@ -103,7 +103,7 @@ function DiffTab({ id }: { id: string }) {
   if (subjects.error) return <ErrorNote msg={subjects.error} />
   if (subs.length === 0) {
     return <Card><Empty icon={<GitCompareArrows size={26} />}>
-      No SBOM snapshots yet. Post one from CI with the <b>OverWatch Image Scan</b> Action, then two builds become a diff.
+      No SBOM snapshots yet. Post one from CI with the <b>MonitorCloud Image Scan</b> Action, then two builds become a diff.
     </Empty></Card>
   }
   const d = diff.data
@@ -359,13 +359,13 @@ function EstateTab({ id, org }: { id: string; org: boolean }) {
   const t = est.totals
   if (est.services.length === 0) {
     return <Card><Empty icon={<PackageSearch size={26} />}>
-      No resources detected yet. Run a scan (with <b>--side-scan</b> / <b>--side-scan-lambda</b> / <b>--side-scan-images</b> enabled) so OverWatch can build SBOMs for your running workloads.
+      No resources detected yet. Run a scan (with <b>--side-scan</b> / <b>--side-scan-lambda</b> / <b>--side-scan-images</b> enabled) so MonitorCloud can build SBOMs for your running workloads.
     </Empty></Card>
   }
   return (
     <div className="flex flex-col gap-5">
       <p className="text-sm text-ink2">
-        SBOMs OverWatch <b className="text-ink">detects</b> from its agentless side-scan of running workloads — EC2, Lambda and containers.
+        SBOMs MonitorCloud <b className="text-ink">detects</b> from its agentless side-scan of running workloads — EC2, Lambda and containers.
         Fully-managed services run no inspectable software, so they are shown as explicit gaps rather than given a fabricated SBOM.
       </p>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">

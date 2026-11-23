@@ -1,7 +1,7 @@
 """Phase 2 · slice 2.4 — excessive agency and the human-in-the-loop gate.
 
 OWASP LLM06 splits "excessive agency" into three: too much functionality, too many
-permissions, too much autonomy. OverWatch already covers the middle one — AISPM-01/02
+permissions, too much autonomy. MonitorCloud already covers the middle one — AISPM-01/02
 grade what an agent's execution role reaches. This module covers the other two, and both
 are readable straight from an agent's action-group configuration.
 

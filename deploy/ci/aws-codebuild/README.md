@@ -1,4 +1,4 @@
-# OverWatch scan: AWS CodeBuild and CodePipeline
+# MonitorCloud scan: AWS CodeBuild and CodePipeline
 
 [`buildspec.yml`](buildspec.yml) runs the shared docker-run script, embedded byte for byte,
 in the build phase. The project's environment needs **privileged mode**, because the

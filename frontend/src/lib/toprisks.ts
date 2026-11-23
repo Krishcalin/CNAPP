@@ -4,7 +4,7 @@
  * THE HONESTY PROBLEM THIS FILE SOLVES
  * -------------------------------------
  * The dashboard this is modelled on puts a single 0–10 "risk level" on every row.
- * OverWatch does not compute one. `FindingCatalogEntry` carries a severity band, an
+ * MonitorCloud does not compute one. `FindingCatalogEntry` carries a severity band, an
  * affected-resource count, and nothing numeric. Rendering `9.8` next to a finding
  * would mean inventing a precision the scanner never produced — the exact failure the
  * rest of this codebase is built to refuse.

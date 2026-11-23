@@ -11,7 +11,7 @@ THE TWO TESTS THAT MATTER
 -------------------------
 1. `test_two_rules_declare_the_gap_between_ar002_and_what_we_can_do`. Three of the
    five map cleanly onto the connector plane. Rule (b) asks for a *change record*
-   and rule (e) for a *workflow*; OverWatch has neither, so both file tickets and
+   and rule (e) for a *workflow*; MonitorCloud has neither, so both file tickets and
    SAY SO -- in the rule name, which reaches the console and the delivery ledger.
    Silently redefining "raise a change record" as "file a ticket" and calling
    AR-002 satisfied is the failure this test exists to prevent.

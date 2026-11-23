@@ -1,6 +1,6 @@
 # CIS AWS Compute Services Benchmark v2.0.0 — coverage
 
-**All 82 recommendations, and what OverWatch does about each.** 33 were already covered by
+**All 82 recommendations, and what MonitorCloud does about each.** 33 were already covered by
 checks that predate this mapping, 44 are covered by the 43 checks added for it, and 5
 cannot be decided from the AWS control plane at all. Nothing is listed as covered without
 naming the check that covers it.
@@ -21,7 +21,7 @@ mis-cite every mapping in both directions. Compute controls therefore carry thei
 
 ## 2 — Amazon Elastic Compute Cloud (EC2)
 
-| # | Control | OverWatch |
+| # | Control | MonitorCloud |
 |---|---|---|
 | 2.1.1 | AMI naming convention | **AMI-04** *(new)* — evaluates only when a convention is configured; see below |
 | 2.1.2 | AMIs encrypted | AMI-02 |
@@ -48,7 +48,7 @@ mis-cite every mapping in both directions. Compute controls therefore carry thei
 
 ## 3 — Amazon Elastic Container Service (ECS)
 
-| # | Control | OverWatch |
+| # | Control | MonitorCloud |
 |---|---|---|
 | 3.1 | Host-mode task definitions not privileged or root | ECS-06 + ECS-01 + ECS-02 |
 | 3.2 | `assignPublicIp` DISABLED for services | FARGATE-02 |
@@ -69,12 +69,12 @@ mis-cite every mapping in both directions. Compute controls therefore carry thei
 
 ## 4 — Amazon EKS
 
-Reference section; the benchmark carries no recommendations here. OverWatch's own EKS
+Reference section; the benchmark carries no recommendations here. MonitorCloud's own EKS
 coverage is EKS-01..08, KSPM-01..07 and KIEM-01..04.
 
 ## 5 — Amazon Lightsail
 
-| # | Control | OverWatch |
+| # | Control | MonitorCloud |
 |---|---|---|
 | 5.1 | Applications inside instances updated | *not determinable — guest state* |
 | 5.2 | Default application admin credentials changed | *not determinable — guest state* |
@@ -91,7 +91,7 @@ coverage is EKS-01..08, KSPM-01..07 and KIEM-01..04.
 
 ## 6 — 18: the remaining services
 
-| # | Control | OverWatch |
+| # | Control | MonitorCloud |
 |---|---|---|
 | 6.1 | App Runner reaches source through a VPC | **APRUN-01** *(new)* |
 | 7 | Auto Scaling | *no recommendations in the benchmark* |

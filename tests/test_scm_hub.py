@@ -641,14 +641,14 @@ def test_a_complete_clean_scan_of_the_named_commit_is_the_only_success():
     assert out["exit_code"] == G.EXIT_OK and out["conclusion"] == "success"
     assert out["verdict"]["verified"] is True
     check = last_check(env)
-    assert check["conclusion"] == "success" and check["output"]["title"] == "OverWatch: passed"
+    assert check["conclusion"] == "success" and check["output"]["title"] == "MonitorCloud: passed"
     row = env.run()
     assert row["status"] == "completed" and row["decoration_status"] == "posted"
 
 
 def test_a_finding_at_the_floor_blocks_in_block_mode_and_warns_in_warn_mode():
-    for cfg, concl, code, title in ((BLOCK, "failure", G.EXIT_BLOCKED, "OverWatch: blocked"),
-                                    (WARN, "success", G.EXIT_OK, "OverWatch: passed with warnings")):
+    for cfg, concl, code, title in ((BLOCK, "failure", G.EXIT_BLOCKED, "MonitorCloud: blocked"),
+                                    (WARN, "success", G.EXIT_OK, "MonitorCloud: passed with warnings")):
         env = Env()
         conn, run = started(env, cfg)
         out = finish(env, run, docs=(("opengrep", sarif(results=[HIGH, LOW])),))
@@ -811,7 +811,7 @@ def test_one_summary_comment_per_pull_request_updated_in_place():
     assert len(env.fake.find("PATCH", rf"/issues/comments/{cid}$")) == 1
     assert list(env.fake.comments) == [cid]
     assert "py.sqli" not in env.fake.comments[cid]             # this commit's results only
-    assert SHA2[:12] in env.fake.comments[cid] and "OverWatch: passed" in env.fake.comments[cid]
+    assert SHA2[:12] in env.fake.comments[cid] and "MonitorCloud: passed" in env.fake.comments[cid]
 
 
 def test_comments_and_annotations_can_be_turned_off_but_the_status_cannot():

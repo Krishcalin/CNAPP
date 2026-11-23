@@ -4,7 +4,7 @@
 #   deploy/scan-runner/build.sh [--offline] [--no-cache] [tag]
 #
 # The context is assembled from: this directory's Dockerfile, engines.lock, entrypoint.sh
-# and rules/; the verified artefacts (fetch_artefacts.sh); the three OverWatch Python files
+# and rules/; the verified artefacts (fetch_artefacts.sh); the three MonitorCloud Python files
 # the image runs (engine/cnapp_scan_runner.py, engine/cnapp_pipeline_audit.py,
 # engine/cnapp_modelscan.py); and the licence texts. Staging keeps the repository (tests, frontend, hub) out of the image.
 #

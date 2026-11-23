@@ -67,7 +67,7 @@ export function Reports() {
   const stamp = isOrg ? 'org' : scope
 
   const buildJson = () => {
-    const rep: Record<string, unknown> = { scanner: 'OverWatch CNAPP', scope: stamp, generated_by: 'console (client-side export)' }
+    const rep: Record<string, unknown> = { scanner: 'MonitorCloud CNAPP', scope: stamp, generated_by: 'console (client-side export)' }
     if (sections.has('summary')) rep.summary = isOrg
       ? { org_posture_score: data.o?.org_posture_score, accounts_scanned: data.o?.accounts_scanned, critical_attack_paths: data.o?.critical_attack_paths, crown_jewels_at_risk: data.o?.crown_jewels_at_risk }
       : { posture_score: data.s?.posture_score, posture_grade: data.s?.posture_grade, summary: data.s?.summary, severity_counts: data.s?.severity_counts }

@@ -14,7 +14,7 @@ This turns it into an artifact:
 
 THE VERIFIER IS THE POINT
 --------------------------
-``verify`` is deliberately runnable by someone who has no OverWatch install, no AWS
+``verify`` is deliberately runnable by someone who has no MonitorCloud install, no AWS
 access and no network: it is stdlib-only Python plus two vendored modules. An auditor
 should not have to trust the tool that produced the evidence in order to check the
 evidence. Hand them the bundle, the public key, and this file.
@@ -215,7 +215,7 @@ def main(argv=None) -> int:
     s.set_defaults(fn=cmd_sign)
 
     v = sub.add_parser("verify",
-                       help="check a bundle -- stdlib only, no OverWatch install needed")
+                       help="check a bundle -- stdlib only, no MonitorCloud install needed")
     v.add_argument("--in", dest="infile", required=True)
     v.add_argument("--pub", help="expected public key file; without it, the signer is "
                                  "unauthenticated (any key verifies)")

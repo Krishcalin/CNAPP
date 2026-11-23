@@ -1,7 +1,7 @@
 {
   "schema": "overwatch-mitre-d3fend-v1",
   "d3fend_version": "D3FEND v1.0 (countermeasure subset)",
-  "basis": "NIST SP 800-53 Rev 5 control -> D3FEND defensive countermeasure(s) that implement it, derived from D3FEND's published NIST 800-53 control associations. A PASSING control therefore evidences the countermeasure is in place; a FAILING control marks it a defensive GAP. The defensive counterpart to the behaviour-only ATT&CK view. Curated to the controls OverWatch findings carry (the spine); extend via the overlay. Confidence as in the ATT&CK map.",
+  "basis": "NIST SP 800-53 Rev 5 control -> D3FEND defensive countermeasure(s) that implement it, derived from D3FEND's published NIST 800-53 control associations. A PASSING control therefore evidences the countermeasure is in place; a FAILING control marks it a defensive GAP. The defensive counterpart to the behaviour-only ATT&CK view. Curated to the controls MonitorCloud findings carry (the spine); extend via the overlay. Confidence as in the ATT&CK map.",
   "sources": [
     "https://d3fend.mitre.org/",
     "https://d3fend.mitre.org/resources/"

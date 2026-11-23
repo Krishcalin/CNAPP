@@ -1,6 +1,6 @@
 # overwatch-hub Helm chart
 
-The OverWatch hub — the self-hosted control plane of an agentless, read-only CNAPP. By
+The MonitorCloud hub — the self-hosted control plane of an agentless, read-only CNAPP. By
 default it is one pod: the API and console (`hub`) and the scan worker (`worker`), sharing
 one state volume. With PostgreSQL it can run highly available instead (see Layouts).
 The vendor hosts nothing; every scan runs from this pod against the accounts, subscriptions,

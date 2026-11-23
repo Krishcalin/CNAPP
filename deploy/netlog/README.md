@@ -1,6 +1,6 @@
-# Forwarding firewall and proxy logs to OverWatch
+# Forwarding firewall and proxy logs to MonitorCloud
 
-OverWatch can rank what your FortiGate, PAN-OS firewall or Squid proxy already detects
+MonitorCloud can rank what your FortiGate, PAN-OS firewall or Squid proxy already detects
 against its attack-path graph. An IPS hit, a botnet or command-and-control verdict, a
 malware block, or a denied internet probe of a sensitive port becomes a **detection**. If
 the detection lands on a workload that sits on an internet-to-admin or internet-to-data

@@ -1,10 +1,10 @@
-# OverWatch — AccuKnox Parity Plan
+# MonitorCloud — AccuKnox Parity Plan
 
 *Draft v0.1 · 10 Nov 2026 · for the product owner*
 
 **What this is.** A capability-by-capability comparison of the AccuKnox platform (docs
-v3.7) with OverWatch as it stands on `main` @ `d1ebd8c`. It also gives a sequenced plan
-to implement every AccuKnox capability OverWatch lacks.
+v3.7) with MonitorCloud as it stands on `main` @ `d1ebd8c`. It also gives a sequenced plan
+to implement every AccuKnox capability MonitorCloud lacks.
 
 **What this is not.** A decision. About a third of AccuKnox's platform sits on the far
 side of lines this product has drawn on purpose. Implementing "all of it" means
@@ -23,7 +23,7 @@ So this plan does three things:
 
 ## 1. The headline
 
-**AccuKnox is an agent-first platform with an agentless shell. OverWatch is the
+**AccuKnox is an agent-first platform with an agentless shell. MonitorCloud is the
 reverse.**
 
 AccuKnox's centre of gravity is KubeArmor, its CNCF eBPF/LSM runtime enforcer. Its
@@ -38,14 +38,14 @@ differentiators all hang off a privileged in-cluster agent:
 Its ASPM largely orchestrates third-party engines: SonarQube, Checkmarx, Opengrep, Trivy,
 Checkov, ZAP, Burp and Nuclei.
 
-OverWatch's centre of gravity is the graph:
+MonitorCloud's centre of gravity is the graph:
 - effective permissions;
 - attack paths and choke points across accounts and clouds;
 - coverage honesty;
 - metrics that refuse to claim what they did not measure.
 
 All of it runs agentless and zero-telemetry. On posture, identity, attack-path analysis,
-AI posture depth and compliance rigour, **OverWatch is already at or ahead of parity**.
+AI posture depth and compliance rigour, **MonitorCloud is already at or ahead of parity**.
 The gaps cluster in four places:
 
 | Gap cluster | Size | Why it is a gap |
@@ -85,7 +85,7 @@ only where the docs corroborate them.
 - Some feature-sheet items were marked "Roadmap: Jan/Mar 2025" in 2024 material. They
   count as shipped only where the v3.4/v3.7 docs show them.
 
-**OverWatch sources:**
+**MonitorCloud sources:**
 - the module docstrings of all 179 engine modules plus the hub, provider and store
   modules;
 - `CLAUDE.md`, `docs/DECISIONS.md` and `docs/AI_CNAPP_ROADMAP.md`;
@@ -123,7 +123,7 @@ The "Plan" column points at the slices in §6.
 
 ### A. Cloud security posture (CSPM) and multi-cloud
 
-| AccuKnox capability | OverWatch today | Plan |
+| AccuKnox capability | MonitorCloud today | Plan |
 |---|---|---|
 | Agentless CSPM: AWS, Azure, GCP, Oracle | ✅ AWS (591 checks), Azure (CIS 6.0.0 complete, attack paths), GCP (373 checks, CIS 5.0.0, toxic paths) · ✗ OCI | P8.1 (already Phase 5 of `MULTICLOUD_ROADMAP`) |
 | Org/tenant-level onboarding (AWS Org, Azure Org, GCP impersonation) | ✅ AWS Org/StackSet, Azure admin consent, GCP org/folder scope | — |
@@ -135,18 +135,18 @@ The "Plan" column points at the slices in §6.
 
 ### B. Identity (CIEM, NHI)
 
-| AccuKnox | OverWatch | Plan |
+| AccuKnox | MonitorCloud | Plan |
 |---|---|---|
 | CIEM: over-provisioned access, unused identities | ✅ effective permissions (identity ∩ boundary ∩ SCP ∩ RCP), SLAD/Access Analyzer right-sizing, least-privilege generation, NHI posture, leaked-credential join, Entra ID checks | — |
 | Agent identities (AI) | ✅ AgentCore identities, agency/HITL, toxic flow | — |
 
 ### C. Kubernetes (KSPM, KIEM, admission)
 
-| AccuKnox | OverWatch | Plan |
+| AccuKnox | MonitorCloud | Plan |
 |---|---|---|
 | Cluster misconfiguration scan, CIS K8s benchmark | ✅ 31 `K8S-` checks, CIS K8s mapping, EKS KSPM | — |
 | KIEM: RBAC graph, excessive permissions, unused service accounts | ✅ escalation primitives → `KubeAdminCapability`, workload identity → cloud | P0.11 (unused-SA) |
-| In-cluster scanner (Helm job): node scan, running-image SBOM | ✗ OverWatch reads the API remotely | P2.4 |
+| In-cluster scanner (Helm job): node scan, running-image SBOM | ✗ MonitorCloud reads the API remotely | P2.4 |
 | K8TLS (TLS/certificate posture of in-cluster endpoints) | ✗ | P2.4 |
 | Admission controller (KnoxGuard on Kyverno), PSA | ◐ decision engine `aws_admission` + webhook contract; image is a placeholder | P4 |
 | Workload hardening / runtime application hardening | ✗ needs the runtime plane | P3 |
@@ -155,7 +155,7 @@ The "Plan" column points at the slices in §6.
 
 ### D. Agentless workload and VM security
 
-| AccuKnox | OverWatch | Plan |
+| AccuKnox | MonitorCloud | Plan |
 |---|---|---|
 | Agentless VM vulnerability and malware scan | ✅ EBS side-scan, live from the SIDESCAN section (existing snapshot by default, create-and-delete opt-in), userspace ext4/xfs/LVM, Berkeley DB rpmdb (AL2, RHEL 7/8), OSV matching, malware scan, Windows via SSM · not yet validated against a real account | P2.1, P2.1b |
 | VM CIS/STIG benchmarking (AccuKnox "RAT") | ◐ CIS AL2: 35 of 287 decided, 199 blocked on `DissectExtractor` | P2.2 |
@@ -165,13 +165,13 @@ The "Plan" column points at the slices in §6.
 
 ### E. Runtime workload protection (CWPP, agent-based)
 
-| AccuKnox (KubeArmor) | OverWatch | Plan |
+| AccuKnox (KubeArmor) | MonitorCloud | Plan |
 |---|---|---|
 | eBPF sensor: process, file, network telemetry | ◐ ingest contract (`aws_sensor`), runtime rule pack, third-party EDR/Falco ingest (`aws_edr`) · **✗ no sensor** | P3.1–3.2 |
 | LSM inline enforcement: Allow/Audit/Block; process whitelisting; file and capability control | ⛔ skip list ("eBPF/LSM enforcement, block mode") | D17 → P3.3 |
 | Auto-discovered least-permissive policies (audit → block) | ✗ | P3.4 |
 | Hardening policy templates (SA token, FIM, package managers, /tmp noexec, …) | ✗ | P3.5 |
-| Inline mitigation of unpatched CVEs ("compensatory controls") | ✗ (OverWatch knows which CVEs are reachable; it cannot act on them) | P3.6, **the differentiator** |
+| Inline mitigation of unpatched CVEs ("compensatory controls") | ✗ (MonitorCloud knows which CVEs are reachable; it cannot act on them) | P3.6, **the differentiator** |
 | FIM, cryptominer and Log4Shell defense, blocking package managers | ✗ | P3.8 |
 | VM / bare metal (systemd), Windows nodes, Fargate (BlueLock), edge/IoT/5G | ✗ | P3.9–3.10, P9 |
 | Runtime-verified vulnerability prioritisation | ◐ code reachability (`aws_reachability`) without a runtime signal | P3.8 |
@@ -179,7 +179,7 @@ The "Plan" column points at the slices in §6.
 
 ### F. Application security (ASPM)
 
-| AccuKnox | OverWatch | Plan |
+| AccuKnox | MonitorCloud | Plan |
 |---|---|---|
 | SAST (Opengrep, SonarQube) | ✗ native · ◐ SARIF ingest | P1.1 |
 | SCA, license | ✅ 7 lockfile parsers, SemVer/PEP 440/Gem comparators, license policy, VEX | — |
@@ -188,7 +188,7 @@ The "Plan" column points at the slices in §6.
 | Container scan in CI | ✅ GitHub Action (Trivy → CycloneDX → hub), image-assurance gate | P1.2 |
 | DAST (ZAP, Burp, Nuclei), authenticated | ✗ · ⛔ adjacent to D4 (active testing) | D20 → P1.11 |
 | CI/CD plugins: Jenkins, GitLab, Azure DevOps, Bitbucket, CircleCI, CodePipeline, Cloud Build, Harness, Bamboo | ✅ `deploy/ci/`: GitLab component, Jenkins library, Azure DevOps template, Bitbucket Pipe, CircleCI orb, CodeBuild/CodePipeline, Cloud Build, Harness, plus the GitHub Action, all around the same runner; conformance-tested, none run on its real platform · ✗ Bamboo · ⛔ marketplace listings (D26) | P1.2 |
-| Native SCM app (GitHub, GitLab, Bitbucket; per-branch scan config) | ✅ `hub/cnapp_scm.py`: a webhook starts the customer's own pipeline, with per-branch rules on the binding; the hub clones nothing; exercised against a fake provider only · ⛔ a published OverWatch app (D29: each workspace registers its own) · ✗ Bitbucket Data Center, a console screen | P1.5 |
+| Native SCM app (GitHub, GitLab, Bitbucket; per-branch scan config) | ✅ `hub/cnapp_scm.py`: a webhook starts the customer's own pipeline, with per-branch rules on the binding; the hub clones nothing; exercised against a fake provider only · ⛔ a published MonitorCloud app (D29: each workspace registers its own) · ✗ Bitbucket Data Center, a console screen | P1.5 |
 | PR decoration, quality gates, IDE extension (planned at AccuKnox) | ✅ status checks, one summary comment updated in place and GitHub line annotations, the verdict from `aws_guardrail` (an incomplete scan is never a pass) · ✗ IDE (D26) | P1.6, P10.1 |
 | Pipeline auditor (GitHub Actions misconfiguration) | ✗ | P1.7 |
 | Code-to-cloud / code-to-runtime | ✅ code-to-cloud T1–T5 matcher, closed-loop PR remediation · ◐ no commit → image → workload provenance | P1.8 |
@@ -196,7 +196,7 @@ The "Plan" column points at the slices in §6.
 
 ### G. API security
 
-| AccuKnox | OverWatch | Plan |
+| AccuKnox | MonitorCloud | Plan |
 |---|---|---|
 | API inventory and authentication posture | ◐ AWS API Gateway authentication (`aws_apisec`), L7 exposure, EASM | P6.1 |
 | API Sec Proxy; Istio, Nginx, Kong and F5 traffic integration; spec generation from traffic | ✗ (needs a data-plane tap) | D19 → P6.3 |
@@ -205,7 +205,7 @@ The "Plan" column points at the slices in §6.
 
 ### H. Supply chain and xBOM
 
-| AccuKnox | OverWatch | Plan |
+| AccuKnox | MonitorCloud | Plan |
 |---|---|---|
 | SBOM (CycloneDX/SPDX), running-image SBOM (K8s) | ✅ ingest, snapshots, diff, license, VEX, estate SBOM coverage · ✗ running-image SBOM | P2.4 |
 | xBOM projects, compare | ◐ SBOM diff per subject · ✗ project-level compare | P10.3 |
@@ -213,13 +213,13 @@ The "Plan" column points at the slices in §6.
 
 ### I. Data security (DSPM)
 
-| AccuKnox | OverWatch | Plan |
+| AccuKnox | MonitorCloud | Plan |
 |---|---|---|
 | DSPM (separate product in the docs) | ✅ tag-based DSPM over 12 store kinds, opt-in content sampling, sharing and cross-account flows, data-movement lineage, data perimeter | P5.1 (Azure/GCP content) |
 
 ### J. AI security
 
-| AccuKnox | OverWatch | Plan |
+| AccuKnox | MonitorCloud | Plan |
 |---|---|---|
 | AI-SPM: Bedrock, SageMaker, AgentCore | ✅ deep: guardrail grading, AgentCore, agency, toxic flow, tool poisoning, MCP provenance, memory poisoning, vector stores, AI logging, LLMjacking rules, AI evidence pack | — |
 | AI-SPM: Azure AI Foundry/OpenAI, Copilot Studio, Vertex/Gemini; on-prem Ollama/vLLM/Triton | ◐ GCP AI (15 checks), Azure AZ-AI-01 · ✗ Copilot Studio, on-prem inference | P5.1 |
@@ -232,22 +232,22 @@ The "Plan" column points at the slices in §6.
 
 ### K. Detection and response (CDR, SIEM)
 
-| AccuKnox | OverWatch | Plan |
+| AccuKnox | MonitorCloud | Plan |
 |---|---|---|
 | CDR from cloud audit logs, 40+ rules per cloud | ✅ AWS CloudTrail rule pack, GuardDuty/ASFF/SCC ingest, reachability-ranked incidents, forensics timeline, UEBA-lite, SIEM-style correlation, threat intel · ◐ Azure Activity Log / Entra sign-in and GCP audit-log rule packs | P7.1 |
 | Auto-remediation (public bucket, public IP) via the customer's GitHub Actions or Jenkins | ◐ remediation-as-code, PR remediation, apply governance (`aws_remediate_apply`); execution withheld (D11) | P7.2 (in-charter path), D21 → P7.3 |
-| AccuKnox SIEM product, FortiGate log ingestion | ✗ (OverWatch forwards to the customer's SIEM by design) | P7.4 (ingest adapters only) |
+| AccuKnox SIEM product, FortiGate log ingestion | ✗ (MonitorCloud forwards to the customer's SIEM by design) | P7.4 (ingest adapters only) |
 
 ### L. Compliance and GRC
 
-| AccuKnox | OverWatch | Plan |
+| AccuKnox | MonitorCloud | Plan |
 |---|---|---|
 | 33–45+ frameworks incl. DISA STIG, RBI MD-ITF | ✅ 5 native + 34 crosswalk-derived; CIS AWS Foundations 7.0.0, DB, Compute, Storage, EUC, AL2, Azure 6.0.0, GCP 5.0.0, K8s; custom frameworks; CISA ZTMM; AI frameworks · ✗ DISA STIG, RBI MD-ITF, several regional regulations | P0.9 |
 | Compliance reports (PDF/CSV/JSON/DOCX, scheduled) | ◐ HTML/JSON/SARIF/ASFF, signed evidence bundles · ✗ DOCX/PDF, scheduled delivery | P0.6 |
 
 ### M. Workflow, remediation and integrations
 
-| AccuKnox | OverWatch | Plan |
+| AccuKnox | MonitorCloud | Plan |
 |---|---|---|
 | Ticketing: Jira Cloud/Server, ServiceNow, Freshservice, ConnectWise, ServiceDesk Plus, GitHub Issues; bidirectional sync; custom field mapping | ◐ Jira, ServiceDesk Plus; one-way | P0.1 |
 | Notification: Slack, email, webhook (+ Teams expected) | ◐ Slack, webhook, PagerDuty · ✗ email, Teams | P0.1 |
@@ -258,7 +258,7 @@ The "Plan" column points at the slices in §6.
 
 ### N. Platform, tenancy and deployment
 
-| AccuKnox | OverWatch | Plan |
+| AccuKnox | MonitorCloud | Plan |
 |---|---|---|
 | SaaS (US/EU/ME/IN), on-prem Helm, air-gapped | ◐ self-hosted, air-gapped, Docker; no Helm chart for the hub; no SaaS | P10.4; SaaS is D23 |
 | Multi-tenancy (soft/hard isolation), MSSP | ✅ workspaces, workspace RBAC, metering, MSSP · ◐ no hard isolation (dedicated DB per tenant) | P10.5 |
@@ -270,7 +270,7 @@ The "Plan" column points at the slices in §6.
 
 ### O. Edge, IoT and 5G
 
-| AccuKnox | OverWatch | Plan |
+| AccuKnox | MonitorCloud | Plan |
 |---|---|---|
 | IoT/edge workload protection; 5G (ORAN, 5GC, private 5G) | ✗ | P9, only after P3 and only on demand |
 
@@ -326,9 +326,9 @@ Rules for Plane C:
 - **The core never depends on it.** A customer who never installs Plane C sees no
   change.
 
-The charter sentence changes from "OverWatch never mutates a customer resource" to:
+The charter sentence changes from "MonitorCloud never mutates a customer resource" to:
 
-> **"The OverWatch core never mutates a customer resource. The opt-in Enforce plane
+> **"The MonitorCloud core never mutates a customer resource. The opt-in Enforce plane
 > acts only under policies the customer approved, in Audit until promoted."**
 
 That sentence is the owner's to approve (D17).
@@ -364,8 +364,8 @@ not a generic block list.
 
 - **Why not build:** writing and maintaining an eBPF + LSM (AppArmor/SELinux/BPF-LSM)
   enforcer across kernel versions is a multi-year, specialist undertaking, and it is
-  AccuKnox's own moat. OverWatch's moat is the graph.
-- **What OverWatch adds:**
+  AccuKnox's own moat. MonitorCloud's moat is the graph.
+- **What MonitorCloud adds:**
   - the policy brain: discovery, attack-path derivation, the approval workflow;
   - packaging and signing;
   - the telemetry relay into the existing `aws_sensor` contract;
@@ -374,7 +374,7 @@ not a generic block list.
   distribution, and confirm upstream release cadence and kernel support (≥ 4.18, BPF-LSM
   ≥ 5.7).
 
-### D19 · Do prompts, or API payloads, ever pass through something OverWatch ships?
+### D19 · Do prompts, or API payloads, ever pass through something MonitorCloud ships?
 
 **Reopens:** D2 ("No") and the skip-list row "Inline prompt firewall / LLM gateway".
 
@@ -398,15 +398,15 @@ registers, never from the hub.**
 - D4's concerns stand for any hub-initiated probe. Those concerns: inference cost,
   indistinguishability from LLMjacking, and tripping GuardDuty.
 
-### D21 · Does OverWatch ever execute a remediation?
+### D21 · Does MonitorCloud ever execute a remediation?
 
 **Reopens:** D11 ("governance built, execution withheld").
 
 **Recommendation: two tiers.**
-- **Tier 1, in-charter, now.** OverWatch generates the fix and *dispatches* it to the
+- **Tier 1, in-charter, now.** MonitorCloud generates the fix and *dispatches* it to the
   customer's own pipeline (GitHub Actions / Jenkins `workflow_dispatch`), where it runs
   with the customer's credentials. That is exactly AccuKnox's CDR remediation model, and
-  it keeps OverWatch credential-free.
+  it keeps MonitorCloud credential-free.
 - **Tier 2, a direct executor.** This is `aws_remediate_apply` with the separate
   remediator role. It ships only with a dated owner approval, per D11's own text.
 
@@ -418,9 +418,9 @@ registers, never from the hub.**
 - AccuKnox needs its "Omni" endpoint agent for it.
 - The reachable cloud and Kubernetes half is P5.7.
 
-### D23 · Offer OverWatch as SaaS?
+### D23 · Offer MonitorCloud as SaaS?
 
-AccuKnox sells SaaS in four regions. OverWatch is self-hosted and air-gapped by design,
+AccuKnox sells SaaS in four regions. MonitorCloud is self-hosted and air-gapped by design,
 and zero telemetry is its wedge.
 
 **Recommendation: no multi-tenant SaaS.** Offer a managed single-tenant deployment for
@@ -484,12 +484,12 @@ It also keeps the standing gates green:
 |---|---|---|---|
 | P1.1 | **`overwatch-scan` runner image.** Orchestrates pinned OSS engines: Opengrep (SAST), Gitleaks (secrets), Trivy (SCA, container, IaC), Checkov or KICS (IaC breadth), Syft (SBOM). Normalises to SARIF/CycloneDX and pushes to `/ingest`. | L | **Licence review first.** The Semgrep community rules carry a non-commercial licence. Use Opengrep with permissively licensed or own rules. Engines are pinned by version and sha256, and the image builds offline. Results dedup through `aws_ingest`. Ingest is gated on an active, bound account (R-57). |
 | P1.2 | **CI integrations:** GitLab CI component, Jenkins shared library, Azure DevOps task, Bitbucket Pipe, CircleCI orb, CodeBuild/CodePipeline, Cloud Build, Harness; extend the GitHub Action to the full runner | M | Each is a thin wrapper. A conformance test runs each template's command line against a fake hub. |
-| P1.3 | **Multi-cloud IaC:** Terraform `azurerm`/`google`/`kubernetes`/`helm`; ARM/Bicep; Kubernetes manifests; Helm; Kustomize; Dockerfile; Ansible | L | Map engine rule ids to OverWatch check ids where they mean the same control. Extend code-to-cloud (`aws_codetocloud`) to Azure resource ids and GCP full names, so an Azure or GCP finding maps back to its IaC. |
+| P1.3 | **Multi-cloud IaC:** Terraform `azurerm`/`google`/`kubernetes`/`helm`; ARM/Bicep; Kubernetes manifests; Helm; Kustomize; Dockerfile; Ansible | L | Map engine rule ids to MonitorCloud check ids where they mean the same control. Extend code-to-cloud (`aws_codetocloud`) to Azure resource ids and GCP full names, so an Azure or GCP finding maps back to its IaC. |
 | P1.4 | **Secrets in repositories, images, ConfigMaps and IaC** | M | Detection only. Verifying a secret is live is an active call, and stays off unless D20 says otherwise. Preview-only redaction, as in the side-scan secrets. |
 | P1.5 | **SCM integration:** GitHub App, GitLab and Bitbucket apps, with read-only scopes; per-branch scan configuration | L | Recommended shape: the app *triggers* the customer's runner and does not clone into the hub. The hub's egress set is unchanged and code never lands in the hub. |
 | P1.6 | **PR decoration and quality gates:** annotated PR comments and status checks | M | Gate verdicts come from `aws_guardrail`: an unavailable gate follows its strictest mode, and degraded allow is exit 2 (D5). |
-| P1.7 | **Pipeline auditor** (CI/CD configuration posture): `pull_request_target` misuse, unpinned third-party actions, script injection via `${{ github.event.* }}`, over-broad `GITHUB_TOKEN`, self-hosted runner exposure; the GitLab and Jenkins equivalents | M | Pure static analysis of workflow YAML. In-charter and high value. Run it on OverWatch's own `.github/` first. |
-| P1.8 | **ASPM dashboard and code → image → workload provenance** (SLSA / in-toto attestation ingest, image digest joins) | M | Lets a SAST finding rank by whether its image is running and on an attack path. That is what OverWatch is uniquely able to do. |
+| P1.7 | **Pipeline auditor** (CI/CD configuration posture): `pull_request_target` misuse, unpinned third-party actions, script injection via `${{ github.event.* }}`, over-broad `GITHUB_TOKEN`, self-hosted runner exposure; the GitLab and Jenkins equivalents | M | Pure static analysis of workflow YAML. In-charter and high value. Run it on MonitorCloud's own `.github/` first. |
+| P1.8 | **ASPM dashboard and code → image → workload provenance** (SLSA / in-toto attestation ingest, image digest joins) | M | Lets a SAST finding rank by whether its image is running and on an attack path. That is what MonitorCloud is uniquely able to do. |
 | P1.9 | **Commercial scanner connectors:** SonarQube, Checkmarx, Veracode, Snyk, Fortify (API pull or SARIF) | M | Vendor-neutral, per D13. |
 | P1.10 | **ASPM reports and SLA** for code findings (reusing `aws_sla`, `aws_kra`) | S | |
 | P1.11 | **DAST:** ZAP baseline/full scans plus authenticated scans, and Nuclei with pinned templates, run in the runner against registered targets only | M | **Behind D20.** A target outside the workspace allowlist is refused before any packet. Results go through the pen-test ingest lane. |
@@ -560,7 +560,7 @@ It also keeps the standing gates green:
 | # | Slice | Effort | Notes / acceptance |
 |---|---|---|---|
 | P7.1 | **Azure Activity Log / Entra sign-in and GCP Cloud Audit Log rule packs** through a customer-side forwarder that pushes inbound | L | Parity with the CloudTrail pack. Detections use the F12 `cnapp_signals` contract. |
-| P7.2 | **Tier-1 response:** dispatch a generated fix to the customer's own pipeline (GitHub Actions / Jenkins `workflow_dispatch`); track the run, then verify by rescan | M | In-charter (D21 tier 1). OverWatch never holds write credentials. A finding resolves only when a rescan observes the fix, never on pipeline success. |
+| P7.2 | **Tier-1 response:** dispatch a generated fix to the customer's own pipeline (GitHub Actions / Jenkins `workflow_dispatch`); track the run, then verify by rescan | M | In-charter (D21 tier 1). MonitorCloud never holds write credentials. A finding resolves only when a rescan observes the fix, never on pipeline success. |
 | P7.3 | **Tier-2 direct executor:** enable `aws_remediate_apply` with the separate remediator role, the allow-list, before/after capture, rollback and the kill switch | M | **Behind D21.** It needs the dated owner approval D11 asks for. |
 | P7.4 | **Ingest adapters:** firewall and proxy logs (FortiGate, Palo Alto) as detection sources | M | Detections only. No SIEM product. |
 
@@ -616,7 +616,7 @@ P10 runs alongside whenever capacity allows.
    before the technical bake-off starts.
 3. **P1.1 + P1.2 + P1.7 runner, CI and pipeline auditor.** This is ASPM parity, plus the
    pipeline auditor, which AccuKnox only partially has.
-4. **P5.1 AI-SPM on Azure and GCP.** It extends a lead OverWatch already has.
+4. **P5.1 AI-SPM on Azure and GCP.** It extends a lead MonitorCloud already has.
 
 **Rough totals:**
 - Track 1 ≈ 95–120 engineer-weeks.
@@ -628,9 +628,9 @@ P10 runs alongside whenever capacity allows.
 
 ---
 
-## 8. Where OverWatch should not copy AccuKnox
+## 8. Where MonitorCloud should not copy AccuKnox
 
-These are capabilities where OverWatch's current answer is stronger, or where matching
+These are capabilities where MonitorCloud's current answer is stronger, or where matching
 the marketing would cost honesty.
 
 - **Attack-path depth.** Keep leading here, and sell it:
@@ -690,7 +690,7 @@ the marketing would cost honesty.
   - [CDR one-pager](https://dev.accuknox.com/wp-content/uploads/CDR-1-Pager.pdf)
 - [accuknox.com](https://accuknox.com/) marketing pages (`/platform`, `/platform/cnapp`, `/solutions/*`): HTTP 403 to automated fetches. Used only through corroborated search summaries.
 
-**OverWatch:**
+**MonitorCloud:**
 - `main` @ `d1ebd8c`: module docstrings; `CLAUDE.md`; `docs/DECISIONS.md`;
   `docs/AI_CNAPP_ROADMAP.md`; `docs/MULTICLOUD_ROADMAP.md`;
   `docs/reviews/2026-11-09-adversarial-review.md`.
@@ -735,9 +735,9 @@ never ticketed twice.
 | P5.2 AIBOM | D3b |
 | Shipping the AGPL `dissect` readers | D25 (stdlib readers shipped meanwhile) |
 | P10.1 IDE extension; unattended `overwatchctl` in local-auth hubs | D26: the hub mints no API token |
-| Publishing the runner image and the CI wrappers under an OverWatch name | D27 (every wrapper takes the operator's own image meanwhile) |
+| Publishing the runner image and the CI wrappers under a MonitorCloud name | D27 (every wrapper takes the operator's own image meanwhile) |
 | Verifying keyless (Sigstore / Fulcio) build attestations for P1.8 | D30 (configured keys only meanwhile; a keyless bundle is recorded and stated UNVERIFIED) |
-| Publishing an OverWatch GitHub App, or GitLab / Bitbucket apps | D29 (each workspace registers its own app or token meanwhile) |
+| Publishing a MonitorCloud GitHub App, or GitLab / Bitbucket apps | D29 (each workspace registers its own app or token meanwhile) |
 
 **Sequenced elsewhere.** P8 (Oracle, then Alibaba International) follows
 `docs/MULTICLOUD_ROADMAP.md`, whose order this plan does not change: it starts when that

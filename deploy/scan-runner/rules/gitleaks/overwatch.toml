@@ -1,12 +1,12 @@
-# OverWatch's gitleaks configuration for the overwatch-scan runner.
+# MonitorCloud's gitleaks configuration for the overwatch-scan runner.
 #
 # The runner passes this file with --config ON PURPOSE: without it, gitleaks reads a
 # `.gitleaks.toml` from the scanned tree, and a repository could ship one that switches
 # rules off or allowlists its own secrets. Pinning the configuration keeps the ruleset the
 # operator chose, which is gitleaks' own default set (MIT, embedded in the pinned binary).
-# OverWatch's own secret rules (Kubernetes ConfigMaps and Secrets, Terraform,
+# MonitorCloud's own secret rules (Kubernetes ConfigMaps and Secrets, Terraform,
 # CloudFormation, Dockerfiles) run in the orchestrator as the `overwatch-secrets` engine.
-title = "OverWatch (gitleaks default rules, pinned)"
+title = "MonitorCloud (gitleaks default rules, pinned)"
 
 [extend]
 useDefault = true

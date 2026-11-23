@@ -3,7 +3,7 @@
     {
       "match": ["top risk", "biggest", "most critical", "what matters", "priorit", "riskiest", "summary", "summarise", "summarize", "overview", "posture", "focus on"],
       "answer": {
-        "answer": "Top 3 risk(s) in this scan (severity, attack-path first):\n- **ATTACK-01** (CRITICAL) [on an attack path]: OverWatch traced a complete attack path from an internet-exposed EC2 instance to account administrator.\n  Fix: Break the public exposure and scope the instance-profile role to least privilege with a permissions boundary.\n- **ATTACK-02** (CRITICAL) [on an attack path]: An internet-exposed host runs an exploitable CVE, carries an over-privileged role, and that role can read crown-jewel data.\n  Fix: Sever the flagship chain at any hop — patch the CVE, remove public ingress, or scope the role's data access.\n- **IAM-02** (CRITICAL): A privileged principal is missing MFA, weakening the account's identity perimeter.\n  Fix: Enforce MFA and rotate the exposed credential.",
+        "answer": "Top 3 risk(s) in this scan (severity, attack-path first):\n- **ATTACK-01** (CRITICAL) [on an attack path]: MonitorCloud traced a complete attack path from an internet-exposed EC2 instance to account administrator.\n  Fix: Break the public exposure and scope the instance-profile role to least privilege with a permissions boundary.\n- **ATTACK-02** (CRITICAL) [on an attack path]: An internet-exposed host runs an exploitable CVE, carries an over-privileged role, and that role can read crown-jewel data.\n  Fix: Sever the flagship chain at any hop — patch the CVE, remove public ingress, or scope the role's data access.\n- **IAM-02** (CRITICAL): A privileged principal is missing MFA, weakening the account's identity perimeter.\n  Fix: Enforce MFA and rotate the exposed credential.",
         "citations": ["ATTACK-01", "ATTACK-02", "IAM-02"],
         "retrieved": [{ "id": "ATTACK-01", "score": 9.4 }, { "id": "ATTACK-02", "score": 9.1 }, { "id": "IAM-02", "score": 6.2 }],
         "abstained": false,
@@ -36,7 +36,7 @@
     {
       "match": ["fix attack-01", "remediate attack-01", "how do i fix", "how to fix", "remediate", "fix the", "how do i remediate"],
       "answer": {
-        "answer": "To remediate **ATTACK-01** (CRITICAL): OverWatch traced a complete internet-to-admin path via an instance-profile role.\nAffected: i-0app01server\nSteps:\n  1. Confirm both ends of the path — the public ingress on the host and the role's escalation permissions.\n  2. Break the exposure: revoke the unneeded 0.0.0.0/0 ingress, or front the service with a restricted ALB/WAF.\n  3. Break the privilege: scope the role to least privilege and cap it with a permissions boundary.\n  4. Re-scan to confirm the path no longer resolves, and enforce IMDSv2 to blunt role-credential theft.",
+        "answer": "To remediate **ATTACK-01** (CRITICAL): MonitorCloud traced a complete internet-to-admin path via an instance-profile role.\nAffected: i-0app01server\nSteps:\n  1. Confirm both ends of the path — the public ingress on the host and the role's escalation permissions.\n  2. Break the exposure: revoke the unneeded 0.0.0.0/0 ingress, or front the service with a restricted ALB/WAF.\n  3. Break the privilege: scope the role to least privilege and cap it with a permissions boundary.\n  4. Re-scan to confirm the path no longer resolves, and enforce IMDSv2 to blunt role-credential theft.",
         "citations": ["ATTACK-01"],
         "retrieved": [{ "id": "ATTACK-01", "score": 9.4 }],
         "abstained": false,

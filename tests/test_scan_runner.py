@@ -778,7 +778,7 @@ def test_trivy_secrets_keep_location_and_drop_the_masked_match():
     assert "****" not in json.dumps(R.build_secret_sarif("trivy-secret", "", hits))
 
 
-# ── OverWatch's own secret rules ──────────────────────────────────────────────
+# ── MonitorCloud's own secret rules ──────────────────────────────────────────────
 def _write(root, rel, text):
     p = os.path.join(root, rel)
     os.makedirs(os.path.dirname(p), exist_ok=True)

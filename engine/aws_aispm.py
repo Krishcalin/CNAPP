@@ -117,7 +117,7 @@ def role_privesc_effective(
     permission boundary, no SCP, no explicit Deny, no Condition. Enterprises put
     boundaries on AI execution roles *precisely because* those roles are new and
     unproven — so the raw signal over-reports on exactly the accounts most likely to
-    be evaluating the product, and it contradicts the CIEM verdict OverWatch already
+    be evaluating the product, and it contradicts the CIEM verdict MonitorCloud already
     computes for the very same role. Two parts of one product disagreeing about one
     role is worse than either answer alone.
 

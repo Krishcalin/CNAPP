@@ -1,6 +1,6 @@
-# OverWatch Multi-Cloud CNAPP — Plan of Action
+# MonitorCloud Multi-Cloud CNAPP — Plan of Action
 
-**Scope:** extend OverWatch from an AWS-only CNAPP to AWS + Azure + GCP + Oracle Cloud (OCI) + Alibaba Cloud + Kubernetes (every managed distribution and self-managed), without losing AWS depth or the product's guarantees.
+**Scope:** extend MonitorCloud from an AWS-only CNAPP to AWS + Azure + GCP + Oracle Cloud (OCI) + Alibaba Cloud + Kubernetes (every managed distribution and self-managed), without losing AWS depth or the product's guarantees.
 
 **Status:** proposal, 2026-10-31, revision 2. **Provider order ratified by the owner (decision #10).** Phase −1 implemented on branch `fix/phase-minus-1-defects`, awaiting review.
 - **Source:** six parallel read-only design reviews of this repo and the owner's sibling scanners, covering core architecture, Azure, GCP, OCI + Alibaba, Kubernetes, and platform/GTM.
@@ -13,7 +13,7 @@
 ## 0. Summary
 
 **Approach.** AWS stays as "provider zero" and is not ported.
-- OverWatch's shared engines already treat IDs as opaque strings. That covers the graph, state, KRA/SLA/trend/risk score, copilot, VEX, SBOM diff and vuln DB.
+- MonitorCloud's shared engines already treat IDs as opaque strings. That covers the graph, state, KRA/SLA/trend/risk score, copilot, VEX, SBOM diff and vuln DB.
 - The AWS coupling sits in four places:
   - the 23,327-line `aws_live_scanner.py`;
   - the graph vocabulary, hard-coded in the SHA-pinned `aws_correlate.py`;
@@ -36,7 +36,7 @@ Azure China and Alibaba China ship only as an on-demand "China edition".
 - **Five engineers is the minimum** team. At that size it takes about **19–20 months**, with Azure GA at about **month 8**.
 - Four engineers take about 23–24 months; six take about 16.
 
-**Differentiation.** Five-cloud coverage is table stakes: Wiz, Orca, Prisma, SentinelOne and Defender all have it. OverWatch can win on:
+**Differentiation.** Five-cloud coverage is table stakes: Wiz, Orca, Prisma, SentinelOne and Defender all have it. MonitorCloud can win on:
 - **cross-cloud choke points proven from configuration**, e.g. one GitHub OIDC subject condition that cuts admin paths in three clouds;
 - **never-false-clean** coverage accounting on every cloud;
 - **self-hosted, zero-telemetry** deployment that runs in sovereign partitions SaaS tools can't reach;
@@ -60,7 +60,7 @@ Azure China and Alibaba China ship only as an on-demand "China edition".
 
 ### Owner's sibling repos
 
-All are owner-authored and MIT or Apache-2.0, so all are GPL-3.0-compatible. They supply check ideas, prose and fixtures, but almost no code. Each one has the defect OverWatch exists to prevent: `except Exception: data = {}`, which turns a failed read into "clean".
+All are owner-authored and MIT or Apache-2.0, so all are GPL-3.0-compatible. They supply check ideas, prose and fixtures, but almost no code. Each one has the defect MonitorCloud exists to prevent: `except Exception: data = {}`, which turns a failed read into "clean".
 
 | Repo | Salvageable | Main defects |
 |---|---|---|
@@ -72,7 +72,7 @@ All are owner-authored and MIT or Apache-2.0, so all are GPL-3.0-compatible. The
 | SSPM-Oracle-SaaS-Cloud | Its Identity Domains SCIM client, which OCI CIS §1 can share | — |
 | Secrets-Scanner | Seed for secrets-in-code (§6.6) | Not assessed in this review |
 
-> **Check licence provenance before porting any MultiCloud-tool code.** Its `CLAUDE.md` calls it "ScoutSuite-inspired", and ScoutSuite is GPL-2.0, possibly GPL-2.0-only. If any code was copied rather than just the design, that code cannot go into GPL-3.0 OverWatch.
+> **Check licence provenance before porting any MultiCloud-tool code.** Its `CLAUDE.md` calls it "ScoutSuite-inspired", and ScoutSuite is GPL-2.0, possibly GPL-2.0-only. If any code was copied rather than just the design, that code cannot go into GPL-3.0 MonitorCloud.
 
 ---
 
@@ -1205,7 +1205,7 @@ Azure China (3) and Alibaba China (3):
 
 **Inventory.**
 - Azure Resource Graph at management-group scope: `resources`, `resourcecontainers`, `authorizationresources`, `securityresources`, `policyresources`, `patchassessmentresources`. Per-RP calls only where ARG has gaps.
-- Effective-NSG and next-hop are POST actions, so OverWatch computes exposure itself.
+- Effective-NSG and next-hop are POST actions, so MonitorCloud computes exposure itself.
 - Throttling:
   - ARG allows about 15 requests per 5 seconds per user.
   - ARM allows a burst of 250, refilling at 25/s per region.
@@ -1314,7 +1314,7 @@ Azure China (3) and Alibaba China (3):
 5. A no-MFA user with a stale key and `use groups`, without the Administrators guard → adds self to Administrators.
 6. Public API Gateway → a Function's resource principal with `manage object-family`.
 
-**Strategy.** OCI customers run Oracle DB, EBS and Fusion. Together with the owner's EBS scanner (already in RiskOverSight as `oracle-scanner/`) and the Fusion SSPM tool, that gives OverWatch an "Oracle estate" story no competitor has. **Move OCI ahead of GCP if an Oracle-estate deal is in the pipeline.**
+**Strategy.** OCI customers run Oracle DB, EBS and Fusion. Together with the owner's EBS scanner (already in RiskOverSight as `oracle-scanner/`) and the Fusion SSPM tool, that gives MonitorCloud an "Oracle estate" story no competitor has. **Move OCI ahead of GCP if an Oracle-estate deal is in the pipeline.**
 
 ### 6.4 Alibaba Cloud
 
@@ -1343,7 +1343,7 @@ Azure China (3) and Alibaba China (3):
 5. A cross-account `root` trust with no ExternalId, or a compromised management account using `ResourceDirectoryAccountAccessRole`.
 6. Public PAI-EAS or Model Studio without guardrails, whose role can read crown OSS data.
 
-**Competition.** Prowler and Steampipe already cover basic posture checks, so OverWatch competes on attack paths rather than check counts.
+**Competition.** Prowler and Steampipe already cover basic posture checks, so MonitorCloud competes on attack paths rather than check counts.
 
 ### 6.5 Kubernetes
 
@@ -1476,8 +1476,8 @@ Every AWS-only module gets a disposition, so none of them silently does nothing 
 
 | Cloud | CIS benchmark version |
 |---|---|
-| AWS | 7.1.0 (OverWatch ships 7.0.0) |
-| Azure Foundations | 7.0.0, plus Compute/Database/Storage 2.0.0 (OverWatch ships Foundations 6.0.0: 7.0.0's numbering is not public yet) |
+| AWS | 7.1.0 (MonitorCloud ships 7.0.0) |
+| Azure Foundations | 7.0.0, plus Compute/Database/Storage 2.0.0 (MonitorCloud ships Foundations 6.0.0: 7.0.0's numbering is not public yet) |
 | GCP | 5.0.0 |
 | OCI | 3.1.x |
 | Alibaba | 2.0.x |
@@ -1548,7 +1548,7 @@ Air-gapped buyers get a contract SKU.
 | 51–2,000 | 1 |
 | Each further 2,000 | +1 |
 
-**Competitive position.** Wiz (Google-owned since March 2026), Orca, Prisma (moving to Cortex Cloud), SentinelOne and Defender are all multi-cloud SaaS. OverWatch's edge:
+**Competitive position.** Wiz (Google-owned since March 2026), Orca, Prisma (moving to Cortex Cloud), SentinelOne and Defender are all multi-cloud SaaS. MonitorCloud's edge:
 - self-hosted, with zero telemetry proven by tests;
 - runs in sovereign partitions: AWS European Sovereign Cloud, Azure Gov/China, OCI government realms;
 - never-false-clean;
@@ -1562,7 +1562,7 @@ Air-gapped buyers get a contract SKU.
 
 ## 10. Feeding RiskOverSight
 
-OverWatch publishes a **versioned risk feed per workspace**. It contains:
+MonitorCloud publishes a **versioned risk feed per workspace**. It contains:
 - crown-jewel assets, with classification, provider, owner and impact tier;
 - attack paths and choke points;
 - control effectiveness from `aws_kra`, whose interval pass rates map directly onto FAIR's min/likely/max;
@@ -1570,7 +1570,7 @@ OverWatch publishes a **versioned risk feed per workspace**. It contains:
 - cloud concentration, for DORA.
 
 **Delivery and rules.**
-- RiskOverSight **pulls** the feed through the API or the signed evidence bundle, so OverWatch adds no egress.
+- RiskOverSight **pulls** the feed through the API or the signed evidence bundle, so MonitorCloud adds no egress.
 - An optional push goes through the webhook connector.
 - Anything unmeasured is left out, never zero.
 

@@ -1,6 +1,6 @@
-# Feeding Azure and Google Cloud audit logs to OverWatch
+# Feeding Azure and Google Cloud audit logs to MonitorCloud
 
-OverWatch reads CloudTrail through its own read-only role. Azure and Google Cloud keep their
+MonitorCloud reads CloudTrail through its own read-only role. Azure and Google Cloud keep their
 control-plane audit logs behind a streaming export, so here the customer runs a small
 forwarder that **pushes** the records to the hub. The hub runs the cloud's detection rule
 pack over them, folds each detection onto the scope's attack-path graph with that cloud's
@@ -16,7 +16,7 @@ outbound call; zero telemetry holds (`NETWORK.md`).
 | Azure | `entra` | Diagnostic Settings (tenant) → Event Hubs (`SignInLogs`, `NonInteractiveUserSignInLogs`, `AuditLogs`) | the same forwarder | the connection's **root** scope only (the one whose scan reads the directory) |
 | Google Cloud | `gcp-audit` | Log Router sink → Pub/Sub topic → **pull** subscription | [`gcp/forward.sh`](gcp/forward.sh), a Cloud Run job; [`gcp/setup.sh`](gcp/setup.sh) | the organization, folder or project scope |
 
-Both forwarders are **reference recipes**: OverWatch's tests pin the contract they post to,
+Both forwarders are **reference recipes**: MonitorCloud's tests pin the contract they post to,
 not a run against a live Event Hubs namespace or Pub/Sub subscription.
 
 ## The contract
@@ -206,7 +206,7 @@ Elastic's Azure integration fixtures hold.
 Fields common to every rule: `LogEntry.logName`, `insertId`, `timestamp`,
 `resource.labels.project_id`; `AuditLog.serviceName`, `methodName`, `resourceName`,
 `authenticationInfo.principalEmail`, `requestMetadata.callerIp`, `status.code`. Each is
-resolved in OverWatch's tests against Google's discovery documents (Logging v2 `LogEntry`,
+resolved in MonitorCloud's tests against Google's discovery documents (Logging v2 `LogEntry`,
 Service Control v1 `AuditLog`, IAM v1 `AuditData`, Compute v1 `Firewall`, Org Policy v2,
 Resource Manager v1 `OrgPolicy`), vendored under `tests/gcp_discovery/`. Google's samples:
 [understanding audit logs](https://cloud.google.com/logging/docs/audit/understanding-audit-logs),
@@ -216,7 +216,7 @@ Resource Manager v1 `OrgPolicy`), vendored under `tests/gcp_discovery/`. Google'
 **Declined:** "`actAs` / `getAccessToken` by an unusual principal". "Unusual" needs a baseline
 of who normally impersonates whom; the hub keeps no record history, and the IAM graph draws
 impersonation only where it leads to an admin or a classified store, so "absent from the
-graph" would mean "unknown to OverWatch", not unusual. These calls are also Data Access
+graph" would mean "unknown to MonitorCloud", not unusual. These calls are also Data Access
 logs, which are off by default.
 
 ## How a detection becomes an incident

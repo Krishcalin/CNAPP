@@ -3,7 +3,7 @@
 docs/MULTICLOUD_ROADMAP.md; §6.5).
 
 Any conformant cluster (kubeadm, k3s, RKE2, OpenShift, or a managed one reached directly)
-is read through its own API server with a token the customer registers for OverWatch's
+is read through its own API server with a token the customer registers for MonitorCloud's
 ``overwatch-reader`` ClusterRole (deploy/kubernetes). The token and the cluster's CA are
 kept together behind the connection's ``credential_ref``; the connection carries the API
 server address and the CA's fingerprint, so a CA swapped in the secret store is refused.
@@ -48,7 +48,7 @@ def read_credential(raw: str) -> dict:
     try:
         cred = json.loads(raw)
     except (TypeError, ValueError):
-        raise K8sConnectionError("the connection's secret is not an OverWatch cluster "
+        raise K8sConnectionError("the connection's secret is not a MonitorCloud cluster "
                                  "credential") from None
     if not isinstance(cred, dict) or not cred.get("token") or not cred.get("ca_pem"):
         raise K8sConnectionError("the connection's secret has no token or no CA")

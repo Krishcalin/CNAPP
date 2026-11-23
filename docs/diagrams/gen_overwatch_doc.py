@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the OverWatch System Design, Architecture & Implementation Guide (.docx).
+"""Generate the MonitorCloud System Design, Architecture & Implementation Guide (.docx).
 
 Grounded in the AWS-Security-Scanner repo (platform v2.35.0). Pure python-docx.
 """
@@ -14,7 +14,7 @@ from docx.shared import Pt, RGBColor, Inches
 
 import os as _os
 OUT = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "..",
-                    "OverWatch_System_Design_and_Architecture.docx")
+                    "MonitorCloud_System_Design_and_Architecture.docx")
 
 INK = RGBColor(0x1F, 0x2A, 0x37)        # body ink (slate)
 NAVY = RGBColor(0x14, 0x33, 0x55)       # heading navy
@@ -159,7 +159,7 @@ def _footer():
     for s in doc.sections:
         fp = s.footer.paragraphs[0]
         fp.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        fp.add_run("OverWatch — System Design & Architecture   ·   ").font.size = Pt(8)
+        fp.add_run("MonitorCloud — System Design & Architecture   ·   ").font.size = Pt(8)
         run = fp.add_run()
         f1 = OxmlElement("w:fldChar"); f1.set(qn("w:fldCharType"), "begin")
         it = OxmlElement("w:instrText"); it.set(qn("xml:space"), "preserve"); it.text = "PAGE"
@@ -174,7 +174,7 @@ def _footer():
 #  COVER
 # ═══════════════════════════════════════════════════════════════════════════════
 sp = doc.add_paragraph(); sp.paragraph_format.space_before = Pt(120)
-r = sp.add_run("OverWatch"); r.bold = True; r.font.size = Pt(44); r.font.color.rgb = NAVY
+r = sp.add_run("MonitorCloud"); r.bold = True; r.font.size = Pt(44); r.font.color.rgb = NAVY
 sp.alignment = WD_ALIGN_PARAGRAPH.CENTER
 
 st = doc.add_paragraph(); st.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -200,8 +200,8 @@ doc.add_page_break()
 # ═══════════════════════════════════════════════════════════════════════════════
 h1("Document Control")
 table(["Field", "Value"],
-      [["Title", "OverWatch — System Design, Architecture & Implementation Guide"],
-       ["Product", "OverWatch CNAPP (repo: AWS-Security-Scanner)"],
+      [["Title", "MonitorCloud — System Design, Architecture & Implementation Guide"],
+       ["Product", "MonitorCloud CNAPP (repo: AWS-Security-Scanner)"],
        ["Platform version", "v2.35.0 (aws_live_scanner.VERSION)"],
        ["Test posture", "2169 backend tests (mock boto3, no credentials) · 181 frontend vitest"],
        ["Audience", "Platform / security engineers, architects, operators"],
@@ -210,7 +210,7 @@ table(["Field", "Value"],
 
 h2("How to use this document")
 para("This guide is organized top-down: the design charter and the invariants it enforces come "
-     "first, because every downstream decision in OverWatch follows from them. The architecture "
+     "first, because every downstream decision in MonitorCloud follows from them. The architecture "
      "chapters then describe the scanning engine, data model, governance layer, hosted control "
      "plane, and interfaces; the final chapters cover security, deployment, implementation, and "
      "testing. Appendices provide reference tables (modules, environment variables, API routes, "
@@ -233,25 +233,25 @@ doc.add_page_break()
 #  EXECUTIVE SUMMARY
 # ═══════════════════════════════════════════════════════════════════════════════
 h1("Executive Summary")
-para("OverWatch is a Cloud-Native Application Protection Platform (CNAPP) for AWS that is "
+para("MonitorCloud is a Cloud-Native Application Protection Platform (CNAPP) for AWS that is "
      "deliberately agentless, read-only, and self-hosted. It audits a customer's AWS estate over "
      "the AWS APIs alone — no agent, no eBPF sensor, no active exploitation, no data-plane reads — "
      "and turns thousands of flat findings into a ranked handful of end-to-end attack paths to the "
      "resources that actually matter (the \u201ccrown jewels\u201d).")
 para("Its differentiator is the security graph and the attack-path correlation engine built on it: "
-     "rather than scoring findings in isolation, OverWatch scores the entry\u2192target chain, so a "
+     "rather than scoring findings in isolation, MonitorCloud scores the entry\u2192target chain, so a "
      "high-CVSS vulnerability on an unexposed host with no path to sensitive data never surfaces as "
      "a false critical. Around that spine it layers effective-permissions analysis (the true IAM "
      "ceiling after permission boundaries and SCPs), agentless workload vulnerability scanning "
      "(CWPP), Kubernetes posture (KSPM/KIEM), data security posture (DSPM), AI security posture "
      "(AI-SPM), and \u201cingest\u201d planes that fold a customer's existing runtime, malware, and "
-     "vulnerability signals onto the same graph without OverWatch ever running a sensor of its own.")
-para("OverWatch is engineered to run in the most constrained environments a security team operates: "
+     "vulnerability signals onto the same graph without MonitorCloud ever running a sensor of its own.")
+para("MonitorCloud is engineered to run in the most constrained environments a security team operates: "
      "it is zero-telemetry and air-gap installable, ships fully offline, and confines every network "
      "primitive to a small, test-enforced allowlist. The platform is delivered as a hardened, "
      "non-root container that runs on a private-subnet EC2 instance inside the customer's security "
      "VPC and reaches AWS exclusively through VPC endpoints.")
-callout("Bottom line.", "OverWatch trades the breadth of an agent for sovereignty and signal "
+callout("Bottom line.", "MonitorCloud trades the breadth of an agent for sovereignty and signal "
         "quality: a self-hosted, read-only platform that a regulated or air-gapped organization can "
         "run entirely within its own boundary, and that answers \u201cwhat can actually be reached, "
         "and what would it take to reach the crown jewels?\u201d rather than emitting an "
@@ -262,15 +262,15 @@ callout("Bottom line.", "OverWatch trades the breadth of an agent for sovereignt
 # ═══════════════════════════════════════════════════════════════════════════════
 h1("1. Introduction & Scope")
 h2("1.1 Purpose")
-para("This document is the authoritative design and architecture reference for OverWatch. It "
+para("This document is the authoritative design and architecture reference for MonitorCloud. It "
      "describes the system's guiding charter, its logical and runtime architecture, each major "
      "engine, the data and persistence model, the query and governance layers, the hosted control "
      "plane, the external interfaces, and the security, deployment, implementation, and testing "
      "models. It is intended to let an engineer reason about, operate, extend, and safely deploy "
-     "OverWatch without reading the entire source tree first.")
+     "MonitorCloud without reading the entire source tree first.")
 
-h2("1.2 What OverWatch Is (and Is Not)")
-table(["OverWatch IS", "OverWatch is NOT"],
+h2("1.2 What MonitorCloud Is (and Is Not)")
+table(["MonitorCloud IS", "MonitorCloud is NOT"],
       [["Agentless — audits via AWS APIs only", "An agent / eBPF runtime sensor"],
        ["Read-only — never mutates a scanned resource", "A remediation actuator that changes cloud state"],
        ["Self-hosted — runs inside the customer boundary", "A multi-tenant SaaS that ingests customer data"],
@@ -289,7 +289,7 @@ bullets([
      "BYO OSV feed and folded onto the same graph, lighting up attack paths even when Amazon "
      "Inspector is disabled."),
     ("In-charter substitutes for what an agent would give.", "Rather than build a runtime sensor "
-     "(which would break the charter), OverWatch ingests the customer's existing CrowdStrike / "
+     "(which would break the charter), MonitorCloud ingests the customer's existing CrowdStrike / "
      "Falco / GuardDuty-Runtime / malware output and correlates it onto the graph."),
     ("Sovereign by construction.", "Zero-telemetry, air-gap installable, and a single, "
      "test-enforced network-egress allowlist."),
@@ -305,7 +305,7 @@ para("Unless stated otherwise, this document describes platform version v2.35.0.
 #  2. DESIGN CHARTER
 # ═══════════════════════════════════════════════════════════════════════════════
 h1("2. Design Charter & Principles")
-para("The charter is the set of load-bearing invariants that define OverWatch. They are not "
+para("The charter is the set of load-bearing invariants that define MonitorCloud. They are not "
      "aspirational; they are enforced in code and in the test suite, and every architectural "
      "decision is downstream of them. A change that would violate the charter is treated as a "
      "defect, not a trade-off.")
@@ -313,7 +313,7 @@ para("The charter is the set of load-bearing invariants that define OverWatch. T
 h2("2.1 The Four Pillars")
 table(["Pillar", "Meaning", "Why it is load-bearing"],
       [["Agentless", "Audit via AWS control-plane APIs only; no agent, no eBPF, no data-plane read",
-        "Preserves the sovereign wedge and keeps the blast radius of OverWatch itself near zero"],
+        "Preserves the sovereign wedge and keeps the blast radius of MonitorCloud itself near zero"],
        ["Read-only", "Never mutate a scanned resource; no active exploitation / DAST",
         "A security tool must never be the cause of an incident in the estate it audits"],
        ["Self-hosted", "Runs entirely inside the customer boundary",
@@ -323,7 +323,7 @@ table(["Pillar", "Meaning", "Why it is load-bearing"],
       widths=[1.2, 2.6, 2.5])
 
 h2("2.2 Zero-Telemetry & Air-Gap")
-para("OverWatch performs no telemetry, no phone-home, and no build-time or run-time package fetch. "
+para("MonitorCloud performs no telemetry, no phone-home, and no build-time or run-time package fetch. "
      "Every network primitive in the codebase is confined to a small allowlist enforced by a "
      "recursive-AST tripwire test (tests/test_zero_telemetry.py) that runs over every shipped "
      "module. Only three files may hold a network primitive, and each has a single, documented "
@@ -374,7 +374,7 @@ para("Engine and control-plane modules are written as pure functions over inject
 # ═══════════════════════════════════════════════════════════════════════════════
 h1("3. System Architecture Overview")
 h2("3.1 Logical Tiers")
-para("OverWatch is a three-tier system: a scanning engine, a hosted control plane, and a web "
+para("MonitorCloud is a three-tier system: a scanning engine, a hosted control plane, and a web "
      "console. The engine is a library of pure modules that produce a scan result (findings, the "
      "security graph, attack paths, posture). The control plane wraps the engine with "
      "onboarding, scheduling, persistence, multi-tenancy, RBAC, metering, and an HTTP API. The "
@@ -435,7 +435,7 @@ figure("fig3_pipeline.png",
        "specialized posture engines all read from it (annotations enrich; only E_PATH edges are traversed).")
 
 h2("4.2 The Security Graph")
-para("The security graph is the backbone data structure. Every capability in OverWatch either adds "
+para("The security graph is the backbone data structure. Every capability in MonitorCloud either adds "
      "nodes/edges to it or reads from it. Node kinds span identities, compute, network fronts, data "
      "stores, Kubernetes objects, vulnerabilities, and threats; edges encode both traversable "
      "\u201cattack\u201d relationships and non-traversable annotations.")
@@ -459,7 +459,7 @@ figure("fig4_attackpath.png",
        "see §4.5.")
 
 h2("4.3 Internet Exposure & L7 Reachability")
-para("Before OverWatch calls anything \u201cexposed,\u201d a four-gate reachability oracle must "
+para("Before MonitorCloud calls anything \u201cexposed,\u201d a four-gate reachability oracle must "
      "agree: a network path must exist (security group + NACL + route), the resource must present a "
      "listener, a layer-7 front (ALB/CloudFront/API Gateway) must actually route to it where "
      "applicable, and no compensating control must sever it. This low-false-positive posture is what "
@@ -469,11 +469,11 @@ para("Before OverWatch calls anything \u201cexposed,\u201d a four-gate reachabil
      "the traversable set.")
 
 h2("4.4 Deep-Plane Ingestion (Buy, Don't Rebuild)")
-para("OverWatch does not re-implement AWS's own detectors. Where the customer already runs Amazon "
+para("MonitorCloud does not re-implement AWS's own detectors. Where the customer already runs Amazon "
      "Inspector (vulnerabilities), Macie (data classification), GuardDuty (threats), or IAM Access "
      "Analyzer (external access), those findings are ingested and attached to the graph as native "
      "signal — an Inspector CVE becomes a HAS_VULN edge that can light up an attack path; a Macie "
-     "sensitivity score contributes to crown-jewel classification. This keeps OverWatch additive to "
+     "sensitivity score contributes to crown-jewel classification. This keeps MonitorCloud additive to "
      "the customer's existing AWS-native investments.")
 
 h2("4.5 Attack-Path Correlation & Choke Points")
@@ -501,7 +501,7 @@ para("The engine is pure and boto3-free: the graph predicates (is_unconditioned,
 h2("4.6 Effective-Permissions Ceiling")
 para("A principal's real power is not what its attached policies say — it is the intersection of "
      "its identity policies with any permission boundary and the account's Service Control Policies. "
-     "OverWatch computes this effective ceiling (aws_effperm.py) and uses it to prune the graph: a "
+     "MonitorCloud computes this effective ceiling (aws_effperm.py) and uses it to prune the graph: a "
      "CAN_ASSUME or CAN_PRIVESC_TO edge that the boundary or an SCP actually denies is removed, so "
      "attack paths reflect what is genuinely possible, not what a policy document superficially "
      "grants.")
@@ -510,10 +510,10 @@ h2("4.7 CIEM & Least-Privilege")
 para("On top of the effective-permissions solver, the CIEM slice (aws_leastpriv.py) right-sizes "
      "identities: it correlates granted permissions against access-analyzer last-accessed data to "
      "surface unused access and generates a least-privilege policy proposal. This is analysis and "
-     "recommendation only — consistent with read-only, OverWatch never applies a policy change.")
+     "recommendation only — consistent with read-only, MonitorCloud never applies a policy change.")
 
 h2("4.8 Agentless Workload Side-Scan (CWPP)")
-para("The side-scan (aws_sidescan.py) is OverWatch's answer to workload vulnerability coverage "
+para("The side-scan (aws_sidescan.py) is MonitorCloud's answer to workload vulnerability coverage "
      "without an agent. It inventories a workload's OS packages and language dependencies, matches "
      "them against a vulnerability feed with ecosystem-correct version comparison (dpkg / rpm / apk "
      "and language ecosystems), and detects on-disk secrets — producing HAS_VULN edges on the same "
@@ -523,7 +523,7 @@ para("The side-scan (aws_sidescan.py) is OverWatch's answer to workload vulnerab
      "scan is fail-closed on a partial or corrupt rootfs.")
 
 h2("4.9 Kubernetes Posture (KSPM / KIEM)")
-para("Over a read-only Kubernetes API seam (aws_kube.py), OverWatch evaluates CIS-EKS posture and "
+para("Over a read-only Kubernetes API seam (aws_kube.py), MonitorCloud evaluates CIS-EKS posture and "
      "Kubernetes RBAC, and models cross-plane identity — IRSA / Pod-Identity ServiceAccount\u2192AWS "
      "role\u2192admin/crown relationships — folding Kubernetes objects (KubePod, KubeServiceAccount, "
      "KubeAdminCapability) into the same attack-path graph. Running Fargate tasks are fused in as "
@@ -536,7 +536,7 @@ para("DSPM (aws_dspm.py / aws_deepplane.py) classifies crown-jewel data across a
      "and tier labels at read time and computing a crown-jewel inventory, exposure, and "
      "classification-coverage gap. A crown Secret node (Secrets Manager + SSM SecureStrings) with a "
      "CAN_READ_DATA reader edge makes internet\u2192workload\u2192role\u2192secret a first-class attack "
-     "path. All of this is metadata-only — OverWatch never reads a secret value or a data object.")
+     "path. All of this is metadata-only — MonitorCloud never reads a secret value or a data object.")
 
 h2("4.11 AI Security Posture (AI-SPM)")
 para("AI-SPM (aws_aispm.py) classifies the blast radius of an AI resource's execution role — "
@@ -545,7 +545,7 @@ para("AI-SPM (aws_aispm.py) classifies the blast radius of an AI resource's exec
      "attack path where the AI execution role is a pivot to sensitive data.")
 
 h2("4.12 The Runtime Ingest Planes (CDR / EDR / Malware)")
-para("Building a runtime sensor would break the charter, so OverWatch instead ingests the "
+para("Building a runtime sensor would break the charter, so MonitorCloud instead ingests the "
      "customer's existing runtime signals and correlates them onto the graph. A shared \u201cCDR-lite\u201d "
      "spine (aws_cdr.py) normalizes detections, folds them onto the stored graph as THREAT_ON "
      "annotations, and re-runs reachability so a detection on an internet\u2192crown/admin path "
@@ -563,7 +563,7 @@ para("Crucially, these fold in as THREAT_ON annotations — out of the traversab
      "new lateral-movement hops.")
 
 h2("4.13 Cloud-Forensics Timeline")
-para("For an individual resource, OverWatch can reconstruct a who-did-what-when timeline from "
+para("For an individual resource, MonitorCloud can reconstruct a who-did-what-when timeline from "
      "read-only CloudTrail management events, correlated with the graph, findings, and detections "
      "(aws_forensics.py). It is behind an injected seam and fails open to an explicit note rather "
      "than fabricating a clean timeline.")
@@ -646,17 +646,17 @@ para("The console can run in a demo (SAMPLE) mode with no backend, which means s
 # ═══════════════════════════════════════════════════════════════════════════════
 h1("7. Supply Chain & Container Registry")
 h2("7.1 SBOM Ingest, Diff, License & VEX")
-para("OverWatch ingests SBOMs (CycloneDX / SPDX) and CI-pushed scanner output (SARIF), owns each "
-     "CVE onto a graph node, enriches it from OverWatch's own OSV/EPSS/KEV bundle, and re-runs "
+para("MonitorCloud ingests SBOMs (CycloneDX / SPDX) and CI-pushed scanner output (SARIF), owns each "
+     "CVE onto a graph node, enriches it from MonitorCloud's own OSV/EPSS/KEV bundle, and re-runs "
      "reachability so CVEs rank by attack-path exploitability rather than raw CVSS. SBOM snapshots "
      "are content-addressed and diffable; a license policy and standalone OpenVEX/CSAF-VEX "
      "suppression complete the supply-chain picture.")
 
 h2("7.2 Agentless ECR Registry Scanning")
-para("Beyond CI-pushed SBOMs, OverWatch scans the registry itself. Tier A (always on, no new grant) "
+para("Beyond CI-pushed SBOMs, MonitorCloud scans the registry itself. Tier A (always on, no new grant) "
      "widens the native ECR scan-finding sweep to the newest tagged images per repository. Tier B "
      "(opt-in, behind a two-key grant) pulls image layers, reconstructs the rootfs, and runs "
-     "OverWatch's own SBOM\u2192OSV pipeline — Inspector-independent and fail-closed on a partial "
+     "MonitorCloud's own SBOM\u2192OSV pipeline — Inspector-independent and fail-closed on a partial "
      "rootfs. Native and own-SBOM CVEs converge on the same ECRImage node, split by a scan-source "
      "chip, and persist as diffable snapshots; a registry-only (undeployed) image carries HAS_VULN "
      "but never enters an attack path.")
@@ -740,7 +740,7 @@ para("The web console is a React single-page application built to static assets 
 # ═══════════════════════════════════════════════════════════════════════════════
 h1("11. Security Architecture")
 h2("11.1 Egress Containment & Zero-Telemetry")
-para("The single most important security property is that OverWatch's own egress is tiny and "
+para("The single most important security property is that MonitorCloud's own egress is tiny and "
      "auditable. Only the three allowlisted files of \u00a72.2 may open a socket, each enforced by "
      "the recursive-AST tripwire test. Every other outbound call is a boto3 request to the "
      "customer's own account. The complete inventory is in NETWORK.md.")
@@ -775,7 +775,7 @@ para("The API ships fail-closed: without an injected current_principal (from the
 # ═══════════════════════════════════════════════════════════════════════════════
 h1("12. Deployment & Operations")
 h2("12.1 Topology")
-para("OverWatch is delivered as a hardened, non-root container that runs the control plane and "
+para("MonitorCloud is delivered as a hardened, non-root container that runs the control plane and "
      "engine together and serves the API/console on port 8080. The reference deployment places one "
      "instance on a private subnet in the security VPC with a KMS-encrypted state volume, "
      "IMDSv2-required metadata, and an egress-restricted security group.")
@@ -959,7 +959,7 @@ table(["Term", "Definition"],
        ["E_PATH", "The frozen set of edge kinds that are walked when computing attack paths"],
        ["Deep plane", "AWS-native detectors (Inspector/Macie/GuardDuty/Access Analyzer) ingested as signal"],
        ["Display-only overlay", "A read-time WARN finding that never affects posture or the graph"],
-       ["Hub / spoke", "The self-hosted OverWatch instance / an audited AWS account"],
+       ["Hub / spoke", "The self-hosted MonitorCloud instance / an audited AWS account"],
        ["CWPP / DSPM / CIEM / AI-SPM", "Workload / data / entitlement / AI security posture pillars"]],
       widths=[1.7, 4.5])
 

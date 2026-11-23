@@ -14,7 +14,7 @@
       "patch": null,
       "pr": null,
       "deliverable": false,
-      "reason": "matched to its source; OverWatch writes no automated source patch for this cloud yet, so change the block by hand (the runtime fix is: az storage account update --name <ACCOUNT> --resource-group <RG> --allow-shared-key-access false)",
+      "reason": "matched to its source; MonitorCloud writes no automated source patch for this cloud yet, so change the block by hand (the runtime fix is: az storage account update --name <ACCOUNT> --resource-group <RG> --allow-shared-key-access false)",
       "provenance": {
         "repo": "contoso/infra (demo)",
         "ref": "main",
@@ -39,7 +39,7 @@
       "patch": null,
       "pr": null,
       "deliverable": false,
-      "reason": "matched to its source; OverWatch writes no automated source patch for this cloud yet, so change the block by hand (the runtime fix is: az storage account update --name <ACCOUNT> --resource-group <RG> --allow-shared-key-access false)",
+      "reason": "matched to its source; MonitorCloud writes no automated source patch for this cloud yet, so change the block by hand (the runtime fix is: az storage account update --name <ACCOUNT> --resource-group <RG> --allow-shared-key-access false)",
       "provenance": {
         "repo": "contoso/infra (demo)",
         "ref": "main",
@@ -64,7 +64,7 @@
       "patch": null,
       "pr": null,
       "deliverable": false,
-      "reason": "matched to its source; OverWatch writes no automated source patch for this cloud yet, so change the block by hand (the runtime fix is: az storage account update --name <ACCOUNT> --resource-group <RG> --default-action Deny)",
+      "reason": "matched to its source; MonitorCloud writes no automated source patch for this cloud yet, so change the block by hand (the runtime fix is: az storage account update --name <ACCOUNT> --resource-group <RG> --default-action Deny)",
       "provenance": {
         "repo": "contoso/infra (demo)",
         "ref": "main",
@@ -89,7 +89,7 @@
       "patch": null,
       "pr": null,
       "deliverable": false,
-      "reason": "matched to its source; OverWatch writes no automated source patch for this cloud yet, so change the block by hand (the runtime fix is: az storage account update --name <ACCOUNT> --resource-group <RG> --public-network-access Disabled)",
+      "reason": "matched to its source; MonitorCloud writes no automated source patch for this cloud yet, so change the block by hand (the runtime fix is: az storage account update --name <ACCOUNT> --resource-group <RG> --public-network-access Disabled)",
       "provenance": {
         "repo": "contoso/infra (demo)",
         "ref": "main",
@@ -114,7 +114,7 @@
       "patch": null,
       "pr": null,
       "deliverable": false,
-      "reason": "matched to its source; OverWatch writes no automated source patch for this cloud yet, so change the block by hand (the runtime fix is: az storage account file-service-properties update --account-name <ACCOUNT> --resource-group <RG> --enable-delete-retention true --delete-retention-days 14)",
+      "reason": "matched to its source; MonitorCloud writes no automated source patch for this cloud yet, so change the block by hand (the runtime fix is: az storage account file-service-properties update --account-name <ACCOUNT> --resource-group <RG> --enable-delete-retention true --delete-retention-days 14)",
       "provenance": {
         "repo": "contoso/infra (demo)",
         "ref": "main",
@@ -139,7 +139,7 @@
       "patch": null,
       "pr": null,
       "deliverable": false,
-      "reason": "matched to its source; OverWatch writes no automated source patch for this cloud yet, so change the block by hand (the runtime fix is: az storage account file-service-properties update --account-name <ACCOUNT> --resource-group <RG> --versions SMB3.1.1)",
+      "reason": "matched to its source; MonitorCloud writes no automated source patch for this cloud yet, so change the block by hand (the runtime fix is: az storage account file-service-properties update --account-name <ACCOUNT> --resource-group <RG> --versions SMB3.1.1)",
       "provenance": {
         "repo": "contoso/infra (demo)",
         "ref": "main",
@@ -164,7 +164,7 @@
       "patch": null,
       "pr": null,
       "deliverable": false,
-      "reason": "matched to its source; OverWatch writes no automated source patch for this cloud yet, so change the block by hand (the runtime fix is: az storage account file-service-properties update --account-name <ACCOUNT> --resource-group <RG> --channel-encryption AES-256-GCM)",
+      "reason": "matched to its source; MonitorCloud writes no automated source patch for this cloud yet, so change the block by hand (the runtime fix is: az storage account file-service-properties update --account-name <ACCOUNT> --resource-group <RG> --channel-encryption AES-256-GCM)",
       "provenance": {
         "repo": "contoso/infra (demo)",
         "ref": "main",
@@ -189,7 +189,7 @@
       "patch": null,
       "pr": null,
       "deliverable": false,
-      "reason": "matched to its source; OverWatch writes no automated source patch for this cloud yet, so change the block by hand (the runtime fix is: az storage account blob-service-properties update --account-name <ACCOUNT> --resource-group <RG> --enable-delete-retention true --delete-retention-days 14)",
+      "reason": "matched to its source; MonitorCloud writes no automated source patch for this cloud yet, so change the block by hand (the runtime fix is: az storage account blob-service-properties update --account-name <ACCOUNT> --resource-group <RG> --enable-delete-retention true --delete-retention-days 14)",
       "provenance": {
         "repo": "contoso/infra (demo)",
         "ref": "main",
@@ -214,7 +214,7 @@
       "patch": null,
       "pr": null,
       "deliverable": false,
-      "reason": "matched to its source; OverWatch writes no automated source patch for this cloud yet, so change the block by hand (the runtime fix is: az storage account blob-service-properties update --account-name <ACCOUNT> --resource-group <RG> --enable-container-delete-retention true --container-delete-retention-days 14)",
+      "reason": "matched to its source; MonitorCloud writes no automated source patch for this cloud yet, so change the block by hand (the runtime fix is: az storage account blob-service-properties update --account-name <ACCOUNT> --resource-group <RG> --enable-container-delete-retention true --container-delete-retention-days 14)",
       "provenance": {
         "repo": "contoso/infra (demo)",
         "ref": "main",
@@ -239,7 +239,7 @@
       "patch": null,
       "pr": null,
       "deliverable": false,
-      "reason": "matched to its source; OverWatch writes no automated source patch for this cloud yet, so change the block by hand (the runtime fix is: az storage account blob-service-properties update --account-name <ACCOUNT> --resource-group <RG> --enable-versioning true)",
+      "reason": "matched to its source; MonitorCloud writes no automated source patch for this cloud yet, so change the block by hand (the runtime fix is: az storage account blob-service-properties update --account-name <ACCOUNT> --resource-group <RG> --enable-versioning true)",
       "provenance": {
         "repo": "contoso/infra (demo)",
         "ref": "main",
@@ -264,7 +264,7 @@
       "patch": null,
       "pr": null,
       "deliverable": false,
-      "reason": "matched to its source; OverWatch writes no automated source patch for this cloud yet, so change the block by hand (the runtime fix is: az storage account update --name <ACCOUNT> --resource-group <RG> --key-exp-days 90)",
+      "reason": "matched to its source; MonitorCloud writes no automated source patch for this cloud yet, so change the block by hand (the runtime fix is: az storage account update --name <ACCOUNT> --resource-group <RG> --key-exp-days 90)",
       "provenance": {
         "repo": "contoso/infra (demo)",
         "ref": "main",
@@ -289,7 +289,7 @@
       "patch": null,
       "pr": null,
       "deliverable": false,
-      "reason": "matched to its source; OverWatch writes no automated source patch for this cloud yet, so change the block by hand (the runtime fix is: az network private-endpoint create --name <PE> --resource-group <RG> --vnet-name <VNET> --subnet <SUBNET> --private-connection-resource-id <ACCOUNT_ID> --group-id blob --connection-name <PE>)",
+      "reason": "matched to its source; MonitorCloud writes no automated source patch for this cloud yet, so change the block by hand (the runtime fix is: az network private-endpoint create --name <PE> --resource-group <RG> --vnet-name <VNET> --subnet <SUBNET> --private-connection-resource-id <ACCOUNT_ID> --group-id blob --connection-name <PE>)",
       "provenance": {
         "repo": "contoso/infra (demo)",
         "ref": "main",
@@ -314,7 +314,7 @@
       "patch": null,
       "pr": null,
       "deliverable": false,
-      "reason": "matched to its source; OverWatch writes no automated source patch for this cloud yet, so change the block by hand (the runtime fix is: az storage account update --name <ACCOUNT> --resource-group <RG> --default-to-oauth-authentication true)",
+      "reason": "matched to its source; MonitorCloud writes no automated source patch for this cloud yet, so change the block by hand (the runtime fix is: az storage account update --name <ACCOUNT> --resource-group <RG> --default-to-oauth-authentication true)",
       "provenance": {
         "repo": "contoso/infra (demo)",
         "ref": "main",
@@ -339,7 +339,7 @@
       "patch": null,
       "pr": null,
       "deliverable": false,
-      "reason": "matched to its source; OverWatch writes no automated source patch for this cloud yet, so change the block by hand (the runtime fix is: az storage account update --name <ACCOUNT> --resource-group <RG> --bypass AzureServices)",
+      "reason": "matched to its source; MonitorCloud writes no automated source patch for this cloud yet, so change the block by hand (the runtime fix is: az storage account update --name <ACCOUNT> --resource-group <RG> --bypass AzureServices)",
       "provenance": {
         "repo": "contoso/infra (demo)",
         "ref": "main",
@@ -364,7 +364,7 @@
       "patch": null,
       "pr": null,
       "deliverable": false,
-      "reason": "matched to its source; OverWatch writes no automated source patch for this cloud yet, so change the block by hand (the runtime fix is: az lock create --name <LOCK> --lock-type CanNotDelete --resource-group <RG> --resource <ACCOUNT> --resource-type Microsoft.Storage/storageAccounts)",
+      "reason": "matched to its source; MonitorCloud writes no automated source patch for this cloud yet, so change the block by hand (the runtime fix is: az lock create --name <LOCK> --lock-type CanNotDelete --resource-group <RG> --resource <ACCOUNT> --resource-type Microsoft.Storage/storageAccounts)",
       "provenance": {
         "repo": "contoso/infra (demo)",
         "ref": "main",

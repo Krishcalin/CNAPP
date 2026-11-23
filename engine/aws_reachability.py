@@ -7,7 +7,7 @@ noise: whether the vulnerable *code* is on an invoked path, not merely present. 
 in an imported-but-never-called function is far lower risk than one the app actually
 reaches.
 
-Two in-charter sources, both already flowing through the ingest plane — OverWatch runs
+Two in-charter sources, both already flowing through the ingest plane — MonitorCloud runs
 no analyzer of its own, it consumes the proofs the SAST/SCA tools already compute:
 
   * **SARIF code flows (SAST).** A CodeQL/Semgrep result that carries a ``codeFlows``
@@ -129,7 +129,7 @@ def code_reach_multiplier(code_reachable: Optional[bool]) -> float:
 
 
 # ── code-to-cloud fusion (the two reachability axes as ONE first-class verdict) ──
-# OverWatch computes two reachability axes separately: RESOURCE reachability (is the host
+# MonitorCloud computes two reachability axes separately: RESOURCE reachability (is the host
 # internet-reachable / on an internet->crown attack path) and CODE reachability (is the
 # vulnerable code actually invoked). The leaders' headline cut is the FUSION: an internet-
 # reachable resource running PROVEN-invoked vulnerable code is the real emergency; proven-

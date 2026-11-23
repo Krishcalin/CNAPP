@@ -18,7 +18,7 @@ WHAT WAS ALREADY COVERED, AND WHAT WAS NOT
 -------------------------------------------
 D4 already asserts the permission LEDGER is read-shaped, and the CFN test already
 asserts the scanner role carries SecurityAudit + ViewOnlyAccess and NOT
-ReadOnlyAccess. Between them they cover what OverWatch *asks for*.
+ReadOnlyAccess. Between them they cover what MonitorCloud *asks for*.
 
 Neither covered what the code *calls*, and nothing at all pinned the egress
 allowlist itself: `EGRESS_ALLOWLIST` was a plain set in a test file, so a fourth
@@ -102,11 +102,11 @@ MUTATING = (
 
 #: THE MUTATION SURFACE, frozen with a reason each.
 #:
-#: The first draft of this test asserted OverWatch calls no mutating AWS API at
+#: The first draft of this test asserted MonitorCloud calls no mutating AWS API at
 #: all. That is FALSE, and writing D11 that way would have recorded a guarantee
 #: the product does not make. The real rule is narrower and sharper:
 #:
-#:     OverWatch mutates only resources IT CREATED. It never mutates a customer's.
+#:     MonitorCloud mutates only resources IT CREATED. It never mutates a customer's.
 #:
 #: Auto-fix would be the first time it touches a customer resource, which is
 #: exactly the line D11 withholds. Shrink-only: a new entry is a decision.
@@ -125,7 +125,7 @@ MUTATION_SURFACE = {
 }
 
 #: Hub-local modules: their create_/delete_ calls are database and HTTP-session
-#: operations against OverWatch's own store, not AWS. Scanning them for AWS
+#: operations against MonitorCloud's own store, not AWS. Scanning them for AWS
 #: mutations is a category error, which is what the first draft made.
 #:
 #: The exemption is the PREFIX *and* the hub/ layer. It was the prefix alone, which was
@@ -200,7 +200,7 @@ def test_d11_the_registry_has_not_gone_stale():
 
 
 def test_d11_the_hub_local_exemption_is_layer_scoped():
-    """The exemption is for OverWatch's own store/session calls in hub/. A cnapp_ module
+    """The exemption is for MonitorCloud's own store/session calls in hub/. A cnapp_ module
     anywhere else — the multi-cloud core's engine/cnapp_* — is inspected like any other."""
     assert _hub_local("cnapp_service.py") and _hub_local("cnapp_secrets.py")
     assert not _hub_local("cnapp_backend.py"), "store/cnapp_backend.py must be inspected"
@@ -248,7 +248,7 @@ def _provider_modules():
 
 def test_d11_provider_modules_make_no_mutating_sdk_call():
     """D11 for the multi-cloud plugins: a provider reads the customer's cloud and never
-    writes to it. A side-scan snapshot (a write OverWatch owns and tears down) will be the
+    writes to it. A side-scan snapshot (a write MonitorCloud owns and tears down) will be the
     first legitimate entry, and arrives with its two-key opt-in and provenance cleanup."""
     offenders = {}
     for name, src in _provider_modules():
@@ -290,7 +290,7 @@ def test_d11_the_side_scan_still_refuses_to_delete_what_it_did_not_create():
 
 def test_d11_the_remediation_engine_still_only_generates():
     """aws_remediate produces Terraform/CFN/CLI text. The moment it executes any of
-    it, 'OverWatch cannot alter your estate' stops being true."""
+    it, 'MonitorCloud cannot alter your estate' stops being true."""
     src = _src(module_path("aws_remediate.py"))
     assert "import boto3" not in src, "the remediation engine must not reach AWS"
     assert "subprocess" not in src, "the remediation engine must not shell out"

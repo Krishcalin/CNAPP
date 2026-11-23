@@ -1,7 +1,7 @@
 """A ratchet on the test suite itself: tests may be added, never silently removed.
 
 WHY THIS EXISTS. Slice 3.3 overwrote ``tests/test_mcp.py`` — slice 1.5's 402-line suite
-covering decision **D6**, the enforcement boundary on OverWatch's own local MCP server:
+covering decision **D6**, the enforcement boundary on MonitorCloud's own local MCP server:
 that it refuses to start without an explicit acknowledgement, redacts identifiers by
 default, and audits every call. Thirty-four test functions became twenty-two, and
 **nothing objected**. Two full runs reported green, and both were telling the truth

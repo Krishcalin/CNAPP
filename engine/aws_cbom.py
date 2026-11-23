@@ -332,7 +332,7 @@ def build_cbom(*, account: str = "", region: str = "", generated_at: str = "",
                          for p in c.get("properties", []))]
 
     meta: Dict[str, Any] = {
-        "tools": {"components": [{"type": "application", "name": "OverWatch",
+        "tools": {"components": [{"type": "application", "name": "MonitorCloud",
                                   "version": tool_version or "unknown"}]},
         "properties": [
             _prop("aws:account", account or "unknown"),

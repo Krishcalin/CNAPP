@@ -1,4 +1,4 @@
-# OverWatch hub — the Red Hat UBI variant, for OpenShift certification (P0.8).
+# MonitorCloud hub — the Red Hat UBI variant, for OpenShift certification (P0.8).
 #
 # Same application, same pinned wheels, same offline property as the repository's Dockerfile:
 # the install is --no-index from ./wheelhouse, so the build makes ZERO network calls beyond
@@ -30,13 +30,13 @@ RUN pip install --no-cache-dir --no-index --find-links=./wheelhouse -r requireme
 # ---- stage 2: runtime ----
 FROM registry.access.redhat.com/ubi9/python-312 AS runtime
 LABEL name="overwatch/overwatch-hub" \
-      vendor="OverWatch" \
+      vendor="MonitorCloud" \
       version="4.1.0" \
       release="1" \
-      summary="OverWatch hub: self-hosted control plane of an agentless, read-only CNAPP" \
-      description="The OverWatch hub API, console and scan worker. Scans the cloud accounts and clusters you connect, read-only, and sends no telemetry." \
-      maintainer="OverWatch maintainers" \
-      io.k8s.display-name="OverWatch Hub" \
+      summary="MonitorCloud hub: self-hosted control plane of an agentless, read-only CNAPP" \
+      description="The MonitorCloud hub API, console and scan worker. Scans the cloud accounts and clusters you connect, read-only, and sends no telemetry." \
+      maintainer="MonitorCloud maintainers" \
+      io.k8s.display-name="MonitorCloud Hub" \
       io.openshift.expose-services="8080:http"
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \

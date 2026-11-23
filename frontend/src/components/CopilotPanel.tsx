@@ -136,7 +136,7 @@ export function CopilotPanel() {
         <div className="sticky top-0 z-10 bg-canvas/90 backdrop-blur border-b border-line px-5 py-3.5 flex items-center gap-2.5">
           <span className="h-7 w-7 grid place-items-center rounded-lg text-white ow-grad"><Sparkles size={15} /></span>
           <div className="flex flex-col leading-tight">
-            <span className="text-sm font-extrabold text-ink">Ask OverWatch</span>
+            <span className="text-sm font-extrabold text-ink">Ask MonitorCloud</span>
             <span className="text-[12px] text-ink3">Grounded in {scopeLabel}'s own scan</span>
           </div>
           <button onClick={() => setOpen(null)} className="ml-auto h-8 w-8 grid place-items-center rounded-lg border border-line text-ink3 hover:text-ink"><X size={16} /></button>

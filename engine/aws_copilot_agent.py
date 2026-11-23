@@ -2,7 +2,7 @@
 
 The existing copilot (``aws_copilot``) is single-shot grounded RAG over the scan's text
 corpus. This upgrades it into an AGENT: a deterministic planner routes a question to
-OverWatch's own read-only capabilities — attack paths, blast radius, external attack
+MonitorCloud's own read-only capabilities — attack paths, blast radius, external attack
 surface (EASM), image assurance, threat intel, vulnerabilities, findings, posture —
 CALLS them, and composes a grounded answer that cites the LIVE results, not just
 retrieved prose. When no tool fits, it falls back to ``aws_copilot.answer`` so every

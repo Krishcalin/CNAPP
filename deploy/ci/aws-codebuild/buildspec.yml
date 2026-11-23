@@ -1,4 +1,4 @@
-# OverWatch scan, as an AWS CodeBuild buildspec (AccuKnox parity P1.2).
+# MonitorCloud scan, as an AWS CodeBuild buildspec (AccuKnox parity P1.2).
 #
 # Use it as the project's buildspec, or as the buildspec of a CodeBuild action in
 # CodePipeline (see README.md). The build environment needs privileged mode, because the

@@ -1,7 +1,7 @@
 {
   "name": "overwatch-<your-org>",
   "url": "https://overwatch.example.internal",
-  "description": "Your own OverWatch hub: starts the overwatch-scan workflow on pull requests and reports its gate as a check run and one summary comment. OverWatch publishes no App of its own (decision D29).",
+  "description": "Your own MonitorCloud hub: starts the overwatch-scan workflow on pull requests and reports its gate as a check run and one summary comment. MonitorCloud publishes no App of its own (decision D29).",
   "public": false,
   "hook_attributes": {
     "url": "https://overwatch.example.internal/api/scm/github/webhook?connection=<connection id, after you create the connection>",

@@ -4,7 +4,7 @@ Moved out of `CLAUDE.md` word for word. `CLAUDE.md` holds the rules every task n
 
 ### Phase II governance layer (v2.38.0) — SRS review + the six defects
 
-`OW2-SRS-001 v0.1` (the OverWatch Phase II SRS) was reviewed against this codebase.
+`OW2-SRS-001 v0.1` (the MonitorCloud Phase II SRS) was reviewed against this codebase.
 Two things came out of it.
 
 **The specification misjudges its own difficulty.** Of nine functional modules, two

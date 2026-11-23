@@ -3,7 +3,7 @@
 Each rule is pinned with the case that must fire AND the nearest case that must not, so
 a rule cannot pass by flagging everything. The honesty rules are pinned too: a file that
 cannot be parsed is a gap and the audit exits 2, never 0. And the auditor's first job —
-running over OverWatch's own pipelines — is a ratchet: they stay clean.
+running over MonitorCloud's own pipelines — is a ratchet: they stay clean.
 """
 from __future__ import annotations
 

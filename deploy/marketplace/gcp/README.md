@@ -1,6 +1,6 @@
-# Google Cloud Marketplace — OverWatch as a Kubernetes app
+# Google Cloud Marketplace — MonitorCloud as a Kubernetes app
 
-A **Kubernetes app** listing: the buyer deploys the OverWatch hub into their own GKE cluster
+A **Kubernetes app** listing: the buyer deploys the MonitorCloud hub into their own GKE cluster
 from the Marketplace, through a Helm deployer image. The vendor hosts nothing and receives
 nothing except the hourly usage report below.
 
@@ -28,7 +28,7 @@ nothing except the hourly usage report below.
   Azure listings. Nothing is reported unless the reporting Secret and the service name are
   both present.
 - It does not stop the app when a report fails. Google recommends that a Kubernetes app
-  whose usage reports fail at startup stop itself; OverWatch does not, because billing must
+  whose usage reports fail at startup stop itself; MonitorCloud does not, because billing must
   never take scanning down. A failure is logged and retried on the next worker tick within
   the hour. (This also keeps `mpdev verify` working: its fake reporting Secret fails
   authentication with Service Control by design.)

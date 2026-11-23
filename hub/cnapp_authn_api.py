@@ -3,7 +3,7 @@ HTTP surface for local authentication: the `/api/auth/*` routes and the
 `current_principal` dependency that turns a session cookie into a `Principal`.
 
 Kept out of `cnapp_api.py` on purpose. That file is the API contract and is heavily
-tested; authentication is a pluggable provider, and an operator fronting OverWatch
+tested; authentication is a pluggable provider, and an operator fronting MonitorCloud
 with their own IdP replaces this module wholesale without touching the contract.
 
 ────────────────────────────────────────────────────────────────────────────────

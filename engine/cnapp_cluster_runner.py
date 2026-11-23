@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""cnapp_cluster_runner.py — the OverWatch in-cluster runner (AccuKnox parity P2.4, with P5.7).
+"""cnapp_cluster_runner.py — the MonitorCloud in-cluster runner (AccuKnox parity P2.4, with P5.7).
 
 A Plane B process: the CUSTOMER runs it, inside their own cluster, from
 ``deploy/helm/overwatch-cluster-runner``. It reads what the Kubernetes API cannot show the

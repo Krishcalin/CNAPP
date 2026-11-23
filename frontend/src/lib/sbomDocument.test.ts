@@ -46,7 +46,7 @@ describe('the document about itself', () => {
     expect(rows['Format'].value).toBe('cyclonedx 1.5')
     expect(rows['Document version'].value).toBe('3')
     expect(rows['Made by'].value).toBe('syft 1.2.0')
-    expect(rows['Received by OverWatch'].value).toBe('2023-11-14 22:13:20 UTC')
+    expect(rows['Received by MonitorCloud'].value).toBe('2023-11-14 22:13:20 UTC')
     expect(metaRows(doc()).every((r) => r.help.length > 0)).toBe(true)
   })
 

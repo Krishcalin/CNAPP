@@ -15,7 +15,7 @@ Three different source situations produced three different mapping depths:
   source are used.
 
 And no edge claims high confidence, because no official NIST 800-53 -> AI RMF crosswalk
-backs them. They are OverWatch's reading, and the notes say so rather than borrowing an
+backs them. They are MonitorCloud's reading, and the notes say so rather than borrowing an
 authority that does not exist.
 """
 from __future__ import annotations

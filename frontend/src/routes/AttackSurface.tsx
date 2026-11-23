@@ -163,7 +163,7 @@ export function AttackSurface() {
         </h1>
         <p className="text-ink2 text-sm mt-1">
           The outside-in view of your {org ? 'entire estate' : `account ${scope}`}: every internet-facing
-          asset OverWatch proved reachable, and which of them anchor a <b>validated exploit path</b> to a
+          asset MonitorCloud proved reachable, and which of them anchor a <b>validated exploit path</b> to a
           crown-jewel datastore or an admin capability. Validated means proven end to end by effective
           configuration — the four-gate reachability oracle plus the exploitability gate — not actively
           exploited.

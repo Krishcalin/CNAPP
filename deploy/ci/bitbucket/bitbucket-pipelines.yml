@@ -1,4 +1,4 @@
-# How a repository uses the OverWatch pipe (deploy/ci/bitbucket). Copy the step into your
+# How a repository uses the MonitorCloud pipe (deploy/ci/bitbucket). Copy the step into your
 # own bitbucket-pipelines.yml and replace the placeholder digest with your image's.
 #
 # OVERWATCH_INGEST_TOKEN is a SECURED repository (or workspace, or deployment) variable:
@@ -8,7 +8,7 @@
 pipelines:
   default:
     - step:
-        name: OverWatch scan
+        name: MonitorCloud scan
         script:
           - pipe: docker://registry.example.internal/overwatch-scan@sha256:0000000000000000000000000000000000000000000000000000000000000000
             variables:

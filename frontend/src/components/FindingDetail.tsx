@@ -235,7 +235,7 @@ export function FindingDetail({ e, onPath, onClose, waiver = null, onWaive, tria
             {/* why it matters, where the check comes from, and what the scan saw */}
             <div className="min-w-0 flex flex-col gap-5">
               <div>
-                <div className="text-base font-bold text-ink">OverWatch highlights</div>
+                <div className="text-base font-bold text-ink">MonitorCloud highlights</div>
                 <p className="text-[15px] text-ink2 leading-relaxed mt-1.5">{h.more || 'The check has no further written description.'}</p>
               </div>
               {impact && <Prose label="Business impact">{impact}</Prose>}

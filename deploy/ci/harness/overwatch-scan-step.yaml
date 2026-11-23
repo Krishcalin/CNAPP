@@ -1,4 +1,4 @@
-# OverWatch scan, as a Harness CI step template (AccuKnox parity P1.2). Import it into your
+# MonitorCloud scan, as a Harness CI step template (AccuKnox parity P1.2). Import it into your
 # account, organisation or project template library, then add it to a CI stage.
 #
 # A Run step IN the overwatch-scan image. The image is a runtime input whose value must be
@@ -11,7 +11,7 @@
 # 2 incomplete). The template sets no failureStrategies: add one in your stage only if you
 # mean it, and never one that ignores exit code 2.
 template:
-  name: OverWatch Scan
+  name: MonitorCloud Scan
   identifier: overwatch_scan
   versionLabel: "1.0.0"
   type: Step

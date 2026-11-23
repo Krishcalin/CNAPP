@@ -1050,7 +1050,7 @@ class LiveSnapshotScan:
         try:
             resp = self._ec2.create_snapshot(
                 VolumeId=volume_id,
-                Description="OverWatch agentless side-scan (deleted when the scan of this "
+                Description="MonitorCloud agentless side-scan (deleted when the scan of this "
                             "instance ends)",
                 TagSpecifications=[_owner_tagspec(self.run_tag)])
         except (KeyboardInterrupt, SystemExit):

@@ -1,5 +1,5 @@
 /**
- * NIST CSF — every CSF 2.0 subcategory OverWatch's checks reach, mapped to the findings behind
+ * NIST CSF — every CSF 2.0 subcategory MonitorCloud's checks reach, mapped to the findings behind
  * it, for each AWS account, Azure tenant, GCP project and Kubernetes cluster in the workspace.
  *
  * The fold is in lib/csf.ts. This gathers each cloud's data (the AWS derived scorecard, which is
@@ -106,7 +106,7 @@ function SubPanel({ s, onClose }: { s: CsfSubcategory; onClose: () => void }) {
         <div className="flex-1 overflow-y-auto p-4">
           <div className="max-w-3xl mx-auto flex flex-col gap-5">
             <section>
-              <div className="text-[12px] font-bold uppercase tracking-wide text-ink3 mb-1.5">How OverWatch assesses this subcategory</div>
+              <div className="text-[12px] font-bold uppercase tracking-wide text-ink3 mb-1.5">How MonitorCloud assesses this subcategory</div>
               <p className="text-sm text-ink2 leading-relaxed">{s.note}</p>
               <div className="flex flex-wrap items-center gap-1.5 mt-2.5">
                 <span className="text-[12px] text-ink3 mr-0.5">NIST&nbsp;800-53 controls:</span>
@@ -278,14 +278,14 @@ export function NistCsf() {
         </div>
       </div>
       <p className="text-ink2 text-sm mb-3">
-        {v.assessedSubcats} of the {v.mappedSubcats} CSF&nbsp;2.0 subcategories OverWatch maps have a verdict or a finding · {v.clouds.map((c) => `${c.scopes} ${PROVIDER_LABEL[c.provider as Provider] ?? c.provider}`).join(' · ')}
+        {v.assessedSubcats} of the {v.mappedSubcats} CSF&nbsp;2.0 subcategories MonitorCloud maps have a verdict or a finding · {v.clouds.map((c) => `${c.scopes} ${PROVIDER_LABEL[c.provider as Provider] ?? c.provider}`).join(' · ')}
       </p>
 
       {/* coverage honesty: a configuration scanner reaches only part of CSF */}
       <Card className="p-3 mb-4 text-sm text-ink2 flex items-start gap-2.5">
         <ShieldAlert size={16} className="shrink-0 mt-0.5" style={{ color: 'var(--high)' }} />
         <span>
-          OverWatch’s checks map to <b className="text-ink">{v.mappedSubcats} of the {v.catalogSize}</b> CSF&nbsp;2.0 subcategories — those reachable from the NIST&nbsp;800-53 controls its checks test. The remaining {v.catalogSize - v.mappedSubcats} are reached by no control those checks test, and are neither passed nor failed here. A subcategory is <b className="text-ink">Passing</b> only where a scan assessed its controls and none failed; a non-AWS scope has no passed-control baseline, so an unflagged subcategory there reads <b className="text-ink">Not established</b>, never a pass.
+          MonitorCloud’s checks map to <b className="text-ink">{v.mappedSubcats} of the {v.catalogSize}</b> CSF&nbsp;2.0 subcategories — those reachable from the NIST&nbsp;800-53 controls its checks test. The remaining {v.catalogSize - v.mappedSubcats} are reached by no control those checks test, and are neither passed nor failed here. A subcategory is <b className="text-ink">Passing</b> only where a scan assessed its controls and none failed; a non-AWS scope has no passed-control baseline, so an unflagged subcategory there reads <b className="text-ink">Not established</b>, never a pass.
       </span>
       </Card>
 

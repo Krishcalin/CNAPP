@@ -1,6 +1,6 @@
 """Phase 5 · slice 5.2 — data-perimeter posture.
 
-OverWatch recommends `aws:PrincipalOrgID` in some twenty remediation strings and has
+MonitorCloud recommends `aws:PrincipalOrgID` in some twenty remediation strings and has
 never checked whether the estate has one. These tests defend the three things that make
 the check honest rather than merely present.
 

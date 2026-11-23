@@ -66,7 +66,7 @@ rpmdb() {   # rpmdb <variant> <path-in-tree>
         {
             echo "Name: $name"; echo "Version: $ver"; echo "Release: $rel"
             [ "$epoch" = "-" ] || echo "Epoch: $epoch"
-            echo "Summary: OverWatch side-scan fixture"; echo "License: MIT"
+            echo "Summary: MonitorCloud side-scan fixture"; echo "License: MIT"
             echo "BuildArch: x86_64"; echo "%description"; echo "fixture"; echo "%files"
         } > "$spec"
         rpmbuild --quiet --define "_topdir $top" --define '_build_id_links none' -bb "$spec" >/dev/null

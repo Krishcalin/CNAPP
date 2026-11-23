@@ -1,8 +1,8 @@
-# CLAUDE.md -- OverWatch CNAPP
+# CLAUDE.md -- MonitorCloud CNAPP
 
 ## What this is
 
-OverWatch is a Cloud-Native Application Protection Platform. Its north star is
+MonitorCloud is a Cloud-Native Application Protection Platform. Its north star is
 toxic-combination attack paths over one security graph.
 
 - **Live scanner** (`engine/aws_live_scanner.py`): 603 severity-mapped checks across 103 sections.

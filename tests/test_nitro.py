@@ -9,7 +9,7 @@ configures — so the question has a readable answer and almost nothing asks it.
 Three properties are defended here, and all three are about not over-claiming.
 
 **It is a capability claim, not an observation.** The field says the type encrypts
-automatically; it does not say any particular flow was encrypted, and OverWatch cannot
+automatically; it does not say any particular flow was encrypted, and MonitorCloud cannot
 watch a packet.
 
 **An absent field is unknown, not unsupported.** `EncryptionInTransitSupported` is

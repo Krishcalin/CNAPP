@@ -170,7 +170,7 @@ def test_github_pull_request_and_push():
     (gh_push(after="0" * 40), "push", "deleted branch"),
     ({**gh_push(), "installation": None}, "push", "no App installation"),
     ({"zen": "x", "installation": {"id": 1}, "repository": {"full_name": "a/b"}}, "ping", "ping"),
-    (gh_push(), "issues", "not one OverWatch scans on"),
+    (gh_push(), "issues", "not one MonitorCloud scans on"),
     (gh_pr(sha="not-a-sha"), "pull_request", "no usable commit"),
     (gh_pr(head="feat;rm -rf /"), "pull_request", "no usable branch"),
     (gh_pr(head="a..b"), "pull_request", "no usable branch"),
@@ -362,7 +362,7 @@ def test_below_the_threshold_is_not_a_violation():
 def test_warn_mode_passes_with_warnings_verified():
     v = S.decide(facts(mode="warn", docs=[doc(findings=[finding()]), doc("opengrep", "sast")]), "main", 100)
     assert v.action == G.WARN_ACTION and v.verified and v.exit_code == 0
-    assert S.status_title(v) == "OverWatch: passed with warnings"
+    assert S.status_title(v) == "MonitorCloud: passed with warnings"
 
 
 def test_suppressed_findings_are_not_violations():
@@ -508,14 +508,14 @@ def test_the_comment_says_when_it_is_not_a_pass_and_counts_beyond_its_rows():
     body = S.render_comment(binding_id="scmb-0123456789abcdef", head_sha=SHA, verdict=v,
                             provider="gitlab", docs=docs)
     assert "This is not a pass" in body and "`skipped`" in body
-    assert f"+{39 - S.COMMENT_ROWS} more, see OverWatch" in body
+    assert f"+{39 - S.COMMENT_ROWS} more, see MonitorCloud" in body
 
 
 def test_a_dropped_count_is_shown_too():
     docs = [{**doc(findings=[finding()]), "dropped": 5}, doc("opengrep", "sast")]
     body = S.render_comment(binding_id="scmb-0123456789abcdef", head_sha=SHA,
                             verdict=_verdict(docs=docs), provider="github", docs=docs)
-    assert "+5 more, see OverWatch" in body
+    assert "+5 more, see MonitorCloud" in body
 
 
 def test_patch_added_lines():
@@ -546,8 +546,8 @@ def test_annotations_only_on_changed_lines_most_severe_first_and_capped_visibly(
 def test_the_check_output_is_bounded_and_honest():
     v = _verdict(mode="warn", summary=None, docs=[], timed_out=True)
     out = S.check_output(verdict=v, provider="github", docs=[], link="",
-                         annotations_note="+3 more annotations, see OverWatch.")
-    assert out["title"] == "OverWatch: not evaluated — not a pass"
+                         annotations_note="+3 more annotations, see MonitorCloud.")
+    assert out["title"] == "MonitorCloud: not evaluated — not a pass"
     assert "Not a pass" in out["summary"] and "+3 more annotations" in out["summary"]
     assert len(out["summary"]) <= 65000
 

@@ -1,10 +1,10 @@
 """External Attack Surface Management (EASM) + validated exploit paths.
 
-The outside-in view OverWatch did not have: every internet-facing asset the
+The outside-in view MonitorCloud did not have: every internet-facing asset the
 correlation graph already proved reachable (the ``internet`` node's out-edges),
 joined to the config-validated attack paths that begin at it.
 
-"Validated" here is precise and charter-honest. OverWatch is agentless and
+"Validated" here is precise and charter-honest. MonitorCloud is agentless and
 read-only, so it never sends a packet at a target — "validated" does NOT mean
 actively exploited. It means proven end-to-end by EFFECTIVE CONFIGURATION: the
 four-gate internet-reachability oracle (``aws_exposure`` — public entry AND an

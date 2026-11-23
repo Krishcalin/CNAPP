@@ -87,7 +87,7 @@ export function GcpConnectWizard({ workspace, options, onWorkspace, onClose, onC
           {!made && (
             <>
               <p className="text-sm text-ink2">
-                OverWatch reads Google Cloud as a service account that holds read-only roles. Create it first
+                MonitorCloud reads Google Cloud as a service account that holds read-only roles. Create it first
                 with the Terraform module in <span className="font-mono">deploy/gcp/terraform</span>, then enter
                 what the module outputs.
               </p>

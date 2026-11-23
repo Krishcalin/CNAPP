@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """aws_edr.py — runtime-sensor (EDR / CWPP) ingest + coverage correlator.
 
-The agentless runtime lane: OverWatch is agentless BY DEFAULT, so this module INGESTS the
+The agentless runtime lane: MonitorCloud is agentless BY DEFAULT, so this module INGESTS the
 customer's EXISTING third-party runtime sensor output (CrowdStrike/Falco/GuardDuty/OCSF)
 and correlates it onto the byte-frozen attack-path graph — no agent deployed. (Teams that
-want OverWatch's OWN kernel sensor opt into the separate ``aws_sensor`` SKU, which pushes
+want MonitorCloud's OWN kernel sensor opt into the separate ``aws_sensor`` SKU, which pushes
 INBOUND to the same hub, so zero-telemetry still holds — the hub only ever receives.)
 Two feeds:
 

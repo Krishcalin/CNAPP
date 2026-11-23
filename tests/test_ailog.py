@@ -1,6 +1,6 @@
 """Phase 4 · slice 4.3 — where the prompts land, and who saw the call.
 
-Two gaps this closes, and both are gaps in advice OverWatch already gives.
+Two gaps this closes, and both are gaps in advice MonitorCloud already gives.
 
 `BDR-01` tells operators to turn model invocation logging on and names the destination.
 It never asks whether that destination is safe — and with `textDataDeliveryEnabled` true

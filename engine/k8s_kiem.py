@@ -390,7 +390,7 @@ def analyze(col: Collection, cluster: ClusterInfo, issuer=None) -> KiemAnalysis:
             out.rows["wi"].append((
                 "INFO", nid,
                 f"ServiceAccount {ns}/{name} is annotated for Azure workload identity "
-                f"(client id {wi['azure_client_id']}); OverWatch confirms the trust and "
+                f"(client id {wi['azure_client_id']}); MonitorCloud confirms the trust and "
                 f"the path to the cloud identity when the Azure tenant is connected"
                 f"{_issuer_note(iss)}"))
         out.rows["wi"] = out.rows["wi"] or [

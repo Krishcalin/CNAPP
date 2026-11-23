@@ -32,7 +32,7 @@ CT = "{http://schemas.openxmlformats.org/package/2006/content-types}"
 PR = "{http://schemas.openxmlformats.org/package/2006/relationships}"
 
 
-def _doc(*blocks, title="Report", footer="OverWatch test | generated 2026-11-10T09:30:00Z"):
+def _doc(*blocks, title="Report", footer="MonitorCloud test | generated 2026-11-10T09:30:00Z"):
     return D.Document(title=title, blocks=tuple(blocks), footer=footer)
 
 
@@ -152,7 +152,7 @@ def test_bullets_are_numbered_against_a_declared_list():
 def test_the_footer_carries_the_text_and_page_fields():
     ftr = ET.fromstring(_parts()["word/footer1.xml"])
     text = RR.paragraph_text(ftr.find(W + "p"))
-    assert text.startswith("OverWatch test | generated 2026-11-10T09:30:00Z  |  page ")
+    assert text.startswith("MonitorCloud test | generated 2026-11-10T09:30:00Z  |  page ")
     instrs = [f.get(W + "instr").strip() for f in ftr.iter(W + "fldSimple")]
     assert instrs == ["PAGE", "NUMPAGES"]
 

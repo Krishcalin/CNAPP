@@ -128,7 +128,7 @@ def undeclared_creators(found: Optional[Dict[str, dict]],
     """Creators outside the operator's declared owner set.
 
     With NO declared set this returns nothing rather than everything. An operator who has
-    not told OverWatch who owns AI would otherwise receive a finding for every legitimate
+    not told MonitorCloud who owns AI would otherwise receive a finding for every legitimate
     creator on the first scan, and a check that fires on the correct configuration is one
     people turn off. The absence of a declared set is reported separately, as a question
     the operator has not answered rather than as a fault in the account."""

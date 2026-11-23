@@ -1,10 +1,10 @@
-# AWS Marketplace listing metadata for OverWatch (a CONTAINER product — self-hosted).
+# AWS Marketplace listing metadata for MonitorCloud (a CONTAINER product — self-hosted).
 # The buyer runs the hub in their OWN dedicated security account/VPC; the vendor never
 # hosts customer data (so it is air-gappable + zero-telemetry). This file is the source
 # for the Marketplace Management Portal listing fields — it is NOT consumed at runtime.
 
 product:
-  title: "OverWatch — Agentless AWS CNAPP"
+  title: "MonitorCloud — Agentless AWS CNAPP"
   short_description: >-
     Agentless, read-only Cloud-Native Application Protection Platform for AWS. Collapses a
     whole estate into the ranked handful of internet -> exposed workload -> exploitable CVE

@@ -7,7 +7,7 @@
  * the path to it is confirmed-reachable. Any one of those alone is noise; all of
  * them on one resource is a breach waiting to happen.
  *
- * This leans entirely on signals OverWatch already computes. The attack-path
+ * This leans entirely on signals MonitorCloud already computes. The attack-path
  * correlator (engine/aws_correlate.py) emits, per path, exactly these properties:
  * `direct_public_crown` (public exposure), `kev`/`vuln_pivot`/`active_threat`
  * (exploitability), `terminal_kind` ('data' | 'admin'), and `conditioned` (whether

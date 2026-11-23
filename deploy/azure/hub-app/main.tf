@@ -1,4 +1,4 @@
-# The OverWatch app registration: applied once per cloud by whoever runs the hub, in the
+# The MonitorCloud app registration: applied once per cloud by whoever runs the hub, in the
 # hub operator's own tenant, never in a customer's. It is multi-tenant, so a customer's
 # administrator can consent to it, and what the consent link grants (`.default`) is exactly
 # the permission list below. That list is the least-privilege boundary for every customer.
@@ -48,7 +48,7 @@ resource "azuread_application" "overwatch" {
 resource "azuread_application_federated_identity_credential" "aws_hub" {
   application_id = azuread_application.overwatch.id
   display_name   = "overwatch-hub-aws"
-  description    = "The OverWatch hub's AWS IAM role, through AWS outbound identity federation."
+  description    = "The MonitorCloud hub's AWS IAM role, through AWS outbound identity federation."
   audiences      = ["api://AzureADTokenExchange"]
   issuer         = var.aws_token_issuer
   subject        = var.aws_token_subject

@@ -1,5 +1,5 @@
 /**
- * csf — mapping OverWatch findings to the NIST Cybersecurity Framework 2.0, across clouds.
+ * csf — mapping MonitorCloud findings to the NIST Cybersecurity Framework 2.0, across clouds.
  *
  * Every finding, on any cloud, carries the NIST SP 800-53 control it tests (`compliance.NIST`).
  * The bundled crosswalk (compliance/crosswalk.json; its NIST-CSF-2 edges carry no source of
@@ -9,7 +9,7 @@
  * Kubernetes cluster in the workspace.
  *
  * Two honesty rules the rest of the product also follows:
- *   - OverWatch's checks reach only the subcategories the 42-control universe maps to (22 of
+ *   - MonitorCloud's checks reach only the subcategories the 42-control universe maps to (22 of
  *     the 106 in CSF 2.0). The screen states the gap; it does not imply the other 84 pass.
  *   - A subcategory is PASS only where a scan actually assessed its controls and none failed.
  *     AWS carries that (a native scorecard with passed controls); a non-AWS scope has findings
@@ -111,7 +111,7 @@ export interface CsfFunctionRoll {
 export interface CsfView {
   functions: CsfFunctionRoll[]
   subcats: CsfSubcategory[]
-  /** CSF subcategories OverWatch's checks can reach, and the framework's full size */
+  /** CSF subcategories MonitorCloud's checks can reach, and the framework's full size */
   mappedSubcats: number
   /** of those, the ones a scan reached: a verdict or a finding stands behind it */
   assessedSubcats: number

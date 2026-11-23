@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: >-
-  OverWatch hub — the buyer-launched deployment for the AWS Marketplace container product.
+  MonitorCloud hub — the buyer-launched deployment for the AWS Marketplace container product.
   Runs the hub container on a private-subnet EC2 instance with the CnappHubInstanceProfile,
   a KMS-encrypted state volume, and an egress-restricted security group. Deploy
   cnapp-hub-role.yaml FIRST (it creates CnappHubRole + CnappHubInstanceProfile), then this.
@@ -8,7 +8,7 @@ Description: >-
 Parameters:
   ImageUri:
     Type: String
-    Description: The OverWatch hub container image URI (from your Marketplace subscription / ECR).
+    Description: The MonitorCloud hub container image URI (from your Marketplace subscription / ECR).
   HubInstanceProfileArn:
     Type: String
     Description: CnappHubInstanceProfile ARN from cnapp-hub-role.yaml.
@@ -29,7 +29,7 @@ Resources:
   HubSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
-      GroupDescription: OverWatch hub — inbound 8080 from the VPC only; egress to AWS endpoints.
+      GroupDescription: MonitorCloud hub — inbound 8080 from the VPC only; egress to AWS endpoints.
       VpcId: !Ref VpcId
       SecurityGroupIngress:
         - IpProtocol: tcp
@@ -42,7 +42,7 @@ Resources:
   HubStateVolumeKey:
     Type: AWS::KMS::Key
     Properties:
-      Description: OverWatch hub state volume encryption.
+      Description: MonitorCloud hub state volume encryption.
       KeyPolicy:
         Version: '2012-10-17'
         Statement:
@@ -76,7 +76,7 @@ Resources:
             -e OVERWATCH_AIRGAP=1 \
             '${ImageUri}'
       Tags:
-        - { Key: Name, Value: OverWatch-Hub }
+        - { Key: Name, Value: MonitorCloud-Hub }
         - { Key: 'cnapp:managed', Value: 'true' }
 
 Outputs:

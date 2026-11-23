@@ -238,7 +238,7 @@ _DEFS: List[D.CheckDef] = (
              "exploited in the wild. The node runs every pod scheduled to it and holds the "
              "kubelet's credential: an exploit already in circulation against the node is "
              "a path to every workload on it and to the node's standing in the cluster. "
-             "Matched by OverWatch's own OSV pipeline against the packages the node's own "
+             "Matched by MonitorCloud's own OSV pipeline against the packages the node's own "
              "package database lists.",
              "Compromise of the node by an exploit already in use.",
              ("Patch the package to the fixed version named in the finding, through the "

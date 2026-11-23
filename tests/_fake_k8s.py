@@ -1,6 +1,6 @@
 """A fake Kubernetes API server: a ``k8s_source`` transport over fixed objects.
 
-It answers the reads OverWatch makes: the kube-system namespace (who the cluster is),
+It answers the reads MonitorCloud makes: the kube-system namespace (who the cluster is),
 ``/version`` and ``/apis`` (what distribution), and the standard LISTs, paged by
 ``limit``/``continue`` when asked to split. Any read can be refused (403) or fail (no
 answer), and every call is recorded so a test can say what was read.

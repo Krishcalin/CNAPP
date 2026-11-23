@@ -1,4 +1,4 @@
-"""CIS AWS Storage Services Benchmark v1.0.0 -> OverWatch, all 56 recommendations.
+"""CIS AWS Storage Services Benchmark v1.0.0 -> MonitorCloud, all 56 recommendations.
 
 `scripts/cis_storage_benchmark.py` renders this into `docs/CIS_STORAGE_BENCHMARK.md`.
 Same discipline as the three sibling mappings: the rows are DATA, the document is
@@ -284,7 +284,7 @@ RECOMMENDATIONS: Dict[str, Tuple[str, str, Tuple[str, ...], str]] = {
             "The one genuinely new, genuinely decidable thing section 4 asks for. "
             "fsx:DescribeFileCaches and fsx:DescribeFileSystems both return "
             "KmsKeyId, so whether a cache is on an AWS-owned key or a customer key "
-            "is a plain read. OverWatch has no FSx section at all today"),
+            "is a plain read. MonitorCloud has no FSx section at all today"),
     "4.5": ("The Lustre client is installed on the compute instance", BLOCKED, (),
             "An installed package inside the instance"),
     "4.6": ("The instance kernel is one the Lustre client supports", BLOCKED, (),
@@ -306,7 +306,7 @@ RECOMMENDATIONS: Dict[str, Tuple[str, str, Tuple[str, ...], str]] = {
     # ── 5 Simple Storage Service ─────────────────────────────────────────────
     "5.1": ("S3 stores objects in buckets and access is denied by default", VACUOUS,
             (),
-            "A description of how the service works. OverWatch carries eight S3 "
+            "A description of how the service works. MonitorCloud carries eight S3 "
             "checks against this section's three recommendations"),
     "5.2": ("Access points are reviewed for public or cross-account exposure",
             ELSEWHERE, ("S3-09", "S3-10", "IAM-10"),

@@ -82,7 +82,7 @@ describe('the estate', () => {
     const quiet = impactLines({ summary: summary({ resources: 1, accounts: 1, reachable_from_internet: 0, on_attack_path: 0, reaches_crown: 0, with_fix: 0 }) })
     expect(quiet).toEqual([
       '1 resource in 1 account carries this vulnerability.',
-      'None of them is reachable from the internet on a path OverWatch found.',
+      'None of them is reachable from the internet on a path MonitorCloud found.',
       'None sits on a ranked attack path.',
       'No fixed version is recorded for any of them.',
     ])
@@ -90,7 +90,7 @@ describe('the estate', () => {
   })
 
   it('tells nothing matched from everything matched being set aside', () => {
-    expect(noAffectedText({ summary: summary({ resources: 0 }) })).toMatch(/not software OverWatch has not inventoried/)
+    expect(noAffectedText({ summary: summary({ resources: 0 }) })).toMatch(/not software MonitorCloud has not inventoried/)
     expect(noAffectedText({ summary: summary({ resources: 0, suppressed: 2 }) })).toMatch(/^No resource is counted as affected: the 2 matches found are set aside/)
   })
 

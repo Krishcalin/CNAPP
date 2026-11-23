@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""aws_aidr_lane.py — the OverWatch side of AI-runtime detection verdicts (opt-in).
+"""aws_aidr_lane.py — the MonitorCloud side of AI-runtime detection verdicts (opt-in).
 
-OverWatch does NOT inspect prompts. An inline LLM gateway that terminates and can mutate
+MonitorCloud does NOT inspect prompts. An inline LLM gateway that terminates and can mutate
 live model traffic is a DECLINED non-goal here (docs/DECISIONS.md D2; the skip list in
 docs/AI_CNAPP_ROADMAP.md) — it is the sibling product's job, and prompt text never enters
-OverWatch (test_zero_telemetry.py Section F fences it). What OverWatch DOES is be the
+MonitorCloud (test_zero_telemetry.py Section F fences it). What MonitorCloud DOES is be the
 control plane that CONSUMES an AI-runtime detector's verdicts: a vendor-neutral,
 content-blind push of BLOCKED/FLAGGED/ALLOWED decisions it records and rolls up, so a team
 sees — in the CNAPP, next to everything else — whether their runtime AI control is holding

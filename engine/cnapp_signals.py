@@ -3,7 +3,7 @@
 docs/MULTICLOUD_ROADMAP.md).
 
 A detection is a signal some detector raised — GuardDuty, Security Hub, a CloudTrail
-rule, Falco, an EDR, OverWatch's own sensor, and in Phase 1 Defender for Cloud, Security
+rule, Falco, an EDR, MonitorCloud's own sensor, and in Phase 1 Defender for Cloud, Security
 Command Center, Cloud Guard and Security Center — normalised into one shape, so that
 reachability, incidents, ATT&CK mapping and the timeline treat every cloud's signals
 alike. ``aws_cdr.NormalizedDetection`` is this class under its original name: every AWS
@@ -104,5 +104,5 @@ class Detection:
             bad = sorted(k for k in self.evidence if isinstance(k, str) and is_content_key(k))
             if bad:
                 raise ValueError(f"detection {self.id!r}: evidence carries model "
-                                 f"conversation content {bad}; OverWatch reads config, "
+                                 f"conversation content {bad}; MonitorCloud reads config, "
                                  f"not data")
