@@ -74,7 +74,7 @@ export function buildExecHtml(opts: {
 <title>MonitorCloud Executive Report — ${_esc(isOrg ? 'Organization' : scope)}</title>
 <style>
   body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#0f172a;margin:0;padding:40px;background:#fff}
-  .head{display:flex;align-items:center;gap:12px;border-bottom:3px solid #38bdf8;padding-bottom:16px;margin-bottom:24px}
+  .head{display:flex;align-items:center;gap:12px;border-bottom:3px solid #c90523;padding-bottom:16px;margin-bottom:24px}
   .head h1{font-size:22px;margin:0}.head .sub{color:#64748b;font-size:13px;font-family:ui-monospace,monospace}
   .gauge{font-size:52px;font-weight:800;line-height:1}.grade{color:#64748b;font-size:14px}
   .pill{display:inline-block;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:700;margin-right:4px}

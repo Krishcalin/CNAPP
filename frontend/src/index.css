@@ -9,8 +9,9 @@
    the same soft-grey light surface, the same #3b82f6 blue, the same rose/orange/
    amber severity hues and #22c55e green.
 
-   WHAT STAYS MONITORCLOUD. The cyan→indigo gradient spine (`--grad*`, used by the
-   wordmark, the active-nav rail and the attack-path edges), the gold HotNews
+   WHAT STAYS MONITORCLOUD. The red→navy gradient spine (`--grad*`, the logo's two
+   colours, measured from monitorcloud-logo.png: red #c90523, navy #092348; used by
+   primary buttons, the active-nav rail and the attack-path arrows), the gold HotNews
    accent (`--gold`) and the NIST CSF function hues are MonitorCloud's own identity
    and are kept — alignment, not erasure. Theme mechanism is unchanged: `.dark`
    is the override and the console follows the OS (lib/theme.ts), which is also
@@ -24,7 +25,7 @@
   --canvas:#e8ecf2; --canvas2:#e1e6ee; --panel:#f8fafc; --panel2:#eaeef5;
   --ink:#1c2128; --ink2:#57606a; --ink3:#79828d; --line:#d3dbe5; --line2:#e3e8ef;
   --accent:#3b82f6; --accent2:#2563eb; --accentdim:#dbeafe;
-  --grad1:#38bdf8; --grad2:#60a5fa; --grad3:#6366f1;
+  --grad1:#c90523; --grad2:#8a1238; --grad3:#092348;
   --gold:#e0a021; --goldbg:#fdf6e3;
   --crit:#f43f5e; --high:#fb923c; --med:#eab308; --low:#22c55e; --info:#38bdf8;
   --critbg:#fee7ea; --highbg:#fff1e6; --medbg:#fdf6df; --lowbg:#e7f8ee; --infobg:#e6f4fd;
@@ -37,7 +38,9 @@
   --canvas:#0b0f13; --canvas2:#0e141b; --panel:#161c24; --panel2:#1c242e;
   --ink:#e6edf3; --ink2:#8b98a5; --ink3:#68737e; --line:#26313d; --line2:#1f2a36;
   --accent:#3b82f6; --accent2:#60a5fa; --accentdim:#1e3a5f;
-  --grad1:#38bdf8; --grad2:#60a5fa; --grad3:#818cf8;
+  /* The logo's red and navy, lifted so the arrows stay legible on the dark panel
+     (#161c24): 4.8:1 and 6.2:1. The logo's own navy is 1.1:1 there, so it would vanish. */
+  --grad1:#f2475e; --grad2:#b4708f; --grad3:#7c9cdb;
   --gold:#f5b53d; --goldbg:#2a2313;
   --crit:#f43f5e; --high:#fb923c; --med:#eab308; --low:#22c55e; --info:#38bdf8;
   --critbg:#2a1216; --highbg:#2a1c10; --medbg:#241f10; --lowbg:#0f2418; --infobg:#0f1f2e;
@@ -77,7 +80,7 @@ body {
 *::-webkit-scrollbar-thumb { background: var(--line); border-radius: 6px; border: 2px solid var(--canvas); }
 *::-webkit-scrollbar-track { background: transparent; }
 
-/* the signature cyan→indigo spine (wordmark, active nav, attack-path edges) */
+/* the signature red→navy spine (primary buttons, active nav, attack-path arrows) */
 .ow-grad { background-image: linear-gradient(120deg, var(--grad1), var(--grad2) 45%, var(--grad3)); }
 .ow-grad-text {
   background-image: linear-gradient(100deg, var(--grad1), var(--grad3));

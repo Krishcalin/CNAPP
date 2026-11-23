@@ -72,7 +72,7 @@ no boto3/psycopg/FastAPI in the pure path).
 
 A **React 19 + Vite + TypeScript + Tailwind v4** SPA (+ `@xyflow/react` for the graph)
 over the hub API — the operator surface, styled continuous with the exported HTML report
-(`_REPORT_CSS` light tokens, one severity color-law, cyan→indigo signature, crown gold for
+(`_REPORT_CSS` light tokens, one severity color-law, red→navy signature (the logo's colours), crown gold for
 data terminals / true choke points; light + dark themes). Five screens, one design system:
 
 - **Overview** — posture grade dial + deep-link Top-N tiles + ranked attack paths + choke
