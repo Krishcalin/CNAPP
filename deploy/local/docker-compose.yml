@@ -9,12 +9,12 @@
 # of 0.0.0.0 — the default would put an admin console with no login on every
 # interface the laptop is attached to, including hotel and conference wifi.
 
-name: overwatch-local
+name: monitorcloud-local
 
 services:
   db:
     image: postgres:16-alpine
-    container_name: overwatch-db
+    container_name: monitorcloud-db
     environment:
       POSTGRES_USER: overwatch
       POSTGRES_PASSWORD: overwatch-local-only
@@ -22,7 +22,7 @@ services:
     ports:
       - "127.0.0.1:5432:5432"          # host-only; see header
     volumes:
-      - overwatch-pgdata:/var/lib/postgresql/data
+      - monitorcloud-pgdata:/var/lib/postgresql/data
     healthcheck:
       # The app runs migrations on connect, so it must not start until Postgres is
       # actually accepting queries. `depends_on: service_started` is not enough —
@@ -39,7 +39,7 @@ services:
     build:
       context: ../..                    # repo root: the image copies engine/ hub/ store/, compliance/, frontend/dist/
       dockerfile: deploy/local/Dockerfile
-    container_name: overwatch-app
+    container_name: monitorcloud-app
     environment:
       # postgresql:// selects PostgresBackend in aws_state_dialect.parse_state_url;
       # cnapp_backend.backend_for then connects, migrates to SCHEMA_VERSION and seeds
@@ -75,7 +75,7 @@ services:
     ports:
       - "127.0.0.1:8080:8080"           # host-only; see header
     volumes:
-      - overwatch-vulndb:/data
+      - monitorcloud-vulndb:/data
     depends_on:
       db:
         condition: service_healthy
@@ -100,7 +100,7 @@ services:
     build:
       context: ../..
       dockerfile: deploy/local/Dockerfile
-    container_name: overwatch-worker
+    container_name: monitorcloud-worker
     command: ["python", "-m", "hub.cnapp_worker", "--interval", "60"]
     environment:
       CNAPP_DB_URL: postgresql://overwatch:overwatch-local-only@db:5432/overwatch
@@ -113,7 +113,7 @@ services:
       CNAPP_VULNDB_LIVE_FETCH: "1"
       CNAPP_VULNDB_OUT: /data/overwatch-vulndb.json
     volumes:
-      - overwatch-vulndb:/data
+      - monitorcloud-vulndb:/data
     depends_on:
       db:
         condition: service_healthy
@@ -217,5 +217,5 @@ services:
         condition: service_started
 
 volumes:
-  overwatch-pgdata:
-  overwatch-vulndb:
+  monitorcloud-pgdata:
+  monitorcloud-vulndb:
