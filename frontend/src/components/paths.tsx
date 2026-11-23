@@ -23,7 +23,7 @@ export function PathBadges({ p }: { p: AttackPath }) {
   )
 }
 
-/** The internet→…→crown/admin chain, rendered with cyan→indigo arrows. */
+/** The internet→…→crown/admin chain, rendered with red→navy arrows. */
 export function PathChain({ nodes, terminalKind }: { nodes: string[]; terminalKind: string }) {
   return (
     <div className="flex items-center gap-1.5 flex-wrap text-[14px]">

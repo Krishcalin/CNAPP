@@ -5,7 +5,7 @@ The React SPA for the MonitorCloud CNAPP — a live console over the existing Fa
 
 **Stack:** React 19 · Vite · TypeScript · Tailwind v4 · React Router · lucide-react.
 **Design:** light blue/white tokens continuous with the exported HTML report
-(`_REPORT_CSS`), one severity color-law, cyan→indigo signature, crown gold for data
+(`_REPORT_CSS`), one severity color-law, red→navy signature (the logo's colours), crown gold for data
 terminals / true choke points. Light + dark themes.
 
 ## Run it
