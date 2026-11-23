@@ -1,8 +1,8 @@
-# OverWatch Scan: GitHub Action
+# MonitorCloud Scan: GitHub Action
 
 Runs the full overwatch-scan runner (`deploy/scan-runner`) over the checkout, and optionally
-over an image. The runner holds Opengrep with OverWatch-authored rules, Gitleaks and
-OverWatch's own secret rules, Trivy, Syft, Checkov and the pipeline auditor. It posts the
+over an image. The runner holds Opengrep with MonitorCloud-authored rules, Gitleaks and
+MonitorCloud's own secret rules, Trivy, Syft, Checkov and the pipeline auditor. It posts the
 normalised SARIF and CycloneDX to your hub. It runs
 [`deploy/ci/common/overwatch-docker-run.sh`](../../../deploy/ci/common/overwatch-docker-run.sh)
 on the job host, so it needs a Linux runner with Docker. The GitHub-hosted `ubuntu-*`

@@ -1,4 +1,4 @@
-"""Threat-intel enrichment — the adversary context OverWatch did not have.
+"""Threat-intel enrichment — the adversary context MonitorCloud did not have.
 
 KEV/EPSS tell you a CVE is exploited and how likely; they do not tell you WHO exploits
 it or in WHAT campaign. This module adds that dimension from a bundled, offline feed:
@@ -26,7 +26,7 @@ from typing import Dict, List, Optional
 _DEFAULT_PACK = os.path.join(os.path.dirname(__file__), "threat_intel_default.json")
 
 #: What an entry of the shipped pack, and of an operator's own file, is attributed to.
-CURATED_PACK = "OverWatch curated pack"
+CURATED_PACK = "MonitorCloud curated pack"
 OPERATOR_FEED = "Operator feed"
 
 #: An empty, well-formed feed — the fail-open value so enrichment never raises.

@@ -7,7 +7,7 @@ numbered (1)-(8). A target id outside that set is a fabricated citation, and a
 fabricated citation in a compliance artefact is worse than no artefact.
 
 Second, the SCOPE HONESTY: CRA obligations attach to the PRODUCT a manufacturer places
-on the EU market, while OverWatch assesses the ESTATE it runs on. The framework
+on the EU market, while MonitorCloud assesses the ESTATE it runs on. The framework
 description has to say so, because the fine ceiling is EUR 15 million or 2.5% of
 worldwide turnover and nobody should read a percentage here as conformity.
 """
@@ -103,7 +103,7 @@ def test_target_ids_use_the_published_citation_form(loaded):
 
 def test_the_sbom_requirement_maps_to_the_component_inventory_control(loaded):
     """II(1) is the machine-readable SBOM obligation and the one piece of the CRA
-    OverWatch genuinely already builds. CM-8 is the control that carries it."""
+    MonitorCloud genuinely already builds. CM-8 is the control that carries it."""
     crosswalk, _frameworks = loaded
     edges = _cra_edges(crosswalk)
     assert "CM-8" in edges, "the component-inventory control has no CRA edge"

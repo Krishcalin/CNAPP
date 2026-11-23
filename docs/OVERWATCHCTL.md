@@ -1,6 +1,6 @@
 # overwatchctl — the platform CLI
 
-`overwatchctl` is a thin command line over your OverWatch hub's API (AccuKnox parity P10.2).
+`overwatchctl` is a thin command line over your MonitorCloud hub's API (AccuKnox parity P10.2).
 Every verb is one hub route, or a page set of them, and the hub's own RBAC decides what each
 caller may do: the CLI adds no permission, no auth scheme and no egress.
 
@@ -10,7 +10,7 @@ python3 engine/cnapp_ctl.py findings export --org --format sarif -o findings.sar
 ```
 
 The module is standalone (stdlib only, no `engine.` import), so the one file runs by path on a
-machine that has nothing else of OverWatch. There is no packaging in this repository to give
+machine that has nothing else of MonitorCloud. There is no packaging in this repository to give
 it a console script; alias `overwatchctl` to either form above.
 
 ## Connecting

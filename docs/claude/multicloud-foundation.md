@@ -4,7 +4,7 @@ Moved out of `CLAUDE.md` word for word. `CLAUDE.md` holds the rules every task n
 
 ### Multi-cloud programme (in progress) — read this before touching the core
 
-OverWatch is being extended to Azure, Google Cloud, Oracle Cloud (OCI), Alibaba Cloud and Kubernetes
+MonitorCloud is being extended to Azure, Google Cloud, Oracle Cloud (OCI), Alibaba Cloud and Kubernetes
 (every distribution). The plan of record is **`docs/MULTICLOUD_ROADMAP.md`**: architecture, phases, gates,
 effort, and open decisions. The owner ratified this order:
 

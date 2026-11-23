@@ -90,7 +90,7 @@ function SampleMode() {
           <div className="font-semibold text-ink">Cloud connections live on the hub</div>
           <p>
             This console is showing sample data, so there is no hub to connect a tenant to. Connecting Azure
-            takes three steps on a live hub: a Global Administrator consents to OverWatch's read-only Graph
+            takes three steps on a live hub: a Global Administrator consents to MonitorCloud's read-only Graph
             permissions, you grant it Reader at the Tenant Root Group, and you validate the connection.
           </p>
           <p className="text-xs text-ink3">Build the console with <code className="font-mono">VITE_DATA_SOURCE=live</code>, or use the hub's own.</p>

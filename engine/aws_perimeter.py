@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """aws_perimeter.py — Phase 5 · slice 5.2: data-perimeter posture.
 
-OverWatch already *recommends* ``aws:PrincipalOrgID`` in some twenty remediation
+MonitorCloud already *recommends* ``aws:PrincipalOrgID`` in some twenty remediation
 strings. It has never once **checked** whether the estate has a data perimeter. This
 slice closes that gap: it reads the policies that would constitute one and reports which
 of AWS's three perimeter objectives the estate actually has controls for.

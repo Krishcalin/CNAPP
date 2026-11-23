@@ -2,7 +2,7 @@
 """azure_cis_map.py — the CIS Microsoft Azure Foundations Benchmark mapping, as DATA
 (Phase 1, Azure A, of docs/MULTICLOUD_ROADMAP.md; roadmap §8).
 
-All 127 recommendations of the edition this file pins, and what OverWatch does about each.
+All 127 recommendations of the edition this file pins, and what MonitorCloud does about each.
 `scripts/cis_azure_benchmark.py` renders it into `docs/CIS_AZURE_BENCHMARK.md`;
 `tests/test_azure_cis_map.py` holds the mapping and the checks together.
 
@@ -47,7 +47,7 @@ SOURCE = ("prowler/compliance/azure/cis_6.0_azure.json (github.com/prowler-cloud
 COVERED = "covered"
 #: A check decides a defensible SUBSET and can FAIL on it; the note says what is left out.
 NARROWED = "narrowed"
-#: Decidable in principle, but only through something OverWatch does not hold today. The
+#: Decidable in principle, but only through something MonitorCloud does not hold today. The
 #: blocker names it, so the row is a decision for whoever can grant it, not a backlog item.
 BLOCKED = "blocked"
 #: Asks about a human process or a judgement (a review cadence, which resources are

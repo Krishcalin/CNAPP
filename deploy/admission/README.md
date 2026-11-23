@@ -1,6 +1,6 @@
-# OverWatch K8s admission webhook (opt-in, in-cluster component)
+# MonitorCloud K8s admission webhook (opt-in, in-cluster component)
 
-OverWatch is **agentless by default**. This is the opt-in, in-cluster component for teams
+MonitorCloud is **agentless by default**. This is the opt-in, in-cluster component for teams
 that want KSPM enforced **at admission time** — a `ValidatingWebhookConfiguration` that
 stops a privileged, host-namespaced, over-capable, or untrusted-registry workload *before
 it runs*, instead of flagging it after the fact. It changes nothing for a cluster that

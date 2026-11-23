@@ -118,7 +118,7 @@ def verify(secret: str, code: str, *, when: Optional[float] = None,
     return None
 
 
-def provisioning_uri(secret: str, account: str, *, issuer: str = "OverWatch") -> str:
+def provisioning_uri(secret: str, account: str, *, issuer: str = "MonitorCloud") -> str:
     """The `otpauth://` URI an authenticator app consumes.
 
     `aws_qr.to_svg` renders this as a scannable QR. Two fallbacks are offered

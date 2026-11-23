@@ -171,7 +171,7 @@ export function CodeFixes() {
           <GitPullRequestArrow size={22} className="text-accent" /> Code Fixes
         </h1>
         <p className="text-ink2 text-sm mt-1">
-          Closed-loop code-to-cloud remediation. OverWatch traces a flagged resource back to the
+          Closed-loop code-to-cloud remediation. MonitorCloud traces a flagged resource back to the
           Terraform that provisioned it, writes the minimal source change, and opens a pull request
           against your repo — so the fix lands in the code and does not drift back on the next apply.
           Pairs with the runtime <Link to="/remediation" className="text-accent font-semibold">Remediation</Link> lane,
@@ -186,7 +186,7 @@ export function CodeFixes() {
       ) : !data || data.counts.findings === 0 ? (
         <Card className="p-4"><Empty icon={<GitPullRequestArrow size={22} />}>
           {aws
-            ? <>No auto-fixable findings for this account. Controls OverWatch can fix at the source include
+            ? <>No auto-fixable findings for this account. Controls MonitorCloud can fix at the source include
               public S3, public/unencrypted databases, world-open security groups and over-privileged IAM roles.</>
             : <>No failing finding in this scope names a resource that Terraform or an ARM template
               declares, so there is nothing to trace back to code.</>}
@@ -200,7 +200,7 @@ export function CodeFixes() {
                 Findings in this scope are traced to the <span className="font-mono">azurerm_*</span> /{' '}
                 <span className="font-mono">google_*</span> block or ARM resource that declared them, by exact
                 name and scope first and never by resource type alone. They are <span className="font-semibold">advisory</span>:
-                OverWatch writes no automated source patch for this cloud yet, so each one names the file and
+                MonitorCloud writes no automated source patch for this cloud yet, so each one names the file and
                 line to change rather than a diff.
                 {data.unparsed_files && data.unparsed_files.length > 0 && (
                   <> {data.unparsed_files.length} connected file(s) could not be parsed and were not searched.</>
@@ -219,7 +219,7 @@ export function CodeFixes() {
             <Card className="p-4 text-[14px] text-ink2 flex items-start gap-2">
               <ShieldAlert size={16} className="text-gold shrink-0 mt-0.5" style={{ color: 'var(--gold)' }} />
               <div>
-                No provisioning repository is connected, so the findings below show what OverWatch
+                No provisioning repository is connected, so the findings below show what MonitorCloud
                 <span className="font-semibold"> could </span> auto-fix. Connect the account's IaC repo
                 (POST its Terraform to <span className="font-mono text-[13px]">/accounts/{scope}/iac-source</span>)
                 and each finding gains a matched file, a source diff and a ready-to-open pull request.

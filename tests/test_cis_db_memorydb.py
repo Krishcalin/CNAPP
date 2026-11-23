@@ -2,7 +2,7 @@
 
 Before this the `memorydb` client was constructed exactly ONCE in the entire codebase,
 for DSPM crown-jewel discovery. An account could hold a MemoryDB cluster with
-unauthenticated access, no snapshots and TLS off, and OverWatch reported nothing about
+unauthenticated access, no snapshots and TLS off, and MonitorCloud reported nothing about
 any of it.
 
 MDB-02 IS THE REASON THE SECTION IS WORTH HAVING, and it is an OBSERVATION rather than an

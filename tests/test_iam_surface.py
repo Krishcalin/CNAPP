@@ -1,6 +1,6 @@
 """The declared IAM surface: is it current, and is it real?
 
-Two guards over the same thing — the set of permissions OverWatch asks a customer to
+Two guards over the same thing — the set of permissions MonitorCloud asks a customer to
 grant — each closing a failure this codebase actually hit.
 
 **Is it current?** The pinned missing-action and blocked-check lists are now generated

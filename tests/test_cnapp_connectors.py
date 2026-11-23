@@ -93,7 +93,7 @@ def test_render_jira_description_is_adf_not_string():
     desc = body["fields"]["description"]
     assert desc["type"] == "doc" and desc["version"] == 1
     assert isinstance(desc["content"], list) and desc["content"]
-    assert body["fields"]["summary"].startswith("[OverWatch] S3-01")
+    assert body["fields"]["summary"].startswith("[MonitorCloud] S3-01")
     assert body["fields"]["priority"]["name"] == "High"          # HIGH -> High
 
 

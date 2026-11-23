@@ -168,7 +168,7 @@ export function TopRisks() {
             <LayoutGrid size={22} className="text-accent" /> Top Risks by Category
           </h1>
           <p className="text-ink2 text-sm mt-1">
-            The worst ten in each risk domain, ranked by what OverWatch actually measured.
+            The worst ten in each risk domain, ranked by what MonitorCloud actually measured.
           </p>
           <p className="text-ink3 text-xs mt-1">
             {isOrg ? 'Organization' : `Account ${scope}`} · {data.catalog.length} finding

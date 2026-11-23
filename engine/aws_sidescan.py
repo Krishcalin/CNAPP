@@ -1995,7 +1995,7 @@ def sbom_spdx(packages: List[Package], *, created: Optional[str] = None,
         "SPDXID": "SPDXRef-DOCUMENT",
         "name": name,
         "documentNamespace": namespace,
-        "creationInfo": {"creators": ["Tool: OverWatch-sidescan"]},
+        "creationInfo": {"creators": ["Tool: MonitorCloud-sidescan"]},
         "packages": pkgs,
     }
     if created:

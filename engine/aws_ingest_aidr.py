@@ -5,17 +5,17 @@ WHAT THIS IS NOT, AND WHY THAT IS THE POINT
 --------------------------------------------
 The roadmap specified *"sibling Guardrail event ingest"*, and that could not be built.
 **D7** measured the sibling — 11 commits, no Dockerfile, no console entry point, no
-publish workflow — and ruled that OverWatch takes no dependency on it;
+publish workflow — and ruled that MonitorCloud takes no dependency on it;
 ``test_decisions.py`` enforces the ruling by failing the build if any application module
 so much as names it. Writing an ingest keyed to that product would have introduced
-exactly the reference the test forbids, and made a capability OverWatch claims contingent
+exactly the reference the test forbids, and made a capability MonitorCloud claims contingent
 on a repo that runs from a clone.
 
 D7 also wrote down the shape that *is* permitted: *"if the sibling is ever integrated, it
 is as an optional detection source behind the existing connector plane — the same contract
 as any third-party feed."* So this module is **vendor-neutral by construction**. It names
 no product. It reads a documented generic schema that any AI-runtime detector can emit —
-the sibling included, on the same footing as anything else — and OverWatch depends on
+the sibling included, on the same footing as anything else — and MonitorCloud depends on
 none of them.
 
 That is not a workaround. A detection ingest that only accepts one vendor's format is a
@@ -89,7 +89,7 @@ VERDICTS: Tuple[str, ...] = ("BLOCKED", "FLAGGED", "ALLOWED")
 SEVERITIES: Tuple[str, ...] = ("CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO")
 
 CONTENTS_NOT_READ = (
-    "OverWatch ingests the detector's VERDICT and never the prompt that triggered it: "
+    "MonitorCloud ingests the detector's VERDICT and never the prompt that triggered it: "
     "what the request said is not a question this scan asks"
 )
 

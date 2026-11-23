@@ -25,5 +25,5 @@ WRITER=$(gcloud logging sinks describe "$SINK" --organization="$ORG_ID" --format
 gcloud pubsub topics add-iam-policy-binding "$TOPIC" --project="$PROJECT" \
   --member="$WRITER" --role=roles/pubsub.publisher
 
-echo "paste the OverWatch ingest-tier token, then Ctrl-D:" >&2
+echo "paste the MonitorCloud ingest-tier token, then Ctrl-D:" >&2
 gcloud secrets create overwatch-ingest-token --project="$PROJECT" --data-file=-

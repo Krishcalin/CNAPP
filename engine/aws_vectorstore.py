@@ -2,7 +2,7 @@
 """aws_vectorstore.py — Phase 4 · slice 4.2: the RAG vector store, from configuration.
 
 A retrieval-augmented agent answers from what its vector store holds. That store is
-therefore the agent's memory of the organization's documents, and everything OverWatch
+therefore the agent's memory of the organization's documents, and everything MonitorCloud
 says elsewhere about prompt injection assumes it: `TFLOW-01` treats a writable knowledge
 -base source as a **proven** injection entry precisely because whoever writes the corpus
 writes what the model will later say.

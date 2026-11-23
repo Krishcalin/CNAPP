@@ -486,13 +486,13 @@ CREATE UNIQUE INDEX IF NOT EXISTS ix_corr_ws_name ON correlation_rules(workspace
 CREATE INDEX IF NOT EXISTS ix_corr_ws ON correlation_rules(workspace_id);
 
 -- v27: the multi-cloud scope model (docs/MULTICLOUD_ROADMAP.md F4, hub/cnapp_scopes.py).
--- A SCOPE is the unit OverWatch scans and bills: an Azure subscription, a GCP project, an
+-- A SCOPE is the unit MonitorCloud scans and bills: an Azure subscription, a GCP project, an
 -- OCI tenancy, an Alibaba account, a Kubernetes cluster. AWS accounts are scopes too, but
 -- they stay in `accounts` and are PROJECTED as scopes at read time: one source of truth,
 -- and the account lifecycle (onboarding, health, workspace_accounts) is untouched. So
 -- these tables hold every OTHER provider, and the CHECKs say so.
 --
--- A CONNECTION is how OverWatch reaches a root scope: provider + sovereign environment +
+-- A CONNECTION is how MonitorCloud reaches a root scope: provider + sovereign environment +
 -- auth method + a credential held only as a secret REF (never a value). scope_closure
 -- holds every ancestor/descendant pair so "everything under this management group" is
 -- one indexed lookup; workspace_scopes binds a scope (and, through the closure, its
@@ -1017,7 +1017,7 @@ CREATE TABLE IF NOT EXISTS edr_sensors(
 CREATE INDEX IF NOT EXISTS ix_edr_fresh ON edr_sensors(account, last_seen_epoch);
 
 -- v20: enrolled OWNED eBPF runtime sensors (the opt-in agent SKU). Distinct from
--- edr_sensors (which models a THIRD-PARTY sensor's coverage); this is OverWatch's own
+-- edr_sensors (which models a THIRD-PARTY sensor's coverage); this is MonitorCloud's own
 -- enrolled agent identity + heartbeat. token_fingerprint is a hash, never the token.
 CREATE TABLE IF NOT EXISTS owned_sensors(
   account TEXT NOT NULL, sensor_id TEXT NOT NULL, workspace_id TEXT,

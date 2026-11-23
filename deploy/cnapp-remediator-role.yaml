@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
-  OverWatch Remediator role (OPT-IN WRITE-MODE). SEPARATE from the read-only scanner role:
+  MonitorCloud Remediator role (OPT-IN WRITE-MODE). SEPARATE from the read-only scanner role:
   this is the ONLY role that can make changes, and it grants ONLY the narrow, reversible
   remediation actions the write-mode allow-list supports — nothing else. Deploy this ONLY
   if you have enabled remediation write-mode for a workspace and wired a remediation
@@ -9,7 +9,7 @@ Description: >-
 Parameters:
   HubRoleArn:
     Type: String
-    Description: The OverWatch hub role ARN that may assume this remediator role.
+    Description: The MonitorCloud hub role ARN that may assume this remediator role.
   ExternalId:
     Type: String
     NoEcho: true
@@ -21,7 +21,7 @@ Resources:
     Properties:
       RoleName: CnappRemediatorRole
       Description: >-
-        Narrowly-scoped WRITE role for OverWatch opt-in remediation. Only the reversible
+        Narrowly-scoped WRITE role for MonitorCloud opt-in remediation. Only the reversible
         allow-list actions; no data reads, no broad mutate. Assumed by the hub under an
         ExternalId condition, only when write-mode is enabled + an executor is wired.
       AssumeRolePolicyDocument:

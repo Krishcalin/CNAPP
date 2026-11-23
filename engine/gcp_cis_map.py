@@ -2,7 +2,7 @@
 """gcp_cis_map.py — the CIS Google Cloud Platform Foundation Benchmark mapping, as DATA
 (Phase 2, GCP, of docs/MULTICLOUD_ROADMAP.md; roadmap §8).
 
-All 93 recommendations of the edition this file pins, and what OverWatch does about each.
+All 93 recommendations of the edition this file pins, and what MonitorCloud does about each.
 `scripts/cis_gcp_benchmark.py` renders it into `docs/CIS_GCP_BENCHMARK.md`;
 `tests/test_gcp_cis_map.py` holds the mapping and the checks together.
 
@@ -39,7 +39,7 @@ AUTOMATED, MANUAL = "Automated", "Manual"
 
 COVERED = "covered"       # a check decides it and can FAIL on it
 NARROWED = "narrowed"     # a check decides a defensible subset; the note says what is left out
-BLOCKED = "blocked"       # decidable only through something OverWatch does not hold today
+BLOCKED = "blocked"       # decidable only through something MonitorCloud does not hold today
 PROCESS = "process"       # a review cadence or a judgement no read can settle
 DECLINED = "declined"     # deliberately not built, for the reason given
 VERDICTS = (COVERED, NARROWED, BLOCKED, PROCESS, DECLINED)

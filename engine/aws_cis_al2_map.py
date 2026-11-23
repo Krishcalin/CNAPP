@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """aws_cis_al2_map.py — the CIS Amazon Linux 2 Benchmark v4.0.0 mapping, as DATA.
 
-All 287 recommendations, what kind of state each one's audit reads, and whether OverWatch
+All 287 recommendations, what kind of state each one's audit reads, and whether MonitorCloud
 can reach it. GENERATED from the classified benchmark by a scratch script and committed as
 source; the analysis in ``SUBSECTIONS`` and the blocker register are hand-written.
 

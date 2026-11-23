@@ -1,8 +1,8 @@
-# OverWatch → Microsoft Sentinel
+# MonitorCloud → Microsoft Sentinel
 
 The Sentinel connector sends each finding (and each drift digest) to the Azure Monitor
 **Logs Ingestion API**, which writes it to a custom table in the Log Analytics workspace
-Sentinel runs on. Nothing here is reached by OverWatch until you create and enable a
+Sentinel runs on. Nothing here is reached by MonitorCloud until you create and enable a
 `sentinel` connector.
 
 ## 1. Deploy the table, endpoint and rule
@@ -12,9 +12,9 @@ Sentinel runs on. Nothing here is reached by OverWatch until you create and enab
 | Resource | Purpose |
 |---|---|
 | `OverWatchFindings_CL` | the custom table the records land in |
-| a data collection endpoint | the HTTPS host OverWatch posts to |
+| a data collection endpoint | the HTTPS host MonitorCloud posts to |
 | a data collection rule | declares the `Custom-OverWatchFindings` stream and routes it to the table |
-| a role assignment | **Monitoring Metrics Publisher** for OverWatch's app registration, on this rule only |
+| a role assignment | **Monitoring Metrics Publisher** for MonitorCloud's app registration, on this rule only |
 
 ```bash
 az deployment group create -g <resource-group> \
@@ -42,9 +42,9 @@ error**, so a hand-edited rule produces records with silently missing fields.
 | `stream_name` | `Custom-OverWatchFindings` |
 | secret | the app registration's **client secret** (stored only as a `secretsmanager://` / `ssm://` reference) |
 
-OverWatch exchanges the client secret for an access token (client-credentials grant),
+MonitorCloud exchanges the client secret for an access token (client-credentials grant),
 caches the token until a minute before it expires, and posts the records. The secret and
-the token are scrubbed from every error OverWatch records.
+the token are scrubbed from every error MonitorCloud records.
 
 ## What lands in the table
 

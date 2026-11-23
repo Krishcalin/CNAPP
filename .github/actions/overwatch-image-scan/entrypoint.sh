@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# OverWatch CI/CD image scan → hub ingest. SHELL-ONLY (no committed Python under .github/
+# MonitorCloud CI/CD image scan → hub ingest. SHELL-ONLY (no committed Python under .github/
 # so the repo's zero-telemetry tripwire has nothing to inspect) + READ-ONLY + zero-telemetry:
 #   * scans an ALREADY-BUILT image — never builds, pushes, or mutates anything;
 #   * calls NO cloud/AWS API — owner-binding is done hub-side from the account's stored graph;
@@ -8,7 +8,7 @@
 #   * the bearer token goes to curl in a 0600 header file (`-H @file`), never on curl's
 #     command line, where every process on a shared runner could read it.
 # Trivy's own vuln-DB fetch is the TOOL's egress (documented + `offline`-suppressible), not
-# OverWatch's telemetry. For the full scanner set (SAST, secrets, IaC, SBOM, image), use
+# MonitorCloud's telemetry. For the full scanner set (SAST, secrets, IaC, SBOM, image), use
 # .github/actions/overwatch-scan, which runs the overwatch-scan runner image.
 set -Eeuo pipefail
 
@@ -158,19 +158,19 @@ HTTP_CODE="$(curl -sS --proto '=https' --max-redirs 0 -o "$RESP" -w '%{http_code
 
 cat "$RESP"; echo
 if [ "$HTTP_CODE" -lt 200 ] || [ "$HTTP_CODE" -ge 300 ]; then
-  fail "OverWatch ${ROUTE} call failed (HTTP ${HTTP_CODE}): not delivered, which is not a pass"
+  fail "MonitorCloud ${ROUTE} call failed (HTTP ${HTTP_CODE}): not delivered, which is not a pass"
 fi
 
 if [ "$GATE" = false ]; then
-  echo "OverWatch ingest OK (HTTP ${HTTP_CODE})"; exit 0
+  echo "MonitorCloud ingest OK (HTTP ${HTTP_CODE})"; exit 0
 fi
 
 # Gate: the deploy decision is the verdict's exit_code (0 pass / 1 blocked / 2 unverified).
 GATE_EXIT="$(jq -r '.exit_code // empty' "$RESP")"
 HEADLINE="$(jq -r '.verdict.headline // "no verdict in response"' "$RESP")"
 case "$GATE_EXIT" in
-  0) echo "::notice::OverWatch image gate PASSED — ${HEADLINE}"; exit 0 ;;
-  1) echo "::error::OverWatch image gate BLOCKED — ${HEADLINE}"; exit 1 ;;
-  2) echo "::warning::OverWatch image gate UNVERIFIED — ${HEADLINE}"; exit 2 ;;
-  *) fail "OverWatch image gate returned no usable exit_code: unverified, not a pass" ;;
+  0) echo "::notice::MonitorCloud image gate PASSED — ${HEADLINE}"; exit 0 ;;
+  1) echo "::error::MonitorCloud image gate BLOCKED — ${HEADLINE}"; exit 1 ;;
+  2) echo "::warning::MonitorCloud image gate UNVERIFIED — ${HEADLINE}"; exit 2 ;;
+  *) fail "MonitorCloud image gate returned no usable exit_code: unverified, not a pass" ;;
 esac

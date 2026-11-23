@@ -8,7 +8,7 @@
  * and for every property it did NOT establish, `not_established[prop]` says why.
  *
  * THE RULE THIS FILE ENFORCES: a withheld figure shows its REASON in place of the value,
- * never a dash. A dash reads as "none" or "off", and `null` here means "OverWatch did not
+ * never a dash. A dash reads as "none" or "off", and `null` here means "MonitorCloud did not
  * read this", which is the opposite claim. `cellOf` is the only place a property becomes
  * text, so the rule holds on every row and in the detail panel alike.
  *

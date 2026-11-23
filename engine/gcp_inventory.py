@@ -185,7 +185,7 @@ FAMILIES: Dict[str, Family] = {f.name: f for f in (
          "aiplatform.googleapis.com/FeatureOnlineStore"),
     # OS vulnerabilities on Compute Engine, agentless, from VM Manager (engine/gcp_osvuln):
     # Google's own per-instance CVE verdicts, and the installed-package inventory for
-    # OverWatch's own OSV match. Both need the OS Config agent on the VM; an instance
+    # MonitorCloud's own OSV match. Both need the OS Config agent on the VM; an instance
     # without either is reported as NOT covered, never as clean.
     _fam("vulnerability_reports", "VM Manager vulnerability reports",
          "osconfig.googleapis.com/VulnerabilityReport"),

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""cnapp_stig_map.py — the DISA Security Technical Implementation Guides OverWatch was asked
+"""cnapp_stig_map.py — the DISA Security Technical Implementation Guides MonitorCloud was asked
 about, mapped as DATA (P0.9 of docs/ACCUKNOX_PARITY_PLAN.md).
 
 Four STIGs, every rule in each, what kind of state the rule's own check text reads, and
-what OverWatch does about it. ``scripts/stig_benchmark.py`` renders this into
+what MonitorCloud does about it. ``scripts/stig_benchmark.py`` renders this into
 ``docs/DISA_STIG.md`` (GENERATED; never hand-edit it) and ``tests/test_stig_map.py`` holds
 the mapping, the checks that cite it and the framework registry together.
 
@@ -44,7 +44,7 @@ check cannot fail on).
 
 WHICH ARE REGISTERED AS FRAMEWORKS. Only the Kubernetes STIG (``DISA-STIG-K8S``), because
 it is the only one a check cites. Registering the operating-system STIGs would list three
-frameworks in ``GET /compliance/frameworks`` that OverWatch evaluates none of, which reads
+frameworks in ``GET /compliance/frameworks`` that MonitorCloud evaluates none of, which reads
 to every consumer as coverage.
 
 THE CITATION IS THE V-ID (the STIG "Group ID"). It is stable across releases, which the
@@ -115,15 +115,15 @@ COVERED = "covered"
 #: a check's FAIL is a finding under the rule, but its PASS does not establish the whole
 #: rule; ``REASONS[detail]`` says what is left out.
 NARROWED = "narrowed"
-#: decidable from a read OverWatch already makes, and no check decides it yet. A backlog
+#: decidable from a read MonitorCloud already makes, and no check decides it yet. A backlog
 #: item somebody could build, not a capability that does not exist.
 GAP = "gap"
-#: the state the rule reads is not visible to OverWatch; ``REASONS[detail]`` names the
+#: the state the rule reads is not visible to MonitorCloud; ``REASONS[detail]`` names the
 #: capability that would make it so.
 BLOCKED = "blocked"
 #: settled by a human judgement or an organisational record, not by any read.
 PROCESS = "process"
-#: the STIG's own check text scopes the rule to releases OverWatch does not meet.
+#: the STIG's own check text scopes the rule to releases MonitorCloud does not meet.
 NOT_APPLICABLE = "not_applicable"
 
 VERDICTS = (COVERED, NARROWED, GAP, BLOCKED, PROCESS, NOT_APPLICABLE)
@@ -187,7 +187,7 @@ REASONS: Dict[str, str] = dict(BLOCKERS, **{
         "K8S-RBAC-03 fails a non-system subject that can get, list or watch Secrets, and "
         "K8S-RBAC-02 one holding cluster-admin, which includes that read: each is the rule's "
         "finding unless a documented organisational requirement covers the grant, which "
-        "OverWatch records as an approver-bound waiver. The rule's second clause (Secrets "
+        "MonitorCloud records as an approver-bound waiver. The rule's second clause (Secrets "
         "attached to workloads without a documented requirement) is not judged"),
     "DASHBOARD": (
         "the rule lists pods labelled k8s-app=kubernetes-dashboard, which the pods read "
@@ -209,7 +209,7 @@ REASONS: Dict[str, str] = dict(BLOCKERS, **{
         "carries"),
     "SENSITIVE_CONTENT_REVIEW": (
         "the rule is a manual review of every object and ConfigMap for sensitive values; "
-        "OverWatch does not read ConfigMap contents"),
+        "MonitorCloud does not read ConfigMap contents"),
     "PRE_1_26": (
         "the STIG's own check text: 'only applicable for Kubernetes versions 1.25 and older'. "
         "DynamicKubeletConfig was removed in Kubernetes 1.26"),
@@ -219,7 +219,7 @@ REASONS: Dict[str, str] = dict(BLOCKERS, **{
         "(V-254800, V-254801) read control-plane files"),
     "PACKAGE": (
         "SSM Inventory (AWS:Application) reports the packages and DescribeInstanceInformation "
-        "reports the distribution, so the rule is decidable from reads OverWatch already "
+        "reports the distribution, so the rule is decidable from reads MonitorCloud already "
         "makes. No check is scoped to the distribution: AL2-01/02 apply the CIS Amazon Linux "
         "2 lists to every Linux host, and citing this rule on them would fail it because of "
         "a host the STIG does not govern"),

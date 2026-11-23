@@ -1,6 +1,6 @@
 # .github/workflows/overwatch-scan.yml in YOUR repository (AccuKnox parity P1.5).
 #
-# The OverWatch hub starts this workflow through workflow_dispatch when a pull request is
+# The MonitorCloud hub starts this workflow through workflow_dispatch when a pull request is
 # opened or updated (or a branch is pushed, if the binding's rules say so). It passes a run
 # id and the commit to scan; this job checks that commit out, runs the overwatch-scan
 # runner over it, and the runner posts its documents and a completion record back to the
@@ -13,11 +13,11 @@ on:
   workflow_dispatch:
     inputs:
       overwatch_run_id:
-        description: "Set by the OverWatch hub"
+        description: "Set by the MonitorCloud hub"
         required: true
         type: string
       overwatch_sha:
-        description: "The commit to scan, set by the OverWatch hub"
+        description: "The commit to scan, set by the MonitorCloud hub"
         required: true
         type: string
       overwatch_pr:

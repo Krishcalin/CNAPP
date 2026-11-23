@@ -3616,7 +3616,7 @@
             "RA-5"
           ],
           "confidence": "high",
-          "note": "II(1) requires identifying and documenting components via a machine-readable SBOM; CM-8 is the system component inventory control. OverWatch's CycloneDX/SPDX ingest and SBOM diff produce the artefact this asks for.",
+          "note": "II(1) requires identifying and documenting components via a machine-readable SBOM; CM-8 is the system component inventory control. MonitorCloud's CycloneDX/SPDX ingest and SBOM diff produce the artefact this asks for.",
           "sources": [
             "https://eur-lex.europa.eu/eli/reg/2024/2847/oj",
             "https://digital-strategy.ec.europa.eu/en/policies/cra-summary",
@@ -8560,7 +8560,7 @@
             "CM-6"
           ],
           "confidence": "low",
-          "note": "GOVERN 1.4 requires transparent policies and controls proportional to risk; access enforcement is one. No official NIST 800-53 -> AI RMF crosswalk exists; this is OverWatch's reading of the two texts.",
+          "note": "GOVERN 1.4 requires transparent policies and controls proportional to risk; access enforcement is one. No official NIST 800-53 -> AI RMF crosswalk exists; this is MonitorCloud's reading of the two texts.",
           "sources": [
             "https://nvlpubs.nist.gov/nistpubs/ai/nist.ai.100-1.pdf",
             "https://airc.nist.gov/airmf-resources/airmf/5-sec-core/"
@@ -8577,7 +8577,7 @@
             "CM-8"
           ],
           "confidence": "medium",
-          "note": "GOVERN 1.6 requires mechanisms to inventory AI systems by risk priority; CM-8 is the component-inventory control that carries it. No official NIST 800-53 -> AI RMF crosswalk exists; this is OverWatch's reading of the two texts.",
+          "note": "GOVERN 1.6 requires mechanisms to inventory AI systems by risk priority; CM-8 is the component-inventory control that carries it. No official NIST 800-53 -> AI RMF crosswalk exists; this is MonitorCloud's reading of the two texts.",
           "sources": [
             "https://nvlpubs.nist.gov/nistpubs/ai/nist.ai.100-1.pdf",
             "https://airc.nist.gov/airmf-resources/airmf/5-sec-core/"
@@ -8592,7 +8592,7 @@
             "CP-9"
           ],
           "confidence": "low",
-          "note": "MANAGE 2.2 requires mechanisms that sustain the value of a deployed system; backup is one. No official NIST 800-53 -> AI RMF crosswalk exists; this is OverWatch's reading of the two texts.",
+          "note": "MANAGE 2.2 requires mechanisms that sustain the value of a deployed system; backup is one. No official NIST 800-53 -> AI RMF crosswalk exists; this is MonitorCloud's reading of the two texts.",
           "sources": [
             "https://nvlpubs.nist.gov/nistpubs/ai/nist.ai.100-1.pdf",
             "https://airc.nist.gov/airmf-resources/airmf/5-sec-core/"
@@ -8609,7 +8609,7 @@
             "SI-4"
           ],
           "confidence": "medium",
-          "note": "Audit-record generation is what makes MANAGE 4.1's incident response possible after the fact. No official NIST 800-53 -> AI RMF crosswalk exists; this is OverWatch's reading of the two texts.",
+          "note": "Audit-record generation is what makes MANAGE 4.1's incident response possible after the fact. No official NIST 800-53 -> AI RMF crosswalk exists; this is MonitorCloud's reading of the two texts.",
           "sources": [
             "https://nvlpubs.nist.gov/nistpubs/ai/nist.ai.100-1.pdf",
             "https://airc.nist.gov/airmf-resources/airmf/5-sec-core/"
@@ -8625,7 +8625,7 @@
             "AC-6"
           ],
           "confidence": "low",
-          "note": "MAP 4.2 requires internal risk controls for AI components to be identified and documented; least privilege bounds what a compromised component reaches. No official NIST 800-53 -> AI RMF crosswalk exists; this is OverWatch's reading of the two texts.",
+          "note": "MAP 4.2 requires internal risk controls for AI components to be identified and documented; least privilege bounds what a compromised component reaches. No official NIST 800-53 -> AI RMF crosswalk exists; this is MonitorCloud's reading of the two texts.",
           "sources": [
             "https://nvlpubs.nist.gov/nistpubs/ai/nist.ai.100-1.pdf",
             "https://airc.nist.gov/airmf-resources/airmf/5-sec-core/"
@@ -8640,7 +8640,7 @@
             "SC-28"
           ],
           "confidence": "low",
-          "note": "MEASURE 2.10 requires privacy risk to be examined; encryption at rest is one of the controls that bounds it. No official NIST 800-53 -> AI RMF crosswalk exists; this is OverWatch's reading of the two texts.",
+          "note": "MEASURE 2.10 requires privacy risk to be examined; encryption at rest is one of the controls that bounds it. No official NIST 800-53 -> AI RMF crosswalk exists; this is MonitorCloud's reading of the two texts.",
           "sources": [
             "https://nvlpubs.nist.gov/nistpubs/ai/nist.ai.100-1.pdf",
             "https://airc.nist.gov/airmf-resources/airmf/5-sec-core/"
@@ -8656,7 +8656,7 @@
             "SI-4"
           ],
           "confidence": "medium",
-          "note": "Both require post-deployment observation; AU-2 decides what is recorded to observe it with. No official NIST 800-53 -> AI RMF crosswalk exists; this is OverWatch's reading of the two texts.",
+          "note": "Both require post-deployment observation; AU-2 decides what is recorded to observe it with. No official NIST 800-53 -> AI RMF crosswalk exists; this is MonitorCloud's reading of the two texts.",
           "sources": [
             "https://nvlpubs.nist.gov/nistpubs/ai/nist.ai.100-1.pdf",
             "https://airc.nist.gov/airmf-resources/airmf/5-sec-core/"
@@ -8672,7 +8672,7 @@
             "SI-7"
           ],
           "confidence": "low",
-          "note": "MEASURE 2.5 requires validity and reliability to be demonstrated; software and information integrity underpins it. No official NIST 800-53 -> AI RMF crosswalk exists; this is OverWatch's reading of the two texts.",
+          "note": "MEASURE 2.5 requires validity and reliability to be demonstrated; software and information integrity underpins it. No official NIST 800-53 -> AI RMF crosswalk exists; this is MonitorCloud's reading of the two texts.",
           "sources": [
             "https://nvlpubs.nist.gov/nistpubs/ai/nist.ai.100-1.pdf",
             "https://airc.nist.gov/airmf-resources/airmf/5-sec-core/"
@@ -8690,7 +8690,7 @@
             "SC-7"
           ],
           "confidence": "medium",
-          "note": "Penetration testing is one way MEASURE 2.7's security evaluation is performed. No official NIST 800-53 -> AI RMF crosswalk exists; this is OverWatch's reading of the two texts.",
+          "note": "Penetration testing is one way MEASURE 2.7's security evaluation is performed. No official NIST 800-53 -> AI RMF crosswalk exists; this is MonitorCloud's reading of the two texts.",
           "sources": [
             "https://nvlpubs.nist.gov/nistpubs/ai/nist.ai.100-1.pdf",
             "https://airc.nist.gov/airmf-resources/airmf/5-sec-core/"
@@ -10748,7 +10748,7 @@
     }
   },
   "compliance_crosswalk_meta": {
-    "crosswalk_version": "cw-713ec301cda3c3fa",
+    "crosswalk_version": "cw-72d10e92508e2dfb",
     "generated_from": "NIST-800-53-Rev5",
     "frameworks": 41
   },
@@ -11261,7 +11261,7 @@
         "NIST": "AC-3"
       },
       "remediation_cmd": "Attach a Resource Control Policy (RCP) at the organization root requiring aws:PrincipalOrgID, which is how AWS describes implementing the trusted-identities perimeter -- an SCP cannot do this job, because an SCP bounds what YOUR principals may do rather than who may reach your resources. Exempt AWS service principals with aws:PrincipalIsAWSService (you cannot write NotPrincipal against a service principal) and constrain service-on-your-behalf access with aws:SourceOrgID. Start from the AWS data-perimeter policy examples repo rather than from scratch",
-      "risk": "The trusted-identities perimeter answers one question: can only identities from your own organization reach your resources and use your networks? AWS implements it with a Resource Control Policy requiring aws:PrincipalOrgID, plus VPC endpoint policies for the from-my-networks half. Without it, every resource policy in the estate is load-bearing on its own -- a single over-broad bucket policy, KMS key policy or role trust policy is the whole control, with nothing above it to catch the mistake. This is the guardrail that makes those individual findings recoverable rather than fatal, which is why OverWatch checks for it rather than only recommending it in twenty other remediations. The policy TYPE matters and is not interchangeable. AWS's matrix is asymmetric: trusted identities is implemented with RCPs and VPC endpoint policies, trusted resources with SCPs and VPC endpoint policies, expected networks with SCPs and RCPs. The asymmetry follows from what each type governs -- an SCP bounds what YOUR principals may do, so it cannot say who may reach your resources, and an RCP bounds who reaches you, so it cannot say which foreign resource you may call. A control written in the wrong type is not a weaker perimeter; it is not that perimeter at all, and OverWatch reports it as absent rather than partial. Read the verdict precisely: this reports the PRESENCE and SHAPE of the policies, not their effect. Establishing that a perimeter actually holds means evaluating an authorization decision for every principal, resource and path, which is not something a configuration read can do -- so the honest claim is that a policy requiring the condition is attached, never that access is enforced or prevented.",
+      "risk": "The trusted-identities perimeter answers one question: can only identities from your own organization reach your resources and use your networks? AWS implements it with a Resource Control Policy requiring aws:PrincipalOrgID, plus VPC endpoint policies for the from-my-networks half. Without it, every resource policy in the estate is load-bearing on its own -- a single over-broad bucket policy, KMS key policy or role trust policy is the whole control, with nothing above it to catch the mistake. This is the guardrail that makes those individual findings recoverable rather than fatal, which is why MonitorCloud checks for it rather than only recommending it in twenty other remediations. The policy TYPE matters and is not interchangeable. AWS's matrix is asymmetric: trusted identities is implemented with RCPs and VPC endpoint policies, trusted resources with SCPs and VPC endpoint policies, expected networks with SCPs and RCPs. The asymmetry follows from what each type governs -- an SCP bounds what YOUR principals may do, so it cannot say who may reach your resources, and an RCP bounds who reaches you, so it cannot say which foreign resource you may call. A control written in the wrong type is not a weaker perimeter; it is not that perimeter at all, and MonitorCloud reports it as absent rather than partial. Read the verdict precisely: this reports the PRESENCE and SHAPE of the policies, not their effect. Establishing that a perimeter actually holds means evaluating an authorization decision for every principal, resource and path, which is not something a configuration read can do -- so the honest claim is that a policy requiring the condition is attached, never that access is enforced or prevented.",
       "impact": "No organization-wide floor constrains WHO can reach your resources, so each individual resource policy is the only thing standing between an external principal and the data behind it.",
       "steps": [
         "Confirm RCPs are enabled for the organization -- they are a distinct policy type from SCPs and are enabled separately: aws organizations describe-organization",
@@ -11295,7 +11295,7 @@
         "NIST": "SC-7"
       },
       "remediation_cmd": "Attach a Service Control Policy requiring aws:ResourceOrgID so your principals can reach only resources your organization owns, and pair it with VPC endpoint policies for the paths SCPs do not cover (SCPs do not apply to service-linked roles or AWS service principals). Where a genuine external resource is needed -- Amazon Linux repos, public SSM parameters -- exempt the specific ACTIONS with NotAction in the SCP and allow the specific RESOURCES in the endpoint policy, rather than opening a broad aws:ViaAWSService exception",
-      "risk": "The trusted-resources perimeter answers the mirror question: can your principals and networks reach only resources your organization owns? AWS implements it with an SCP requiring aws:ResourceOrgID, paired with VPC endpoint policies for the paths SCPs do not reach. Without it, a principal holding entirely ordinary permissions can write to a bucket in an account you have never heard of -- the permission looks correct in isolation, and the destination is the whole problem. This is the control that makes exfiltration to an attacker-owned account a policy violation rather than a routine API call. The policy TYPE matters and is not interchangeable. AWS's matrix is asymmetric: trusted identities is implemented with RCPs and VPC endpoint policies, trusted resources with SCPs and VPC endpoint policies, expected networks with SCPs and RCPs. The asymmetry follows from what each type governs -- an SCP bounds what YOUR principals may do, so it cannot say who may reach your resources, and an RCP bounds who reaches you, so it cannot say which foreign resource you may call. A control written in the wrong type is not a weaker perimeter; it is not that perimeter at all, and OverWatch reports it as absent rather than partial. Read the verdict precisely: this reports the PRESENCE and SHAPE of the policies, not their effect. Establishing that a perimeter actually holds means evaluating an authorization decision for every principal, resource and path, which is not something a configuration read can do -- so the honest claim is that a policy requiring the condition is attached, never that access is enforced or prevented.",
+      "risk": "The trusted-resources perimeter answers the mirror question: can your principals and networks reach only resources your organization owns? AWS implements it with an SCP requiring aws:ResourceOrgID, paired with VPC endpoint policies for the paths SCPs do not reach. Without it, a principal holding entirely ordinary permissions can write to a bucket in an account you have never heard of -- the permission looks correct in isolation, and the destination is the whole problem. This is the control that makes exfiltration to an attacker-owned account a policy violation rather than a routine API call. The policy TYPE matters and is not interchangeable. AWS's matrix is asymmetric: trusted identities is implemented with RCPs and VPC endpoint policies, trusted resources with SCPs and VPC endpoint policies, expected networks with SCPs and RCPs. The asymmetry follows from what each type governs -- an SCP bounds what YOUR principals may do, so it cannot say who may reach your resources, and an RCP bounds who reaches you, so it cannot say which foreign resource you may call. A control written in the wrong type is not a weaker perimeter; it is not that perimeter at all, and MonitorCloud reports it as absent rather than partial. Read the verdict precisely: this reports the PRESENCE and SHAPE of the policies, not their effect. Establishing that a perimeter actually holds means evaluating an authorization decision for every principal, resource and path, which is not something a configuration read can do -- so the honest claim is that a policy requiring the condition is attached, never that access is enforced or prevented.",
       "impact": "Nothing constrains WHICH resources your principals may reach, so an ordinary-looking permission can move data to an account outside your organization.",
       "steps": [
         "Attach an SCP requiring aws:ResourceOrgID: see the AWS resource_perimeter_policy example.",
@@ -11329,7 +11329,7 @@
         "NIST": "SC-7"
       },
       "remediation_cmd": "Constrain where requests may originate: aws:SourceIp / aws:SourceVpc in an SCP for your own principals, and the same in an RCP for access to your resources (only an RCP reaches AWS service principals, since SCPs do not apply to them). Exempt AWS acting on your behalf with aws:ViaAWSService, which covers forward access sessions. Note that Lambda and SageMaker can run in AWS-owned networks -- enforce VPC configuration for those separately rather than assuming the network condition covers them",
-      "risk": "The expected-networks perimeter answers where a request may come from: your VPCs and your corporate IP ranges, and not a stolen credential replayed from anywhere else. AWS implements it with aws:SourceIp / aws:SourceVpc in an SCP for your own principals, and the same conditions in an RCP for access to your resources -- both, because SCPs do not apply to AWS service principals and an RCP is the only one of the two that reaches them. Without it, credential theft is fully portable: a leaked key works identically from a laptop, a bastion, or an attacker VPS. The policy TYPE matters and is not interchangeable. AWS's matrix is asymmetric: trusted identities is implemented with RCPs and VPC endpoint policies, trusted resources with SCPs and VPC endpoint policies, expected networks with SCPs and RCPs. The asymmetry follows from what each type governs -- an SCP bounds what YOUR principals may do, so it cannot say who may reach your resources, and an RCP bounds who reaches you, so it cannot say which foreign resource you may call. A control written in the wrong type is not a weaker perimeter; it is not that perimeter at all, and OverWatch reports it as absent rather than partial. Read the verdict precisely: this reports the PRESENCE and SHAPE of the policies, not their effect. Establishing that a perimeter actually holds means evaluating an authorization decision for every principal, resource and path, which is not something a configuration read can do -- so the honest claim is that a policy requiring the condition is attached, never that access is enforced or prevented.",
+      "risk": "The expected-networks perimeter answers where a request may come from: your VPCs and your corporate IP ranges, and not a stolen credential replayed from anywhere else. AWS implements it with aws:SourceIp / aws:SourceVpc in an SCP for your own principals, and the same conditions in an RCP for access to your resources -- both, because SCPs do not apply to AWS service principals and an RCP is the only one of the two that reaches them. Without it, credential theft is fully portable: a leaked key works identically from a laptop, a bastion, or an attacker VPS. The policy TYPE matters and is not interchangeable. AWS's matrix is asymmetric: trusted identities is implemented with RCPs and VPC endpoint policies, trusted resources with SCPs and VPC endpoint policies, expected networks with SCPs and RCPs. The asymmetry follows from what each type governs -- an SCP bounds what YOUR principals may do, so it cannot say who may reach your resources, and an RCP bounds who reaches you, so it cannot say which foreign resource you may call. A control written in the wrong type is not a weaker perimeter; it is not that perimeter at all, and MonitorCloud reports it as absent rather than partial. Read the verdict precisely: this reports the PRESENCE and SHAPE of the policies, not their effect. Establishing that a perimeter actually holds means evaluating an authorization decision for every principal, resource and path, which is not something a configuration read can do -- so the honest claim is that a policy requiring the condition is attached, never that access is enforced or prevented.",
       "impact": "Nothing constrains where requests may originate, so exfiltrated credentials work from any network with no additional obstacle.",
       "steps": [
         "Inventory the networks that legitimately originate API calls before writing anything -- this control fails loudly and estate-wide when that list is incomplete.",

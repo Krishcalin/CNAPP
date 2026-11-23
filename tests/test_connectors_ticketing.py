@@ -222,7 +222,7 @@ def test_jira_field_map_templates_by_severity_and_literals():
     assert fields["customfield_10020"] == {"value": "Sev1"}
     assert fields["customfield_10021"] == "111111111111/S3-01"
     assert fields["customfield_10022"] == {"value": "Cloud"}
-    assert fields["summary"].startswith("[OverWatch]")
+    assert fields["summary"].startswith("[MonitorCloud]")
     low = C.render_jira(c, finding(severity="LOW"))["fields"]
     assert "customfield_10020" not in low, "an unnamed severity omits the field"
 
@@ -248,7 +248,7 @@ def test_servicenow_record_maps_severity_and_carries_the_identity():
 def test_servicenow_description_is_capped_and_says_so():
     f = finding(steps=["x" * 900] * 20)
     d = C.render_servicenow(conn("servicenow"), f)["description"]
-    assert len(d) <= 4000 and d.endswith("the full finding is in OverWatch)")
+    assert len(d) <= 4000 and d.endswith("the full finding is in MonitorCloud)")
 
 
 def test_servicenow_request_basic_and_oauth():
@@ -284,9 +284,9 @@ def test_freshservice_escapes_customer_data_in_its_html_description():
 
 
 def test_freshservice_auth_is_the_key_as_user_and_custom_fields_map():
-    c = conn("freshservice", group_id=7, field_map={"cf_source": "OverWatch ${severity}"})
+    c = conn("freshservice", group_id=7, field_map={"cf_source": "MonitorCloud ${severity}"})
     b = C.render_freshservice(c, finding())
-    assert b["group_id"] == 7 and b["custom_fields"] == {"cf_source": "OverWatch CRITICAL"}
+    assert b["group_id"] == 7 and b["custom_fields"] == {"cf_source": "MonitorCloud CRITICAL"}
     req = C.request_for(c, b, "apikey123")
     import base64
     assert base64.b64decode(req.headers["Authorization"].split()[1]) == b"apikey123:X"

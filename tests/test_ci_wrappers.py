@@ -1073,7 +1073,7 @@ def test_the_bitbucket_pipe_and_its_example_name_a_digest():
 
 @pytest.mark.parametrize("platform,rel", list(_executable_files()))
 def test_no_wrapper_names_a_movable_image(platform, rel):
-    """No `:latest`, and no default runner image at all: OverWatch publishes no image, so
+    """No `:latest`, and no default runner image at all: MonitorCloud publishes no image, so
     every reference is the operator's own build, given as an input (decision D27)."""
     text = _read(rel)
     assert not re.search(r":latest\b", text), rel
@@ -1148,7 +1148,7 @@ def test_no_readme_advises_tolerating_exit_1():
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
-#  Cross-checks: OverWatch's own pipeline auditor (P1.7) over the templates it reads
+#  Cross-checks: MonitorCloud's own pipeline auditor (P1.7) over the templates it reads
 # ═══════════════════════════════════════════════════════════════════════════════
 def test_the_pipeline_auditor_finds_nothing_in_the_templates_it_understands():
     pytest.importorskip("yaml")

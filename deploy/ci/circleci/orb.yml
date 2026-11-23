@@ -1,4 +1,4 @@
-# OverWatch scan, as a CircleCI orb (AccuKnox parity P1.2). Packed form: one file.
+# MonitorCloud scan, as a CircleCI orb (AccuKnox parity P1.2). Packed form: one file.
 #
 #   orbs:
 #     overwatch: <your-namespace>/overwatch-scan@1.0.0    # or inline this file
@@ -23,9 +23,9 @@
 version: 2.1
 
 description: >
-  Run the overwatch-scan runner (Opengrep with OverWatch-authored rules, Gitleaks,
+  Run the overwatch-scan runner (Opengrep with MonitorCloud-authored rules, Gitleaks,
   Trivy, Syft, Checkov, the pipeline auditor) and post SARIF and CycloneDX to your own
-  OverWatch hub. The runner image must be pinned by digest.
+  MonitorCloud hub. The runner image must be pinned by digest.
 
 executors:
   machine:
@@ -103,7 +103,7 @@ commands:
         default: ""
     steps:
       - run:
-          name: OverWatch scan
+          name: MonitorCloud scan
           environment:
             OW_RUNNER_IMAGE: "<< parameters.runner-image >>"
             OW_SRC: "<< parameters.path >>"

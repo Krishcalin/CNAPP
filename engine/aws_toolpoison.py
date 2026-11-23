@@ -29,7 +29,7 @@ it is the signal most worth having: the whole premise of description poisoning i
 somebody looked at the field and saw nothing wrong.
 
 **Vendored patterns.** An operator-supplied file, empty by default, whose hits are
-attributed to the file rather than to OverWatch. Shipping zero patterns is deliberate and
+attributed to the file rather than to MonitorCloud. Shipping zero patterns is deliberate and
 documented, not an oversight.
 
 Pure functions over dicts — no boto3, no I/O beyond reading a pattern file the operator
@@ -183,7 +183,7 @@ def assess_text(text: Optional[str], where: str = "",
     Extracted from ``assess_group`` for slice 3.3, which needs the same three questions
     asked of an MCP gateway's ``instructions`` — a server-level string handed to the
     model, one level up from a tool's description. Sharing the implementation rather
-    than restating it is the point: the rule that OverWatch authors no injection
+    than restating it is the point: the rule that MonitorCloud authors no injection
     phrasings is only worth having if every caller inherits it."""
     toks = template_tokens(text)
     hidden = hidden_characters(text)

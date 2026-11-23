@@ -139,7 +139,7 @@ def summarize(posture: Optional[dict], window: Optional[dict]) -> str:
                     "can disable to cut access to it")
     if p.get("types"):
         bits.append(f"memory types: {', '.join(p['types'])}")
-    bits.append("OverWatch reports the exposure window and does NOT read memory "
+    bits.append("MonitorCloud reports the exposure window and does NOT read memory "
                 "contents — whether anything poisoned is stored is not a question this "
                 "scan asks")
     return ". ".join(b for b in bits if b)

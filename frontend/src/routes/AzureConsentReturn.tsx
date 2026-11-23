@@ -167,7 +167,7 @@ export function AzureConsentReturn() {
         </Step>
         <Step n={2} title="Validate">
           <p className="text-sm text-ink2">
-            OverWatch opens a session, checks the token was issued for this tenant, and lists the subscriptions it
+            MonitorCloud opens a session, checks the token was issued for this tenant, and lists the subscriptions it
             can see. None means Reader is not granted yet, or was granted below them.
           </p>
           <ValidatePanel workspace={workspace} connectionId={c.connection_id} />

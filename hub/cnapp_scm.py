@@ -79,7 +79,7 @@ DEFAULT_API = {"github": GITHUB_API, "gitlab": GITLAB_URL, "bitbucket": BITBUCKE
 
 USER_AGENT = "overwatch-hub-scm"
 GITHUB_API_VERSION = "2022-11-28"
-CHECK_NAME = "OverWatch"
+CHECK_NAME = "MonitorCloud"
 STATUS_KEY = "OVERWATCH"
 HTTP_TIMEOUT = 10.0
 
@@ -968,10 +968,10 @@ class ScmService:
                          if k not in need or _perm_rank(v) > _perm_rank(need[k])]
                 checks.append({"check": "permissions", "ok": not missing,
                                "detail": ("missing " + ", ".join(missing)) if missing
-                               else "the installation holds every permission OverWatch uses"})
+                               else "the installation holds every permission MonitorCloud uses"})
                 if extra:
-                    warnings.append("the installation holds more than OverWatch asks for: "
-                                    + ", ".join(extra) + ". OverWatch's tokens never request "
+                    warnings.append("the installation holds more than MonitorCloud asks for: "
+                                    + ", ".join(extra) + ". MonitorCloud's tokens never request "
                                     "them, but the App could be narrowed.")
                 if cfg.get("github_dispatch") == "repository_dispatch":
                     warnings.append("repository_dispatch needs Contents write; "
@@ -1152,17 +1152,17 @@ class ScmService:
                 ref = api.create_check(token, run["repo"], {
                     "name": CHECK_NAME, "head_sha": run["head_sha"], "status": "queued",
                     "external_id": run["run_id"],
-                    "output": {"title": "OverWatch: scan requested",
+                    "output": {"title": "MonitorCloud: scan requested",
                                "summary": "Waiting for the pipeline to report. Until it "
                                           "does, nothing has been evaluated."}})
                 self.store.update_run(run["run_id"], self._now(), check_ref=ref or None)
             elif conn["provider"] == "gitlab":
                 api.status(b["installation_id"], run["head_sha"], state=S.PENDING["gitlab"],
-                           description="OverWatch: scan requested", ref=run["ref"],
+                           description="MonitorCloud: scan requested", ref=run["ref"],
                            url=self._link(run["account_id"]))
             else:
                 api.status(run["repo"], run["head_sha"], state=S.PENDING["bitbucket"],
-                           description="OverWatch: scan requested",
+                           description="MonitorCloud: scan requested",
                            url=self._link(run["account_id"]), ref=run["ref"])
         except (ProviderCall, ScmUnavailable, ScmError) as e:
             self.store.update_run(run["run_id"], self._now(), decoration_status="failed",
@@ -1301,7 +1301,7 @@ class ScmService:
                 note = ("Annotations cover the first %d files of the pull request only."
                         % (MAX_PR_FILE_PAGES * 100))
             if more:
-                note = (note + " " if note else "") + f"+{more} more annotations, see OverWatch."
+                note = (note + " " if note else "") + f"+{more} more annotations, see MonitorCloud."
         if note:
             notes.append(note)
         batches = S.annotation_batches(annotations)

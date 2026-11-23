@@ -6,7 +6,7 @@ were absorbed by platform vendors within three months of each other. It is now a
 line item, and almost all of it is answerable from configuration — which is why it fits
 here at all.
 
-OverWatch already had the hard parts scattered across the estate: an effective-permissions
+MonitorCloud already had the hard parts scattered across the estate: an effective-permissions
 solver, unused-access analysis, IAM privilege-escalation primitives, external-access
 checks, IRSA and Pod Identity bindings. What it did not have is the thing every one of
 those becomes an NHI finding only *because of*: *is this principal a machine or a person?*

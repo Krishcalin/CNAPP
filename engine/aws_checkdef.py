@@ -80,7 +80,7 @@ def _aws_perm(action: str) -> Optional[str]:
     if ":" not in action:
         return "not a service-qualified IAM action"
     if not action.split(":", 1)[1].startswith(READ_VERBS):
-        return ("not a read verb. OverWatch is read-only-of-CONFIG; a declaration naming "
+        return ("not a read verb. MonitorCloud is read-only-of-CONFIG; a declaration naming "
                 "a write action is a charter violation")
     return None
 

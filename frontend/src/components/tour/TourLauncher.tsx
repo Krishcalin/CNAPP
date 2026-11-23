@@ -46,7 +46,7 @@ export function TourLauncher() {
           <div className="flex items-start gap-2.5">
             <span className="h-8 w-8 rounded-lg ow-grad grid place-items-center text-white shrink-0"><Sparkles size={16} /></span>
             <div className="flex-1">
-              <div className="text-sm font-bold text-ink">New to OverWatch?</div>
+              <div className="text-sm font-bold text-ink">New to MonitorCloud?</div>
               <div className="text-xs text-ink2 mt-0.5 leading-relaxed">Take a 2-minute guided tour — trace a real attack path from the internet to the customer database, over this live console.</div>
             </div>
             <button onClick={dismiss} aria-label="Dismiss" className="h-6 w-6 grid place-items-center rounded-md text-ink3 hover:text-ink hover:bg-panel2 shrink-0"><X size={14} /></button>

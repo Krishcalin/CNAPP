@@ -5,7 +5,7 @@ sits on a crown / internet-to-crown attack-path node into a ranked incident.
 
 Boto3-free and pure (plain dicts + a SecurityGraph in, dataclasses/dicts out),
 mirroring aws_ingest.py's external-vuln plane. Three normalizers cover the
-detection sources OverWatch can read read-only:
+detection sources MonitorCloud can read read-only:
 
   * ``normalize_guardduty``  — reuses ``aws_deepplane.map_guardduty_finding``
     (already filters archived + [SAMPLE]); extends the AccessKey branch so an

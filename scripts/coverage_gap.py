@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Which AWS services does OverWatch not yet read, ranked by what they would buy?
+"""Which AWS services does MonitorCloud not yet read, ranked by what they would buy?
 
 This drives the service-coverage programme. It had lived in a scratch directory across
 six batches, which meant a fix to it lived nowhere — so it is a repo artefact now.
@@ -162,7 +162,7 @@ def main():
     dead = [r for r in rows if r["discontinued"] and not r["covered"]]
 
     print(f"services (deduplicated by signing name) : {len(rows)}")
-    print(f"covered by OverWatch                    : {sum(1 for r in rows if r['covered'])}")
+    print(f"covered by MonitorCloud                    : {sum(1 for r in rows if r['covered'])}")
     print(f"UNCOVERED, live, with security reads    : {len(gaps)}")
     if dead:
         print(f"excluded as discontinued                : "

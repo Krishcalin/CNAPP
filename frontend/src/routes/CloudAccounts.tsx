@@ -208,7 +208,7 @@ export function CloudAccounts() {
     <div className="p-6 md:p-8 max-w-[1440px] mx-auto">
       <div className="mb-4">
         <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2"><Cloud size={22} className="text-accent" /> Cloud Accounts</h1>
-        <p className="text-ink2 text-sm mt-1">Every cloud OverWatch scans · keyless, read-only onboarding</p>
+        <p className="text-ink2 text-sm mt-1">Every cloud MonitorCloud scans · keyless, read-only onboarding</p>
       </div>
       <div role="tablist" className="flex items-center gap-1 border-b border-line mb-5 overflow-x-auto">
         {TABS.map((t) => (

@@ -113,7 +113,7 @@ def test_cef_escapes_header_pipes_and_extension_equals_and_newlines():
     f = finding(check_id="X|Y", risk="a=b\nc\\d|e. tail", affected=["k=v|w"])
     ev = C.cef_event(f, event_id="ow_evt_1", now_epoch=NOW)
     head, ext = ev.rsplit("|", 1)[0], ev.split("|", 7)[7]
-    assert ev.startswith("CEF:0|OverWatch|CNAPP|1|X\\|Y|")
+    assert ev.startswith("CEF:0|MonitorCloud|CNAPP|1|X\\|Y|")
     assert "msg=a\\=b\\nc\\\\d|e. tail" in ext
     assert "cs5=k\\=v|w" in ext
     assert "\n" not in ev and "\r" not in ev
@@ -137,7 +137,7 @@ def test_cef_carries_the_finding_and_its_labels():
 def test_leef_is_tab_delimited_and_a_tab_in_a_value_cannot_split_it():
     f = finding(risk="first\tsecond\r\nthird. x")
     ev = C.leef_event(f, event_id="e1", now_epoch=NOW)
-    assert ev.startswith("LEEF:2.0|OverWatch|CNAPP|1|S3-01|x09|")
+    assert ev.startswith("LEEF:2.0|MonitorCloud|CNAPP|1|S3-01|x09|")
     attrs = ev.split("|", 6)[6].split("\t")
     keys = [a.split("=", 1)[0] for a in attrs]
     assert keys[:3] == ["devTime", "sev", "cat"]
@@ -380,9 +380,9 @@ def test_every_siem_type_renders_a_digest(t):
 def test_a_syslog_digest_is_framed_and_labelled():
     frame = C.render_digest(conn("syslog"), _digest(), event_id="d1", now_epoch=NOW)
     n, rest = frame.split(b" ", 1)
-    assert int(n) == len(rest) and b" - digest - CEF:0|OverWatch|CNAPP|1|DRIFT-DIGEST|" in rest
+    assert int(n) == len(rest) and b" - digest - CEF:0|MonitorCloud|CNAPP|1|DRIFT-DIGEST|" in rest
     q = C.render_digest(conn("qradar"), _digest(), event_id="d1", now_epoch=NOW)
-    assert b"LEEF:2.0|OverWatch|CNAPP|1|DRIFT-DIGEST|x09|" in q
+    assert b"LEEF:2.0|MonitorCloud|CNAPP|1|DRIFT-DIGEST|x09|" in q
 
 
 def test_an_elastic_digest_goes_through_put():

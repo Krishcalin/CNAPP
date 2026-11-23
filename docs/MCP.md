@@ -1,6 +1,6 @@
-# OverWatch MCP server
+# MonitorCloud MCP server
 
-A local, read-only MCP server over a **finished** OverWatch scan report. It lets an
+A local, read-only MCP server over a **finished** MonitorCloud scan report. It lets an
 analyst ask questions in natural language — *"what should I fix first?"*, *"is this
 account ready for a SOC 2 walkthrough?"* — instead of reading a JSON report.
 
@@ -10,9 +10,9 @@ It cannot scan, cannot change anything, and never talks to AWS.
 
 ## Read this before you enable it
 
-**The server is inside the OverWatch boundary. Your MCP client is not.**
+**The server is inside the MonitorCloud boundary. Your MCP client is not.**
 
-OverWatch is sold on a zero-telemetry guarantee, enforced in CI by
+MonitorCloud is sold on a zero-telemetry guarantee, enforced in CI by
 `tests/test_zero_telemetry.py`: every network egress in the product is either an AWS API
 call or a seam you explicitly configured. That guarantee is about **our** code, and it
 remains true with this server running — the server itself opens no sockets and imports no
@@ -36,7 +36,7 @@ So the boundary is enforced here rather than described:
 Being straight about the size of it: this is **not a new capability**. A scan already
 writes a complete JSON report to disk — every finding, ARN, account ID and attack path —
 and you could point any tool at that file today. What an MCP server adds is convenience,
-and OverWatch's name on the path.
+and MonitorCloud's name on the path.
 
 That is a smaller delta than it first looks. It is also not nothing, because defaults
 drive behaviour: one line in a config file is a different act from deliberately pasting a
@@ -104,7 +104,7 @@ matters precisely because those transcripts end up somewhere we don't control.
 To map a pseudonym back to a real resource, read your own report. That lookup happens on
 your machine, in your terminal, and nowhere else.
 
-`overwatch_check_reference` is never redacted: it returns OverWatch's own risk and
+`overwatch_check_reference` is never redacted: it returns MonitorCloud's own risk and
 remediation text, which contains no customer data and whose example ARNs would be
 mangled by redaction.
 
@@ -116,7 +116,7 @@ mangled by redaction.
 and it is the one to use on sovereign, air-gapped or regulated estates.
 
 Point an MCP-capable client at a locally-hosted model — Ollama, llama.cpp, LM Studio, or
-any OpenAI-compatible endpoint on `localhost` — and configure the OverWatch server as
+any OpenAI-compatible endpoint on `localhost` — and configure the MonitorCloud server as
 above. Nothing leaves the host.
 
 Two things to confirm before treating it as air-gapped, because both have caught people:

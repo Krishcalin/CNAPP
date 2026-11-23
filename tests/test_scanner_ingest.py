@@ -82,7 +82,7 @@ def test_sonarqube_statuses_map_and_none_of_the_closed_ones_is_open():
 def test_a_state_the_tables_do_not_know_is_unknown_and_stays_visible():
     i, _ = SI.normalize("sonarqube.issue", _sonar(issueStatus="IN_SANDBOX"))
     assert i.status == "unknown" and i.vendor_status == "IN_SANDBOX"
-    assert i.is_open, "hiding what OverWatch cannot classify would be a false clean"
+    assert i.is_open, "hiding what MonitorCloud cannot classify would be a false clean"
     j, _ = SI.normalize("sonarqube.issue", _sonar(status="RESOLVED", resolution="NEW-WORD"))
     assert j.status == "unknown" and j.is_open
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """aws_cis_db.py — the CIS AWS Database Services Benchmark v2.0.0 controls that
-OverWatch did not already hold.
+MonitorCloud did not already hold.
 
 WHY A SEPARATE MODULE. The same reasoning as ``aws_cis_compute.py``: the checks carrying a
 plain ``CIS`` key are all CIS AWS **Foundations** numbering, and each service benchmark
@@ -108,7 +108,7 @@ DECLINED_AS_NOT_A_FINDING: Dict[str, str] = {
 # ask for it, so one mis-configured application or one psql invocation without sslmode is
 # a cleartext session carrying credentials and rows across the VPC. Enforcement is a
 # parameter-group setting, which is why it is invisible to every check that reads only
-# `describe_db_instances` / `describe_db_clusters` — OverWatch had no coverage of it at
+# `describe_db_instances` / `describe_db_clusters` — MonitorCloud had no coverage of it at
 # all before this.
 #
 # The parameter name and its enforcing value differ per engine family, and getting the

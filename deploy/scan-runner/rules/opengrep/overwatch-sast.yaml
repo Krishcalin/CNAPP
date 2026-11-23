@@ -1,6 +1,6 @@
-# OverWatch-authored SAST rules for Opengrep (the runner's `opengrep` engine).
+# MonitorCloud-authored SAST rules for Opengrep (the runner's `opengrep` engine).
 #
-# Written for OverWatch and distributed under the repository's licence (GPL-3.0). NOT
+# Written for MonitorCloud and distributed under the repository's licence (GPL-3.0). NOT
 # derived from the Semgrep registry: semgrep/semgrep-rules is under the Semgrep Rules
 # License v1.0 ("internal business purposes" only, no distribution), and the
 # opengrep/opengrep-rules fork carries the Commons Clause (no right to sell), so neither

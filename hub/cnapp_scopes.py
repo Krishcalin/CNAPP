@@ -4,7 +4,7 @@ docs/MULTICLOUD_ROADMAP.md, schema v27).
 
 WHAT IS STORED HERE, AND WHAT IS NOT
 ------------------------------------
-A **scope** is the unit OverWatch scans and bills: an Azure subscription, a GCP project,
+A **scope** is the unit MonitorCloud scans and bills: an Azure subscription, a GCP project,
 an OCI tenancy, an Alibaba account, a Kubernetes cluster. A **connection** is how the hub
 reaches a root scope: provider, sovereign environment, auth method, and a credential
 held only as a secret REFERENCE.

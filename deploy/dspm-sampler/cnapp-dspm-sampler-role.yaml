@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
-  OverWatch Deep-content DSPM Sampler role (OPT-IN). SEPARATE from the read-only scanner
+  MonitorCloud Deep-content DSPM Sampler role (OPT-IN). SEPARATE from the read-only scanner
   role: this is the ONLY role that reads OBJECT CONTENT, and it grants ONLY sampled
   s3:GetObject (+ the ListBucket needed to pick a sample) — no config reads, no writes,
   nothing else. Reading object bytes crosses the product's read-only charter, so deploy this
@@ -13,7 +13,7 @@ Parameters:
     Type: String
     Description: >-
       The principal that runs the sampler and may assume this role (e.g. the sampler's
-      ECS task role or EC2 instance role). Distinct from the OverWatch hub role.
+      ECS task role or EC2 instance role). Distinct from the MonitorCloud hub role.
   ExternalId:
     Type: String
     NoEcho: true
@@ -31,7 +31,7 @@ Resources:
     Properties:
       RoleName: CnappDspmSamplerRole
       Description: >-
-        Narrowly-scoped CONTENT-READ role for OverWatch opt-in deep-content DSPM. Sampled
+        Narrowly-scoped CONTENT-READ role for MonitorCloud opt-in deep-content DSPM. Sampled
         object reads only — no config reads, no writes. Assumed under an ExternalId condition,
         only when deep-content DSPM is enabled and the store is tagged in scope.
       AssumeRolePolicyDocument:

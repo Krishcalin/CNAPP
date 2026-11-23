@@ -1,10 +1,10 @@
 """aws_sbom_coverage — the estate-wide "SBOM detection" rollup.
 
 PURE module (no I/O, no network). It answers one question for the Supply Chain screen's
-Detected/Estate tab: across every AWS resource OverWatch sees in an account (or the org),
+Detected/Estate tab: across every AWS resource MonitorCloud sees in an account (or the org),
 which ones has it built a software bill of materials for, and which ones CANNOT have one?
 
-The honest-coverage boundary is the whole point. OverWatch can detect a real SBOM only where
+The honest-coverage boundary is the whole point. MonitorCloud can detect a real SBOM only where
 it can read the software: EC2/EBS instances, Lambda artifacts, and container images (ECR /
 in-cluster) via its agentless side-scan. A fully-managed service — S3, RDS, DynamoDB, KMS —
 runs no inventoryable software, so it is reported as an explicit GAP ("no SBOM — fully

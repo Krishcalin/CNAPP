@@ -1,4 +1,4 @@
-# Feeding a cluster's audit log to OverWatch
+# Feeding a cluster's audit log to MonitorCloud
 
 `K8S-KIEM-03` (unused service account) and `K8S-KIEM-05` (binding never used) decide from
 the API server's audit log. The Kubernetes API does not serve that log, and the

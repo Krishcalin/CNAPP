@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """aws_cis_foundations_map.py — the CIS AWS Foundations Benchmark v7.0.0 mapping, as DATA.
 
-All 70 recommendations across the benchmark's five numbered sections, and what OverWatch
+All 70 recommendations across the benchmark's five numbered sections, and what MonitorCloud
 does about each one. `scripts/cis_foundations_benchmark.py` renders it into
 `docs/CIS_FOUNDATIONS_BENCHMARK.md`; `tests/test_cis_foundations_mapping.py` asserts the
 properties that make it worth quoting.
@@ -11,7 +11,7 @@ anchored to **v3.0**, four major versions back — `compliance/crosswalk.json` s
 test asserted the rendered citation read "CIS AWS Foundations Benchmark v3.0/1.5". That is
 not drift; it is an honest citation of an old edition. But v7.0.0 renumbers *every* section
 (see ``RENUMBERED``), so an estate audited against the current document could not reconcile
-a single OverWatch citation with it, and the mapping had never been checked in the round.
+a single MonitorCloud citation with it, and the mapping had never been checked in the round.
 Checking it in the round found citations that were wrong against v3.0 as well — those are
 in ``MISCITED``.
 
@@ -115,7 +115,7 @@ RECOMMENDATIONS: Dict[str, Tuple[str, str, str, Tuple[str, ...], str]] = {
               MANUAL, COVERED, ("ORG-01",),
               "Central root management is readable — iam:ListOrganizationsFeatures "
               "returns the enabled feature set — so this is one of the Manual "
-              "recommendations OverWatch decides automatically"),
+              "recommendations MonitorCloud decides automatically"),
     "2.1.2": ("Every account sits under an authorization guardrail (SCP or RCP)",
               MANUAL, COVERED, ("ORG-02",),
               "ORG-02 fails an account whose inherited policy set is nothing but the "
@@ -371,7 +371,7 @@ RECOMMENDATIONS: Dict[str, Tuple[str, str, str, Tuple[str, ...], str]] = {
 }
 
 # ─── the renumbering ─────────────────────────────────────────────────────────────
-#: v3.0 number -> v7.0.0 number, for every recommendation OverWatch cited. This is the
+#: v3.0 number -> v7.0.0 number, for every recommendation MonitorCloud cited. This is the
 #: table that makes the change auditable: a reader holding an older report can see where
 #: each citation went, and `tests/test_cis_foundations_mapping.py` checks that every value
 #: is a recommendation that exists in v7.0.0.

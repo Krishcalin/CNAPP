@@ -4,9 +4,9 @@ sources (docs/MULTICLOUD_ROADMAP.md §6.2, the OS Config "bought signal" and the
 1. **VM Manager vulnerability reports** (``osconfig.googleapis.com/VulnerabilityReport``,
    RESOURCE content): Google's own CVE verdict per instance, with the installed item and
    the fix state. The analogue of Amazon Inspector on AWS: exact, and nothing for
-   OverWatch to compute.
+   MonitorCloud to compute.
 2. **VM Manager OS inventory** (the ``OS_INVENTORY`` content type on
-   ``compute.googleapis.com/Instance``): the installed packages, matched by OverWatch's own
+   ``compute.googleapis.com/Instance``): the installed packages, matched by MonitorCloud's own
    OSV pipeline (``aws_sidescan``: ecosystem-correct dpkg/rpm comparators, EPSS, KEV,
    exploit sets) so a CVE lights up even where the report lags or VM Manager's
    vulnerability scanning is off.
@@ -177,7 +177,7 @@ def parse_os_inventory(inv: Mapping) -> ParsedInventory:
 
 
 def match_inventory(parsed: ParsedInventory, feed: Optional[VulnFeed]) -> List[S.EnrichedMatch]:
-    """OverWatch's own OSV match over the inventory. Nothing without a feed with records."""
+    """MonitorCloud's own OSV match over the inventory. Nothing without a feed with records."""
     if feed is None or feed.osv is None or not parsed.matchable:
         return []
     return S.match_vulns(list(parsed.packages), feed.osv, feed.epss, feed.kev, feed.exploits,

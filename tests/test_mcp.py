@@ -111,7 +111,7 @@ def test_main_exits_nonzero_and_writes_the_refusal_to_stderr(monkeypatch, capsys
     assert rc != 0
     assert cap.out == "", "nothing may reach stdout"
     assert M.ACK_ENV in cap.err
-    assert "OUTSIDE the OverWatch boundary" in cap.err
+    assert "OUTSIDE the MonitorCloud boundary" in cap.err
 
 
 def test_the_refusal_explains_the_local_model_path():
@@ -180,7 +180,7 @@ def test_redaction_covers_dict_keys_too():
 
 
 def test_reference_material_is_not_redacted(report):
-    """OverWatch's own remediation text carries example ARNs. Redacting them would
+    """MonitorCloud's own remediation text carries example ARNs. Redacting them would
     mangle the commands an operator is meant to copy, and there is no customer data in
     it to protect."""
     out = payload(call(server(report), "overwatch_check_reference",
@@ -245,7 +245,7 @@ def test_initialize_instructions_state_the_boundary_and_the_redaction(report):
     out = server(report).handle({"jsonrpc": "2.0", "id": 1, "method": "initialize",
                                  "params": {}})
     ins = out["result"]["instructions"]
-    assert "leaves the OverWatch boundary" in ins
+    assert "leaves the MonitorCloud boundary" in ins
     assert "REDACTED" in ins
     assert "overwatch_coverage" in ins, (
         "the model should be told to check coverage before calling anything clean")
@@ -290,7 +290,7 @@ def test_every_tool_description_carries_the_egress_warning():
     for t in M.TOOLS:
         if t["name"] == "overwatch_check_reference":
             continue
-        assert "leave the OverWatch boundary" in t["description"], t["name"]
+        assert "leave the MonitorCloud boundary" in t["description"], t["name"]
 
 
 def test_the_stdio_loop_writes_one_line_per_message(report):

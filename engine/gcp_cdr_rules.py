@@ -37,7 +37,7 @@ body, any value of a request beyond the fields a rule decides on. NEVER KEPT: th
 DECLINED: "``actAs`` / ``getAccessToken`` by an unusual principal". "Unusual" needs a
 baseline of who normally impersonates whom; the hub keeps no raw history (it never stores
 an entry), and the IAM graph draws impersonation only where it reaches an admin or a
-classified store, so "absent from the graph" would mean "unknown to OverWatch", not
+classified store, so "absent from the graph" would mean "unknown to MonitorCloud", not
 unusual. Those calls are also Data Access logs, off by default. Not built.
 
 Pure: stdlib only, no I/O.

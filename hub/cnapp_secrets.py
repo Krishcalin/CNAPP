@@ -4,7 +4,7 @@
 WHAT THIS IS FOR
 ----------------
 Onboarding writes an ExternalId; a connector writes its API token. Neither value
-may be persisted in OverWatch's database, so both go to a secret store and only
+may be persisted in MonitorCloud's database, so both go to a secret store and only
 an opaque ``secretsmanager://`` reference is kept (``cnapp_onboarding``,
 ``cnapp_connectors.store_secret``). Until now ``build_service()`` wired those
 seams to a function that raises, so a real deployment could not onboard an
@@ -24,7 +24,7 @@ OWNERSHIP IS CHECKED BEFORE ANY OVERWRITE
 -----------------------------------------
 Rotation re-uses a secret's name, so the write path is create-or-update. An
 update is a mutation, and this codebase's actual rule is not "read-only" but
-"OverWatch mutates only resources it created". So every secret is TAGGED at
+"MonitorCloud mutates only resources it created". So every secret is TAGGED at
 creation, and an update refuses unless the existing secret carries that tag —
 the same provenance guard ``aws_sidescan_ebs.is_owned()`` applies to snapshots.
 Without it, a name collision with an operator's own secret would silently
@@ -196,7 +196,7 @@ def make_writer(client_factory: Callable[[], object], *,
         create_kwargs = {
             "Name": name,
             "SecretString": plaintext,
-            "Description": "OverWatch-managed secret (never stored in the hub DB)",
+            "Description": "MonitorCloud-managed secret (never stored in the hub DB)",
             "Tags": [{"Key": OWNER_TAG_KEY, "Value": OWNER_TAG_VALUE}],
         }
         if kms_key_id:
@@ -220,7 +220,7 @@ def make_writer(client_factory: Callable[[], object], *,
                 "refusing to overwrite" % (name, type(exc).__name__))
         if not owned:
             raise SecretStoreError(
-                "secret %r already exists and is not tagged %s=%s, so OverWatch "
+                "secret %r already exists and is not tagged %s=%s, so MonitorCloud "
                 "did not create it. Refusing to overwrite an operator's own "
                 "secret; choose a different CNAPP_SECRETS_PREFIX."
                 % (name, OWNER_TAG_KEY, OWNER_TAG_VALUE))
@@ -251,7 +251,7 @@ def make_reader(client_factory: Callable[[], object]) -> Callable[[str], str]:
             # decoding one blindly would hand a caller bytes it will treat as a
             # token.
             raise SecretStoreError(
-                "secret %r holds a binary value; OverWatch stores text secrets"
+                "secret %r holds a binary value; MonitorCloud stores text secrets"
                 % (name,))
         return value
 

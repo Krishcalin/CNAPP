@@ -1,14 +1,14 @@
 """Phase-4 Slice-2 · B1 — the zero-telemetry TRIPWIRE.
 
-OverWatch makes ZERO telemetry / analytics / phone-home / update-check calls. Every
+MonitorCloud makes ZERO telemetry / analytics / phone-home / update-check calls. Every
 egress is either an AWS API (boto3) or an operator-configured, opt-in, injected seam
 pointed at the operator's OWN resources (see NETWORK.md). This test locks that in: it
 fails the moment someone adds a telemetry SDK, a network primitive outside the two
 allowlisted files, a hardcoded non-AWS/non-connector egress host, or loosens the SSRF/
 TLS guards. Pure stdlib + pytest; reads source, touches no network.
 
-Sections A-E are about EGRESS: what OverWatch sends. Section F is about INGEST: what
-OverWatch is allowed to absorb in the first place. That distinction was invisible
+Sections A-E are about EGRESS: what MonitorCloud sends. Section F is about INGEST: what
+MonitorCloud is allowed to absorb in the first place. That distinction was invisible
 while every ingest source was a config API, and it stops being invisible the moment
 an AI detection plane exists, because the interesting fields in that plane are the
 customer's prompts. A guard that only watches the exit is satisfied by a product that
@@ -41,7 +41,7 @@ _EXCLUDE_DIRS = ("tests", "frontend", "deploy", "docs", "scratchpad", "reports",
 
 
 def _app_modules():
-    """Every application module OverWatch ships — recursively, so a telemetry call cannot
+    """Every application module MonitorCloud ships — recursively, so a telemetry call cannot
     hide in a subpackage (e.g. scripts/) or a future package layout. Only genuinely non-app
     trees are excluded."""
     out = []
@@ -948,7 +948,7 @@ def test_registry_egress_guard_pinned():
 # ══════════════════════════════════════════════════════════════════════════════
 # F. INGEST-side containment — what may ENTER the product
 #
-# Sections A-E prove OverWatch does not phone home. They say nothing about what it
+# Sections A-E prove MonitorCloud does not phone home. They say nothing about what it
 # absorbs. These assertions are the other half: the ingest plane may take STRUCTURE
 # and IDENTIFIERS off a third-party event, never model conversation content, and it
 # must do so field-by-field so that a reviewer reading a diff can see every field
@@ -964,12 +964,12 @@ def test_registry_egress_guard_pinned():
 # ANY key name if evidence dicts must be written out key by key.
 # ══════════════════════════════════════════════════════════════════════════════
 
-# Modules that turn a THIRD-PARTY payload into something OverWatch stores. These are
+# Modules that turn a THIRD-PARTY payload into something MonitorCloud stores. These are
 # named because not all of them build a detection; _ingest_sources() adds every module
 # that does. (Before that, this list was joined to ROOT, which has held no module since
 # the engine/hub/store split, so F1 and F2 read nothing and passed.)
 # aws_ingest_pentest.py is here because its INPUT is the most content-dense of any
-# ingest OverWatch performs: a garak report contains the attack prompts and the
+# ingest MonitorCloud performs: a garak report contains the attack prompts and the
 # model's responses verbatim. The module reads verdict rows only, and this is what
 # keeps that true rather than taking its word for it.
 # aws_ingest_aidr.py joins for the same reason aws_ingest_pentest.py did, only more
@@ -1153,7 +1153,7 @@ def _annotated_fields(src, class_name):
 
 # ── F1. the ingest plane never reads model conversation content ──────────────
 def test_no_ingest_module_reads_model_conversation_content():
-    """A normalizer that reads a prompt has already made OverWatch a processor of
+    """A normalizer that reads a prompt has already made MonitorCloud a processor of
     the customer's model traffic, whatever it does with the value afterwards."""
     offenders = {}
     for name, src in _ingest_sources():
@@ -1162,7 +1162,7 @@ def test_no_ingest_module_reads_model_conversation_content():
             offenders[name] = sorted(found)
     assert not offenders, (
         f"ingest modules read model conversation content: {offenders}. "
-        "OverWatch is sold on reading CONFIG, not data. If this is deliberate it "
+        "MonitorCloud is sold on reading CONFIG, not data. If this is deliberate it "
         "needs the FLOW-00 shape (separate opt-in policy, off by default, "
         "resource-scoped, failing open to a numbered note) and an explicit entry "
         "here — not a silent key read.")
@@ -1287,7 +1287,7 @@ def test_the_poisoned_fixture_is_not_shipped():
 # Slice 1.5 / decision D6. This section is different in kind from A-F, and the
 # difference is worth stating rather than glossing.
 #
-# A-F constrain OUR code and, between them, prove that OverWatch does not send data
+# A-F constrain OUR code and, between them, prove that MonitorCloud does not send data
 # anywhere. Section G cannot make that claim, because an MCP server's whole purpose is
 # to hand data to a client process we did not write, running on the operator's machine,
 # configured with a model we cannot see. A local stdio server passes every assertion in

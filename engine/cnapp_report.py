@@ -724,7 +724,7 @@ def _card_row(name: str, c: Mapping) -> Tuple[str, ...]:
 
 
 DISCLAIMER = ("Crosswalk-derived results are informational — confirm with your assessor. "
-              "OverWatch tests the five frameworks above directly. Every other framework is "
+              "MonitorCloud tests the five frameworks above directly. Every other framework is "
               "derived: each derived control is satisfied via NIST 800-53 <control> "
               "(crosswalk), inferred from the NIST SP 800-53 Rev 5 control each check carries "
               "through published crosswalks, and it fails when any contributing NIST control "
@@ -1323,7 +1323,7 @@ def build_document(template: str, inputs: Mapping, *, scope_label: str,
         _table(("Report", "Value"), [
             ("Scope", scope_label),
             ("Generated", generated_at or "not recorded"),
-            ("Source", "the latest stored scan of %s on this OverWatch hub" %
+            ("Source", "the latest stored scan of %s on this MonitorCloud hub" %
              ("each account in scope" if inputs.get("scope") == "org" else "this account")),
         ], (1, 3)),
         Paragraph("A figure this report could not establish is written with its reason in "
@@ -1351,7 +1351,7 @@ def build_document(template: str, inputs: Mapping, *, scope_label: str,
                                    ", ".join(unscanned),
                                    "it" if len(unscanned) == 1 else "them"), tone="withheld"))
         body += _BUILDERS[template](inputs)
-    footer = "OverWatch %s | generated %s" % (title.lower(), generated_at or "not recorded")
+    footer = "MonitorCloud %s | generated %s" % (title.lower(), generated_at or "not recorded")
     return cnapp_doc.Document(title=title, blocks=tuple(head + body), footer=footer)
 
 

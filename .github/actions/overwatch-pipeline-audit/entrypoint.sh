@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# OverWatch pipeline audit (AccuKnox parity P1.7). SHELL-ONLY wrapper + READ-ONLY +
+# MonitorCloud pipeline audit (AccuKnox parity P1.7). SHELL-ONLY wrapper + READ-ONLY +
 # zero-telemetry:
-#   * runs engine/cnapp_pipeline_audit.py from THIS action's own checkout of the OverWatch
+#   * runs engine/cnapp_pipeline_audit.py from THIS action's own checkout of the MonitorCloud
 #     repository over the caller's already-checked-out source — never builds or mutates;
 #   * posts, only when hub-url is set, through the SAST action's entrypoint in sarif-file
 #     mode, so there is one hardened posting path (https only, no redirects, token never
 #     echoed) rather than two;
-#   * the PyYAML install is the TOOL's egress (pinned version), not OverWatch telemetry.
+#   * the PyYAML install is the TOOL's egress (pinned version), not MonitorCloud telemetry.
 set -euo pipefail
 
 AUDITOR="${GITHUB_ACTION_PATH}/../../../engine/cnapp_pipeline_audit.py"
 if [ ! -f "$AUDITOR" ]; then
-  echo "::error::auditor not found at $AUDITOR (use the action from a full OverWatch checkout)"; exit 2
+  echo "::error::auditor not found at $AUDITOR (use the action from a full MonitorCloud checkout)"; exit 2
 fi
 
 case "${OW_FAIL_ON}" in

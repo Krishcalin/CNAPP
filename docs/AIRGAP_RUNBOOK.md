@@ -1,6 +1,6 @@
 # Air-gapped deployment runbook
 
-OverWatch runs fully **air-gapped** — no public-internet egress, no telemetry, no
+MonitorCloud runs fully **air-gapped** — no public-internet egress, no telemetry, no
 build-time or run-time package fetch. This runbook takes you from a connected build host
 to a sealed hub scanning your accounts over AWS VPC endpoints.
 
@@ -21,7 +21,7 @@ Nothing in the bundle needs the internet on the sealed side.
 
 ## The signed vulnerability feed (optional, recommended)
 
-OverWatch's CVE-matching engine is best-in-class but ships **without a catalog** — the feed is
+MonitorCloud's CVE-matching engine is best-in-class but ships **without a catalog** — the feed is
 BYO so nothing is stale-by-build. Build a **signed** feed on the connected host and carry it
 across the air-gap; the sealed hub verifies it with only a public key.
 

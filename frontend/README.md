@@ -1,6 +1,6 @@
-# OverWatch Console (`frontend/`)
+# MonitorCloud Console (`frontend/`)
 
-The React SPA for the OverWatch CNAPP — a live console over the existing FastAPI hub
+The React SPA for the MonitorCloud CNAPP — a live console over the existing FastAPI hub
 (`cnapp_api.py` / `cnapp_service.py`). Phase 1 of the AccuKnox-informed UX roadmap.
 
 **Stack:** React 19 · Vite · TypeScript · Tailwind v4 · React Router · lucide-react.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """aws_ueba.py — UEBA-lite: baseline normal behaviour, flag the deviation.
 
-OverWatch's CDR plane is rule-based (aws_cdr: root use, tooling-tamper, a single denied
+MonitorCloud's CDR plane is rule-based (aws_cdr: root use, tooling-tamper, a single denied
 call). This adds the behavioural axis the leaders use (Lacework/FortiCNAPP Polygraph):
 build a per-principal / per-interface baseline of what is NORMAL from a window of history,
 then flag what deviates — WITHOUT a static signature. In charter: it reads only the

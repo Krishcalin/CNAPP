@@ -227,7 +227,7 @@ export function PatchInstance() {
             <div className="text-sm font-bold text-ink">Install the missing patches</div>
             <p className="text-sm text-ink2 leading-relaxed">
               Run the patch baseline against this machine in a maintenance window. The command installs every approved missing patch
-              and restarts the machine if a patch needs it, so schedule it; OverWatch does not run it for you.
+              and restarts the machine if a patch needs it, so schedule it; MonitorCloud does not run it for you.
             </p>
             <CopyField text={install} />
           </Card>

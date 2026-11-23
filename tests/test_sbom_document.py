@@ -259,7 +259,7 @@ def test_the_export_says_only_what_is_held():
     # a dependency on something the document never listed is not carried over
     assert {"ref": "c1", "dependsOn": ["c4"]} in doc["dependencies"]
     tools = [t["name"] for t in doc["metadata"]["tools"]["components"]]
-    assert tools == ["OverWatch", "syft"]
+    assert tools == ["MonitorCloud", "syft"]
     props = {p["name"]: p["value"] for p in doc["metadata"]["properties"]}
     assert props["overwatch:source-serial-number"] == SERIAL
     assert props["overwatch:source-spec-version"] == "1.5"

@@ -1,8 +1,8 @@
-# OverWatch - AI-CNAPP Frontier Roadmap
+# MonitorCloud - AI-CNAPP Frontier Roadmap
 
 > Converted from the published artifact
 > <https://claude.ai/code/artifact/534b8c60-bc1c-4de7-be70-a7bf030eb5f0>
-> ("OverWatch Frontier Roadmap"). The artifact remains the source of record for
+> ("MonitorCloud Frontier Roadmap"). The artifact remains the source of record for
 > presentation; this file exists so the plan is reviewable in-repo, diffable, and
 > available offline alongside the code it describes.
 >
@@ -12,7 +12,7 @@
 > as the plan *as written*, so that what was proposed stays legible next to what
 > was actually built.
 
-OverWatch Frontier Roadmap
+MonitorCloud Frontier Roadmap
 
 Build plan · v1.0 · 24 Aug 2026
 
@@ -263,7 +263,7 @@ As valuable as the build list. A roadmap that lists everything sequences nothing
 
 ## The positioning line
 
-> Every CNAPP will tell you an AI agent has no guardrail. OverWatch tells you what happens next — and, for every check it could not run, exactly which permission you withheld. primary · true after Phase 1
+> Every CNAPP will tell you an AI agent has no guardrail. MonitorCloud tells you what happens next — and, for every check it could not run, exactly which permission you withheld. primary · true after Phase 1
 
 Three claims that become true after Phase 3, each with the slice that earns it:
 
@@ -285,4 +285,4 @@ And the two *non*-claims, said out loud in the UI, because saying them is the di
 
 A separate five-agent sweep covered Orca Security in parallel and is not summarised here. Its load-bearing findings: Orca’s SideScanning patents were **invalidated by the PTAB in December 2025** and the Wiz litigation dismissed with prejudice in January 2026; their scanner reads customer blocks *inside Orca’s own AWS account* via share-and-attach, which AWS documents and their IAM policy corroborates; and their role holds snapshot create/copy/delete plus `kms:PutKeyPolicy`, so “read-only” is theirs to defend, not ours.
 
-Claims in this document that describe OverWatch’s own code were verified against the repository at v2.35.0 before being repeated — including the two corrections to the brief and all three legs of the score-flooring defect.
+Claims in this document that describe MonitorCloud’s own code were verified against the repository at v2.35.0 before being repeated — including the two corrections to the brief and all three legs of the score-flooring defect.

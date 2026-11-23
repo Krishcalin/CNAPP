@@ -1,6 +1,6 @@
 """`docs/CIS_DATABASE_INVENTORY.md` is GENERATED, and has to stay that way.
 
-The inventory is the left-hand column of the CIS Database mapping: what OverWatch already
+The inventory is the left-hand column of the CIS Database mapping: what MonitorCloud already
 asserts about the ten services the benchmark covers. It is the half that needs no source
 document, and it exists so the mapping pass is a JOIN rather than a from-scratch
 inventory written from somebody's recollection of the catalogue.

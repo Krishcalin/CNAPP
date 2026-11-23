@@ -2,7 +2,7 @@
 """aws_nitro.py — Phase 5 · slice 5.3: platform traffic-encryption evidence.
 
 Most "is your traffic encrypted?" answers in a CNAPP are about TLS at an edge — a load
-balancer listener, a certificate, a viewer protocol policy. Those matter and OverWatch
+balancer listener, a certificate, a viewer protocol policy. Those matter and MonitorCloud
 already checks them. This slice is about the layer *underneath*: whether the machines
 themselves encrypt what they say to each other before any application gets a say.
 
@@ -27,7 +27,7 @@ WHAT THIS CAN AND CANNOT CLAIM
 -------------------------------
 It is a **capability** claim, not an observation. The field says the instance type
 encrypts automatically; it does not say that any particular flow was encrypted, and
-OverWatch has no way to watch a packet. The honest statement is therefore *"traffic
+MonitorCloud has no way to watch a packet. The honest statement is therefore *"traffic
 between these instances is encrypted by the platform"* for supported types, and *"the
 platform does not encrypt it, so whatever the application does is the whole story"* for
 unsupported ones — never *"your traffic is exposed"*, which would assert something no
@@ -64,7 +64,7 @@ EC2_API_VERSION = "2016-11-15"
 SCOPE_NOTE = (
     "Nitro automatic encryption covers traffic BETWEEN INSTANCES within a VPC or a "
     "peered VPC. It is not a statement about traffic to S3, to the internet, or through "
-    "a NAT gateway, and OverWatch does not extend it to those"
+    "a NAT gateway, and MonitorCloud does not extend it to those"
 )
 
 
@@ -121,7 +121,7 @@ def summarize_estate(postures: Optional[Sequence[dict]]) -> dict:
     """The estate's platform-encryption position, counted rather than averaged.
 
     ``unknown`` is kept apart from ``unencrypted`` throughout. An instance whose type
-    OverWatch could not describe is not an unencrypted one, and folding the two together
+    MonitorCloud could not describe is not an unencrypted one, and folding the two together
     is how a coverage gap becomes a finding."""
     running = [p for p in (postures or []) if isinstance(p, dict) and p.get("running")]
     enc = [p for p in running if p.get("known") and p.get("encrypts")]

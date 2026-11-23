@@ -1,5 +1,5 @@
 output "service_principal_object_id" {
-  description = "The OverWatch service principal's object id in this tenant."
+  description = "The MonitorCloud service principal's object id in this tenant."
   value       = azuread_service_principal.overwatch.object_id
 }
 

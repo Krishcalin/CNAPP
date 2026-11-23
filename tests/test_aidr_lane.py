@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """AI-runtime-detection VERDICT lane (opt-in, content-blind; P2 #4b).
 
-OverWatch does not inspect prompts (D2 / test_zero_telemetry Section F). It CONSUMES a
+MonitorCloud does not inspect prompts (D2 / test_zero_telemetry Section F). It CONSUMES a
 sibling AI-runtime detector's verdicts. Pure engine: project() (one aidr detection -> a
 content-blind ledger row) + summarize() (the console roll-up). Store: the aidr_decisions
 ledger round-trip + re-push dedupe. Hub + API: the opt-in gate (403 until enabled), ingest

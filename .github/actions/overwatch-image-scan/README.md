@@ -1,7 +1,7 @@
-# OverWatch Image Scan — GitHub Action
+# MonitorCloud Image Scan — GitHub Action
 
 Scan an already-built container image with **Trivy** and post its **CycloneDX SBOM**
-(components + CVEs) to your self-hosted **OverWatch** hub. The hub owns the SBOM as a
+(components + CVEs) to your self-hosted **MonitorCloud** hub. The hub owns the SBOM as a
 durable, diffable snapshot, re-derives its own attack-path-reachable CVEs, and evaluates
 your license policy — so a build that adds a vulnerable or wrongly-licensed dependency
 shows up as SBOM drift the next time you look.
@@ -37,7 +37,7 @@ For the full scanner set (SAST, secrets, IaC, SBOM and image), use
 |---|---|---|
 | `image` | yes | Image ref to scan (e.g. `ghcr.io/acme/app:${{ github.sha }}`). |
 | `account-id` | yes | The 12-digit AWS account id the image belongs to. |
-| `hub-url` | yes | Base URL of your OverWatch hub. Pass from **`vars`**, never hardcode. |
+| `hub-url` | yes | Base URL of your MonitorCloud hub. Pass from **`vars`**, never hardcode. |
 | `token` | yes | Ingest-scoped bearer token. Pass from **`secrets`**. |
 | `target-resource` | no | ECR image ref / ARN to bind the SBOM to a graph node. |
 | `workspace-id` | no | Sent as `X-Workspace-Id` (multi-tenant / MSSP hubs). |
@@ -60,7 +60,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build image
         run: docker build -t ghcr.io/acme/app:${{ github.sha }} .
-      - name: OverWatch image scan
+      - name: MonitorCloud image scan
         uses: ./.github/actions/overwatch-image-scan
         with:
           image: ghcr.io/acme/app:${{ github.sha }}

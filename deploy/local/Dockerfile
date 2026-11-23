@@ -1,4 +1,4 @@
-# OverWatch — LOCAL DEVELOPMENT image. NOT the shipped artifact.
+# MonitorCloud — LOCAL DEVELOPMENT image. NOT the shipped artifact.
 #
 # The production image is the repo-root `Dockerfile`: multi-stage, non-root, and
 # installed with `pip --no-index --find-links=./wheelhouse` so the build makes ZERO

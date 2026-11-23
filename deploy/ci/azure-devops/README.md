@@ -1,4 +1,4 @@
-# OverWatch scan: Azure DevOps step template
+# MonitorCloud scan: Azure DevOps step template
 
 [`overwatch-scan.yml`](overwatch-scan.yml) is a step template. It runs the shared docker-run
 script, embedded byte for byte, in a `bash` step. The agent needs a docker CLI and daemon.
@@ -51,7 +51,7 @@ unresolved CI variable reference") rather than posting it as a token.
 ## Why a YAML template and not a Marketplace task
 
 A `task.json` task needs a Node or PowerShell handler, and a publisher on the Visual Studio
-Marketplace. Publishing under an OverWatch name is the owner's call (decision D27). The
+Marketplace. Publishing under a MonitorCloud name is the owner's call (decision D27). The
 template needs neither, and runs the same script as every other host-docker wrapper.
 
 ## Assumed, not observed

@@ -13,7 +13,7 @@ import {
   rememberConsent, terraformSnippet, type AzureCloud,
 } from '../lib/azureOnboarding'
 
-/** What each Graph permission lets OverWatch read, in the words the deploy README uses.
+/** What each Graph permission lets MonitorCloud read, in the words the deploy README uses.
  *  The LIST comes from the hub; this only explains it, and an entry missing here is
  *  shown by name rather than hidden. */
 const PERMISSION_MEANING: Record<string, string> = {
@@ -72,7 +72,7 @@ export function GrantReader({ env, tenantId, clientId }: { env: AzureCloud; tena
   return (
     <div className="flex flex-col gap-3">
       <p className="text-sm text-ink2">
-        Consent cannot grant Azure roles. Grant OverWatch <b>Reader</b> at the Tenant Root Group, so every
+        Consent cannot grant Azure roles. Grant MonitorCloud <b>Reader</b> at the Tenant Root Group, so every
         subscription is in scope, including ones created later. Run this as an Owner or User Access
         Administrator of that group.
       </p>
@@ -205,7 +205,7 @@ export function AzureConnectWizard({ workspace, options, onWorkspace, onClose }:
             {step === 0 && (
               <>
                 <p className="text-sm text-ink2">
-                  OverWatch reads an Azure tenant as a multi-tenant app, with read-only permissions a Global
+                  MonitorCloud reads an Azure tenant as a multi-tenant app, with read-only permissions a Global
                   Administrator grants by consent. No secret is created in your tenant.
                 </p>
                 <div className="flex flex-col gap-2">

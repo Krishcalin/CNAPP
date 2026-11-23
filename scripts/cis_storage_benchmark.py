@@ -59,7 +59,7 @@ def render() -> str:
 
     w("# CIS AWS Storage Services Benchmark v1.0.0 — coverage")
     w("")
-    w(f"**All {total} recommendations, and what OverWatch does about each one.**")
+    w(f"**All {total} recommendations, and what MonitorCloud does about each one.**")
     w("")
     w("> **On the source document.** CIS Benchmarks may not be redistributed, and "
       "the PDF is deliberately not in this repository. This document cites "

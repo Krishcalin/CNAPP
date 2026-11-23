@@ -34,7 +34,7 @@ def render() -> str:
     out = io.StringIO()
     w = out.write
     w(f"# CIS Microsoft Azure Foundations Benchmark v{M.VERSION} — coverage\n\n")
-    w(f"**All {len(M.RECOMMENDATIONS)} recommendations, and what OverWatch does about each "
+    w(f"**All {len(M.RECOMMENDATIONS)} recommendations, and what MonitorCloud does about each "
       f"one.**\n\n")
     w("> **On the source document.** CIS Benchmarks may not be redistributed, and the PDF is "
       "not in this repository. This document cites recommendation *numbers*, which are "
@@ -63,7 +63,7 @@ def render() -> str:
     w("* **covered** — a named check decides it and can FAIL on it.\n"
       "* **narrowed** — a check decides a defensible subset and can FAIL; the note says what "
       "it leaves out.\n"
-      "* **blocked** — decidable only through something OverWatch does not hold today; the "
+      "* **blocked** — decidable only through something MonitorCloud does not hold today; the "
       "blocker below names it.\n"
       "* **process** — a review cadence or a judgement no read can settle.\n"
       "* **declined** — deliberately not built, for the reason given.\n\n")
@@ -74,7 +74,7 @@ def render() -> str:
     w("\n## Every recommendation\n\n")
     for sec, what, n in M.SECTIONS:
         w(f"### {sec} — {what} ({n})\n\n")
-        w("| # | Level | Status | Verdict | Check | What OverWatch decides |\n"
+        w("| # | Level | Status | Verdict | Check | What MonitorCloud decides |\n"
           "|---|---|---|---|---|---|\n")
         for num in M.recommendations():
             if not (num.startswith(sec + ".") and num.count(".") > sec.count(".")):

@@ -336,7 +336,7 @@ def pull_snyk(connector, binding, *, http_post, secret, mode: str,
                 break
             if not nxt:
                 complete = False
-                gaps.append(f"{itype} issues: the next link carries no cursor OverWatch can "
+                gaps.append(f"{itype} issues: the next link carries no cursor MonitorCloud can "
                             "follow; stopped")
                 break
             if nxt in seen_cursors or nxt == cursor:

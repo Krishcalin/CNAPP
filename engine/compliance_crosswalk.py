@@ -3,7 +3,7 @@
 compliance_crosswalk.py — the NIST 800-53 -> 30+ framework crosswalk loader
 (CNAPP compliance-breadth slice).
 
-Every OverWatch check already carries a NIST SP 800-53 Rev 5 control (the *spine*).
+Every MonitorCloud check already carries a NIST SP 800-53 Rev 5 control (the *spine*).
 Rather than hand-tag 250 checks x 30 frameworks, we cross-walk each distinct NIST
 control the product uses to the equivalent control(s) in every target framework, and
 DERIVE per-framework coverage transitively (see ``aws_live_scanner.crosswalk_scorecard``).

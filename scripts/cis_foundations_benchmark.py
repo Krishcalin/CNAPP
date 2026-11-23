@@ -39,7 +39,7 @@ VERDICT_LABEL = {
 
 PREAMBLE = """# CIS AWS Foundations Benchmark v7.0.0 — coverage
 
-**All 70 recommendations, and what OverWatch does about each.** Nothing is listed as
+**All 70 recommendations, and what MonitorCloud does about each.** Nothing is listed as
 covered without naming the check that covers it, and a check that cannot FAIL is never
 counted as covering anything — it can tell you a setting's value, but it can never tell an
 operator they are non-compliant.
@@ -70,7 +70,7 @@ operator they are non-compliant.
 
 Every `CIS` citation in this product used to read against **v3.0**, and the framework
 registry said so. That was honest, not stale — but v7.0.0 renumbers *every* section, so an
-estate audited against the current document could not reconcile a single OverWatch
+estate audited against the current document could not reconcile a single MonitorCloud
 citation with it. Section 1 is now the Introduction and carries no recommendations at all,
 which means every `1.x` citation the product used to emit now points at nothing.
 
@@ -105,7 +105,7 @@ def build() -> str:
         out.append(f"\n## {num} — {name}")
         out.append(f"\n*{len(recs)} recommendations; {got} covered by a check that can "
                    f"fail.*\n")
-        out.append("| # | Control | Profile | Verdict | OverWatch | Note |")
+        out.append("| # | Control | Profile | Verdict | MonitorCloud | Note |")
         out.append("|---|---|---|---|---|---|")
         for r in recs:
             label, profile, verdict, checks, note = M.RECOMMENDATIONS[r]
@@ -128,7 +128,7 @@ def build() -> str:
             out.append(f"| {VERDICT_LABEL[v]} | {tally[v]} |")
     out.append(f"| **total** | **{sum(tally.values())}** |")
     out.append(f"\nThe benchmark marks {auto} of these Automated and {manual} Manual. "
-               f"OverWatch decides "
+               f"MonitorCloud decides "
                f"{sum(1 for r in M.RECOMMENDATIONS.values() if r[1] == M.MANUAL and r[2] in (M.COVERED, M.NARROWED))}"
                f" of the {manual} Manual ones automatically, which is the number worth "
                f"looking at: Manual is the benchmark's judgement that a single API read "
@@ -224,7 +224,7 @@ rounding up:
 
 def RENUMBER_TABLE() -> str:
     rows = ["\n## The renumbering, in full\n",
-            "Every recommendation OverWatch cited under v3.0, and where it went. A reader "
+            "Every recommendation MonitorCloud cited under v3.0, and where it went. A reader "
             "holding an older report can reconcile it with this.\n",
             "| v3.0 | v7.0.0 | Control |", "|---|---|---|"]
     for old in sorted(M.RENUMBERED, key=M._sort_key):

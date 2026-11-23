@@ -2,7 +2,7 @@
 
 WHY THIS FILE EXISTS, AND WHY IT IS A DELIBERATE CHARTER DECISION
 ----------------------------------------------------------------
-OverWatch's default posture is the signed OFFLINE vuln bundle: a connected build host runs
+MonitorCloud's default posture is the signed OFFLINE vuln bundle: a connected build host runs
 ``scripts/build_vulndb_bundle.sh`` and the air-gapped runtime only LOADS the result (see
 NETWORK.md). That stays the recommended path for air-gapped installs and remains the default.
 
@@ -13,7 +13,7 @@ assembles them into the exact ``{records, epss, kev, exploits}`` bundle the matc
 
 It is INGRESS of PUBLIC data (CVE ids, EPSS scores, OSV records), never telemetry: nothing
 about the operator's estate leaves. But it IS a new egress destination, so it is fenced
-exactly like every other OverWatch seam:
+exactly like every other MonitorCloud seam:
 
   * **OFF by default.** The hub constructs a refresher only when ``CNAPP_VULNDB_LIVE_FETCH=1``.
     An air-gapped or offline-only deployment never imports a fetcher and never calls one.

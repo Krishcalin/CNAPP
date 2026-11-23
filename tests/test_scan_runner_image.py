@@ -9,7 +9,7 @@ These hold that true of deploy/scan-runner without building anything:
   * the base image is pinned by digest, the build verifies every artefact BEFORE it
     unpacks or makes anything executable, and installs nothing from an index;
   * nothing in the directory pipes into a shell;
-  * the Opengrep rules are OverWatch's own (the Semgrep rules may not ship) and each one
+  * the Opengrep rules are MonitorCloud's own (the Semgrep rules may not ship) and each one
     names its CWE;
   * the orchestrator's engines and the lock agree.
 """
@@ -74,7 +74,7 @@ def test_every_engine_the_runner_starts_is_pinned_and_licensed():
         assert row, f"{name} has no row in docs/SCAN_RUNNER_LICENSES.md"
         assert version in row, f"{name}: the licence row does not name pinned version {version}"
     for decision in ("Semgrep Rules License", "Commons Clause", "KICS",
-                     "OverWatch-authored rules only", "Written offer"):
+                     "MonitorCloud-authored rules only", "Written offer"):
         assert decision in licences, decision
 
 

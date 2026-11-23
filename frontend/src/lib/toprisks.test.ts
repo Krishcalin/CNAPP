@@ -1,7 +1,7 @@
 /**
  * The Top-Risks roll-up, and the rules that keep its numbers honest.
  *
- * The dashboard this answers shows a 0–10 on every row. OverWatch has no such number,
+ * The dashboard this answers shows a 0–10 on every row. MonitorCloud has no such number,
  * so the tests that matter here are the negative ones: that a score is never derived
  * from a severity band, never invented when the data is silent, and that a CVSS never
  * outranks a whole-path score.

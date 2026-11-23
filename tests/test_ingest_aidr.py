@@ -2,10 +2,10 @@
 
 The roadmap said *"sibling Guardrail event ingest"* and that could not be built. **D7**
 measured the sibling — 11 commits, no Dockerfile, no console entry point, no publish
-workflow — and ruled OverWatch takes no dependency on it, with `test_decisions.py`
+workflow — and ruled MonitorCloud takes no dependency on it, with `test_decisions.py`
 failing the build if any application module names it. So this reads a **vendor-neutral**
 schema instead: any AI-runtime detector can emit it, the sibling on the same footing as
-anything else, and OverWatch depends on none of them.
+anything else, and MonitorCloud depends on none of them.
 
 Most of what is defended below is the content line. An AI runtime detector sits in the
 request path and sees prompts — its natural output is the most content-dense payload any
@@ -53,12 +53,12 @@ def test_the_module_names_no_vendor():
     src = inspect.getsource(AI).lower()
     for banned in ("guardrail-product", "sibling product", "aidr-sibling"):
         assert banned not in src, banned
-    # And the schema key is OverWatch's own, not a vendor's.
+    # And the schema key is MonitorCloud's own, not a vendor's.
     assert AI.SCHEMA.startswith("overwatch.")
 
 
 def test_any_detector_name_is_accepted():
-    """Vendor-neutral means exactly that: the emitter identifies itself and OverWatch
+    """Vendor-neutral means exactly that: the emitter identifies itself and MonitorCloud
     does not care which one it is."""
     for name in ("acme-guard", "llm-firewall", "some-sibling", "homegrown-proxy"):
         got = AI.parse(doc(row(detector=name)))

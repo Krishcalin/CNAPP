@@ -571,7 +571,7 @@ def test_clients_are_built_with_adaptive_retries_and_a_named_user_agent():
         "adaptive adds the client-side rate limiter that slows down BEFORE being "
         "throttled; raising max_attempts alone just spends the budget faster")
     assert cfg.retries["max_attempts"] >= 10
-    assert "OverWatch/" in (cfg.user_agent_extra or ""), (
+    assert "MonitorCloud/" in (cfg.user_agent_extra or ""), (
         "an operator reviewing their own CloudTrail has to be able to tell our reads "
         "from anything else using the same role")
 

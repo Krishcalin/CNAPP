@@ -84,7 +84,7 @@ def test_blocks_and_breaches_are_reported_apart():
 
 
 def test_the_finding_says_the_operator_produced_it():
-    """OverWatch has no AI runtime detector, does not probe (D4) and is tied to no
+    """MonitorCloud has no AI runtime detector, does not probe (D4) and is tied to no
     detection product (D7). A row reading like its own verdict is a claim it did not
     earn."""
     s = _run(row())

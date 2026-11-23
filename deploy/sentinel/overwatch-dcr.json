@@ -2,7 +2,7 @@
   "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
   "contentVersion": "1.0.0.0",
   "metadata": {
-    "description": "OverWatch -> Microsoft Sentinel. Creates the OverWatchFindings_CL custom table, a data collection endpoint, a data collection rule whose Custom-OverWatchFindings stream declares exactly the columns hub/cnapp_connectors.SENTINEL_STREAM_COLUMNS sends (tests/test_connectors_siem.py holds the two together), and grants the OverWatch app registration Monitoring Metrics Publisher on that rule only."
+    "description": "MonitorCloud -> Microsoft Sentinel. Creates the OverWatchFindings_CL custom table, a data collection endpoint, a data collection rule whose Custom-OverWatchFindings stream declares exactly the columns hub/cnapp_connectors.SENTINEL_STREAM_COLUMNS sends (tests/test_connectors_siem.py holds the two together), and grants the MonitorCloud app registration Monitoring Metrics Publisher on that rule only."
   },
   "parameters": {
     "workspaceName": {
@@ -26,7 +26,7 @@
     "principalObjectId": {
       "type": "string",
       "metadata": {
-        "description": "Object id of the service principal of the app registration OverWatch authenticates as (client credentials)."
+        "description": "Object id of the service principal of the app registration MonitorCloud authenticates as (client credentials)."
       }
     }
   },

@@ -118,13 +118,13 @@ SONARCLOUD_URL = "https://sonarcloud.io"
 #: The kinds of Snyk issue a pull may import (Snyk REST ``type``). Package and license
 #: issues are SCA: their CVE row is shared by every source that reports the same CVE on
 #: the same resource, so one connector could not resolve it without resolving it for the
-#: others. They reach OverWatch through ``snyk test --sarif`` or an SBOM instead.
+#: others. They reach MonitorCloud through ``snyk test --sarif`` or an SBOM instead.
 SNYK_PULL_TYPES = ("code", "config", "secrets")
 _SNYK_REFUSED_TYPES = {
     "package_vulnerability": "SCA: upload `snyk test --sarif` or `snyk sbom` instead",
     "license": "SCA: upload `snyk test --sarif` or `snyk sbom` instead",
-    "cloud": "a cloud-resource finding, not a code finding (OverWatch scans the cloud itself)",
-    "custom": "a custom rule result whose meaning OverWatch cannot read",
+    "cloud": "a cloud-resource finding, not a code finding (MonitorCloud scans the cloud itself)",
+    "custom": "a custom rule result whose meaning MonitorCloud cannot read",
 }
 
 
@@ -400,7 +400,7 @@ def _plain_lines(f: EnrichedFinding, hub_base: str = "") -> List[str]:
         lines.append("Compliance: %s" % ", ".join(
             "%s %s" % (k, v) for k, v in sorted(f.compliance.items())))
     if hub_base:
-        lines += ["", "Open in OverWatch: %s" % _finding_link(f, hub_base)]
+        lines += ["", "Open in MonitorCloud: %s" % _finding_link(f, hub_base)]
     return lines
 
 
@@ -464,7 +464,7 @@ def render_jira(connector: Connector, f: EnrichedFinding, *, template: str = Non
 
     sev = connector_severity(connector, f, template_override=None)
     summary = _safe_format(template, _tmpl_params(f)) if template else \
-        f"[OverWatch] {f.check_id} · {_title(f)} (acct {f.account})"
+        f"[MonitorCloud] {f.check_id} · {_title(f)} (acct {f.account})"
     body = {"fields": {
         "project": project, "issuetype": issuetype,
         "summary": summary[:255],
@@ -518,7 +518,7 @@ def render_slack(connector: Connector, f: EnrichedFinding, *, template: str = No
         url = f"{hub_base.rstrip('/')}/findings/{f.check_id}?account={f.account}"
         blocks.append({"type": "actions", "elements": [
             {"type": "button", "style": "primary",
-             "text": {"type": "plain_text", "text": "View in OverWatch"}, "url": url}]})
+             "text": {"type": "plain_text", "text": "View in MonitorCloud"}, "url": url}]})
     fallback = (_safe_format(template, _tmpl_params(f)) if template
                 else f"{f.severity} · {f.check_id} · account {f.account}")
     body: Dict = {"text": fallback[:3000], "blocks": blocks}
@@ -546,7 +546,7 @@ def render_pagerduty(connector: Connector, f: EnrichedFinding, *,
     body = {
         "event_action": "trigger",
         "dedup_key": dedup,
-        "client": "OverWatch CNAPP",
+        "client": "MonitorCloud CNAPP",
         "payload": {
             "summary": summary[:1024],
             "source": f"aws:{f.account}",
@@ -567,7 +567,7 @@ def render_pagerduty(connector: Connector, f: EnrichedFinding, *,
     if hub_base:
         link = f"{hub_base.rstrip('/')}/findings/{f.check_id}?account={f.account}"
         body["client_url"] = link
-        body["links"] = [{"href": link, "text": "View finding in OverWatch"}]
+        body["links"] = [{"href": link, "text": "View finding in MonitorCloud"}]
     return body
 
 
@@ -667,7 +667,7 @@ def render_sdp(connector: Connector, f: EnrichedFinding, *,
 
 def render_webhook(connector: Connector, f: EnrichedFinding, *, event_id: str,
                    now_epoch: int, hub_base: str = "", type_override: str = None) -> bytes:
-    """PURE + byte-stable. The OverWatch event envelope, serialized ONCE to minified
+    """PURE + byte-stable. The MonitorCloud event envelope, serialized ONCE to minified
     sorted UTF-8 bytes — the EXACT bytes that get signed AND sent. ``event_id`` /
     ``now_epoch`` are INPUTS (never uuid()/now() inside) so a retry is idempotent
     for the receiver and golden output is deterministic."""
@@ -730,7 +730,7 @@ _AWS_ACCOUNT = re.compile(r"^\d{12}$")
 #: How many (project -> account) bindings one inbound connector may carry.
 MAX_SCANNER_BINDINGS = 50
 
-#: Keys OverWatch writes itself; a field map that overwrote them would break the ticket
+#: Keys MonitorCloud writes itself; a field map that overwrote them would break the ticket
 #: (project, issue type) or its de-duplication (ServiceNow's correlation id).
 _JIRA_PROTECTED = ("project", "issuetype", "summary", "description")
 _SN_PROTECTED = ("short_description", "description", "correlation_id",
@@ -796,7 +796,7 @@ def _check_field_map(fm, problems: List[str], *, protected: Sequence[str] = ()) 
             problems.append(f"field_map key {k!r} is not a field id")
             continue
         if k in protected:
-            problems.append(f"field_map may not set {k!r}: OverWatch writes that field itself")
+            problems.append(f"field_map may not set {k!r}: MonitorCloud writes that field itself")
         if isinstance(v, dict) and "by_severity" in v:
             bs = v.get("by_severity")
             if set(v) != {"by_severity"}:
@@ -834,7 +834,7 @@ def _str_list(cfg: Dict, key: str, problems: List[str], *, maxn: int, item_patte
 
 def _scanner_bindings(cfg: Dict, problems: List[str], *, project_key: str,
                       project_pattern, extra: Sequence[str] = ()) -> None:
-    """``bindings``: which vendor project lands on which OverWatch account or scope. Each
+    """``bindings``: which vendor project lands on which MonitorCloud account or scope. Each
     names exactly one account (a 12-digit AWS account or a scope uid); the service checks
     at save and again at every pull that it belongs to the connector's workspace."""
     from engine import cnapp_ref
@@ -1115,22 +1115,22 @@ def _sn_table(cfg: Dict) -> str:
 def render_servicenow(connector: Connector, f: EnrichedFinding, *, template: str = None,
                       hub_base: str = "") -> dict:
     """PURE. A Table API record. ``correlation_id`` carries the finding identity, so a
-    ServiceNow operator can de-duplicate on it the way OverWatch's ledger does."""
+    ServiceNow operator can de-duplicate on it the way MonitorCloud's ledger does."""
     cfg = connector.config or {}
     sev = connector_severity(connector, f)
     impact, urgency = _SN_IMPACT_URGENCY.get(sev, ("3", "3"))
     short = (_safe_format(template, _tmpl_params(f)) if template
-             else f"[OverWatch] {sev} {f.check_id} · {_title(f)} (acct {f.account})")
+             else f"[MonitorCloud] {sev} {f.check_id} · {_title(f)} (acct {f.account})")
     desc = "\n".join(_plain_lines(f, hub_base))
     if len(desc) > _SN_DESCRIPTION_CAP:
-        note = "\n... (truncated; the full finding is in OverWatch)"
+        note = "\n... (truncated; the full finding is in MonitorCloud)"
         desc = desc[:_SN_DESCRIPTION_CAP - len(note)] + note
     body: Dict[str, object] = {
         "short_description": _one_line(short)[:160],
         "description": desc,
         "impact": impact, "urgency": urgency,
         "correlation_id": f"overwatch:{f.account}:{f.check_id}"[:100],
-        "correlation_display": "OverWatch",
+        "correlation_display": "MonitorCloud",
     }
     for key in ("assignment_group", "caller_id", "category", "subcategory"):
         if cfg.get(key):
@@ -1170,7 +1170,7 @@ def _html_body(f: EnrichedFinding, hub_base: str = "") -> str:
     out.append("<p>" + "<br>".join(f"<b>{e(k)}:</b> {e(v)}" for k, v in facts) + "</p>")
     link = _finding_link(f, hub_base)
     if link:
-        out.append(f'<p><a href="{e(link, quote=True)}">Open in OverWatch</a></p>')
+        out.append(f'<p><a href="{e(link, quote=True)}">Open in MonitorCloud</a></p>')
     return "".join(out)
 
 
@@ -1184,7 +1184,7 @@ def render_freshservice(connector: Connector, f: EnrichedFinding, *, template: s
     cfg = connector.config or {}
     sev = connector_severity(connector, f)
     subject = (_safe_format(template, _tmpl_params(f)) if template
-               else f"[OverWatch] {sev} {f.check_id} · {_title(f)} (acct {f.account})")
+               else f"[MonitorCloud] {sev} {f.check_id} · {_title(f)} (acct {f.account})")
     tags = ["overwatch", _tag(f"sev-{sev.lower()}"), _tag(f"acct-{f.account}")]
     if f.on_attack_path:
         tags.append("attack-path")
@@ -1224,7 +1224,7 @@ def render_connectwise(connector: Connector, f: EnrichedFinding, *, template: st
     cfg = connector.config or {}
     sev = connector_severity(connector, f)
     summary = (_safe_format(template, _tmpl_params(f)) if template
-               else f"[OverWatch] {sev} {f.check_id} acct {f.account}")
+               else f"[MonitorCloud] {sev} {f.check_id} acct {f.account}")
     body: Dict[str, object] = {
         "summary": _one_line(summary)[:100],
         "initialDescription": "\n".join(_plain_lines(f, hub_base)),
@@ -1261,7 +1261,7 @@ def render_github(connector: Connector, f: EnrichedFinding, *, template: str = N
     cfg = connector.config or {}
     sev = connector_severity(connector, f)
     title = (_safe_format(template, _tmpl_params(f)) if template
-             else f"[OverWatch] {sev} {f.check_id}: {_title(f)}")
+             else f"[MonitorCloud] {sev} {f.check_id}: {_title(f)}")
     shown, more = _affected_lines(f)
     parts: List[str] = [f"<!-- overwatch:{f.check_id} -->",
                         f"**Severity:** {sev} · **Section:** {f.section} · "
@@ -1283,7 +1283,7 @@ def render_github(connector: Connector, f: EnrichedFinding, *, template: str = N
             f"{k} {v}" for k, v in sorted(f.compliance.items())))
     link = _finding_link(f, hub_base)
     if link:
-        parts.append(f"[Open in OverWatch]({link})")
+        parts.append(f"[Open in MonitorCloud]({link})")
     labels = ["overwatch", f"severity:{sev.lower()}"]
     if f.on_attack_path:
         labels.append("attack-path")
@@ -1331,7 +1331,7 @@ def render_teams(connector: Connector, f: EnrichedFinding, *, template: str = No
     if f.risk:
         body.append({"type": "TextBlock", "wrap": True, "text": f"Risk: {f.risk[:2000]}"})
     link = _finding_link(f, hub_base)
-    actions = ([{"type": "Action.OpenUrl", "title": "View in OverWatch", "url": link}]
+    actions = ([{"type": "Action.OpenUrl", "title": "View in MonitorCloud", "url": link}]
                if link else [])
     return _teams_message(body, actions)
 
@@ -1392,11 +1392,11 @@ def render_report_email(connector: Connector, report: Dict, *, scope_label: str,
     """PURE. One email carrying one rendered report (``PlatformService.build_report``'s
     ``{content, media_type, filename, generated_at}``)."""
     cfg = connector.config or {}
-    lines = [f"The scheduled OverWatch {template} report for {scope_label} is attached "
+    lines = [f"The scheduled MonitorCloud {template} report for {scope_label} is attached "
              f"({report.get('filename')}, generated {report.get('generated_at')}).", "",
              "Every figure in it states what it was computed over; a withheld figure "
              "carries its reason."]
-    return _build_email(cfg, subject=f"[OverWatch] {template} report — {scope_label}",
+    return _build_email(cfg, subject=f"[MonitorCloud] {template} report — {scope_label}",
                         lines=lines, event_id=event_id, now_epoch=now_epoch,
                         headers={"X-OverWatch-Report": template},
                         attachment=(str(report.get("filename") or "report"),
@@ -1440,17 +1440,17 @@ def render_email(connector: Connector, f: EnrichedFinding, *, event_id: str, now
     cfg = connector.config or {}
     sev = connector_severity(connector, f)
     if event_action == "resolve":
-        subject = f"[OverWatch] RESOLVED {f.check_id} (acct {f.account})"
+        subject = f"[MonitorCloud] RESOLVED {f.check_id} (acct {f.account})"
         lines = [f"{f.check_id} is no longer present in the latest scan of account "
                  f"{f.account}.", "",
-                 "OverWatch closes a finding only when a rescan that covered the check no "
+                 "MonitorCloud closes a finding only when a rescan that covered the check no "
                  "longer sees it."]
         link = _finding_link(f, hub_base)
         if link:
-            lines += ["", f"Open in OverWatch: {link}"]
+            lines += ["", f"Open in MonitorCloud: {link}"]
     else:
         subject = (_safe_format(template, _tmpl_params(f)) if template
-                   else f"[OverWatch] {sev} {f.check_id} · {_title(f)} (acct {f.account})")
+                   else f"[MonitorCloud] {sev} {f.check_id} · {_title(f)} (acct {f.account})")
         lines = _plain_lines(f, hub_base)
     return _build_email(cfg, subject=subject, lines=lines, event_id=event_id,
                         now_epoch=now_epoch,
@@ -1516,7 +1516,7 @@ def cef_event(f: EnrichedFinding, *, event_id: str, now_epoch: int,
            ("cnt", a["count"]), ("msg", a["msg"])]
     ext = [(k, v) for k, v in ext if v != ""]
     head = "|".join(_cef_header(x) for x in (
-        "CEF:0", "OverWatch", "CNAPP", _EVENT_VERSION, f.check_id, name[:512],
+        "CEF:0", "MonitorCloud", "CNAPP", _EVENT_VERSION, f.check_id, name[:512],
         _SIEM_SEV10.get(sev, 1)))
     return head + "|" + " ".join(f"{k}={_cef_value(v)}" for k, v in ext)
 
@@ -1537,7 +1537,7 @@ def leef_event(f: EnrichedFinding, *, event_id: str, now_epoch: int,
              ("affected", a["affected"]), ("link", a["link"]), ("msg", a["msg"])]
     attrs = [(k, v) for k, v in attrs if v != ""]
     event_id_field = re.sub(r"[^A-Za-z0-9._:-]", "_", f.check_id or "finding")
-    head = f"LEEF:2.0|OverWatch|CNAPP|{_EVENT_VERSION}|{event_id_field}|x09|"
+    head = f"LEEF:2.0|MonitorCloud|CNAPP|{_EVENT_VERSION}|{event_id_field}|x09|"
     return head + "\t".join(f"{k}={_leef_value(v)}" for k, v in attrs)
 
 
@@ -1577,7 +1577,7 @@ def render_syslog(connector: Connector, f: EnrichedFinding, *, event_id: str, no
 
 
 # ── Microsoft Sentinel (Azure Monitor Logs Ingestion API) ────────────────────
-#: The custom stream every OverWatch record matches. The data collection rule the
+#: The custom stream every MonitorCloud record matches. The data collection rule the
 #: operator deploys must declare exactly these columns (deploy/sentinel ships one, and
 #: a test holds the two together); a record with a column the stream lacks is dropped
 #: by Azure without an error, which is the quietest way for this connector to break.
@@ -1662,7 +1662,7 @@ def render_elastic(connector: Connector, f: EnrichedFinding, *, event_id: str,
                   "dataset": _event_kind(event_action), "severity": _SEV_ORDER.get(sev, 0)},
         "rule": {"id": f.check_id, "name": _title(f), "category": f.section},
         "cloud": {"account": {"id": f.account}},
-        "observer": {"vendor": "OverWatch", "product": "CNAPP"},
+        "observer": {"vendor": "MonitorCloud", "product": "CNAPP"},
         "overwatch": {"check_id": f.check_id, "section": f.section, "severity": f.severity,
                       "status": f.status, "on_attack_path": bool(f.on_attack_path),
                       "count": f.count, "distinct": f.distinct, "affected": shown,
@@ -1792,7 +1792,7 @@ def _cw_headers(cfg: Dict, secret: Optional[str]) -> Dict[str, str]:
 def _gh_headers(secret: Optional[str]) -> Dict[str, str]:
     return {"Accept": "application/vnd.github+json", "Content-Type": "application/json",
             "Authorization": f"Bearer {secret or ''}", "X-GitHub-Api-Version": "2022-11-28",
-            "User-Agent": "OverWatch-Connector/1"}
+            "User-Agent": "MonitorCloud-Connector/1"}
 
 
 def _sentinel_ingest_url(cfg: Dict) -> str:
@@ -1914,7 +1914,7 @@ def request_for(connector: Connector, payload: Union[dict, bytes], secret: Optio
         return HttpRequest("POST", _sdp_url(cfg), headers, raw_body=body)
     if t == "webhook":
         raw = payload if isinstance(payload, bytes) else json.dumps(payload).encode("utf-8")
-        headers = {"Content-Type": "application/json", "User-Agent": "OverWatch-Connector/1"}
+        headers = {"Content-Type": "application/json", "User-Agent": "MonitorCloud-Connector/1"}
         if secret:
             ts = str(int(now_epoch))
             wid = event_id or hashlib.sha1(raw).hexdigest()[:24]
@@ -2632,7 +2632,7 @@ def test_ping(connector: Connector, *, http_post: HttpPost, secret_reader: Secre
 def _test_finding(connector: Connector) -> EnrichedFinding:
     return EnrichedFinding(
         check_id="OVERWATCH-TEST", section="TEST", severity="INFO", status="INFO",
-        compliance={}, remediation_cmd="", risk="OverWatch connector test — please ignore.",
+        compliance={}, remediation_cmd="", risk="MonitorCloud connector test — please ignore.",
         impact="", steps=[], affected=[], count=0, distinct=0,
         account="connectivity-test", on_attack_path=False)
 
@@ -2680,7 +2680,7 @@ def _event_id(connector_id: str, identity: str) -> str:
 #  TWO DO NOT, and are shipped as tickets with that stated rather than silently
 #  redefined:
 #
-#    (b) "raise a change record for patching" -- OverWatch has no change-record
+#    (b) "raise a change record for patching" -- MonitorCloud has no change-record
 #        action. This files a TICKET tagged as a patch change request; linking it
 #        to a real ServiceDesk Plus change object is OW2-AR-012 and is not built.
 #    (e) "initiate an IAM review workflow" -- there is no workflow engine. This
@@ -2720,7 +2720,7 @@ BASELINE_RULES: Tuple[Dict, ...] = (
         "spec": {"check_globs": ["VULN-*", "CWPP-*", "WINVULN-*"],
                  "min_severity": "CRITICAL", "priority": 10},
         "suits": _TICKETING,
-        "gap": ("files a ticket, not a native change record -- OverWatch has no "
+        "gap": ("files a ticket, not a native change record -- MonitorCloud has no "
                 "change-record action (OW2-AR-012 is not built)"),
     },
     {
@@ -3753,7 +3753,7 @@ def render_slack_digest(connector: Connector, digest: dict, *, hub_base: str = "
         blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": f"*Newly exposed on attack path:*\n{txt[:2900]}"}})
     if digest.get("link"):
         blocks.append({"type": "actions", "elements": [
-            {"type": "button", "style": "primary", "text": {"type": "plain_text", "text": "View in OverWatch"}, "url": digest["link"]}]})
+            {"type": "button", "style": "primary", "text": {"type": "plain_text", "text": "View in MonitorCloud"}, "url": digest["link"]}]})
     body: Dict = {"text": digest.get("headline", "drift digest")[:3000], "blocks": blocks}
     if (cfg.get("mode", "webhook") == "chat") and cfg.get("channel"):
         body["channel"] = cfg["channel"]
@@ -3775,7 +3775,7 @@ def render_jira_digest(connector: Connector, digest: dict) -> dict:
             {"type": "listItem", "content": [_adf_text(f"{x['check_id']} ({x['severity']})")]}
             for x in digest["newly_on_path"][:15]]})
     return {"fields": {"project": project, "issuetype": issuetype,
-                       "summary": digest.get("headline", "OverWatch drift digest")[:255],
+                       "summary": digest.get("headline", "MonitorCloud drift digest")[:255],
                        "description": {"type": "doc", "version": 1, "content": content},
                        "labels": ["overwatch", "drift-digest", f"owdigest-{digest['scan_id']}"[:255]]}}
 
@@ -3786,15 +3786,15 @@ def render_pagerduty_digest(connector: Connector, digest: dict, *, hub_base: str
     body = {
         "event_action": "trigger",
         "dedup_key": f"overwatch:digest:{digest['account']}:{digest['window_id']}",
-        "client": "OverWatch CNAPP",
-        "payload": {"summary": digest.get("headline", "OverWatch drift digest")[:1024],
+        "client": "MonitorCloud CNAPP",
+        "payload": {"summary": digest.get("headline", "MonitorCloud drift digest")[:1024],
                     "source": f"aws:{digest['account']}", "severity": sev, "component": "drift-digest",
                     "custom_details": {"counts": digest["counts"], "posture_delta": d,
                                        "newly_on_path": digest["newly_on_path"], "sla": digest["sla"]}},
     }
     if digest.get("link"):
         body["client_url"] = digest["link"]
-        body["links"] = [{"href": digest["link"], "text": "View in OverWatch"}]
+        body["links"] = [{"href": digest["link"], "text": "View in MonitorCloud"}]
     return body
 
 
@@ -3820,7 +3820,7 @@ def render_webhook_digest(connector: Connector, digest: dict, *, event_id: str,
 def _digest_lines(digest: dict) -> List[str]:
     """The plain-text digest body every ticketing and email destination shares."""
     c = digest.get("counts") or {}
-    lines = [digest.get("headline", "OverWatch drift digest"), "",
+    lines = [digest.get("headline", "MonitorCloud drift digest"), "",
              f"New {c.get('new', 0)} · Resolved {c.get('resolved', 0)} · Reopened "
              f"{c.get('reopened', 0)} · Mutated {c.get('mutated', 0)} · Still open "
              f"{c.get('still_open', 0)}",
@@ -3843,7 +3843,7 @@ def _digest_lines(digest: dict) -> List[str]:
                      + (f", newly failing {', '.join(d.get('newly_failed_controls')[:8])}"
                         if d.get("newly_failed_controls") else ""))
     if digest.get("link"):
-        lines += ["", f"Open in OverWatch: {digest['link']}"]
+        lines += ["", f"Open in MonitorCloud: {digest['link']}"]
     return lines
 
 
@@ -3870,7 +3870,7 @@ def _digest_siem_event(connector: Connector, digest: dict, *, event_id: str,
                  ("cat", "drift-digest"), ("externalId", event_id),
                  ("accountId", digest.get("account", ""))] + [(k, str(v)) for k, v in nums]
         attrs.append(("msg", digest.get("headline", "")[:_SIEM_TEXT_CAP]))
-        return ("LEEF:2.0|OverWatch|CNAPP|%s|DRIFT-DIGEST|x09|" % _EVENT_VERSION
+        return ("LEEF:2.0|MonitorCloud|CNAPP|%s|DRIFT-DIGEST|x09|" % _EVENT_VERSION
                 + "\t".join(f"{k}={_leef_value(v)}" for k, v in attrs if v != ""))
     ext = [("rt", str(int(now_epoch) * 1000)), ("externalId", event_id), ("cat", "drift-digest"),
            ("cs1Label", "accountId"), ("cs1", digest.get("account", "")),
@@ -3880,7 +3880,7 @@ def _digest_siem_event(connector: Connector, digest: dict, *, event_id: str,
            ("msg", digest.get("headline", "")[:_SIEM_TEXT_CAP])]
     if digest.get("posture_delta") is not None:
         ext += [("cfp1Label", "postureDelta"), ("cfp1", digest["posture_delta"])]
-    head = "|".join(_cef_header(x) for x in ("CEF:0", "OverWatch", "CNAPP", _EVENT_VERSION,
+    head = "|".join(_cef_header(x) for x in ("CEF:0", "MonitorCloud", "CNAPP", _EVENT_VERSION,
                                             "DRIFT-DIGEST", digest.get("headline", "")[:512],
                                             _SIEM_SEV10[sev]))
     return head + "|" + " ".join(f"{k}={_cef_value(v)}" for k, v in ext if v != "")
@@ -3889,7 +3889,7 @@ def _digest_siem_event(connector: Connector, digest: dict, *, event_id: str,
 def render_digest(connector: Connector, digest: dict, *, event_id: str = "", now_epoch: int = 0,
                   hub_base: str = "") -> Union[dict, bytes]:
     t, cfg = connector.type, (connector.config or {})
-    headline = digest.get("headline", "OverWatch drift digest")
+    headline = digest.get("headline", "MonitorCloud drift digest")
     if t == "slack":
         return render_slack_digest(connector, digest, hub_base=hub_base)
     if t == "jira":
@@ -3915,7 +3915,7 @@ def render_digest(connector: Connector, digest: dict, *, event_id: str = "", now
         body: Dict[str, object] = {
             "short_description": _one_line(headline)[:160],
             "description": "\n".join(_digest_lines(digest))[:_SN_DESCRIPTION_CAP],
-            "impact": "3", "urgency": "3", "correlation_display": "OverWatch",
+            "impact": "3", "urgency": "3", "correlation_display": "MonitorCloud",
             "correlation_id": f"overwatch:digest:{digest.get('account')}:"
                               f"{digest.get('window_id')}"[:100]}
         for key in ("assignment_group", "caller_id", "category", "subcategory"):
@@ -3951,11 +3951,11 @@ def render_digest(connector: Connector, digest: dict, *, event_id: str = "", now
         if onpath:
             blocks.append({"type": "TextBlock", "wrap": True, "text": "Newly exposed on an "
                            "attack path: " + ", ".join(x.get("check_id", "") for x in onpath[:8])})
-        actions = ([{"type": "Action.OpenUrl", "title": "View in OverWatch",
+        actions = ([{"type": "Action.OpenUrl", "title": "View in MonitorCloud",
                      "url": digest["link"]}] if digest.get("link") else [])
         return _teams_message(blocks, actions)
     if t == "email":
-        return _build_email(cfg, subject=f"[OverWatch] {headline}", lines=_digest_lines(digest),
+        return _build_email(cfg, subject=f"[MonitorCloud] {headline}", lines=_digest_lines(digest),
                             event_id=event_id, now_epoch=now_epoch,
                             headers={"X-OverWatch-Account": str(digest.get("account", "")),
                                      "X-OverWatch-Digest": str(digest.get("window_id", ""))})
@@ -3979,7 +3979,7 @@ def render_digest(connector: Connector, digest: dict, *, event_id: str = "", now
                           "action": "digest", "id": event_id or "ow_dig",
                           "dataset": "overwatch.drift_digest"},
                 "cloud": {"account": {"id": digest.get("account", "")}},
-                "observer": {"vendor": "OverWatch", "product": "CNAPP"},
+                "observer": {"vendor": "MonitorCloud", "product": "CNAPP"},
                 "overwatch": digest}
     raise ValueError(f"unknown connector type {t!r}")
 
@@ -4054,7 +4054,7 @@ def run_digest(store: ConnectorStore, digest: dict, *, http_post: HttpPost,
 # ═══════════════════════════════════════════════════════════════════════════════
 #  Ticket status read-back (AccuKnox parity P0.1) — "bidirectional" done honestly
 #
-#  OverWatch READS the state of the tickets it filed, on the connector egress it
+#  MonitorCloud READS the state of the tickets it filed, on the connector egress it
 #  already has. What it does with the answer is deliberately small: it records it
 #  (ticket_status) so the console can show a ticket next to its finding and flag a
 #  disagreement. It never resolves a finding, never frees the ledger row and never
@@ -4128,7 +4128,7 @@ _FS_STATUS = {2: "open", 3: "in_progress", 4: "resolved", 5: "closed"}
 def interpret_status(connector: Connector, resp: HttpResp) -> TicketStatus:
     """PURE. Map the tracker's answer onto TICKET_STATES. A status the map does not know
     is ``unknown`` with the raw label kept: inventing "open" or "closed" for a workflow
-    state OverWatch has never seen would be the guess this module refuses elsewhere."""
+    state MonitorCloud has never seen would be the guess this module refuses elsewhere."""
     t = connector.type
     sc = resp.status_code
     if sc == 404:
@@ -4176,7 +4176,7 @@ def interpret_status(connector: Connector, resp: HttpResp) -> TicketStatus:
         low = raw.lower().lstrip(">").strip()
         if _LABEL_STATE.get(low) in ("open", "in_progress"):
             return TicketStatus(_LABEL_STATE[low], raw)
-        # Not closed (ConnectWise says so explicitly) and in a board status OverWatch
+        # Not closed (ConnectWise says so explicitly) and in a board status MonitorCloud
         # does not recognise: open is the one claim the data supports.
         return TicketStatus("open", raw)
     if t == "github":

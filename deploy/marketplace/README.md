@@ -1,6 +1,6 @@
-# Marketplace listings — OverWatch
+# Marketplace listings — MonitorCloud
 
-OverWatch is sold **self-hosted** in every channel: the buyer runs the hub in their own
+MonitorCloud is sold **self-hosted** in every channel: the buyer runs the hub in their own
 account, subscription, project or cluster, and the vendor never hosts customer data. That is
 what makes it air-gappable and zero-telemetry (see [`../../NETWORK.md`](../../NETWORK.md)).
 
@@ -48,7 +48,7 @@ fails if any of them drifts.
 
 ## AWS Marketplace — container product
 
-The buyer runs the hub in their **own** dedicated security account/VPC and OverWatch assumes
+The buyer runs the hub in their **own** dedicated security account/VPC and MonitorCloud assumes
 a read-only role in each onboarded spoke.
 
 | File | Purpose |

@@ -1,10 +1,10 @@
-name: "OverWatch Pipeline Audit"
+name: "MonitorCloud Pipeline Audit"
 description: >-
   Audit this repository's CI/CD configuration (GitHub Actions workflows and composite actions,
   GitLab CI, Jenkinsfiles) for pipeline-takeover weaknesses: pull_request_target pwn requests,
   script injection through ${{ github.event.* }}, unpinned actions, write tokens where untrusted
   input reaches, self-hosted runners on pull requests, artifact poisoning, credential leaks.
-  Optionally posts the SARIF to your self-hosted OverWatch hub, where it lands in the SAST lane.
+  Optionally posts the SARIF to your self-hosted MonitorCloud hub, where it lands in the SAST lane.
   Read-only + zero-telemetry: it reads the checkout, calls no cloud API, and posts once to the
   operator's own hub over HTTPS with no redirects (through the SAST action's posting code).
 branding:
@@ -28,11 +28,11 @@ inputs:
     required: false
     default: ""
   hub-url:
-    description: "Base URL of your OverWatch hub. Leave empty to audit without posting. Pass from `vars`, never hardcode."
+    description: "Base URL of your MonitorCloud hub. Leave empty to audit without posting. Pass from `vars`, never hardcode."
     required: false
     default: ""
   token:
-    description: "An OverWatch ingest-scoped bearer token (the below-admin `ingest` RBAC tier). Pass from `secrets`."
+    description: "A MonitorCloud ingest-scoped bearer token (the below-admin `ingest` RBAC tier). Pass from `secrets`."
     required: false
     default: ""
   workspace-id:
@@ -46,7 +46,7 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: OverWatch pipeline audit
+    - name: MonitorCloud pipeline audit
       shell: bash
       env:
         OW_PATH: ${{ inputs.path }}

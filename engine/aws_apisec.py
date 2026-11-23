@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """aws_apisec.py — API security posture: is an internet-facing API authenticated?
 
-OverWatch already discovers API Gateway v1/v2 as ``ApiGateway`` graph nodes with an
+MonitorCloud already discovers API Gateway v1/v2 as ``ApiGateway`` graph nodes with an
 ``internet --EXPOSED_TO--> api --TARGETS--> backend`` shape. What it did NOT capture is the
 one fact that decides whether that shape is an open front door: the AUTHORIZATION posture of
 the API's methods / routes. A public API all of whose routes require auth (IAM / JWT /

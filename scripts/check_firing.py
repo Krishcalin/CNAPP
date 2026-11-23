@@ -40,7 +40,7 @@ WHAT THE OUTPUT MEANS, and the distinction that carries the value:
     published total, and emitted by no code path anywhere.
 
 The sibling SAP product has had this for a while (``docs/CHECK_FIRING.md``, "819 of
-819 proven"). OverWatch had no equivalent, which is exactly why THREAT-02 went
+819 proven"). MonitorCloud had no equivalent, which is exactly why THREAT-02 went
 unnoticed.
 """
 from __future__ import annotations

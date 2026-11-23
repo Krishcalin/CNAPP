@@ -197,7 +197,7 @@ def test_without_a_matching_cloud_side_trust_there_is_no_edge_and_no_path(over, 
 
 def test_the_annotation_alone_never_makes_the_edge():
     """The service account claims the identity's client id, but no federated credential
-    on the Azure side names it, so OverWatch draws nothing (decision #6)."""
+    on the Azure side names it, so MonitorCloud draws nothing (decision #6)."""
     svc, client = _hub(fic_subject="system:serviceaccount:nope:nope")
     _connect_cluster(client)
     _connect_azure(client)

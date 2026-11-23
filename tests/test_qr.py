@@ -43,8 +43,8 @@ def test_reed_solomon_matches_the_iso_worked_example():
 @pytest.mark.parametrize("text", [
     "A",
     "HELLO WORLD",
-    "otpauth://totp/OverWatch%3Aadmin?secret=" + "A" * 32 +
-    "&issuer=OverWatch&algorithm=SHA1&digits=6&period=30",
+    "otpauth://totp/MonitorCloud%3Aadmin?secret=" + "A" * 32 +
+    "&issuer=MonitorCloud&algorithm=SHA1&digits=6&period=30",
     "x" * 200,
 ])
 def test_a_matrix_reads_back_as_what_went_in(text):

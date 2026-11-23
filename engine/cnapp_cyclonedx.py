@@ -338,7 +338,7 @@ def _export_licenses(c: Mapping) -> List[dict]:
 
 def export(snapshot: Mapping, meta: Optional[Mapping], components: Sequence[Mapping],
            cves: Iterable[Mapping], vex: Iterable[Mapping], *,
-           now_epoch: int, producer: str = "OverWatch", producer_version: str = "") -> dict:
+           now_epoch: int, producer: str = "MonitorCloud", producer_version: str = "") -> dict:
     """A stored snapshot as a CycloneDX 1.6 document.
 
     ``components`` are the stored rows, each with its ``detail`` (or none). ``cves`` are

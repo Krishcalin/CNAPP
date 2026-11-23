@@ -4,15 +4,15 @@
 The Plane B scan runner: a process the CUSTOMER runs (the ``overwatch-scan`` image in CI,
 or as a scheduled job) over source and images they already hold. It runs pinned
 open-source engines, normalises what they report, and posts each document ONCE, inbound,
-to the operator's own OverWatch hub at ``/api/accounts/{id}/ingest`` on the ``ingest``
+to the operator's own MonitorCloud hub at ``/api/accounts/{id}/ingest`` on the ``ingest``
 RBAC tier. The hub gains no egress and imports nothing from here.
 
 ENGINES (docs/SCAN_RUNNER_LICENSES.md records each licence and the rules each runs)
 -------------------------------------------------------------------------------
 repository (``--target DIR``)
-  opengrep            SAST, OverWatch-authored rules only            -> SARIF  (SAST lane)
+  opengrep            SAST, MonitorCloud-authored rules only            -> SARIF  (SAST lane)
   gitleaks            secrets, gitleaks' default rules, ``--redact``  -> SARIF  (SAST lane)
-  overwatch-secrets   OverWatch's own secret rules: Kubernetes Secret
+  overwatch-secrets   MonitorCloud's own secret rules: Kubernetes Secret
                       and ConfigMap manifests, workload and compose env,
                       Terraform, CloudFormation, Helm values, Dockerfile
                       ENV/ARG (in-process, stdlib + PyYAML)           -> SARIF  (SAST lane)
@@ -462,7 +462,7 @@ def normalise_trivy_secrets(report, *, salt: bytes, image: str) -> List[SecretHi
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
-#  overwatch-secrets: OverWatch's own rules for manifests, IaC and Dockerfiles
+#  overwatch-secrets: MonitorCloud's own rules for manifests, IaC and Dockerfiles
 # ═══════════════════════════════════════════════════════════════════════════════
 OW_SECRET_RULES: Dict[str, dict] = {
     "OW-SEC-01": dict(severity="HIGH", cwe="CWE-312",
@@ -779,7 +779,7 @@ def _scan_cfn_json(text: str, rel: str) -> List[_Raw]:
 def scan_overwatch_secrets(root: str, *, salt: bytes, known: KnownSecrets,
                            max_files: int = MAX_FILES
                            ) -> Tuple[List[SecretHit], List[str], List[str]]:
-    """OverWatch's own secret rules over a source tree. Returns (hits, gaps, notes): a GAP
+    """MonitorCloud's own secret rules over a source tree. Returns (hits, gaps, notes): a GAP
     is something that was not evaluated (the file budget, an unreadable file, PyYAML
     missing) and makes the run incomplete; a note is a narrowing that is stated but is
     not one (a templated YAML file read by line rules only)."""
@@ -864,12 +864,12 @@ def _b64_text(value: str) -> Optional[str]:
 
 def reconcile_secret_hits(gitleaks: List[SecretHit], own: List[SecretHit]
                           ) -> Tuple[List[SecretHit], List[SecretHit]]:
-    """One secret, one finding. A gitleaks hit and an OverWatch hit on the same file and
+    """One secret, one finding. A gitleaks hit and a MonitorCloud hit on the same file and
     line with the same salted fingerprint are the same value: gitleaks' named rule
-    (``github-pat``, ``stripe-access-token``) wins over OverWatch's, and OverWatch's
+    (``github-pat``, ``stripe-access-token``) wins over MonitorCloud's, and MonitorCloud's
     context rule (a ConfigMap, a Secret manifest, a Dockerfile ENV) wins over gitleaks'
     ``generic-*`` rule, because it says where the value is and how to fix it. An
-    unrecovered gitleaks hit on a line suppresses OverWatch's hit there, since the two
+    unrecovered gitleaks hit on a line suppresses MonitorCloud's hit there, since the two
     cannot be told apart. This is what the salted hash is for."""
     by_key: Dict[Tuple[str, int, str], SecretHit] = {}
     for h in gitleaks:
@@ -1179,7 +1179,7 @@ ENGINES: Tuple[EngineSpec, ...] = (
     EngineSpec("trivy-image-secrets", "trivy-secret", "trivy", "image", "trivy-json",
                "sast:secrets"),
     EngineSpec("syft-image", "syft", "syft", "image", "cyclonedx", "inventory"),
-    # P5.3: OverWatch's own static model reader, run by path like the pipeline auditor.
+    # P5.3: MonitorCloud's own static model reader, run by path like the pipeline auditor.
     # Exit 1 (findings) and 2 (a file not fully evaluated) are results, not failures: the
     # document says which, and executionSuccessful carries the second.
     EngineSpec("model-scan", "overwatch-modelscan", "python3", "models", "sarif",
@@ -1807,7 +1807,7 @@ def build_parser(environ: Optional[Dict[str, str]] = None) -> argparse.ArgumentP
     ap = argparse.ArgumentParser(
         prog=RUNNER_NAME,
         description="Run pinned OSS engines over source/images and post normalised "
-                    "SARIF/CycloneDX to your OverWatch hub. Exit 0 complete, 1 findings at "
+                    "SARIF/CycloneDX to your MonitorCloud hub. Exit 0 complete, 1 findings at "
                     "or above --fail-on, 2 incomplete (never a pass).")
     ap.add_argument("--target", default=env("OW_TARGET"), help="source directory to scan")
     # --image and --image-archive exclude each other, checked in main(): argparse's own
@@ -1945,7 +1945,7 @@ def main(argv: Optional[Sequence[str]] = None, *,
                 raise ValueError("OW_SCM_RUN is an unresolved CI variable reference: the "
                                  "pipeline was not started by the hub's dispatch")
             if not SCM_RUN_RE.match(scm_run):
-                raise ValueError("--scm-run / OW_SCM_RUN is not an OverWatch run id "
+                raise ValueError("--scm-run / OW_SCM_RUN is not a MonitorCloud run id "
                                  "(scmr-<32 hex>)")
             if not url:
                 raise ValueError("--scm-run needs --hub-url: the run reports to the hub")

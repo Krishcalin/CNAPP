@@ -1,5 +1,5 @@
 """F15 of docs/MULTICLOUD_ROADMAP.md — the DNS egress replay (tests/_egress_replay.py)
-over what OverWatch runs without a cloud: both golden AWS scans, every parameterless GET
+over what MonitorCloud runs without a cloud: both golden AWS scans, every parameterless GET
 route of a freshly built hub, and a scheduler tick. Each must resolve no name and open no
 connection beyond loopback.
 

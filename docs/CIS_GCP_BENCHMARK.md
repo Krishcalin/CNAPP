@@ -1,6 +1,6 @@
 # CIS Google Cloud Platform Foundation Benchmark v5.0.0 — coverage
 
-**All 93 recommendations, and what OverWatch does about each one.**
+**All 93 recommendations, and what MonitorCloud does about each one.**
 
 > **On the source document.** CIS Benchmarks may not be redistributed, and the PDF is not in this repository. This document cites recommendation *numbers*, which are references; every label is this project's own description of the Google Cloud behaviour, not the benchmark's title.
 
@@ -69,7 +69,7 @@ New in v5.0.0: 1.1.1, 1.1.2, 1.1.3, 1.1.4, 2.2, 3.8, 3.9, 6.6, 6.9. Nothing was 
 
 * **covered** — a named check decides it and can FAIL on it.
 * **narrowed** — a check decides a defensible subset and can FAIL; the note says what it leaves out.
-* **blocked** — decidable only through something OverWatch does not hold today; the blocker below names it.
+* **blocked** — decidable only through something MonitorCloud does not hold today; the blocker below names it.
 * **process** — a review cadence or a judgement no read can settle.
 * **declined** — deliberately not built, for the reason given.
 
@@ -86,7 +86,7 @@ New in v5.0.0: 1.1.1, 1.1.2, 1.1.3, 1.1.4, 2.2, 3.8, 3.9, 6.6, 6.9. Nothing was 
 
 ### 1.1 — Google organization resources (4)
 
-| # | Level | Status | Verdict | Check | What OverWatch decides |
+| # | Level | Status | Verdict | Check | What MonitorCloud decides |
 |---|---|---|---|---|---|
 | 1.1.1 | 1 | Manual | blocked | — | Super-admin address is a shared mailbox, not one person's — waits on WORKSPACE_ADMIN_API |
 | 1.1.2 | 1 | Manual | covered | `GCP-GOV-03` (HIGH) | Super-admin account is not used for Google Cloud administration |
@@ -95,7 +95,7 @@ New in v5.0.0: 1.1.1, 1.1.2, 1.1.3, 1.1.4, 2.2, 3.8, 3.9, 6.6, 6.9. Nothing was 
 
 ### 1 — Identity and Access Management (17)
 
-| # | Level | Status | Verdict | Check | What OverWatch decides |
+| # | Level | Status | Verdict | Check | What MonitorCloud decides |
 |---|---|---|---|---|---|
 | 1.2 | 1 | Manual | covered | `GCP-IAM-04` (MEDIUM) | IAM members are corporate identities, not consumer accounts |
 | 1.3 | 1 | Manual | covered | `GCP-GOV-02` (HIGH) | Multi-factor authentication enforced for every human account |
@@ -117,7 +117,7 @@ New in v5.0.0: 1.1.1, 1.1.2, 1.1.3, 1.1.4, 2.2, 3.8, 3.9, 6.6, 6.9. Nothing was 
 
 ### 2 — Logging and Monitoring (17)
 
-| # | Level | Status | Verdict | Check | What OverWatch decides |
+| # | Level | Status | Verdict | Check | What MonitorCloud decides |
 |---|---|---|---|---|---|
 | 2.1 | 1 | Automated | covered | `GCP-LOG-01` (HIGH) | Data Access audit logs on for every service, nobody exempted |
 | 2.2 | 1 | Manual | blocked | — | Workspace / Cloud Identity data sharing with Google Cloud for admin audit logs — waits on WORKSPACE_ADMIN_API |
@@ -139,7 +139,7 @@ New in v5.0.0: 1.1.1, 1.1.2, 1.1.3, 1.1.4, 2.2, 3.8, 3.9, 6.6, 6.9. Nothing was 
 
 ### 3 — Networking (12)
 
-| # | Level | Status | Verdict | Check | What OverWatch decides |
+| # | Level | Status | Verdict | Check | What MonitorCloud decides |
 |---|---|---|---|---|---|
 | 3.1 | 2 | Automated | covered | `GCP-NET-01` (MEDIUM) | No default network in the project |
 | 3.2 | 1 | Automated | covered | `GCP-NET-02` (LOW) | No legacy network |
@@ -156,7 +156,7 @@ New in v5.0.0: 1.1.1, 1.1.2, 1.1.3, 1.1.4, 2.2, 3.8, 3.9, 6.6, 6.9. Nothing was 
 
 ### 4 — Virtual Machines (12)
 
-| # | Level | Status | Verdict | Check | What OverWatch decides |
+| # | Level | Status | Verdict | Check | What MonitorCloud decides |
 |---|---|---|---|---|---|
 | 4.1 | 1 | Automated | covered | `GCP-VM-01` (HIGH) | Instances do not run as the default service account |
 | 4.2 | 1 | Automated | covered | `GCP-VM-02` (MEDIUM) | No default service account with the cloud-platform scope |
@@ -173,14 +173,14 @@ New in v5.0.0: 1.1.1, 1.1.2, 1.1.3, 1.1.4, 2.2, 3.8, 3.9, 6.6, 6.9. Nothing was 
 
 ### 5 — Storage (2)
 
-| # | Level | Status | Verdict | Check | What OverWatch decides |
+| # | Level | Status | Verdict | Check | What MonitorCloud decides |
 |---|---|---|---|---|---|
 | 5.1 | 1 | Automated | covered | `GCP-STG-01` (HIGH) | Buckets are not public |
 | 5.2 | 2 | Automated | covered | `GCP-STG-02` (MEDIUM) | Uniform bucket-level access on |
 
 ### 6.1 — Cloud SQL: MySQL (3)
 
-| # | Level | Status | Verdict | Check | What OverWatch decides |
+| # | Level | Status | Verdict | Check | What MonitorCloud decides |
 |---|---|---|---|---|---|
 | 6.1.1 | 1 | Manual | blocked | — | MySQL root user cannot connect without a password — waits on SQL_DATA_PLANE |
 | 6.1.2 | 1 | Automated | covered | `GCP-SQL-10` (LOW) | MySQL skip_show_database on |
@@ -188,7 +188,7 @@ New in v5.0.0: 1.1.1, 1.1.2, 1.1.3, 1.1.4, 2.2, 3.8, 3.9, 6.6, 6.9. Nothing was 
 
 ### 6.2 — Cloud SQL: PostgreSQL (8)
 
-| # | Level | Status | Verdict | Check | What OverWatch decides |
+| # | Level | Status | Verdict | Check | What MonitorCloud decides |
 |---|---|---|---|---|---|
 | 6.2.1 | 2 | Automated | covered | `GCP-SQL-25` (LOW) | PostgreSQL log_error_verbosity DEFAULT or stricter |
 | 6.2.2 | 1 | Automated | covered | `GCP-SQL-12` (LOW) | PostgreSQL log_connections on |
@@ -201,7 +201,7 @@ New in v5.0.0: 1.1.1, 1.1.2, 1.1.3, 1.1.4, 2.2, 3.8, 3.9, 6.6, 6.9. Nothing was 
 
 ### 6.3 — Cloud SQL: SQL Server (7)
 
-| # | Level | Status | Verdict | Check | What OverWatch decides |
+| # | Level | Status | Verdict | Check | What MonitorCloud decides |
 |---|---|---|---|---|---|
 | 6.3.1 | 1 | Automated | covered | `GCP-SQL-18` (LOW) | SQL Server external scripts enabled off |
 | 6.3.2 | 1 | Automated | covered | `GCP-SQL-19` (LOW) | SQL Server cross db ownership chaining off |
@@ -213,7 +213,7 @@ New in v5.0.0: 1.1.1, 1.1.2, 1.1.3, 1.1.4, 2.2, 3.8, 3.9, 6.6, 6.9. Nothing was 
 
 ### 6 — Cloud SQL: every engine (6)
 
-| # | Level | Status | Verdict | Check | What OverWatch decides |
+| # | Level | Status | Verdict | Check | What MonitorCloud decides |
 |---|---|---|---|---|---|
 | 6.4 | 1 | Automated | covered | `GCP-SQL-03` (MEDIUM) | Cloud SQL requires encrypted connections |
 | 6.5 | 1 | Automated | covered | `GCP-SQL-02` (CRITICAL) | No Cloud SQL authorized network covering the internet |
@@ -224,7 +224,7 @@ New in v5.0.0: 1.1.1, 1.1.2, 1.1.3, 1.1.4, 2.2, 3.8, 3.9, 6.6, 6.9. Nothing was 
 
 ### 7 — BigQuery (4)
 
-| # | Level | Status | Verdict | Check | What OverWatch decides |
+| # | Level | Status | Verdict | Check | What MonitorCloud decides |
 |---|---|---|---|---|---|
 | 7.1 | 1 | Automated | covered | `GCP-BQ-01` (HIGH) | BigQuery datasets are not public |
 | 7.2 | 2 | Automated | covered | `GCP-BQ-03` (LOW) | BigQuery tables encrypted with a customer-managed key |
@@ -233,7 +233,7 @@ New in v5.0.0: 1.1.1, 1.1.2, 1.1.3, 1.1.4, 2.2, 3.8, 3.9, 6.6, 6.9. Nothing was 
 
 ### 8 — Dataproc (1)
 
-| # | Level | Status | Verdict | Check | What OverWatch decides |
+| # | Level | Status | Verdict | Check | What MonitorCloud decides |
 |---|---|---|---|---|---|
 | 8.1 | 2 | Automated | covered | `GCP-DATAPROC-01` (LOW) | Dataproc clusters encrypted with a customer-managed key |
 

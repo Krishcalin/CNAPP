@@ -7,7 +7,7 @@ Two kinds of identifier, and which cloud each belongs to:
     ARM id, a GCP full resource name, an OCID, an Alibaba ``acs:`` ARN. The provider is
     DERIVED from the id (``provider_of``), never stored beside it, which is what keeps
     the AWS output byte-identical: an AWS node gains no field.
-  * a **scope uid** names the unit OverWatch scans and bills — an AWS account, an Azure
+  * a **scope uid** names the unit MonitorCloud scans and bills — an AWS account, an Azure
     subscription, a GCP project, an OCI tenancy, an Alibaba account, a Kubernetes
     cluster. AWS keeps the bare 12-digit account id (every ``account TEXT`` column and
     ``/accounts/{id}`` route keeps working); the others are dotted and URL-safe:
@@ -31,7 +31,7 @@ import re
 from dataclasses import dataclass
 from typing import Dict
 
-#: Every provider OverWatch has (or will have) a plugin for, by canonical name.
+#: Every provider MonitorCloud has (or will have) a plugin for, by canonical name.
 PROVIDERS = ("aws", "azure", "gcp", "oracle", "alibaba", "kubernetes")
 #: Nodes no single provider owns: the one public internet, and vulnerability ids.
 SHARED = "shared"

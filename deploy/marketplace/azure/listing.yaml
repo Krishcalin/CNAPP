@@ -1,4 +1,4 @@
-# Azure Marketplace listing metadata for OverWatch — an Azure Container offer with a
+# Azure Marketplace listing metadata for MonitorCloud — an Azure Container offer with a
 # Kubernetes application plan (AKS cluster extension). Source for the Partner Center fields;
 # NOT consumed at runtime. tests/test_marketplace_packaging.py holds the meter id to
 # hub/cnapp_marketplace_metering.DIMENSION and to the AWS and Google listings.
@@ -6,7 +6,7 @@
 offer:
   type: "Azure Container"
   plan_type: "Kubernetes application"
-  title: "OverWatch - Agentless CNAPP (self-hosted)"
+  title: "MonitorCloud - Agentless CNAPP (self-hosted)"
   # Microsoft: "A single offer can only target one cluster type". AKS only: custom meters are
   # "not supported yet for Azure Arc-Enabled Kubernetes clusters".
   cluster_type: managedClusters
@@ -16,7 +16,7 @@ offer:
 
 pricing:
   # Microsoft: Kubernetes application plans support "Free, BYOL, six predefined licensing
-  # models and custom meters". OverWatch uses ONE custom meter; every plan of the offer must
+  # models and custom meters". MonitorCloud uses ONE custom meter; every plan of the offer must
   # define it, because the hub sends it from any deployment the extension injects a plan id
   # into.
   model: custom_meters

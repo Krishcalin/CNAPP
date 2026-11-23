@@ -193,7 +193,7 @@ class TestDataStructures(unittest.TestCase):
         # the IAM section already reads, so the scan cost is zero new calls.
         #
         # 94: +APPRUNNER, BATCH, BEANSTALK -- the three services in the CIS AWS Compute
-        # Services Benchmark that OverWatch had no coverage of at all. Its other 40 new
+        # Services Benchmark that MonitorCloud had no coverage of at all. Its other 40 new
         # checks extend sections that already exist (AMI, EC2, ECS, LAMBDA, LIGHTSAIL,
         # IMAGEBUILDER) and add no section. These three DO cost new calls on a default
         # scan -- one List plus one Describe each -- which is the honest price of
@@ -214,7 +214,7 @@ class TestDataStructures(unittest.TestCase):
         # client was built exactly once in the whole product, for DSPM crown-jewel
         # discovery, so an account could hold a durable Redis datastore with
         # unauthenticated access (MemoryDB creates a passwordless ACL user by DEFAULT)
-        # and OverWatch reported nothing. Three new calls and three new IAM actions on a
+        # and MonitorCloud reported nothing. Three new calls and three new IAM actions on a
         # separate memorydb:* prefix, which is the honest price of a service that was
         # entirely invisible.
         #

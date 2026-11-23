@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build a SIGNED offline OverWatch vulnerability feed on a CONNECTED build host, then carry
+# Build a SIGNED offline MonitorCloud vulnerability feed on a CONNECTED build host, then carry
 # the tiny signed artifact across the air-gap. NOTHING here runs on the air-gapped side.
 #
 #   scripts/build_vulndb_bundle.sh <ed25519-private-seed.key> [out-dir]

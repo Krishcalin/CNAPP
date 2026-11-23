@@ -190,7 +190,7 @@ def _basis(activity: Optional[AuditActivity],
     """The log, when it can be evidence about this cluster, and otherwise why it cannot."""
     a = activity
     if a is None:
-        return None, "OverWatch reads no API-server audit log for this cluster yet"
+        return None, "MonitorCloud reads no API-server audit log for this cluster yet"
     if str(a.cluster_uid or "").lower() != str(uid or "").lower():
         return None, (f"the audit activity supplied is another cluster's ({a.cluster_uid}), "
                       f"not this one's")

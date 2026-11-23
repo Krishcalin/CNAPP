@@ -31,7 +31,7 @@ import { Card, Loader, ErrorNote, Empty, Chip } from '../components/ui'
  * STYLED WITH TAILWIND UTILITIES AND THE THEME TOKENS, like every other route
  * here. The first version of this file used a vocabulary of semantic class
  * names — card-title, btn, lookup-input — that belongs to a DIFFERENT product
- * in this workspace and is defined nowhere in OverWatch, so the whole screen
+ * in this workspace and is defined nowhere in MonitorCloud, so the whole screen
  * rendered as unstyled text.
  */
 

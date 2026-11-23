@@ -3,7 +3,7 @@
 
 Depth over the four coarse signals ``aws_cdr.detect_cloudtrail_signals`` lit (root-usage /
 tamper / credential-creation / denied). This is a broad, ATT&CK-mapped behavioral rule
-library over CloudTrail *management* events — the deepest telemetry OverWatch can mine
+library over CloudTrail *management* events — the deepest telemetry MonitorCloud can mine
 agentlessly, read-only — covering the techniques a cloud intrusion actually leaves in the
 control plane: IAM privilege escalation, persistence (backdoor keys / login profiles / trust
 policies), defense evasion (logging + GuardDuty tamper), credential access (Secrets Manager /

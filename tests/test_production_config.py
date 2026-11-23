@@ -100,7 +100,7 @@ def test_rotation_updates_in_place_rather_than_failing():
 
 def test_it_refuses_to_overwrite_a_secret_it_did_not_create():
     """The provenance guard. A name collision with an operator's OWN secret must
-    not silently replace their value -- the rule is "OverWatch mutates only
+    not silently replace their value -- the rule is "MonitorCloud mutates only
     resources it created", the same one aws_sidescan_ebs.is_owned() enforces."""
     fake = FakeSecretsManager(existing={
         "overwatch/conn-abc123": {"value": "someone-elses", "tags": [], "kms": None}})

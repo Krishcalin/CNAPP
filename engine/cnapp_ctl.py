@@ -11,7 +11,7 @@ runs imports it (Section H of tests/test_zero_telemetry.py).
     python3 engine/cnapp_ctl.py findings export --org --format sarif -o findings.sarif
 
 Standalone on purpose, like the scan runner: stdlib only and no ``engine.`` import, so the
-one file runs by path on a machine that has nothing else of OverWatch.
+one file runs by path on a machine that has nothing else of MonitorCloud.
 
 CREDENTIALS (docs/DECISIONS.md, D26)
 -----------------------------------
@@ -1272,7 +1272,7 @@ def _sarif(rows: List[Dict[str, Any]], view: str, meta: Dict[str, Any]) -> Dict[
     return {
         "$schema": SARIF_SCHEMA, "version": "2.1.0",
         "runs": [{
-            "tool": {"driver": {"name": "OverWatch", "informationUri": TOOL_URI,
+            "tool": {"driver": {"name": "MonitorCloud", "informationUri": TOOL_URI,
                                 "version": VERSION, "rules": rules}},
             "invocations": [{"executionSuccessful": bool(meta.get("complete")),
                              "toolExecutionNotifications": notes}],
@@ -1757,7 +1757,7 @@ def build_parser(out=None, err=None) -> argparse.ArgumentParser:
     exits = "\n".join(f"  {c}  {d}" for c, d in sorted(EXIT_CODES.items()))
     root = _Parser(prog=PROG, parents=[common], allow_abbrev=False,
                    formatter_class=argparse.RawDescriptionHelpFormatter,
-                   description="overwatchctl — the OverWatch platform CLI over your hub's API",
+                   description="overwatchctl — the MonitorCloud platform CLI over your hub's API",
                    epilog="exit codes:\n" + exits)
     root.add_argument("--version", action="version", version=f"{PROG} {VERSION}")
     verbs = root.add_subparsers(dest="verb", metavar="VERB")

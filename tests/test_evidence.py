@@ -35,7 +35,7 @@ class R:
 
 XW = {
     "AC-3": {"NIST-AI-RMF-1.0": {"targets": ["GOVERN 1.4"], "confidence": "low",
-                                 "note": "OverWatch's reading of the two texts."}},
+                                 "note": "MonitorCloud's reading of the two texts."}},
     "SC-28": {"NIST-AI-RMF-1.0": {"targets": ["MAP 5.1"], "confidence": "medium",
                                   "note": "encryption at rest."}},
     "AU-2": {"NIST-AI-RMF-1.0": {"targets": ["GOVERN 1.4"], "confidence": "high",
@@ -61,10 +61,10 @@ def test_confidence_is_the_lowest_of_the_contributing_mappings():
 
 def test_the_mapping_provenance_is_carried_not_dropped():
     """The crosswalk is candid that no official NIST 800-53 -> AI RMF crosswalk exists
-    and these are OverWatch's reading. Dropping that caveat would launder an opinion
+    and these are MonitorCloud's reading. Dropping that caveat would launder an opinion
     into a finding."""
     rows = EV.framework_controls(XW, "NIST-AI-RMF-1.0")
-    assert any("OverWatch's reading" in n for n in rows["GOVERN 1.4"]["notes"])
+    assert any("MonitorCloud's reading" in n for n in rows["GOVERN 1.4"]["notes"])
 
 
 def test_a_framework_with_no_mappings_yields_nothing():

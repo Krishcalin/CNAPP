@@ -487,14 +487,14 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          "workload identity). A pod that runs as it can exchange its projected token for "
          "the cloud identity's credentials, so whatever that identity may do in the "
          "cloud is reachable from inside the cluster. The annotation alone is only a "
-         "hint; OverWatch confirms the trust from the cloud side and draws the path to "
+         "hint; MonitorCloud confirms the trust from the cloud side and draws the path to "
          "the cloud identity once the tenant is connected, so this is a relationship to "
          "review rather than a misconfiguration on its own.",
          "The pod can obtain the cloud identity's credentials and whatever they grant.",
          ("Confirm the federated credential on the cloud identity names this cluster's "
           "issuer and this exact service-account subject, and nothing wider.",
           "Scope the cloud identity to least privilege, and connect the tenant so "
-          "OverWatch can trace the full path.")),
+          "MonitorCloud can trace the full path.")),
     # AccuKnox parity P0.11: identities and grants nobody uses (engine/k8s_unused). The
     # API records no last use, so "unused" needs an audit log, and without one the rows
     # say "not established"; a binding to an account that does not exist is decided from

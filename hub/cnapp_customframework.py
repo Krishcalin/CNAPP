@@ -3,9 +3,9 @@
 
 WHAT THIS ADDS
 --------------
-OverWatch ships frozen native + crosswalk-derived frameworks. This lets a customer author
+MonitorCloud ships frozen native + crosswalk-derived frameworks. This lets a customer author
 THEIR OWN: a named framework (e.g. "ACME Baseline v1") whose controls each point at the
-OverWatch checks and/or their own saved WQL Controls that satisfy them. `aws_customframework`
+MonitorCloud checks and/or their own saved WQL Controls that satisfy them. `aws_customframework`
 scores it at read time against an account's findings; this module is the authoring +
 persistence half, a first-class per-workspace CRUD object — the exact sibling of
 `cnapp_customcontrol`.

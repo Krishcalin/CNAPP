@@ -1,4 +1,4 @@
-# OverWatch deep adversarial review — 2026-11-09
+# MonitorCloud deep adversarial review — 2026-11-09
 
 > **Status (2026-11-10).** All 8 CRITICAL (R-01..R-08) and all 32 HIGH (R-09..R-40) findings are
 > fixed, each with a regression test that fails on the pre-fix code. The fixes are in the merge of

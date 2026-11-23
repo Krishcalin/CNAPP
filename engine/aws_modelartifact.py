@@ -81,7 +81,7 @@ PICKLE_SUFFIXES: Tuple[str, ...] = (
 MAX_SCAN_BYTES = 8 * 1024 * 1024
 
 CONTENTS_NOT_READ = (
-    "OverWatch reads the artifact's OPCODE STREAM and never unpickles it: what the model "
+    "MonitorCloud reads the artifact's OPCODE STREAM and never unpickles it: what the model "
     "weights contain is not a question this scan asks"
 )
 

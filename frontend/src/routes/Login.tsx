@@ -211,8 +211,8 @@ export default function Login() {
       </div>
 
       <div className="login-brand-side">
-        <img className="login-logo" src="/overwatch-logo.png"
-             alt="OverWatch — AWS Cloud-Native Application Protection" />
+        <img className="login-logo" src="/monitorcloud-logo.png"
+             alt="MonitorCloud — AWS Cloud-Native Application Protection" />
       </div>
     </div>
   )

@@ -20,7 +20,7 @@
         "type": "Microsoft.Common.OptionsGroup",
         "label": "Create new AKS cluster",
         "defaultValue": "No",
-        "toolTip": "Create a new AKS cluster for the OverWatch hub, or install it into an existing cluster.",
+        "toolTip": "Create a new AKS cluster for the MonitorCloud hub, or install it into an existing cluster.",
         "constraints": {
           "allowedValues": [
             {"label": "Yes", "value": true},
@@ -52,7 +52,7 @@
                 "name": "existingClusterResourceName",
                 "type": "Microsoft.Common.DropDown",
                 "label": "AKS cluster name",
-                "toolTip": "The AKS cluster to install the OverWatch hub into.",
+                "toolTip": "The AKS cluster to install the MonitorCloud hub into.",
                 "constraints": {
                   "allowedValues": "[map(steps('clusterDetails').existingClusterSection.clusterLookupControl.value, (item) => parse(concat('{\"label\":\"', item.name, '\",\"value\":\"', item.name, '\"}')))]",
                   "required": true
@@ -130,7 +130,7 @@
       },
       {
         "name": "applicationDetails",
-        "label": "OverWatch details",
+        "label": "MonitorCloud details",
         "elements": [
           {
             "name": "extensionResourceName",

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# OverWatch IaC shift-left gate. SHELL-ONLY (no committed Python under .github/ so the repo's
+# MonitorCloud IaC shift-left gate. SHELL-ONLY (no committed Python under .github/ so the repo's
 # zero-telemetry tripwire has nothing to inspect) + PURE LOCAL: it runs the offline IaC SAST,
 # writes SARIF for PR annotations, and sets the exit code from the severity/policy gate. It calls
-# NO cloud API and NO OverWatch hub — the opposite of the image-scan action (which ingests). No
+# NO cloud API and NO MonitorCloud hub — the opposite of the image-scan action (which ingests). No
 # token, no egress: findings reach the PR only via GitHub's own code-scanning upload step.
 set -euo pipefail
 
@@ -35,7 +35,7 @@ for cand in \
   if [ -f "$cand" ]; then SCANNER="$cand"; break; fi
 done
 if [ -z "$SCANNER" ]; then
-  echo "::error::engine/aws_offline_scanner.py not found (check out the OverWatch repo before this step)"; exit 1
+  echo "::error::engine/aws_offline_scanner.py not found (check out the MonitorCloud repo before this step)"; exit 1
 fi
 
 ARGS=("$SCANNER" "$OW_PATH" --sarif "$OW_SARIF" --fail-on "$OW_FAIL_ON")
@@ -68,9 +68,9 @@ python3 "${ARGS[@]}"
 RC=$?
 set -e
 case "$RC" in
-  0) echo "OverWatch IaC gate passed (no findings at or above ${OW_FAIL_ON})." ;;
-  1) echo "::error::OverWatch IaC gate failed — findings at or above ${OW_FAIL_ON}, a policy fired, or a policy could not be evaluated. See SARIF annotations and the [gate] lines above." ;;
-  2) echo "::error::OverWatch IaC gate UNVERIFIED (exit 2) — this is not a pass. Either the scan hit a usage/environment error, or it proceeded without a completed evaluation. See the [gate] lines above." ;;
-  *) echo "::error::OverWatch IaC scan errored (exit ${RC})." ;;
+  0) echo "MonitorCloud IaC gate passed (no findings at or above ${OW_FAIL_ON})." ;;
+  1) echo "::error::MonitorCloud IaC gate failed — findings at or above ${OW_FAIL_ON}, a policy fired, or a policy could not be evaluated. See SARIF annotations and the [gate] lines above." ;;
+  2) echo "::error::MonitorCloud IaC gate UNVERIFIED (exit 2) — this is not a pass. Either the scan hit a usage/environment error, or it proceeded without a completed evaluation. See the [gate] lines above." ;;
+  *) echo "::error::MonitorCloud IaC scan errored (exit ${RC})." ;;
 esac
 exit "$RC"

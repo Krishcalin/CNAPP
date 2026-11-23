@@ -5,7 +5,7 @@ asking about NIST AI RMF wants it in the pack they already received, and a repor
 must be requested separately is one nobody knows to request.
 
 What is defended here is the property that makes it worth shipping — the artefact states
-what OverWatch does **not** reach. The crosswalk maps 12 of the AI RMF's 72 controls, and
+what MonitorCloud does **not** reach. The crosswalk maps 12 of the AI RMF's 72 controls, and
 the file says so in those words.
 """
 from __future__ import annotations

@@ -1,4 +1,4 @@
-# OverWatch scan: Harness CI step template
+# MonitorCloud scan: Harness CI step template
 
 [`overwatch-scan-step.yaml`](overwatch-scan-step.yaml) is a step template: a **Run** step
 **in** the overwatch-scan image that calls the runner with the same five flags as every

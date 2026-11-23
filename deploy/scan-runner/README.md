@@ -2,7 +2,7 @@
 
 A container **you** run, in CI or on a schedule, over source and images you already hold. It
 runs pinned open-source engines, normalises what they report to SARIF 2.1.0 and CycloneDX,
-and posts each document once, inbound, to your own OverWatch hub
+and posts each document once, inbound, to your own MonitorCloud hub
 (`POST /api/accounts/{id}/ingest`, the below-admin `ingest` RBAC tier). The hub binds every
 finding to the resource the code deploys to and ranks it by that resource's reachability.
 
@@ -13,18 +13,18 @@ runs imports the runner (Section H of `tests/test_zero_telemetry.py`).
 |---|---|---|---|---|
 | `gitleaks` | 8.30.1 | secrets in source (default ruleset, `--redact`) | SARIF `gitleaks` | SAST |
 | `overwatch-secrets` | in-process | secrets in Kubernetes Secret/ConfigMap manifests, workload and compose env, Terraform, CloudFormation, Helm values, Dockerfile `ENV`/`ARG` (OW-SEC-01..07) | SARIF `overwatch-secrets` | SAST |
-| `opengrep` | 1.33.0 | code weaknesses, **OverWatch-authored rules only** | SARIF `opengrep` | SAST |
+| `opengrep` | 1.33.0 | code weaknesses, **MonitorCloud-authored rules only** | SARIF `opengrep` | SAST |
 | `trivy-config` | 0.76.1 | IaC misconfiguration | SARIF `trivy-misconfig` | SAST |
 | `checkov` | 3.3.30 | IaC misconfiguration breadth | SARIF `checkov` | SAST |
 | `pipeline-audit` | this repo | CI/CD configuration (P1.7, `engine/cnapp_pipeline_audit.py`) | SARIF `overwatch-pipeline-audit` | SAST |
 | `trivy-fs` | 0.76.1 | dependency CVEs in the source tree | CycloneDX `trivy` | CVE |
-| `syft` | 1.55.0 | SBOM of the source tree | CycloneDX `syft` | inventory (SBOM snapshot + OverWatch's own CVE match) |
+| `syft` | 1.55.0 | SBOM of the source tree | CycloneDX `syft` | inventory (SBOM snapshot + MonitorCloud's own CVE match) |
 | `trivy-image` | 0.76.1 | image CVEs | CycloneDX `trivy` | CVE |
 | `trivy-image-secrets` | 0.76.1 | secrets in the image's files (Trivy masks them) | SARIF `trivy-secret` | SAST |
 | `syft-image` | 1.55.0 | image SBOM | CycloneDX `syft` | inventory |
 | `model-scan` | this repo | model files that run code on load: pickle, PyTorch, joblib, Keras, TensorFlow SavedModel, ONNX, safetensors, GGUF, NumPy, and their zip/tar.gz archives (P5.3, `engine/cnapp_modelscan.py`; only with `--models DIR`) | SARIF `overwatch-modelscan` | SAST |
 
-Licences and the decision to use OverWatch-authored SAST rules rather than the Semgrep or
+Licences and the decision to use MonitorCloud-authored SAST rules rather than the Semgrep or
 `opengrep-rules` sets: [`docs/SCAN_RUNNER_LICENSES.md`](../../docs/SCAN_RUNNER_LICENSES.md).
 
 ## Run it
@@ -71,7 +71,7 @@ gate off would read as a pass.
 | a subset | `--engines a,b` / `--skip-engines a,b` | `OW_ENGINES`, `OW_SKIP_ENGINES` |
 | scan model files too | `--models DIR` (an artefact directory, a single model file, or the `--target` path again) | `OW_MODELS` |
 | local copies for CI artifacts | `--out DIR` | `OW_OUT`. Checked before any engine runs. |
-| OverWatch's rules | `--rules-dir` | `OW_RULES_DIR`, which the image sets |
+| MonitorCloud's rules | `--rules-dir` | `OW_RULES_DIR`, which the image sets |
 | the image this run was started from | | `OW_RUNNER_IMAGE`. Set by the CI wrappers; a reference that is not pinned by digest is refused before any engine runs. |
 | the code `--target` is (P1.8) | `--repo-uri URL --commit SHA [--ref BRANCH]` | `OW_REPO_URI`, `OW_COMMIT`, `OW_REF` |
 | the SCM run that started this pipeline (1.2.0) | `--scm-run scmr-<32 hex>` | `OW_SCM_RUN`, passed by the hub's dispatch ([`deploy/scm/`](../scm/README.md)). Each document then names the run and its engine, and a completion record is posted after the last one; a completion the hub does not take makes the run incomplete (exit 2). Needs `--hub-url`. |
@@ -132,7 +132,7 @@ and it stays off unless decision D20 says otherwise.
 
 Covered:
 * **repositories** (the working tree given as `--target`): gitleaks' default rules, plus
-  OverWatch's rules for the places a generic regex misses or mislabels;
+  MonitorCloud's rules for the places a generic regex misses or mislabels;
 * **Kubernetes ConfigMaps and Secrets, and workload `env`**, as manifests in the repository
   (and Helm values, compose files);
 * **IaC**: Terraform (`*.tf`, `*.tfvars`, variable defaults), CloudFormation (YAML and JSON,

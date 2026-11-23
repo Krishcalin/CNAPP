@@ -1,7 +1,7 @@
 """
 Authentication core — pure, stdlib-only, no DB and no framework.
 
-AUTHN, NOT AUTHZ. OverWatch already knows what a caller may DO: `cnapp_api.Principal`
+AUTHN, NOT AUTHZ. MonitorCloud already knows what a caller may DO: `cnapp_api.Principal`
 plus the `workspace_members` / `platform_admins` directory and the `_ROLE_RANK` gate.
 What it has never had is a way to establish WHO the caller is — `cnapp_server` leaves
 `current_principal` unset and every route 403s until a deployment injects an IdP hook.

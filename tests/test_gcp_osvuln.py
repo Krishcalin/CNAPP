@@ -1,7 +1,7 @@
 """OS vulnerabilities on Compute Engine from VM Manager (engine/gcp_osvuln, GCP-VULN-01..04).
 
 Two sources, one instance: Google's vulnerability report (exact, bought) and the OS
-inventory matched by OverWatch's own OSV pipeline (independent, with its binary-vs-source
+inventory matched by MonitorCloud's own OSV pipeline (independent, with its binary-vs-source
 limitation stated). The checks are three-state, an uninventoried instance is NOT covered
 rather than clean, and the graph carries the instances and CVEs in the AWS edge shape.
 """

@@ -1,7 +1,7 @@
 {
   "schema": "overwatch-mitre-attack-v1",
   "attack_version": "ATT&CK for Enterprise v14 (cloud-relevant subset)",
-  "basis": "NIST SP 800-53 Rev 5 control -> ATT&CK technique(s) the control mitigates, derived from MITRE Center for Threat-Informed Defense 'NIST 800-53 Control Mappings'. A FAILING control therefore marks its technique(s) UN-mitigated (exposed). Curated to the controls OverWatch findings actually carry (the spine); extend via the overlay. Confidence: high = an explicit CTID mapping, medium = a well-accepted control intent, low = a coarse association.",
+  "basis": "NIST SP 800-53 Rev 5 control -> ATT&CK technique(s) the control mitigates, derived from MITRE Center for Threat-Informed Defense 'NIST 800-53 Control Mappings'. A FAILING control therefore marks its technique(s) UN-mitigated (exposed). Curated to the controls MonitorCloud findings actually carry (the spine); extend via the overlay. Confidence: high = an explicit CTID mapping, medium = a well-accepted control intent, low = a coarse association.",
   "sources": [
     "https://center-for-threat-informed-defense.github.io/mappings-explorer/",
     "https://attack.mitre.org/"

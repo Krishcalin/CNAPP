@@ -1,7 +1,7 @@
-name: "OverWatch Image Scan"
+name: "MonitorCloud Image Scan"
 description: >-
   Scan an already-built container image with Trivy and post its CycloneDX SBOM (components
-  + CVEs) to your self-hosted OverWatch hub's ingest endpoint. Read-only + zero-telemetry:
+  + CVEs) to your self-hosted MonitorCloud hub's ingest endpoint. Read-only + zero-telemetry:
   it never builds/pushes/mutates the image, calls no cloud API, and posts once to the
   operator's own hub over HTTPS with no redirects. Set `fail-on` to turn it into an
   image-assurance GATE: the hub decides a pass/fail verdict and the step exits nonzero
@@ -17,10 +17,10 @@ inputs:
     description: "The 12-digit AWS account id this image belongs to."
     required: true
   hub-url:
-    description: "Base URL of your OverWatch hub (e.g. https://overwatch.acme.internal). Pass from `vars`, never hardcode."
+    description: "Base URL of your MonitorCloud hub (e.g. https://overwatch.acme.internal). Pass from `vars`, never hardcode."
     required: true
   token:
-    description: "An OverWatch ingest-scoped bearer token (the below-admin `ingest` RBAC tier). Pass from `secrets`."
+    description: "A MonitorCloud ingest-scoped bearer token (the below-admin `ingest` RBAC tier). Pass from `secrets`."
     required: true
   target-resource:
     description: "Optional owner resource (ECR image ref / ARN) to bind the SBOM to a graph node."
@@ -82,7 +82,7 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: OverWatch image scan → hub ingest / gate
+    - name: MonitorCloud image scan → hub ingest / gate
       shell: bash
       env:
         OW_IMAGE: ${{ inputs.image }}

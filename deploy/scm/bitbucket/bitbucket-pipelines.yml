@@ -1,5 +1,5 @@
 # bitbucket-pipelines.yml in YOUR repository (AccuKnox parity P1.5): the custom pipeline
-# an OverWatch hub starts.
+# a MonitorCloud hub starts.
 #
 # The hub calls "Run a pipeline" (POST /2.0/repositories/{workspace}/{repo_slug}/pipelines)
 # with a pipeline_ref_target on the pull request's source branch, the commit to scan, the
@@ -11,7 +11,7 @@ pipelines:
       - variables:
           - name: OW_SCM_RUN
       - step:
-          name: OverWatch scan
+          name: MonitorCloud scan
           script:
             - pipe: docker://registry.example.internal/overwatch-scan@sha256:<64 hex>
               variables:

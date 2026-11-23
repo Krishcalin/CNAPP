@@ -1,4 +1,4 @@
-# OverWatch — HOSTED HUB runtime (scanner core + FastAPI control plane).
+# MonitorCloud — HOSTED HUB runtime (scanner core + FastAPI control plane).
 # Fully pinned for reproducible, air-gapped installs. SQLite is stdlib; Postgres is
 # optional (psycopg) — a single-node hub can run on the sqlite file backend with no
 # psycopg. uvicorn is the minimal build (pure-Python h11, NO uvloop/httptools binary

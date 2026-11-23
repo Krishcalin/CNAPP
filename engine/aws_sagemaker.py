@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """aws_sagemaker.py — Phase 4 · slice 4.1: SageMaker depth to Security Hub parity.
 
-OverWatch shipped seven SageMaker checks. Four of them correspond to a Security Hub
+MonitorCloud shipped seven SageMaker checks. Four of them correspond to a Security Hub
 control (SageMaker.1/2/3/21); three — Studio domain egress, Studio home-EFS custody,
 endpoint-config storage custody — are ours and have no Security Hub equivalent. That
 left **21 of the 25 published controls** unanswered, across eight resource types the
@@ -312,7 +312,7 @@ def missing_tag_keys(tags: Optional[Sequence[dict]],
 
 
 # ─── the parity table ────────────────────────────────────────────────────────
-#: Every published Security Hub SageMaker control, the OverWatch check that answers it,
+#: Every published Security Hub SageMaker control, the MonitorCloud check that answers it,
 #: and the severity Security Hub assigns it.
 #:
 #: This table is what turns "parity" from a claim into something a test can fail on. An
@@ -320,7 +320,7 @@ def missing_tag_keys(tags: Optional[Sequence[dict]],
 #: ``test_every_published_control_is_answered`` fails the build if a control is added to
 #: the list below without a check behind it.
 #:
-#: Severities are AWS's, not ours, and two of them CORRECT a value OverWatch shipped:
+#: Severities are AWS's, not ours, and two of them CORRECT a value MonitorCloud shipped:
 #: SageMaker.2 (custom VPC) and SageMaker.3 (root access) are both High, and both were
 #: MEDIUM here. Under-rating a control while claiming parity with the standard that
 #: rates it is the kind of quiet disagreement nobody discovers until an audit.

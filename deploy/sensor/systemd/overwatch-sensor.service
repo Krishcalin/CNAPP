@@ -1,9 +1,9 @@
-# OverWatch owned eBPF runtime sensor — systemd unit for an EC2 / standalone Linux host.
+# MonitorCloud owned eBPF runtime sensor — systemd unit for an EC2 / standalone Linux host.
 # Opt-in SKU: enable it on the workspace first, or enroll/telemetry return 403. The sensor
 # pushes INBOUND to your own hub (OW_HUB_URL) only — zero-telemetry holds. The binary is a
 # separate signed artifact installed at /usr/local/bin/overwatch-sensor.
 [Unit]
-Description=OverWatch owned eBPF runtime sensor
+Description=MonitorCloud owned eBPF runtime sensor
 After=network-online.target
 Wants=network-online.target
 

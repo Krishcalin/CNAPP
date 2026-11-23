@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""aws_cis_al2.py — the CIS Amazon Linux 2 Benchmark v4.0.0 controls OverWatch can
+"""aws_cis_al2.py — the CIS Amazon Linux 2 Benchmark v4.0.0 controls MonitorCloud can
 actually reach, and an honest account of the ones it cannot.
 
 WHY THIS MODULE IS SMALL AND THE BENCHMARK IS NOT. The benchmark carries 287
 recommendations and they are IN-GUEST operating-system state: the content of
 ``/etc/ssh/sshd_config``, PAM stacks, sysctl values, mount options, file modes, auditd
-rules. OverWatch reads the AWS control plane. Classifying all 287 by the kind of state
+rules. MonitorCloud reads the AWS control plane. Classifying all 287 by the kind of state
 their own audit commands read gives:
 
     file content   125 (44%)      kernel runtime   46 (16%)

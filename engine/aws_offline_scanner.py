@@ -2584,7 +2584,7 @@ class AWSIaCScanner:
             "version": "2.1.0",
             "runs": [{
                 "tool": {"driver": {
-                    "name": "OverWatch IaC Scanner", "version": str(VERSION),
+                    "name": "MonitorCloud IaC Scanner", "version": str(VERSION),
                     "informationUri": "https://github.com/Krishcalin/AWS-Security-Scanner",
                     "rules": rules}},
                 "results": results,
@@ -2997,13 +2997,13 @@ def _repo_on_path():
     ``python3 "$GITHUB_WORKSPACE/engine/aws_offline_scanner.py" ... --policy p.json``,
     which puts ``engine/`` on ``sys.path`` and not the repo root, so
     ``from engine import aws_policy`` raised ``No module named 'engine'`` and the gate
-    exited 2 — reported by the action as "OverWatch IaC scan errored". The action's
+    exited 2 — reported by the action as "MonitorCloud IaC scan errored". The action's
     own README documents ``--policy`` as supported. Policy-as-code gating in CI was
     therefore broken from both ends: unreachable, and reported as an environment
     fault rather than as the missing feature it was.
 
     Kept to a bootstrap rather than a module-level import so the scanner still runs
-    standalone with no OverWatch packages present at all — the property the action's
+    standalone with no MonitorCloud packages present at all — the property the action's
     comment relies on ("aws_offline_scanner has no cross-package imports").
     """
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -3090,7 +3090,7 @@ def _policy_evaluation(scanner, policy_path, gr, *, elapsed_ms=0, scanned_nothin
     try:
         from engine import aws_policy
     except Exception as e:
-        print(f"[!] --policy requires the OverWatch policy engine (aws_policy): {e}", file=sys.stderr)
+        print(f"[!] --policy requires the MonitorCloud policy engine (aws_policy): {e}", file=sys.stderr)
         sys.exit(2)
 
     catalog = [{"check_id": f.rule_id, "section": f.category, "severity": f.severity,

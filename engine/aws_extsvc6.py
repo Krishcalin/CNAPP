@@ -9,7 +9,7 @@ THE TOP THREE SCORERS WERE ALL UNBUILDABLE
 -------------------------------------------
 ``mediastore`` (20) reached end of life on 2025-11-13 and was already declined in batch
 4. ``waf`` and ``waf-regional`` (17 each) are **AWS WAF Classic**, whose support ended on
-**2025-09-30**; OverWatch covers ``wafv2``, which is the successor. Three of the four
+**2025-09-30**; MonitorCloud covers ``wafv2``, which is the successor. Three of the four
 highest-ranked "gaps" were therefore services no account can still have. Checking
 liveness before building became routine after MediaStore, and this batch is why it
 should stay routine.

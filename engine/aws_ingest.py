@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """aws_ingest.py — ingest external scanner output (SARIF / CycloneDX / SPDX),
-normalize onto OverWatch's own vulnerability model, dedup + own, and rank by
+normalize onto MonitorCloud's own vulnerability model, dedup + own, and rank by
 ACTUAL attack-path reachability rather than raw CVSS.
 
 Design (grounded in the ingest-reachability spec):
@@ -8,10 +8,10 @@ Design (grounded in the ingest-reachability spec):
   * **Two lanes, one convergence point** (``aws_sidescan.EnrichedMatch``):
       - FINDINGS lane — the doc already names CVEs (SARIF from Trivy/Grype/Snyk,
         CycloneDX with a ``vulnerabilities[]`` array). Parse → ``IngestedFinding``
-        → (B3) enrich against OverWatch's OWN OSV/EPSS/KEV bundle.
+        → (B3) enrich against MonitorCloud's OWN OSV/EPSS/KEV bundle.
       - INVENTORY lane — the doc carries only components/purls (SPDX 2.3, Syft,
         CycloneDX with no ``vulnerabilities[]``). Parse purls → ``Package`` →
-        (B3) ``match_vulns`` — OverWatch's own matcher decides the CVEs.
+        (B3) ``match_vulns`` — MonitorCloud's own matcher decides the CVEs.
 
   * **This module (B2) is PURE**: ``dict -> ParsedDoc`` (findings-or-packages +
     subject locator + producing tool). No enrichment, no graph, no I/O. Every
@@ -103,9 +103,9 @@ class SastFinding:
     # (SARIF codeFlows) to the sink; None = unknown (no flow emitted). Never False here —
     # a proven-not-reachable verdict only comes from the SCA call-graph lane.
     code_reachable: Optional[bool] = None
-    # IaC results (P1.3): the OverWatch control a result decides, whichever engine found
+    # IaC results (P1.3): the MonitorCloud control a result decides, whichever engine found
     # it. Set, it keys the weakness id on the control instead of the tool, so the same
-    # misconfiguration at the same line from Checkov, KICS and OverWatch is ONE row (its
+    # misconfiguration at the same line from Checkov, KICS and MonitorCloud is ONE row (its
     # ``sources`` name every engine), not three.
     iac_control: str = ""
     # Code provenance (P1.8): the repository and commit the scan ran over, from the run's
@@ -603,14 +603,14 @@ _SAST_TOOLS = ("codeql", "semgrep", "bandit", "gosec", "brakeman", "sonar",
                "overwatch-pipeline-audit",
                 # the overwatch-scan runner (P1.1): Opengrep SAST, and IaC misconfiguration
                 # from Checkov, KICS and Trivy's config scanner (renamed `trivy-misconfig` by
-                # the runner, because plain `trivy` is the CVE lane's); and OverWatch's own
+                # the runner, because plain `trivy` is the CVE lane's); and MonitorCloud's own
                 # IaC scanner (P1.3). Their results are file:line weaknesses with no CVE,
                 # which the findings lane used to drop as "non-advisory".
                 "opengrep", "checkov", "kics", "trivy-misconfig", "overwatch iac",
                 # engine/cnapp_modelscan (P5.3): model files that execute code on load,
                 # keyed by rule id and file like any other static-analysis result.
                 "overwatch-modelscan") + _SECRET_TOOLS
-#: The engines whose rule ids engine/cnapp_iac_rulemap translates to OverWatch check ids.
+#: The engines whose rule ids engine/cnapp_iac_rulemap translates to MonitorCloud check ids.
 _IAC_ENGINES = ("checkov", "kics")
 _CWE_RE = re.compile(r"CWE[-_ ]?(\d{1,5})", re.IGNORECASE)
 
@@ -669,7 +669,7 @@ def _safe_preview(secret_props) -> dict:
 
 
 def _secret_result(res: dict, rule_name: str) -> dict:
-    """A secret scanner's result rebuilt field by field. Its message is OverWatch's, not
+    """A secret scanner's result rebuilt field by field. Its message is MonitorCloud's, not
     the tool's: a tool's message can quote the match (some do), so none is kept."""
     locs = []
     for loc in res.get("locations") or []:
@@ -730,8 +730,8 @@ def redact_sarif_for_ingest(doc):
       * every result, from every tool, loses its snippets, context regions, fixes and
         attachments, and every run loses embedded artifact contents;
       * a secret scanner's results are rebuilt from an allowlist (rule, level, file and
-        lines, OverWatch's salted fingerprint, a preview that has the preview's shape) with
-        an OverWatch message, so no tool-supplied text about a secret survives.
+        lines, MonitorCloud's salted fingerprint, a preview that has the preview's shape) with
+        a MonitorCloud message, so no tool-supplied text about a secret survives.
 
     Pure and idempotent; returns a new document and leaves non-SARIF input untouched."""
     if not isinstance(doc, dict) or not isinstance(doc.get("runs"), list):
@@ -934,11 +934,11 @@ def _sast_adapter(tool: str, res: dict, rule: dict, doc_id: str, *,
 
 
 def _iac_rows(tool: str, sf: SastFinding, kics_query: str = "") -> List[SastFinding]:
-    """An IaC engine's result under the OverWatch control it decides.
+    """An IaC engine's result under the MonitorCloud control it decides.
 
-    A Checkov or KICS rule that ``cnapp_iac_rulemap`` maps is filed under the OverWatch
+    A Checkov or KICS rule that ``cnapp_iac_rulemap`` maps is filed under the MonitorCloud
     id (one row per control it decides; the engine's id stays in the rule name). An
-    unmapped rule keeps the engine's id: it is never guessed onto a control. OverWatch's
+    unmapped rule keeps the engine's id: it is never guessed onto a control. MonitorCloud's
     own IaC scanner already reports control ids.
 
     ``kics_query`` (P1.9): Checkmarx One runs KICS as its IaC engine and writes the KICS
@@ -1382,7 +1382,7 @@ def parse_spdx(doc: dict, doc_id: str = "") -> ParsedDoc:
 
 # ═════════════════════════════════════════════════════════════════════════════
 # B3 — NORMALIZE / ENRICH / OWN
-#   FINDINGS lane enriches against OverWatch's OWN {osv, epss, kev, exploits}
+#   FINDINGS lane enriches against MonitorCloud's OWN {osv, epss, kev, exploits}
 #   bundle so an ingested CVE gets byte-identical KEV/EPSS to a native match, and
 #   (on a CVE the feed knows) native-parity severity/CVSS — never the doc's word.
 # ═════════════════════════════════════════════════════════════════════════════
@@ -1549,7 +1549,7 @@ def sast_weakness_id(f: "SastFinding") -> str:
     + location + line so re-ingesting the same scan converges rather than duplicates,
     and two findings of the same rule at different lines stay distinct.
 
-    An IaC result that names an OverWatch control (``iac_control``) is keyed on the control
+    An IaC result that names a MonitorCloud control (``iac_control``) is keyed on the control
     rather than the tool, so two engines reporting one control at one line converge."""
     control = getattr(f, "iac_control", "")
     if control:

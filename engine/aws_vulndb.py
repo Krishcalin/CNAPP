@@ -1,5 +1,5 @@
 """aws_vulndb — the PURE, offline parsers that turn staged OSV / EPSS / CISA-KEV files into
-the exact ``{records, epss, kev, exploits}`` feed the OverWatch matcher already consumes.
+the exact ``{records, epss, kev, exploits}`` feed the MonitorCloud matcher already consumes.
 
 This module is DATA plumbing only: it reads local files/bytes and imports NO network
 primitive and NO subprocess, so it passes the zero-telemetry tripwire

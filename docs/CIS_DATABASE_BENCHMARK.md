@@ -1,6 +1,6 @@
 # CIS AWS Database Services Benchmark v2.0.0 — coverage
 
-**All 98 recommendations across ten services, and what OverWatch does about each.**
+**All 98 recommendations across ten services, and what MonitorCloud does about each.**
 Nothing is listed as covered without naming the check that covers it, and a check that
 cannot FAIL is never counted as covering anything — it can tell you a setting's value, but
 it can never tell an operator they are non-compliant.
@@ -43,7 +43,7 @@ have let an edition bump in one document silently re-point citations in another.
 
 *11 recommendations; 5 covered by a check that can fail.*
 
-| # | Control | Verdict | OverWatch | Note |
+| # | Control | Verdict | MonitorCloud | Note |
 |---|---|---|---|---|
 | 2.1 | A security group is attached to the cluster | vacuous | — | AWS attaches the VPC default security group when none is named, so 'at least one is attached' is true of every cluster that exists. What the control is reaching for -- restrictive rules -- is decided by the segmentation pillar and by RDS-02 |
 | 2.2 | Cluster storage and its snapshots encrypted at rest | covered | **AUR-01**, **AUR-05** | AUR-01 reads the cluster; AUR-05 reads manual snapshots, which outlive the cluster and are the copy that actually leaves production |
@@ -62,7 +62,7 @@ have let an edition bump in one document silently re-point citations in another.
 
 *14 recommendations; 7 covered by a check that can fail.*
 
-| # | Control | Verdict | OverWatch | Note |
+| # | Control | Verdict | MonitorCloud | Note |
 |---|---|---|---|---|
 | 3.1 | Choose an appropriate engine | process | — | A procurement decision. The benchmark ships this one with its Description and Rationale fields empty, which is a fair summary of how much of it is a technical control |
 | 3.2 | Choose single-AZ or Multi-AZ deliberately | observed only | **RDS-03** | The recommendation says outright that either answer can be correct, so there is nothing to fail. RDS-03 reads MultiAZ and reports it as PASS or WARN and never FAIL, which is the right shape for a control whose own text declines to prefer an answer |
@@ -84,7 +84,7 @@ have let an edition bump in one document silently re-point citations in another.
 
 *9 recommendations; 5 covered by a check that can fail.*
 
-| # | Control | Verdict | OverWatch | Note |
+| # | Control | Verdict | MonitorCloud | Note |
 |---|---|---|---|---|
 | 4.1 | Access to tables controlled by IAM | covered | **DDB-05** | Read as its contrapositive, which is the decidable half: DDB-05 fails a table whose RESOURCE policy grants a wildcard principal, because such a table is reachable without the IAM control this recommendation assumes |
 | 4.2 | Fine-grained (item- and attribute-level) access control | covered | **DDB-06** | DDB-06 reads the Condition block of each principal's policies, which is where fine-grained access actually lives. Deliberately scoped to grants reaching EVERY table with no dynamodb:LeadingKeys or dynamodb:Attributes condition: a role with GetItem on one named table is the correct shape for a service that owns its data, and reporting that would bury the finding |
@@ -101,7 +101,7 @@ have let an edition bump in one document silently re-point citations in another.
 
 *13 recommendations; 6 covered by a check that can fail.*
 
-| # | Control | Verdict | OverWatch | Note |
+| # | Control | Verdict | MonitorCloud | Note |
 |---|---|---|---|---|
 | 5.1 | Access to the cache authenticated and restricted | covered | **ELC-03**, **ELC-06** | ELC-03 fails a group with no AUTH token at all; ELC-06 fails one that has a token but no RBAC user group, where a single leaked secret is total access |
 | 5.2 | Network security configured | decided elsewhere | — | Security groups and NACLs are the segmentation pillar's subject |
@@ -122,7 +122,7 @@ have let an edition bump in one document silently re-point citations in another.
 
 *7 recommendations; 4 covered by a check that can fail.*
 
-| # | Control | Verdict | OverWatch | Note |
+| # | Control | Verdict | MonitorCloud | Note |
 |---|---|---|---|---|
 | 6.1 | Network security configured | decided elsewhere | — | As 5.2 |
 | 6.2 | Data at rest and in transit encrypted | covered | **MDB-01**, **MDB-04** | MDB-01 is the in-transit half and is a genuine failure state. The at-rest half cannot fail -- MemoryDB always encrypts -- so MDB-04 reports key ownership instead, at LOW |
@@ -137,7 +137,7 @@ have let an edition bump in one document silently re-point citations in another.
 
 *12 recommendations; 7 covered by a check that can fail.*
 
-| # | Control | Verdict | OverWatch | Note |
+| # | Control | Verdict | MonitorCloud | Note |
 |---|---|---|---|---|
 | 7.1 | Network architecture planned | process | — | A design exercise. There is no state to read |
 | 7.2 | VPC security configured | decided elsewhere | — | As 5.2 |
@@ -157,7 +157,7 @@ have let an edition bump in one document silently re-point citations in another.
 
 *4 recommendations; 0 covered by a check that can fail.*
 
-| # | Control | Verdict | OverWatch | Note |
+| # | Control | Verdict | MonitorCloud | Note |
 |---|---|---|---|---|
 | 8.1 | Keyspace security configured | declined | — | All four Keyspaces controls are declined together: the service authorises its control-plane reads under cassandra:Select, the same action that reads table rows, and AWS offers no metadata-only alternative |
 | 8.2 | Network security configured | declined | — | As 8.1 |
@@ -169,7 +169,7 @@ have let an edition bump in one document silently re-point citations in another.
 
 *11 recommendations; 9 covered by a check that can fail.*
 
-| # | Control | Verdict | OverWatch | Note |
+| # | Control | Verdict | MonitorCloud | Note |
 |---|---|---|---|---|
 | 9.1 | Network security configured | decided elsewhere | — | As 5.2 |
 | 9.2 | Cluster storage and snapshots encrypted at rest | covered | **NEP-01**, **NEP-04** |  |
@@ -188,7 +188,7 @@ have let an edition bump in one document silently re-point citations in another.
 
 *10 recommendations; 3 covered by a check that can fail.*
 
-| # | Control | Verdict | OverWatch | Note |
+| # | Control | Verdict | MonitorCloud | Note |
 |---|---|---|---|---|
 | 10.1 | Data ingestion path secured | covered | **TS-02**, **TS-01** | TS-02 fails a table whose magnetic-store writes are on with nowhere for rejected records to go, so failures vanish silently; TS-01 fails when the bucket they DO go to is not under a KMS key |
 | 10.2 | Data at rest encrypted | declined | — | Timestream always encrypts, and the API cannot distinguish a customer-managed key from the AWS-managed one -- both return a KmsKeyId of the same shape. Recorded in NOT_DETERMINABLE |
@@ -206,7 +206,7 @@ have let an edition bump in one document silently re-point citations in another.
 
 *7 recommendations; 0 covered by a check that can fail.*
 
-| # | Control | Verdict | OverWatch | Note |
+| # | Control | Verdict | MonitorCloud | Note |
 |---|---|---|---|---|
 | 11.1 | IAM implemented for the ledger | declined | — | All seven QLDB controls are declined on the same evidence: the pinned botocore ships NO service model for qldb, so boto3 cannot construct a client and none of section 11 is buildable |
 | 11.2 | Network access secured | declined | — | As 11.1 |
@@ -291,7 +291,7 @@ Rationale; 2.4, 2.5, 3.5–3.11 and others have an empty Remediation. 3.1 in par
 audit, which its empty fields make plain.
 
 
-## What the mapping found in OverWatch, and what was done about it
+## What the mapping found in MonitorCloud, and what was done about it
 
 **The RDS instance loop scored Neptune and DocumentDB instances as RDS.** *Fixed.* This was
 the same defect tranche 1 fixed for *clusters*, still present one level down. Neptune and

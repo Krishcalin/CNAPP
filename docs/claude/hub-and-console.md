@@ -305,7 +305,7 @@ though the scanner engine is untouched.
   defects fixed (HIGH purl-blind VEX over-suppression → product-wide-only; cross-account snapshot
   collision → `f"{account}:{doc_id}"`; epoch-tie merge; license AND-join precedence; …).
 - **Slice 5 — agentless ECR registry enumeration + opt-in layer-pull** (v2.31.0) — closes the
-  supply-chain loop: OverWatch scans the registry itself, not only CI-pushed SBOMs. **Tier A**
+  supply-chain loop: MonitorCloud scans the registry itself, not only CI-pushed SBOMs. **Tier A**
   (always-on, no new grant) widens CNT-02 to the newest-N *tagged* images per repo (bounded per
   repo + a per-scan aggregate budget `_ecr_budget`) reading Amazon's native basic/enhanced scan
   findings, + registry scan-mode detection. **Tier B** (opt-in **two-key**: `--side-scan-images`
@@ -345,7 +345,7 @@ counted, never repaired, and a field the document did not state is absent, not e
 - Console: the **SBOM documents** tab of Supply Chain (`components/SbomDocuments.tsx`,
   `lib/sbomDocument.ts`), which also holds the explanations of each field and the glossary.
   The Detected SBOMs tab explains its own figures (`estateNotes`): coverage counts only SBOMs
-  OverWatch built by side-scan, and an uploaded SBOM does not raise it.
+  MonitorCloud built by side-scan, and an uploaded SBOM does not raise it.
 
 ### Proof-carrying attack paths
 

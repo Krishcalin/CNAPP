@@ -249,19 +249,19 @@ def _styles_xml() -> str:
         _style("Heading3", "heading 3", nxt="Normal", outline=True,
                ppr='<w:keepNext/><w:spacing w:before="200" w:after="60"/><w:outlineLvl w:val="2"/>',
                rpr='<w:b/><w:bCs/><w:color w:val="334155"/><w:sz w:val="21"/><w:szCs w:val="21"/>'),
-        _style("OWNote", "OverWatch Note", ppr=_bar("94A3B8", "F1F5F9") + '<w:ind w:left="120"/>',
+        _style("OWNote", "MonitorCloud Note", ppr=_bar("94A3B8", "F1F5F9") + '<w:ind w:left="120"/>',
                rpr='<w:i/><w:iCs/><w:color w:val="334155"/><w:sz w:val="18"/><w:szCs w:val="18"/>'),
-        _style("OWWithheld", "OverWatch Withheld", ppr=_bar("F5B53D", "FEF3C7") + '<w:ind w:left="120"/>',
+        _style("OWWithheld", "MonitorCloud Withheld", ppr=_bar("F5B53D", "FEF3C7") + '<w:ind w:left="120"/>',
                rpr='<w:color w:val="78350F"/><w:sz w:val="19"/><w:szCs w:val="19"/>'),
-        _style("OWDisclaimer", "OverWatch Disclaimer", ppr=_bar("6366F1", "EEF2FF") + '<w:ind w:left="120"/>',
+        _style("OWDisclaimer", "MonitorCloud Disclaimer", ppr=_bar("6366F1", "EEF2FF") + '<w:ind w:left="120"/>',
                rpr='<w:i/><w:iCs/><w:color w:val="312E81"/><w:sz w:val="18"/><w:szCs w:val="18"/>'),
-        _style("OWTableText", "OverWatch Table Text", ppr='<w:spacing w:after="0" w:line="240" '
+        _style("OWTableText", "MonitorCloud Table Text", ppr='<w:spacing w:after="0" w:line="240" '
                'w:lineRule="auto"/>', rpr='<w:sz w:val="17"/><w:szCs w:val="17"/>'),
-        _style("OWTableHead", "OverWatch Table Header", ppr='<w:keepNext/><w:spacing w:after="0"/>',
+        _style("OWTableHead", "MonitorCloud Table Header", ppr='<w:keepNext/><w:spacing w:after="0"/>',
                rpr='<w:b/><w:bCs/><w:sz w:val="17"/><w:szCs w:val="17"/>'),
-        _style("OWAfterTable", "OverWatch After Table", ppr='<w:spacing w:after="60"/>',
+        _style("OWAfterTable", "MonitorCloud After Table", ppr='<w:spacing w:after="60"/>',
                rpr='<w:sz w:val="8"/><w:szCs w:val="8"/>'),
-        _style("OWBullet", "OverWatch Bullet", ppr='<w:spacing w:after="40"/>'),
+        _style("OWBullet", "MonitorCloud Bullet", ppr='<w:spacing w:after="40"/>'),
         _style("Footer", "footer", rpr='<w:color w:val="64748B"/><w:sz w:val="16"/><w:szCs w:val="16"/>'),
     ]
     return _DECL + '<w:styles xmlns:w="%s">%s</w:styles>' % (NS_W, "".join(styles))

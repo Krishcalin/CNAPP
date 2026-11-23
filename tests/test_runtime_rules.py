@@ -1,4 +1,4 @@
-"""OverWatch's OWN eBPF-sensor runtime rule pack (engine/aws_runtime_rules) + its ATT&CK
+"""MonitorCloud's OWN eBPF-sensor runtime rule pack (engine/aws_runtime_rules) + its ATT&CK
 wiring + the agentless-malware signature additions.
 
 Pins that raw owned-sensor telemetry (process/file/network) becomes ATT&CK-mapped detections

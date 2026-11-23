@@ -7,7 +7,7 @@ cannot tell those apart, which is why this asks *who* and *where* rather than *w
 
 Two restraints carry most of these tests.
 
-**With no declared owner set, nothing fires.** An operator who has not told OverWatch who
+**With no declared owner set, nothing fires.** An operator who has not told MonitorCloud who
 owns AI would otherwise get a finding for every legitimate creator on the first scan, and
 a check that fires on the correct configuration is one people switch off.
 

@@ -1,6 +1,6 @@
-# OverWatch deep-content DSPM sampler (opt-in)
+# MonitorCloud deep-content DSPM sampler (opt-in)
 
-OverWatch's DSPM is **agentless by default**: it classifies a datastore from its tags and
+MonitorCloud's DSPM is **agentless by default**: it classifies a datastore from its tags and
 its Amazon Macie sensitivity score — metadata only, never a data read. This is the separate,
 opt-in **deep-content** layer for teams that want byte-level confirmation: a scoped sampler
 reads a bounded sample of object content and classifies it (PII / PCI / PHI / FINANCIAL /

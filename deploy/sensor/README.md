@@ -1,16 +1,16 @@
-# OverWatch owned eBPF runtime sensor (opt-in SKU)
+# MonitorCloud owned eBPF runtime sensor (opt-in SKU)
 
-OverWatch is **agentless by default**. This is the separate, opt-in agent SKU for teams
+MonitorCloud is **agentless by default**. This is the separate, opt-in agent SKU for teams
 that want kernel-level runtime depth (process exec, syscall, network telemetry) that an
 agentless scan cannot see. It does **not** change the default product: unless a workspace
 admin enables the entitlement, nothing here runs and no enrollment is accepted.
 
 ## Charter: why this is still zero-telemetry
 
-The sensor pushes **inbound** to **your own** OverWatch hub over HTTPS. The hub only ever
-*receives* — it makes no outbound call to OverWatch or anyone else. So the zero-telemetry
+The sensor pushes **inbound** to **your own** MonitorCloud hub over HTTPS. The hub only ever
+*receives* — it makes no outbound call to MonitorCloud or anyone else. So the zero-telemetry
 invariant holds: your runtime telemetry never leaves your boundary, exactly as with the
-agentless scanner. The sensor is OverWatch's own eBPF program; it is distinct from the
+agentless scanner. The sensor is MonitorCloud's own eBPF program; it is distinct from the
 third-party-EDR ingest lane (`/edr/ingest`), which correlates a sensor you already run.
 
 ## Turning it on (opt-in, off by default)
@@ -42,7 +42,7 @@ the CI image-scan Action uses). It then:
    pipeline (reachability-ranked, ATT&CK-mapped, with a containment runbook) exactly like
    GuardDuty, CrowdStrike or Falco — source `owned-sensor`.
 
-Runtime event shape (OverWatch's own):
+Runtime event shape (MonitorCloud's own):
 
 ```json
 {"id": "...", "type": "process_exec|net_connect|file_write|detection",

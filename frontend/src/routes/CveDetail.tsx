@@ -256,7 +256,7 @@ function Body({ d }: { d: TCve }) {
         <div className="flex items-start justify-between gap-3 px-5 pt-4 pb-3 flex-wrap">
           <div>
             <h2 className="text-[16px] font-bold text-ink">Affected resources in your environment</h2>
-            <p className="text-xs text-ink3 mt-0.5">Every resource recorded with this CVE in the accounts you can see, the most urgent first, with what OverWatch found about reaching it.</p>
+            <p className="text-xs text-ink3 mt-0.5">Every resource recorded with this CVE in the accounts you can see, the most urgent first, with what MonitorCloud found about reaching it.</p>
           </div>
           <Link to="/vulnerabilities" className="text-xs font-semibold text-accent hover:underline flex items-center gap-1 mt-0.5">Vulnerabilities <ArrowRight size={12} /></Link>
         </div>

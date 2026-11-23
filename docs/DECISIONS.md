@@ -1,4 +1,4 @@
-# OverWatch — product decisions
+# MonitorCloud — product decisions
 
 The decisions in the AI-CNAPP roadmap that were flagged as *"the decisions only you can
 make"*, recorded here with their answers, their reasoning, and — where one exists — the
@@ -31,14 +31,14 @@ without a guard drifts; that is the whole lesson of this codebase's Phase 0.
 | **D11** | Does auto-fix end the read-only guarantee? | **Taken** — governance built, execution withheld | `tests/test_decisions_d11_d13.py` |
 | **D12** | Widen the egress allowlist for SIEM forwarding? | **No** — no widening is needed | `tests/test_decisions_d11_d13.py` |
 | **D13** | Build the inbound connectors vendor-neutral? | **Taken** — yes, per the shipped precedent | `tests/test_decisions_d11_d13.py` |
-| **D15** | How does OverWatch talk to non-AWS clouds? | **Taken** — the official SDKs, confined per provider | Section B2, `tests/test_zero_telemetry.py` |
+| **D15** | How does MonitorCloud talk to non-AWS clouds? | **Taken** — the official SDKs, confined per provider | Section B2, `tests/test_zero_telemetry.py` |
 | **D16** | One hub per sovereign partition, or one for all? | **Taken** — one hub serves commercial, US Gov and China tenants | `tests/test_decisions.py` |
 | **D24** | SAML 2.0 needs an XML-signature library: add one, or stay OIDC-only? | **Open** — OIDC built; SAML refused until decided | `tests/test_sso.py` (`sso_idp.protocol` admits `oidc` only) |
 | **D25** | Ship the AGPL `dissect` filesystem readers in the hub? | **Open** — owner's call; stdlib readers shipped meanwhile | `tests/test_decisions.py` |
 | **D26** | How does a program (CLI, IDE, CI) authenticate to the hub? | **Open** — the hub mints no API token; `overwatchctl` uses what each auth mode already accepts | `tests/test_ctl.py` |
-| **D27** | Publish the runner image and the CI wrappers under an OverWatch name? | **Open** — owner's call; every wrapper takes the customer's own image meanwhile | `tests/test_decisions.py`, `tests/test_ci_wrappers.py` |
+| **D27** | Publish the runner image and the CI wrappers under a MonitorCloud name? | **Open** — owner's call; every wrapper takes the customer's own image meanwhile | `tests/test_decisions.py`, `tests/test_ci_wrappers.py` |
 | **D28** | Host CIS from a snapshot: what may a disk image claim, and which editions to map? | **Taken** for Amazon Linux 2 (`COVERED`, or `CONFIGURED` on disk, never a runtime claim); Ubuntu and RHEL deferred until their numbering is verified | `tests/test_cis_al2_fs.py`, `tests/test_cis_al2.py` |
-| **D29** | Publish an OverWatch GitHub App (and GitLab / Bitbucket apps)? | **Open** — owner's call; each workspace registers its own app and tokens meanwhile | `tests/test_decisions.py`, `tests/test_scm_hub.py` |
+| **D29** | Publish a MonitorCloud GitHub App (and GitLab / Bitbucket apps)? | **Open** — owner's call; each workspace registers its own app and tokens meanwhile | `tests/test_decisions.py`, `tests/test_scm_hub.py` |
 | **D30** | Keyless (Sigstore / Fulcio) build attestations: verify them in the hub, or configured keys only? | **Open** — keys only; keyless recorded UNVERIFIED and said so | `tests/test_attest.py` (`test_a_keyless_bundle_is_unverified_and_says_why`) |
 | **D31** | May the hub PULL findings from a commercial code scanner's API? | **Taken** for SonarQube and Snyk, through the existing connector seam, off by default; Checkmarx, Veracode and Fortify by their SARIF only | `tests/test_scanner_pull.py`, `tests/test_scanner_ingest.py`, `tests/test_zero_telemetry.py` |
 | **D32** | May the in-cluster runner connect to the customer's services and read a node's files? | **Taken** — yes, from inside their cluster, bounded; the node scan opt-in | Section H, `tests/test_zero_telemetry.py`; `tests/test_cluster_runner.py` |
@@ -85,7 +85,7 @@ three.
 data-handling escalation for a product sold on zero-telemetry, and it crosses the
 config/data line the CloudFormation names explicitly.*
 
-**Answer: no.** OverWatch does not read prompt or completion content, and this is now a
+**Answer: no.** MonitorCloud does not read prompt or completion content, and this is now a
 deliberate answer rather than a feature we had not got to.
 
 **Why.** The wedge is the sovereign, air-gapped and regulated estate, and for that buyer
@@ -149,7 +149,7 @@ materials nobody is required to produce is scope with a story attached.
 *Answer it in writing now, because it will be asked in every bake-off.*
 
 **Answer: no — and it is a declared non-goal rather than an unbuilt feature.**
-OverWatch will not perform active adversarial probing of a customer's models, agents or
+MonitorCloud will not perform active adversarial probing of a customer's models, agents or
 guardrails, in either of its forms: probing live endpoints, or driving the customer's own
 tool-executing agent. Not behind a flag, not opt-in, not "in a sandbox account".
 
@@ -204,7 +204,7 @@ Only the last row crosses, and what it returns is embeddings — vectors compute
 customer's documents, and partially invertible back toward them. That is the escalation
 **D2** declined for prompt text, and the argument transfers without modification: a
 security product that ingests the corpus it is auditing has become a second copy of the
-thing at risk. The blast radius of OverWatch being breached would then include the
+thing at risk. The blast radius of MonitorCloud being breached would then include the
 customer's document set.
 
 **What we do instead.** The same thing `MCP-04` does with the MCP tool list: say the
@@ -214,7 +214,7 @@ read the stored vectors"* — because a vector-store finding silent on contents 
 *contents checked, contents clean*, which is a phantom pass produced by omission rather
 than by assertion.
 
-**What this costs.** OverWatch cannot tell you whether a corpus contains regulated data,
+**What this costs.** MonitorCloud cannot tell you whether a corpus contains regulated data,
 and cannot classify a vector store the way `DSPM-01` classifies an S3 bucket. That is a
 real gap and it is named rather than hidden. The compensating position is that
 `VEC-01/02/03` tell you who can *reach* and *read* the corpus, which is the question that
@@ -262,7 +262,7 @@ that question needs an egress proxy or a CASB. A reader who sees a shadow-AI sec
 no mention of hosted assistants will otherwise assume they were covered — the same
 phantom-pass-by-omission `MCP-04` and `VEC-*` exist to prevent.
 
-**What this costs.** OverWatch does not answer the shadow-AI question most organizations
+**What this costs.** MonitorCloud does not answer the shadow-AI question most organizations
 ask first. That is a real limit, named here rather than papered over with a rule that
 would appear to answer it.
 
@@ -338,7 +338,7 @@ customer scans their own files and posts SARIF to their own hub.
 
 ## Declared non-goals
 
-Scope statements, not gaps. Each of these is something OverWatch will not build, recorded
+Scope statements, not gaps. Each of these is something MonitorCloud will not build, recorded
 here because "we have not done that" and "we will not do that, and here is why" are
 different answers to the same bake-off question — and only one of them lets a buyer plan.
 
@@ -402,7 +402,7 @@ not a reason to abstain.
 
 **What enforces it.** Section G of `tests/test_zero_telemetry.py` and `tests/test_mcp.py`.
 Section G's header states plainly what it *cannot* prove — that the client kept the data
-inside the boundary — because Sections A–F prove OverWatch sends nothing, and a local
+inside the boundary — because Sections A–F prove MonitorCloud sends nothing, and a local
 stdio server passes every one of them trivially while being the largest egress decision in
 the product.
 
@@ -426,10 +426,10 @@ the product.
 | release/publish workflow | none (a `ci.yml` exists — CI, not publishing) |
 
 That is a promising prototype. It is not a platform another product can take a dependency
-on, and treating it as one would make OverWatch's roadmap contingent on a repo that
+on, and treating it as one would make MonitorCloud's roadmap contingent on a repo that
 currently runs from a clone.
 
-**The good news is that nothing does.** OverWatch contains **zero** references to it, and
+**The good news is that nothing does.** MonitorCloud contains **zero** references to it, and
 the AI-detection story already stands alone: slice 1.3 (`aws_airules.py`) derives
 LLMjacking and control-tampering detections from **CloudTrail management events**,
 importing only `aws_cdr` and `aws_deepplane`. Slice 2.6 (GuardDuty AI Protection ingest)
@@ -438,7 +438,7 @@ likewise consumes an AWS-native source.
 **The standing rule:** if the sibling is ever integrated, it is as *an optional detection
 source behind the existing connector plane* — the same contract as any third-party feed,
 with the same tripwire applying to what it sends us. It is never a prerequisite for a
-capability OverWatch claims.
+capability MonitorCloud claims.
 
 **What enforces it.** `tests/test_decisions.py` asserts no import of, or reference to, the
 sibling product.
@@ -459,18 +459,18 @@ auditable and disableable.
 Answering it required checking what "read-only" actually means here, and the blanket
 version is **false**. `aws_sidescan_ebs.py` calls `create_snapshot`, `detach_volume` and
 `delete_snapshot`; `aws_graph_neptune_loader.py` writes to the operator's own S3 and
-starts a Neptune loader job. A first draft of the guard asserted "OverWatch calls no
+starts a Neptune loader job. A first draft of the guard asserted "MonitorCloud calls no
 mutating AWS API" — it failed immediately, and it was right to.
 
 The rule the product actually keeps is narrower and sharper:
 
-> **OverWatch mutates only resources it created. It never mutates a customer's.**
+> **MonitorCloud mutates only resources it created. It never mutates a customer's.**
 
 The side-scan tags everything it creates `cnapp:sidescan=<scan_id>` and its teardown is
 provenance-guarded by `is_owned()`, so a customer's snapshot is never deleted. That guard
 is what makes the narrow rule true rather than aspirational.
 
-**Auto-fix would be the first time OverWatch mutates a customer resource.** That is the
+**Auto-fix would be the first time MonitorCloud mutates a customer resource.** That is the
 line, and it is a cleaner line than "read-only" ever was.
 
 ### The decision
@@ -576,9 +576,9 @@ point either feed at an internal mirror (its host is allowlisted + SSRF-checked 
 An optional `CNAPP_VULNDB_NVD_API_KEY` lifts the NVD request rate.
 ---
 
-## D15 · How does OverWatch talk to Azure, GCP, Oracle Cloud and Alibaba? — **TAKEN: THE OFFICIAL SDKs, CONFINED PER PROVIDER**
+## D15 · How does MonitorCloud talk to Azure, GCP, Oracle Cloud and Alibaba? — **TAKEN: THE OFFICIAL SDKs, CONFINED PER PROVIDER**
 
-**The ask.** Multi-cloud OverWatch (`docs/MULTICLOUD_ROADMAP.md`) needs a transport to
+**The ask.** Multi-cloud MonitorCloud (`docs/MULTICLOUD_ROADMAP.md`) needs a transport to
 four new control planes. The roadmap's review recommended stdlib REST through one new
 allowlisted file. **The owner decided on the official SDKs instead** (2026-10-31): the
 Azure SDK for Python, the Google Cloud client libraries, the OCI Python SDK and the
@@ -778,7 +778,7 @@ always raising `SideScanUnavailable`.
 | `dissect.cstruct` | 4.7 | Apache-2.0 |
 | `dissect.util` | 3.24 | Apache-2.0 (ships a compiled `abi3` wheel) |
 
-**Why it is not engineering's to decide.** OverWatch is GPL-3.0 and ships a self-hosted hub
+**Why it is not engineering's to decide.** MonitorCloud is GPL-3.0 and ships a self-hosted hub
 (the Marketplace container, the air-gapped bundle). GPL-3.0 §13 lets a GPL work be combined
 with AGPL-3.0 code, but the combination's AGPL parts carry the AGPL's network-interaction
 clause: every operator who lets users interact with the hub over a network must offer them
@@ -800,7 +800,7 @@ on-disk features. None of it is needed for the Linux roots AWS ships by default 
 Linux and RHEL, ext4 on Ubuntu and Debian, linear LVM on RHEL installs).
 
 **The options.** (a) Keep stdlib only (today's state). (b) Make dissect an operator-installed,
-off-by-default extra, never in the shipped image, so OverWatch distributes no AGPL code.
+off-by-default extra, never in the shipped image, so MonitorCloud distributes no AGPL code.
 (c) Ship it, and accept AGPL-3.0 network terms for the combined hub. **Recommendation: (a)
 now; (b) if a buyer needs NTFS or btrfs.**
 
@@ -853,7 +853,7 @@ token header or the session cookie, and this record stays in the status table un
 owner decides.
 ---
 
-## D27 · Publish the runner image and the CI wrappers under an OverWatch name? — **OPEN: THE OWNER'S CALL (EVERY WRAPPER TAKES THE CUSTOMER'S OWN IMAGE MEANWHILE)**
+## D27 · Publish the runner image and the CI wrappers under a MonitorCloud name? — **OPEN: THE OWNER'S CALL (EVERY WRAPPER TAKES THE CUSTOMER'S OWN IMAGE MEANWHILE)**
 
 **The ask.** Slice P1.2 of `docs/ACCUKNOX_PARITY_PLAN.md` wraps the overwatch-scan runner
 for nine CI platforms (`deploy/ci/`, `.github/actions/overwatch-scan`). Most of them have a
@@ -867,14 +867,14 @@ gap:
 * the CircleCI orb registry;
 * the Harness template library.
 
-Each channel, and every wrapper's default, would point at an image OverWatch publishes.
+Each channel, and every wrapper's default, would point at an image MonitorCloud publishes.
 
 **Why it is not engineering's to decide.** Publishing is a commercial and legal act, not a
 build step:
 
 * **The image redistributes third-party binaries.** These are Opengrep (LGPL-2.1), Gitleaks
   (MIT), and Trivy, Syft and Checkov (Apache-2.0); `docs/SCAN_RUNNER_LICENSES.md` has the
-  detail. A public image makes OverWatch their distributor to everyone who pulls it, with
+  detail. A public image makes MonitorCloud their distributor to everyone who pulls it, with
   the source-offer and notice duties that carries. The image is built today from pinned,
   checksummed artefacts, but only by its user.
 * **A public digest becomes a supply-chain promise.** Someone has to:
@@ -886,7 +886,7 @@ build step:
 * **Each channel needs a publisher identity** that speaks for the company: a Marketplace
   publisher, an orb namespace, a GitHub organisation listing.
 
-**What was done instead.** No wrapper names an OverWatch image:
+**What was done instead.** No wrapper names a MonitorCloud image:
 
 * Every wrapper takes the image as a required input, with no default, and refuses
   anything not pinned by digest. The customer builds it (`deploy/scan-runner/build.sh`,
@@ -905,7 +905,7 @@ build step:
 * (a) Customer-built images only, which is today's state.
 * (b) Publish a signed image (cosign) to a public registry, with a release process that
   rebuilds on engine fixes. The wrappers would still take the reference as an input.
-* (c) Also list the wrappers in each channel under an OverWatch publisher.
+* (c) Also list the wrappers in each channel under a MonitorCloud publisher.
 
 **Recommendation:**
 
@@ -975,7 +975,7 @@ material, the parser semantics, the golden images) and `tests/test_cis_al2.py` (
 counts: 162 / 94 / 31).
 ---
 
-## D29 · Publish an OverWatch GitHub App (and GitLab / Bitbucket apps) under an OverWatch name? — **OPEN: THE OWNER'S CALL (EACH WORKSPACE REGISTERS ITS OWN APP MEANWHILE)**
+## D29 · Publish a MonitorCloud GitHub App (and GitLab / Bitbucket apps) under a MonitorCloud name? — **OPEN: THE OWNER'S CALL (EACH WORKSPACE REGISTERS ITS OWN APP MEANWHILE)**
 
 **The ask.** Slice P1.5 of `docs/ACCUKNOX_PARITY_PLAN.md` is a native SCM integration: a
 GitHub App, and GitLab and Bitbucket equivalents, that start a scan when a pull request
@@ -992,7 +992,7 @@ consequences:
 * **A public app's private key and webhook secret are one key for every customer.** Who
   holds it, where, and who rotates it, is an operational commitment nobody owns today.
   A self-hosted hub cannot hold it at all without every customer's hub holding the same
-  key, so a public app implies an OverWatch-run relay, which is egress the zero-telemetry
+  key, so a public app implies a MonitorCloud-run relay, which is egress the zero-telemetry
   charter forbids (D12, NETWORK.md).
 * **Each listing needs a publisher identity** that speaks for the company, and Atlassian
   and GitHub both put terms on it.
@@ -1001,7 +1001,7 @@ consequences:
   something the installer claims. A per-workspace app does not have that problem: a
   private GitHub App can be installed only on the account that owns it.
 
-**What was done instead.** OverWatch publishes no app:
+**What was done instead.** MonitorCloud publishes no app:
 
 * **GitHub.** Each workspace registers its OWN GitHub App (private: installable only on
   its owner's account) from `deploy/scm/github/app-manifest.json`, and gives the hub the
@@ -1020,9 +1020,9 @@ consequences:
 **The options.**
 
 * (a) Workspace-registered apps and tokens only, which is today's state.
-* (b) Publish an OverWatch GitHub App for hubs that opt in, with a relay OverWatch runs:
+* (b) Publish a MonitorCloud GitHub App for hubs that opt in, with a relay MonitorCloud runs:
   needs a key-custody owner and a D12-style egress decision.
-* (c) Also list Atlassian and GitLab integrations under an OverWatch publisher.
+* (c) Also list Atlassian and GitLab integrations under a MonitorCloud publisher.
 
 **Recommendation:** (a). (b) only if customers ask for one-click installation strongly
 enough to justify running a relay, and never as the default for an air-gapped hub.
@@ -1077,7 +1077,7 @@ trusted root and identity policy as configuration, never fetched.
 ## D31 · May the hub pull findings from a commercial code scanner's API? — **TAKEN: SONARQUBE AND SNYK, THROUGH THE EXISTING SEAM, OFF BY DEFAULT; THE OTHER THREE BY SARIF**
 
 **The ask.** Parity plan P1.9: SonarQube, Checkmarx, Veracode, Snyk and Fortify findings in
-OverWatch, "API pull or SARIF", vendor-neutral per D13.
+MonitorCloud, "API pull or SARIF", vendor-neutral per D13.
 
 **Why it looked like a decision.** Every connector so far SENDS. A pull is the hub reading a
 third party on a schedule with a credential the operator hands it, and for two vendors the
@@ -1147,7 +1147,7 @@ declared hosts).
 
 **The ask.** Slice P2.4 of `docs/ACCUKNOX_PARITY_PLAN.md` (with P5.7) is a runner the customer
 installs in their cluster (`deploy/helm/overwatch-cluster-runner`, `engine/cnapp_cluster_runner.py`).
-Two of its collections do things no other part of OverWatch does: a TLS posture check is a
+Two of its collections do things no other part of MonitorCloud does: a TLS posture check is a
 connection to the customer's services, and a node CIS / package scan reads a node's files.
 
 **Answer: both, inside Plane B's rules (it pushes inbound, the hub gains no egress), and no

@@ -47,7 +47,7 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | quote }}
 {{- if $plan -}}{{- $mps = append $mps "azure" -}}{{- end -}}
 {{- if .Values.marketplace.gcp.reportingSecret -}}{{- $mps = append $mps "gcp" -}}{{- end -}}
 {{- if gt (len $mps) 1 -}}
-{{- fail (printf "OverWatch bills exactly one marketplace; these values configure %s" (join ", " $mps)) -}}
+{{- fail (printf "MonitorCloud bills exactly one marketplace; these values configure %s" (join ", " $mps)) -}}
 {{- end -}}
 {{- if $mps -}}{{ first $mps }}{{- end -}}
 {{- end -}}

@@ -1,9 +1,9 @@
 """Image-assurance CI gate — the pass/fail verdict a container image must earn to ship.
 
-The shift-left decision OverWatch did not yet make. The scan and the ingest already
+The shift-left decision MonitorCloud did not yet make. The scan and the ingest already
 happen: the ``overwatch-image-scan`` GitHub Action runs Trivy, POSTs the CycloneDX
 SBOM to ``/accounts/{id}/ingest``, and ``cnapp_service.ingest_document`` parses it,
-binds it to the image's ``ECRImage`` graph node, enriches every CVE from OverWatch's
+binds it to the image's ``ECRImage`` graph node, enriches every CVE from MonitorCloud's
 own bundled KEV/EPSS/exploit feed, applies VEX suppression and the license policy,
 and re-runs attack-path reachability. What was missing is the *gate*: turning those
 findings into a policy verdict the CI pipeline can exit on.

@@ -1,4 +1,4 @@
-# OverWatch scan, as a GitLab CI/CD component (AccuKnox parity P1.2).
+# MonitorCloud scan, as a GitLab CI/CD component (AccuKnox parity P1.2).
 #
 # The job runs IN the overwatch-scan image (pinned by digest, enforced by the input's
 # regex when the pipeline is created). Every input reaches the runner through a job
@@ -24,7 +24,7 @@ spec:
     # Required, with no default: `out` has one, so an empty hub would make a job that
     # forgot its hub write artifacts, post nothing, and pass.
     hub-url:
-      description: "Base URL of your OverWatch hub (https only)"
+      description: "Base URL of your MonitorCloud hub (https only)"
       regex: ^https://\S+$
     account-id:
       description: "The 12-digit account id the code deploys into"

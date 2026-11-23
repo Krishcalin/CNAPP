@@ -1,4 +1,4 @@
-# .gitlab-ci.yml in YOUR project (AccuKnox parity P1.5): the part an OverWatch hub starts.
+# .gitlab-ci.yml in YOUR project (AccuKnox parity P1.5): the part a MonitorCloud hub starts.
 #
 # The hub calls the pipeline trigger API (POST /projects/:id/trigger/pipeline) with the
 # project's trigger token, the merge request's source branch and one variable, OW_SCM_RUN.

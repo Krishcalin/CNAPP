@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """aws_wql.py — WQL: a typed, bounded JSON query language over the security graph.
 
-WQL gives OverWatch's graph a queryable surface WITHOUT free Gremlin or a Neptune backend
+WQL gives MonitorCloud's graph a queryable surface WITHOUT free Gremlin or a Neptune backend
 (both would break the self-hosted / air-gap charter). A query is a closed, typed JSON object
 compiled to the existing ``aws_graph.SecurityGraph`` traversal primitives — there is no user
 regex, no ``eval``, no free-text parse path. It imports the byte-frozen ``aws_correlate``

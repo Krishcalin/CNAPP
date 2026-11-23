@@ -1,6 +1,6 @@
 """Phase 4 · slice 4.3 — the scanner surface for AI logging depth.
 
-The slice completes advice OverWatch already gives. `BDR-01` says turn model invocation
+The slice completes advice MonitorCloud already gives. `BDR-01` says turn model invocation
 logging on and names the destination; this asks whether that destination is safe, because
 with `textDataDeliveryEnabled` it receives every prompt and every completion in the
 account. `LOG-08` says a trail records data events; this asks whether any of them is

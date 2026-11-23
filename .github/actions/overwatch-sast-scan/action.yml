@@ -1,10 +1,10 @@
-name: "OverWatch SARIF Ingest"
+name: "MonitorCloud SARIF Ingest"
 description: >-
   Post a SARIF file you already have (CodeQL's, the pipeline auditor's, or your own scanner's)
-  to your self-hosted OverWatch hub's ingest endpoint, where it is bound to the cloud resource
+  to your self-hosted MonitorCloud hub's ingest endpoint, where it is bound to the cloud resource
   the code deploys to and ranked by that resource's reachability. This action NO LONGER RUNS A
-  SCANNER: its Semgrep default used registry rules OverWatch may not ship. To scan, use
-  .github/actions/overwatch-scan (Opengrep with OverWatch-authored rules, Gitleaks, Trivy,
+  SCANNER: its Semgrep default used registry rules MonitorCloud may not ship. To scan, use
+  .github/actions/overwatch-scan (Opengrep with MonitorCloud-authored rules, Gitleaks, Trivy,
   Syft, Checkov). Posts once over HTTPS with no redirects; the token never goes on a command
   line. Exit 0 delivered, 2 not delivered or misconfigured.
 branding:
@@ -19,10 +19,10 @@ inputs:
     description: "The 12-digit AWS account id the code deploys into."
     required: true
   hub-url:
-    description: "Base URL of your OverWatch hub (e.g. https://overwatch.acme.internal). Pass from `vars`, never hardcode."
+    description: "Base URL of your MonitorCloud hub (e.g. https://overwatch.acme.internal). Pass from `vars`, never hardcode."
     required: true
   token:
-    description: "An OverWatch ingest-scoped bearer token (the below-admin `ingest` RBAC tier). Pass from `secrets`."
+    description: "A MonitorCloud ingest-scoped bearer token (the below-admin `ingest` RBAC tier). Pass from `secrets`."
     required: true
   target-resource:
     description: "Owner resource (Lambda / ECR image ARN) to bind the findings to: the resource THIS repo deploys to. Strongly recommended: without it the findings bind to a synthetic unmapped node and earn no reachability."
@@ -54,7 +54,7 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: OverWatch SARIF -> hub ingest
+    - name: MonitorCloud SARIF -> hub ingest
       shell: bash
       env:
         OW_ACCOUNT: ${{ inputs.account-id }}

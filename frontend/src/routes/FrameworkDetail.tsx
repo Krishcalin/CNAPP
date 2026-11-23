@@ -312,7 +312,7 @@ export function FrameworkDetail() {
         <Panel icon={<BookOpen size={14} className="text-accent" />} title="The same failures in published standards">
           {standards.length === 0 ? <p className="text-sm text-ink2">{wins.length ? 'The failing checks carry no published-standard mapping in the catalog loaded here.' : 'Nothing is failing.'}</p> : (
             <div className="flex flex-col gap-2">
-              <p className="text-xs text-ink3">Fixing this framework's failing checks also clears these controls. Mappings are OverWatch's; confirm them with your assessor.</p>
+              <p className="text-xs text-ink3">Fixing this framework's failing checks also clears these controls. Mappings are MonitorCloud's; confirm them with your assessor.</p>
               {standards.map((s) => (
                 <div key={s.framework} className="flex items-start gap-2 text-sm">
                   <b className="text-ink w-24 shrink-0">{s.framework}</b>

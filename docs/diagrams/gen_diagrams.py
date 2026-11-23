@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render professional architecture diagrams (PNG) for the OverWatch design doc.
+"""Render professional architecture diagrams (PNG) for the MonitorCloud design doc.
 Pure Pillow, 3x supersampled + LANCZOS downscale for crisp anti-aliased output.
 Fonts are sized LARGE relative to canvas width so text stays legible when the figure
 is embedded at ~6.4in in Word. Palette matches the document (navy / accent blue)."""
@@ -143,7 +143,7 @@ def d2_topology():
     c.text(292, 210, "SECURITY  VPC", bld(25), fill=NAVY, anchor="lm")
     c.rect(298, 240, 560, 300, fill=WHITE, outline=LINE, width=1.6, radius=12)
     c.text(320, 270, "Private subnet (no public route)", sem(21), fill=SUBTLE, anchor="lm")
-    box(c, 326, 296, 504, 226, "OverWatch Hub — EC2 (container)",
+    box(c, 326, 296, 504, 226, "MonitorCloud Hub — EC2 (container)",
         ["uvicorn :8080 · non-root image","KMS-encrypted volume · IMDSv2","SG: inbound from ALB only",
          "Instance profile → CnappHubRole"], fill=PANEL, border=ACCENT, tf=sem(25), sf=reg(20))
     c.arrow(240, 372, 326, 400, fill=ACCENT, width=3.0)
@@ -239,7 +239,7 @@ def d5_egress():
     c = Canvas(1460, 760)
     title_block(c, "Figure 5 — Egress Containment (zero-telemetry)",
                 "Only three files may open a socket; enforced by a recursive-AST tripwire test")
-    box(c, 560, 300, 340, 168, "OverWatch", ["engine + control plane","(pure, injected seams)"],
+    box(c, 560, 300, 340, 168, "MonitorCloud", ["engine + control plane","(pure, injected seams)"],
         fill=NAVY, border=NAVY, tf=bld(33), sf=reg(19), tcol=WHITE)
     allow=[("aws_kube.py","Kubernetes API (read-only)"),
            ("cnapp_connectors.py","Operator's OWN tools (Jira / Slack)"),

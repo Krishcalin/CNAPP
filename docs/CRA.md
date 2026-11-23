@@ -1,6 +1,6 @@
-# OverWatch and the EU Cyber Resilience Act
+# MonitorCloud and the EU Cyber Resilience Act
 
-**Regulation (EU) 2024/2847.** What OverWatch does and does not help with, and the two
+**Regulation (EU) 2024/2847.** What MonitorCloud does and does not help with, and the two
 dates that are routinely conflated.
 
 ---
@@ -17,7 +17,7 @@ different deadlines, and only one of them is close.
 
 Chapter IV (notification of conformity assessment bodies) applied from 11 June 2026.
 
-**The distinction matters commercially.** OverWatch's SBOM machinery — `aws_ingest.py`
+**The distinction matters commercially.** MonitorCloud's SBOM machinery — `aws_ingest.py`
 (CycloneDX/SPDX), `aws_sbom_diff.py`, `aws_vex.py` — addresses **Annex I II(1)**, which
 is the **2027** date. It does nothing for the Article 14 reporting clock. Anyone
 presenting an SBOM feature as an answer to the September 2026 deadline has merged two
@@ -28,14 +28,14 @@ unrelated obligations.
 ## The scope caveat — read this before quoting a score
 
 CRA obligations attach to the **product with digital elements** that a manufacturer
-places on the EU market. OverWatch assesses the **AWS estate that product runs on**.
+places on the EU market. MonitorCloud assesses the **AWS estate that product runs on**.
 
 Those are not the same object. A perfectly configured account tells you nothing about
 whether the software shipped from it has a secure-by-default configuration, and a
 failing check does not by itself put a manufacturer out of conformity.
 
 So the crosswalk below produces **supporting evidence for a conformity argument**,
-never conformity itself. It is the same stance the rest of OverWatch's compliance
+never conformity itself. It is the same stance the rest of MonitorCloud's compliance
 mapping takes — informational, confirm with your assessor — and it is worth stating
 twice here because CRA carries administrative fines up to **€15 million or 2.5% of
 worldwide annual turnover**.
@@ -92,7 +92,7 @@ within a clock. No scanner discharges it.
 
 ## If you are a CRA manufacturer
 
-Two things OverWatch genuinely gives you, and one it does not.
+Two things MonitorCloud genuinely gives you, and one it does not.
 
 **It gives you the SBOM artefact.** `aws_ingest.py` consumes CycloneDX and SPDX;
 `aws_sbom_diff.py` shows what changed between builds; `aws_vex.py` records exploitability
@@ -106,7 +106,7 @@ controls and exportable through the existing reporting pipeline.
 **It does not give you an Article 14 process.** By 11 September 2026 a manufacturer needs
 a named owner, a decision rule for what counts as *actively exploited* or *severe*, an
 enrolled route to the Single Reporting Platform, and the ability to move inside 24 hours.
-That is organisational work. OverWatch can tell you a vulnerability is present and
+That is organisational work. MonitorCloud can tell you a vulnerability is present and
 reachable, which shortens the *decide* step — it cannot file for you.
 
 ---

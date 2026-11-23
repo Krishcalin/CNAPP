@@ -1,4 +1,4 @@
-"""The OverWatch in-cluster runner (AccuKnox parity P2.4, with P5.7):
+"""The MonitorCloud in-cluster runner (AccuKnox parity P2.4, with P5.7):
 engine/cnapp_cluster_runner, deploy/helm/overwatch-cluster-runner and deploy/cluster-runner.
 
 Nothing here runs in a real cluster: the host is a temporary directory tree, the API server

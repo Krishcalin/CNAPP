@@ -25,7 +25,7 @@ is filed as HIGH, and the row reads "lowered by name".
 Status. Every vendor state goes through ``STATUS_TABLES`` onto ``STATUSES``. Resolved,
 closed, won't-fix, false-positive and suppressed are not open and are never counted as
 open. A state the tables do not know is ``unknown`` with the raw label kept, and it stays
-VISIBLE: hiding what OverWatch cannot classify would be a false clean.
+VISIBLE: hiding what MonitorCloud cannot classify would be a false clean.
 
 Pure: dict in, dataclass out. No I/O, no clock.
 """
@@ -55,9 +55,9 @@ def is_open(status: str) -> bool:
 
 
 # ── severity: declared tables, the basis travels with the finding ───────────
-_RAISED = "raised: OverWatch has no band below LOW"
-#: table -> vendor label -> (OverWatch band, note). An empty note means the vendor's word
-#: and OverWatch's coincide. Labels are matched case-insensitively.
+_RAISED = "raised: MonitorCloud has no band below LOW"
+#: table -> vendor label -> (MonitorCloud band, note). An empty note means the vendor's word
+#: and MonitorCloud's coincide. Labels are matched case-insensitively.
 SEVERITY_TABLES: Dict[str, Dict[str, Tuple[str, str]]] = {
     # SonarQube 10.2+ software-quality impact severities (BLOCKER and INFO since 10.8).
     "sonarqube.impact": {
@@ -195,7 +195,7 @@ ALIASES: Dict[str, Dict[str, Tuple[str, ...]]] = {
 }
 
 #: The value a vendor field holds that the logic compares against, kept beside the
-#: aliases for the same reason: these are vendor words, not OverWatch's.
+#: aliases for the same reason: these are vendor words, not MonitorCloud's.
 VENDOR_VALUES: Dict[str, Dict[str, str]] = {
     "sonarqube": {"security_quality": "SECURITY"},
     "snyk": {"rule_problem": "rule", "cwe_source": "CWE"},
@@ -246,7 +246,7 @@ def parse_epoch(ts) -> Optional[int]:
 # ── the record ──────────────────────────────────────────────────────────────
 @dataclass(frozen=True)
 class ScannerIssue:
-    """One vendor issue on the neutral record. Every field is OverWatch's."""
+    """One vendor issue on the neutral record. Every field is MonitorCloud's."""
     vendor: str                 # sonarqube | snyk
     kind: str                   # the ALIASES kind it was read from
     issue_key: str              # the vendor's own id for the issue (stable across lines)
@@ -258,7 +258,7 @@ class ScannerIssue:
     start_line: Optional[int]
     cwe: Optional[str]
     vendor_severity: str        # the vendor's label, verbatim
-    severity: str               # OverWatch band
+    severity: str               # MonitorCloud band
     severity_basis: str         # how the band was reached
     vendor_status: str          # the vendor's state, verbatim
     status: str                 # one of STATUSES
@@ -503,7 +503,7 @@ def is_result_page(payload, kind: str, name: str) -> bool:
 def snyk_page(payload):
     """``(items, has_next, cursor)`` of a Snyk REST list response. The cursor is read OUT of
     the server's next link, so the caller rebuilds the URL on its own host: a server-supplied
-    link is never followed as given. ``has_next`` with no cursor is a link OverWatch cannot
+    link is never followed as given. ``has_next`` with no cursor is a link MonitorCloud cannot
     follow, which the caller reports as a partial pull."""
     k = "snyk.page"
     if not isinstance(payload, dict):
@@ -588,7 +588,7 @@ def sarif_lane(profile: SarifProfile, res: dict, rule: dict) -> str:
 
 def kics_query_id(profile: Optional[SarifProfile], res: dict, rule: dict) -> str:
     """For a Checkmarx One IaC result, the KICS query id its rule id carries (ast-cli writes
-    ``<name> - <queryID> (kics)``), so ``cnapp_iac_rulemap`` can file it under the OverWatch
+    ``<name> - <queryID> (kics)``), so ``cnapp_iac_rulemap`` can file it under the MonitorCloud
     control it decides. "" when there is none."""
     if not profile or profile.vendor != "checkmarx":
         return ""

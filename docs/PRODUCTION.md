@@ -1,6 +1,6 @@
 # Production rollout
 
-What a first production load of the OverWatch hub requires, and why each item is
+What a first production load of the MonitorCloud hub requires, and why each item is
 required rather than defaulted. Everything here is configuration: the code ships
 safe, and "safe" for an unconfigured hub means **refusing**, not guessing.
 
@@ -212,7 +212,7 @@ an existing database: migrations include in-place constraint changes.
 Deliberate, and named rather than left to be discovered:
 
 - **Auto-fix execution is withheld** (decision D11). The governance is built; no
-  execution role is deployed. OverWatch mutates only resources it created.
+  execution role is deployed. MonitorCloud mutates only resources it created.
 - ~~**`aws_trend` and `aws_guardrail` are not wired** into the pipeline.~~ **Closed.**
   `aws_trend` backs `GET /accounts/{id}/forecast`; `aws_guardrail` decides the IaC
   gate's exit code (`aws_offline_scanner --policy`), where it replaced a silent

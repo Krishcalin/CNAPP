@@ -1,7 +1,7 @@
-# Azure Marketplace — OverWatch as a Kubernetes application
+# Azure Marketplace — MonitorCloud as a Kubernetes application
 
 An **Azure Container offer** with a **Kubernetes application** plan: the buyer deploys the
-OverWatch hub into their own AKS cluster as a cluster extension, from the Marketplace. The
+MonitorCloud hub into their own AKS cluster as a cluster extension, from the Marketplace. The
 vendor hosts nothing and receives nothing except the hourly usage count below.
 
 ## What this listing does

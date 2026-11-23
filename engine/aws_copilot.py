@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""aws_copilot.py — Slice 2 · grounded RAG copilot over OverWatch's OWN scan output.
+"""aws_copilot.py — Slice 2 · grounded RAG copilot over MonitorCloud's OWN scan output.
 
 Answers questions using ONLY the scan's finding_catalog + attack paths + choke points
 (the "remediation" is the per-finding steps + the choke-point hints). Pure, boto3-free,
@@ -66,7 +66,7 @@ _QUERY_ALLOW = frozenset((
 "logging logs log audit trail monitoring rotation versioning retention").split())
 
 COPILOT_SYSTEM_PROMPT = (
-    "You are OverWatch's security copilot. Answer the user's question using ONLY the "
+    "You are MonitorCloud's security copilot. Answer the user's question using ONLY the "
     "CONTEXT below, which is drawn from this AWS account's own scan results (findings, "
     "attack paths, choke points). Cite the check IDs / path IDs you use. If the answer "
     "is not in the CONTEXT, say you don't have that in the scan — never invent findings, "

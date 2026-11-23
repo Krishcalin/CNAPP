@@ -1,4 +1,4 @@
-# OverWatch K8s admission webhook — the ValidatingWebhookConfiguration the API server reads
+# MonitorCloud K8s admission webhook — the ValidatingWebhookConfiguration the API server reads
 # (opt-in). It sends pod/workload CREATE+UPDATE to the in-cluster forwarder Service, which
 # relays to the hub for a decision. failurePolicy: Ignore is the safe default — a hub or
 # webhook outage never blocks every pod in the cluster; switch to Fail for strict,

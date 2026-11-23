@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """aws_sensor.py — the OWNED eBPF runtime sensor SKU (opt-in agent).
 
-OverWatch is agentless BY DEFAULT. This is the separate, opt-in SKU for teams that
-want kernel-level runtime depth OverWatch cannot get agentlessly (process exec,
-syscall and network telemetry). It is OverWatch's OWN eBPF sensor — distinct from
+MonitorCloud is agentless BY DEFAULT. This is the separate, opt-in SKU for teams that
+want kernel-level runtime depth MonitorCloud cannot get agentlessly (process exec,
+syscall and network telemetry). It is MonitorCloud's OWN eBPF sensor — distinct from
 ``aws_edr`` which INGESTS a third-party sensor's output.
 
 The zero-telemetry invariant HOLDS: the sensor pushes INBOUND to the customer's own
@@ -104,7 +104,7 @@ def decorate(rows: List[dict], *, now_epoch: int,
 
 
 # ── detection normalizer (runtime event -> NormalizedDetection) ────────────────
-# OverWatch's OWN sensor event shape (we define it, since it is our agent):
+# MonitorCloud's OWN sensor event shape (we define it, since it is our agent):
 #   {id, type (process_exec|net_connect|file_write|detection|...), title, severity (0..10
 #    or CRITICAL/HIGH/...), technique (Txxxx), tactic, instance_id|hostname|pod_*,
 #    process (name/pid/cmdline), connection (raddr/rport), path, status}

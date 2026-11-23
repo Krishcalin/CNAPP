@@ -8,8 +8,8 @@
 # Build from a STAGING directory: copy this folder and deploy/helm/overwatch-hub into it as
 # ./overwatch-hub (see README.md). The chart is not duplicated in the repository.
 applicationName: com.overwatch.hub
-publisher: "OverWatch"
-description: "OverWatch hub: the self-hosted control plane of an agentless, read-only CNAPP, billed per account or scope under management per hour."
+publisher: "MonitorCloud"
+description: "MonitorCloud hub: the self-hosted control plane of an agentless, read-only CNAPP, billed per account or scope under management per hour."
 version: 4.1.0 # Must be in the format of #.#.#
 helmChart: "./overwatch-hub"
 clusterArmTemplate: "./mainTemplate.json"

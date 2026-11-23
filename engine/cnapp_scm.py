@@ -298,7 +298,7 @@ def _github_events(event: str, p: dict) -> Tuple[List[ScmEvent], List[str]]:
                          event_time=_iso_epoch(pr.get("updated_at")), action=action)], []
     if event == "ping":
         return [], ["ping"]
-    return [], [f"event '{event}' is not one OverWatch scans on"]
+    return [], [f"event '{event}' is not one MonitorCloud scans on"]
 
 
 def _gitlab_events(event: str, p: dict) -> Tuple[List[ScmEvent], List[str]]:
@@ -334,7 +334,7 @@ def _gitlab_events(event: str, p: dict) -> Tuple[List[ScmEvent], List[str]]:
                          pr_number=int(iid) if isinstance(iid, int) else None,
                          fork=src != tgt, event_time=_iso_epoch(oa.get("updated_at")),
                          action=action)], []
-    return [], [f"event '{event or kind}' is not one OverWatch scans on"]
+    return [], [f"event '{event or kind}' is not one MonitorCloud scans on"]
 
 
 def _bitbucket_events(event: str, p: dict) -> Tuple[List[ScmEvent], List[str]]:
@@ -372,7 +372,7 @@ def _bitbucket_events(event: str, p: dict) -> Tuple[List[ScmEvent], List[str]]:
                          fork=repo_key(src_repo) != repo_key(dst_repo),
                          event_time=_iso_epoch(pr.get("updated_on")),
                          action=event.split(":", 1)[1])], []
-    return [], [f"event '{event}' is not one OverWatch scans on"]
+    return [], [f"event '{event}' is not one MonitorCloud scans on"]
 
 
 def event_name(provider: str, headers: Mapping[str, str]) -> str:
@@ -790,12 +790,12 @@ def conclusion(provider: str, verdict: G.Verdict) -> str:
 
 def status_title(verdict: G.Verdict) -> str:
     if verdict.action == G.BLOCK_ACTION:
-        return "OverWatch: blocked"
+        return "MonitorCloud: blocked"
     if verdict.exit_code == G.EXIT_UNVERIFIED:
-        return "OverWatch: not evaluated — not a pass"
+        return "MonitorCloud: not evaluated — not a pass"
     if verdict.action == G.WARN_ACTION:
-        return "OverWatch: passed with warnings"
-    return "OverWatch: passed"
+        return "MonitorCloud: passed with warnings"
+    return "MonitorCloud: passed"
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -898,17 +898,17 @@ def render_comment(*, binding_id: str, head_sha: str, verdict: G.Verdict, provid
                          f"{code_span(_where(f))} |")
         more = len(rows) - len(shown) + dropped
         if more:
-            lines += ["", f"**+{more} more, see OverWatch.**" + (f" [Open in OverWatch]({link})" if link else "")]
+            lines += ["", f"**+{more} more, see MonitorCloud.**" + (f" [Open in MonitorCloud]({link})" if link else "")]
     else:
         lines += ["", "No findings in the documents this run delivered."]
     if link and not (rows and len(rows) > COMMENT_ROWS):
-        lines += ["", f"[Open in OverWatch]({link})"]
+        lines += ["", f"[Open in MonitorCloud]({link})"]
     lines += ["", "<sub>Only this commit's scan results are shown. Secret values are never "
                   "posted.</sub>"]
     body = "\n".join(lines)
     if len(body) > COMMENT_MAX:
         cut = body[:COMMENT_MAX - 200].rsplit("\n", 1)[0]
-        body = cut + "\n\n**The comment was cut at its size limit; see OverWatch for the rest.**"
+        body = cut + "\n\n**The comment was cut at its size limit; see MonitorCloud for the rest.**"
     return body
 
 
@@ -972,7 +972,7 @@ def check_output(*, verdict: G.Verdict, provider: str, docs: Sequence[dict], lin
     if annotations_note:
         summary += ["", annotations_note]
     if link:
-        summary += ["", f"[Open in OverWatch]({link})"]
+        summary += ["", f"[Open in MonitorCloud]({link})"]
     return {"title": status_title(verdict), "summary": "\n".join(summary)[:65000]}
 
 

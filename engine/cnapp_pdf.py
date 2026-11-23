@@ -455,8 +455,8 @@ def render(doc: cnapp_doc.Document, *, created: str = "") -> bytes:
     for _alias, base in FONTS:
         objs.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /%s /Encoding /WinAnsiEncoding >>"
                     % base.encode("ascii"))
-    info = [b"/Title " + _info_string(doc.title), b"/Producer (OverWatch CNAPP)",
-            b"/Creator (OverWatch report renderer)"]
+    info = [b"/Title " + _info_string(doc.title), b"/Producer (MonitorCloud CNAPP)",
+            b"/Creator (MonitorCloud report renderer)"]
     when = pdf_date(created)
     if when:
         info.append(b"/CreationDate (" + when + b")")

@@ -8,7 +8,7 @@
  * headline figures stay the hub's own; an account whose verdicts did not load is named,
  * never dropped quietly.
  *
- * OverWatch holds the verdict only. What the request said never arrives here.
+ * MonitorCloud holds the verdict only. What the request said never arrives here.
  */
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
@@ -225,7 +225,7 @@ function Drawer({ d, onClose }: { d: Verdict; onClose: () => void }) {
 
           <div className="text-xs text-ink3 inline-flex items-start gap-1.5">
             <ShieldCheck size={13} className="mt-0.5 shrink-0" style={{ color: 'var(--low)' }} />
-            This is the detector’s decision only. The prompt and the response are not sent to OverWatch, so there is no request content to show.
+            This is the detector’s decision only. The prompt and the response are not sent to MonitorCloud, so there is no request content to show.
           </div>
         </div>
       </aside>
@@ -306,7 +306,7 @@ export function AiDetections() {
       </div>
       <p className="text-ink2 text-sm">
         Verdicts from a runtime detector on requests to your AI models (prompt injection, jailbreak, data exfiltration). An{' '}
-        <b>opt-in lane</b>: the detector pushes its decision and OverWatch never sees the prompt. A{' '}
+        <b>opt-in lane</b>: the detector pushes its decision and MonitorCloud never sees the prompt. A{' '}
         <span className="font-semibold" style={{ color: 'var(--crit)' }}>reached-model</span> verdict is the one to act on: the control saw an attack and let it through.{' '}
         <Link to="/ai-security" className="text-accent font-semibold">AI posture →</Link>
       </p>

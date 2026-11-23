@@ -6,7 +6,7 @@ down, and every one of these paths silently started pointing at a directory that
 does not exist:
 
     engine/compliance_crosswalk  -> compliance/crosswalk.json
-    engine/aws_live_scanner      -> docs/overwatch-mark-96.png
+    engine/aws_live_scanner      -> docs/monitorcloud-mark-96.png
     hub/cnapp_server             -> frontend/dist
 
 Only the first fails loudly. The logo read is wrapped in `except Exception`, so
@@ -55,7 +55,7 @@ def _assigned_paths(filename: str) -> list:
 
 CASES = [
     ("compliance_crosswalk.py", ["compliance", "crosswalk.json"]),
-    ("aws_live_scanner.py", ["docs", "overwatch-mark-96.png"]),
+    ("aws_live_scanner.py", ["docs", "monitorcloud-mark-96.png"]),
     ("cnapp_server.py", ["frontend", "dist"]),
 ]
 
@@ -129,7 +129,7 @@ def test_the_mitre_maps_load_through_their_default_paths():
 def test_the_report_logo_is_readable():
     """aws_live_scanner swallows this read, so assert the file is reachable at
     the path the module computes rather than trusting the module not to raise."""
-    logo = os.path.join(ROOT, "docs", "overwatch-mark-96.png")
+    logo = os.path.join(ROOT, "docs", "monitorcloud-mark-96.png")
     assert os.path.isfile(logo)
     with io.open(logo, "rb") as fh:
         assert fh.read(8).startswith(b"\x89PNG"), "not a PNG any more"

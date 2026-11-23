@@ -210,7 +210,7 @@ export interface SensorFleet {
   }
 }
 
-// AI-runtime-detection verdict lane (P2 #4b). OverWatch does not inspect prompts; it
+// AI-runtime-detection verdict lane (P2 #4b). MonitorCloud does not inspect prompts; it
 // CONSUMES a sibling runtime detector's content-blind verdicts. Each row is a verdict
 // (BLOCKED/FLAGGED/ALLOWED) + category — never a prompt or matched string.
 export interface AidrDecision {

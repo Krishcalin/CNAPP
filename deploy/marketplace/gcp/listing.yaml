@@ -1,11 +1,11 @@
-# Google Cloud Marketplace listing metadata for OverWatch — a Kubernetes app (GKE) with
+# Google Cloud Marketplace listing metadata for MonitorCloud — a Kubernetes app (GKE) with
 # usage-based pricing. Source for the Producer Portal fields; NOT consumed at runtime.
 # tests/test_marketplace_packaging.py holds the metric id to
 # hub/cnapp_marketplace_metering.DIMENSION and to the AWS and Azure listings.
 
 product:
   type: "Kubernetes app"
-  title: "OverWatch - Agentless CNAPP (self-hosted)"
+  title: "MonitorCloud - Agentless CNAPP (self-hosted)"
   deployer: deploy/marketplace/gcp/Dockerfile.deployer
   schema: deploy/marketplace/gcp/schema.yaml
   # Producer Portal assigns the Service Control service name (Technical integration). The

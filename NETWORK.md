@@ -1,6 +1,6 @@
-# NETWORK.md — OverWatch egress inventory (zero-telemetry)
+# NETWORK.md — MonitorCloud egress inventory (zero-telemetry)
 
-**OverWatch makes ZERO telemetry, analytics, phone-home, or crash-reporting calls.**
+**MonitorCloud makes ZERO telemetry, analytics, phone-home, or crash-reporting calls.**
 Nothing about your estate ever leaves. There is no Sentry / PostHog / Mixpanel / Segment /
 Datadog / usage beacon anywhere in the codebase — enforced by `tests/test_zero_telemetry.py`
 (the tripwire fails CI the moment such a call is added). It reads source statically: it sees
@@ -17,7 +17,7 @@ resolve weakness names). It is public-data INGRESS, not telemetry (no
 estate data is sent), superadmin-gated, and dormant unless explicitly enabled. Air-gapped /
 offline hubs leave it off and keep the signed-bundle-only path.
 
-Every outbound connection made by OverWatch falls into exactly one of three classes:
+Every outbound connection made by MonitorCloud falls into exactly one of three classes:
 
 1. **AWS APIs (boto3)** — the read-only-of-config scan itself, to the AWS accounts you
    onboard and the hub's own AWS. In an air-gapped deployment these are reached

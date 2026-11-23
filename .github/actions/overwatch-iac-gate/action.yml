@@ -1,12 +1,12 @@
-name: "OverWatch IaC Gate"
+name: "MonitorCloud IaC Gate"
 description: >-
-  Shift-left PR gate: run OverWatch's offline IaC SAST (Terraform for AWS, Azure, GCP and
+  Shift-left PR gate: run MonitorCloud's offline IaC SAST (Terraform for AWS, Azure, GCP and
   Kubernetes; CloudFormation; ARM templates; Kubernetes manifests, including rendered Helm and
   Kustomize output; Dockerfiles) on the changed infrastructure code, fail the build when
   findings exceed a severity threshold (or a policy-as-code rule fires), and post inline SARIF
   annotations on the offending lines. IaC it recognises and cannot evaluate (Bicep source, an
   unrendered chart) leaves the gate unverified, never passed. Pure local static analysis — no
-  cloud API, no OverWatch hub, no token, zero telemetry: findings go to the PR via GitHub's own
+  cloud API, no MonitorCloud hub, no token, zero telemetry: findings go to the PR via GitHub's own
   code-scanning channel, nothing egresses.
 branding:
   icon: git-pull-request
@@ -39,7 +39,7 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: OverWatch IaC gate
+    - name: MonitorCloud IaC gate
       shell: bash
       env:
         OW_PATH: ${{ inputs.path }}

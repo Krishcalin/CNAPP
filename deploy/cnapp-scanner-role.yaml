@@ -67,7 +67,7 @@ Resources:
         # + core, EXCLUDING secrets) to a K8s group mapped via the access entry's
         # kubernetesGroups. The cluster API endpoint must also be reachable from the hub
         # (public endpoint, or run the hub in-VPC / via PrivateLink for a private endpoint);
-        # otherwise OverWatch fails open with a KSPM-00 INFO. The scanner only ever GETs.
+        # otherwise MonitorCloud fails open with a KSPM-00 INFO. The scanner only ever GETs.
       Policies:
         - PolicyName: CnappScannerReadOnlyExtras
           PolicyDocument:
@@ -547,7 +547,7 @@ Resources:
                   - route53resolver:ListResolverQueryLogConfigs
                   - wafv2:ListResourcesForWebACL
                 Resource: '*'
-              # Logging, monitoring and the AWS security services OverWatch reconciles
+              # Logging, monitoring and the AWS security services MonitorCloud reconciles
               # against. cloudwatch signs as `monitoring`, and GetMetricStatistics is
               # the one metered call in this policy -- it is what distinguishes an idle
               # database from a busy one.
@@ -667,7 +667,7 @@ Resources:
   #         because the run's value is not known when the role is deployed.
   #     Encrypted volumes: reading a snapshot of a volume encrypted under a customer-managed
   #     KMS key also needs that key to let this role decrypt (kms:Decrypt, in the key policy
-  #     or a grant). OverWatch does not ask for it; a refusal is reported per instance as
+  #     or a grant). MonitorCloud does not ask for it; a refusal is reported per instance as
   #     NOT EVALUATED naming kms:Decrypt, never as a clean host.
   #
   #   - PolicyName: CnappSideScanSnapshotOps
@@ -702,7 +702,7 @@ Resources:
   # CONFIG line by ACTION CLASS — the same class ReadOnlyAccess's s3:GetObject is deliberately
   # excluded to avoid (see note above). So it is opt-in, least-privilege, and resource-scoped
   # to the specific flow-log log-group(s). CloudWatch Logs Insights bills per GB SCANNED;
-  # OverWatch bounds cost with a short, server-side-aggregated window and FAILS OPEN to a
+  # MonitorCloud bounds cost with a short, server-side-aggregated window and FAILS OPEN to a
   # FLOW-00 note when the grant is absent (Layer-A SG micro-segmentation, SEG-01..06, is
   # always on and needs NONE of this). Reading the flow-log CONFIG (ec2:DescribeFlowLogs) is
   # already granted. To enable, attach CnappFlowLogInsights, scoping the StartQuery Resource
@@ -733,7 +733,7 @@ Resources:
   # What is deliberately ABSENT, and permanently: s3vectors:GetVectors and
   # s3vectors:ListVectors. Those return the embeddings themselves, computed from the
   # customer's documents. See docs/DECISIONS.md D8. Asking for them would be asking for
-  # the corpus, and no OverWatch check needs it.
+  # the corpus, and no MonitorCloud check needs it.
   #
   #   - aoss:ListCollections
   #   - aoss:BatchGetCollection        # collectionType + kmsKeyArn
@@ -756,7 +756,7 @@ Resources:
   # CloudWatch Logs Insights read, and the same class ReadOnlyAccess's s3:GetObject is
   # deliberately excluded to avoid. So it is opt-in, least-privilege and resource-scoped
   # to the artifact prefixes your models actually reference (read them from
-  # `aws sagemaker describe-model --model-name <M>`), and OverWatch FAILS OPEN to a
+  # `aws sagemaker describe-model --model-name <M>`), and MonitorCloud FAILS OPEN to a
   # MART-00 note when the grant is absent. The scan never unpickles: it walks the opcode
   # stream with pickletools.genops and reads at most 8 MB per object. See docs/DECISIONS.md D10.
   #
@@ -770,7 +770,7 @@ Resources:
   #             - !Sub 'arn:${AWS::Partition}:s3:::<MODEL_ARTIFACT_BUCKET>/<PREFIX>/*'
   #
   # Scope the Resource to the artifact prefixes and nothing wider. A wildcard here would
-  # hand OverWatch read access to every object in the account, which is precisely the
+  # hand MonitorCloud read access to every object in the account, which is precisely the
   # grant the base role exists to avoid needing.
 
   # ── OPTIONAL: expanded DSPM datastore surfaces ──────────────────────────────
@@ -804,7 +804,7 @@ Resources:
   # SecurityAudit and are granted above as AiConfigReadGaps. The rest are (all
   # in SecurityAudit) and reuses the cached IAM principals — zero new API. CDR-lite is a PUSH plane:
   # the operator streams GuardDuty/Security Hub/CloudTrail detection events to POST /detections and
-  # OverWatch makes ZERO AWS calls to fold them (it works off the uploaded events + the stored
+  # MonitorCloud makes ZERO AWS calls to fold them (it works off the uploaded events + the stored
   # graph). The cloud-forensics timeline uses cloudtrail:LookupEvents (management events ONLY — never
   # a data/secret read), which SecurityAudit already grants; absent/denied → a FORENSIC-00 fail-open
   # note, never a phantom clean timeline. If a deployment tightens the role below SecurityAudit, add

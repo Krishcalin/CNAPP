@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """aws_dspm.py — DSPM (Data Security Posture Management) read-surface.
 
-OverWatch already CLASSIFIES sensitive data agentlessly during a scan — Amazon Macie automated
+MonitorCloud already CLASSIFIES sensitive data agentlessly during a scan — Amazon Macie automated
 scores (aws_deepplane.is_crown_jewel) and data-classification tags (is_crown_jewel_by_tags) stamp
 crown_jewel + a heterogeneous ``sensitivity`` prop (a Macie int score OR a tag value like
 "pci"/"hipaa"/"pii") on datastore nodes, and CAN_READ_DATA edges record who can read them. This

@@ -187,7 +187,7 @@ def test_the_i_and_s_misspelling_never_returns(docs):
 
 
 def test_ids_cited_by_the_crosswalk_all_resolve(docs):
-    """The join that motivated the corrections. Any CCM id OverWatch already
+    """The join that motivated the corrections. Any CCM id MonitorCloud already
     cites must exist here, or a consumer silently loses those rows."""
     path = os.path.join(ROOT, "compliance", "crosswalk.json")
     if not os.path.isfile(path):

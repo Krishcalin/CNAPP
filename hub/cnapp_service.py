@@ -560,7 +560,7 @@ class PlatformService(AspmService):
         # environment. None keeps the pre-P0.8 meaning: a product code alone is AWS.
         self.marketplace_settings = marketplace_settings
         # ── remediation WRITE-MODE executor seam (P2 #2) ──────────────────────
-        # OverWatch is read-only by default, so this is None unless a deployment wires a
+        # MonitorCloud is read-only by default, so this is None unless a deployment wires a
         # scoped executor behind a SEPARATE role (CnappRemediatorRole) — the FACTORY-not-
         # client discipline, so constructing the service imports no boto3 and holds no
         # write capability. apply() raises when it is None (an approved action waits for
@@ -569,7 +569,7 @@ class PlatformService(AspmService):
         self.remediation_executor = remediation_executor
         # ── code-to-cloud PR opener seam (closed-loop source remediation) ─────
         # Opens a pull request against the operator's provisioning repo. None by
-        # default (OverWatch opens no PR unless a deployment wires a scoped VCS
+        # default (MonitorCloud opens no PR unless a deployment wires a scoped VCS
         # client behind the same opt-in as write-mode remediation). FACTORY-not-
         # client discipline: constructing the service imports no VCS SDK. Signature:
         #   opener(pr: dict, *, repo: str, secret_ref: str|None) -> {ok, url, number, error}
@@ -652,7 +652,7 @@ class PlatformService(AspmService):
         self.scope_session_factory = scope_session_factory or self._open_scope_session
         # ── Azure onboarding (Phase 1, Azure slice 3) ─────────────────────────
         # consents: the admin-consent state nonces (hub/cnapp_consent.ConsentStore).
-        # azure_apps: environment -> the OverWatch app registration's client id there.
+        # azure_apps: environment -> the MonitorCloud app registration's client id there.
         # azure_auth: how the hub authenticates as that app ({"method": "federated_credential"}
         # or {"method": "certificate", "credential_ref": ...}); azure_assertion: the
         # AWS-signed JWT for the federated case (hub/cnapp_federation).
@@ -1151,7 +1151,7 @@ class PlatformService(AspmService):
         """The scope's latest findings as provider-neutral v2 findings (F7).
 
         ``scanned`` distinguishes "no findings" from "never scanned": an empty list with
-        scanned=False is a scope OverWatch has not looked at, and must not read as clean."""
+        scanned=False is a scope MonitorCloud has not looked at, and must not read as clean."""
         provider = cnapp_ref.provider_of_scope(scope_uid)
         payload = self.results.get_latest(scope_uid)
         if not payload:
@@ -1457,7 +1457,7 @@ class PlatformService(AspmService):
     # ── Kubernetes onboarding: a registered token, checked before it is stored ─
     def connect_kubernetes(self, body: dict, *, workspace_id: str,
                            created_by: str = "") -> dict:
-        """Connect a cluster with a token registered for OverWatch's reader role. The hub
+        """Connect a cluster with a token registered for MonitorCloud's reader role. The hub
         reaches the API server once, reads who the cluster is (its kube-system UID), keeps
         the token and CA behind a secret reference, and roots the connection at that UID.
         Nothing is stored unless the cluster answered. ValueError for anything the caller
@@ -1516,7 +1516,7 @@ class PlatformService(AspmService):
                              f"{list(cnapp_scopes.ENVIRONMENTS['azure'])}")
         client_id = self.azure_apps.get(environment)
         if not client_id:
-            raise ValueError(f"no OverWatch app registration is configured for the Azure "
+            raise ValueError(f"no MonitorCloud app registration is configured for the Azure "
                              f"{environment} environment (CNAPP_AZURE_CLIENT_ID_"
                              f"{environment.upper()})")
         if not self.azure_consent_redirect:
@@ -1553,7 +1553,7 @@ class PlatformService(AspmService):
         tenant = tenant.lower()
         client_id = self.azure_apps.get(rec["environment"])
         if not client_id:
-            raise cnapp_consent.ConsentError(400, f"no OverWatch app registration is "
+            raise cnapp_consent.ConsentError(400, f"no MonitorCloud app registration is "
                                                   f"configured for {rec['environment']}")
         conn = self.scopes.create_connection(workspace_id, {
             "provider": "azure", "environment": rec["environment"],
@@ -3610,7 +3610,7 @@ class PlatformService(AspmService):
                         source_ref: Optional[str] = None,
                         capture: Optional[dict] = None) -> dict:
         """Parse an uploaded SARIF/CycloneDX/SPDX doc → own its CVEs against the
-        account's graph → enrich from OverWatch's own bundle → persist → re-run
+        account's graph → enrich from MonitorCloud's own bundle → persist → re-run
         reachability. Read-only on the scanned account (works off the uploaded doc
         + stored graph_full only). Raises ValueError on an unparseable doc or a
         cross-account target ARN (→ 400).
@@ -4081,7 +4081,7 @@ class PlatformService(AspmService):
 
     def sbom_estate(self, account_id: str) -> dict:
         """Per-AWS-service SBOM detection coverage for one account: which running workloads
-        OverWatch has detected an SBOM for, and which services are managed gaps (no SBOM
+        MonitorCloud has detected an SBOM for, and which services are managed gaps (no SBOM
         possible). Read-only — joins the stored graph node_kinds with persisted snapshots."""
         if self.state is None:
             return aws_sbom_coverage.build_estate({}, [])
@@ -4769,7 +4769,7 @@ class PlatformService(AspmService):
                 if d is not None:
                     detections.append(d)
             if source == "owned-sensor":
-                # ALSO run OverWatch's OWN runtime rule pack over the raw telemetry: the
+                # ALSO run MonitorCloud's OWN runtime rule pack over the raw telemetry: the
                 # normalizer only folds events that already carry a vendor verdict, so raw
                 # process/file/network events need our behavioral rules to become detections.
                 # Dedup by id against the normalizer output.
@@ -5880,7 +5880,7 @@ class PlatformService(AspmService):
         if self.vcs_pr_opener is None:
             return {"status": "would_open", "opener_wired": False, "repo": repo, "pr": pr,
                     "patch": proposal.get("patch"),
-                    "detail": "No VCS opener is wired — this is the exact pull request OverWatch "
+                    "detail": "No VCS opener is wired — this is the exact pull request MonitorCloud "
                               "would open. Wire a scoped VCS client to open it automatically."}
         res = self.vcs_pr_opener(pr, repo=repo, secret_ref=None) or {}
         return {"status": "opened" if res.get("ok") else "failed", "opener_wired": True,
@@ -6232,7 +6232,7 @@ class PlatformService(AspmService):
     def ingest_ai_detections(self, account_id: str, *, workspace_id: Optional[str],
                              doc: Optional[dict] = None) -> dict:
         """AI-runtime-detection verdict push (SKU-gated). A sibling runtime detector pushes the
-        vendor-neutral ``overwatch.ai-detection/v1`` document; OverWatch reads ONLY the verdict
+        vendor-neutral ``overwatch.ai-detection/v1`` document; MonitorCloud reads ONLY the verdict
         fields (aws_ingest_aidr, which refuses every content field) and records each verdict to
         the ledger. CONTENT-BLIND — no prompt or matched string is read or stored, and the count
         of content fields the emitter sent is returned so the operator sees they were left alone.
@@ -7497,7 +7497,7 @@ class PlatformService(AspmService):
         return self._require_connectors().list_pulls(connector_id)
 
     def account_tickets(self, account_id: str) -> dict:
-        """The tickets OverWatch filed for an account, each beside its finding.
+        """The tickets MonitorCloud filed for an account, each beside its finding.
 
         ``finding_present`` is read from the latest scan's catalog; ``discrepancy`` names
         a disagreement between the tracker and the scan. Nothing here changes a finding:
@@ -7642,7 +7642,7 @@ class PlatformService(AspmService):
             scope={"account": account_id,
                    "scan_id": payload.get("scan_id"),
                    "crosswalk_digest": digest},
-            producer={"tool": "OverWatch console",
+            producer={"tool": "MonitorCloud console",
                       "source": "stored scan payload",
                       "bundle_version": aws_evidence_bundle.BUNDLE_VERSION},
             generated_at=generated_at,

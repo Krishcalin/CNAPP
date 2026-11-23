@@ -14,7 +14,7 @@ ARG BASE_IMAGE=python:3.12-slim-trixie@sha256:5e2bdb1b0d542d5039cffb8181c6593009
 
 FROM ${BASE_IMAGE}
 LABEL org.opencontainers.image.title="overwatch-cluster-runner" \
-      org.opencontainers.image.description="OverWatch in-cluster runner: node CIS and packages, running-image SBOM, in-cluster TLS posture and AI server discovery, pushed to your own hub" \
+      org.opencontainers.image.description="MonitorCloud in-cluster runner: node CIS and packages, running-image SBOM, in-cluster TLS posture and AI server discovery, pushed to your own hub" \
       org.opencontainers.image.licenses="GPL-3.0-only"
 COPY wheels.sha256 /tmp/wheels.sha256
 COPY wheels/ /tmp/wheels/

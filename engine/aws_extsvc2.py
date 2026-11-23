@@ -494,7 +494,7 @@ CHECKS = _cd.register(
            "whatever governs the rest of the estate: it has its own console, its own "
            "firewall model that is not security groups, and it is frequently created by "
            "people who would not otherwise provision infrastructure. The practical "
-           "consequence is that an EC2 security-group audit -- including OverWatch's own "
+           "consequence is that an EC2 security-group audit -- including MonitorCloud's own "
            "SEG and EXPOSURE checks -- does not see these rules at all, so a Lightsail "
            "instance can be the one internet-facing host in an otherwise carefully "
            "segmented account and never appear in the review that was supposed to catch "

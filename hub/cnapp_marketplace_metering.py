@@ -272,7 +272,7 @@ def gcp_operation(quantity: int, *, service_name: str, consumer_id: str, start_e
     Google's billing agent (ubbagent) builds it."""
     op_id = str(uuid.uuid5(_GCP_OPERATION_NS,
                            f"{service_name}|{consumer_id}|{dimension}|{int(start_epoch)}"))
-    return {"operationId": op_id, "operationName": "OverWatch hourly usage report",
+    return {"operationId": op_id, "operationName": "MonitorCloud hourly usage report",
             "consumerId": consumer_id,
             "startTime": _iso(start_epoch, z=True), "endTime": _iso(end_epoch, z=True),
             "metricValueSets": [{"metricName": f"{service_name}/{dimension}",

@@ -66,9 +66,9 @@ export function Sidebar({ open = false, onClose }: { open?: boolean; onClose?: (
           lg:static lg:z-auto lg:translate-x-0 ${open ? 'translate-x-0' : '-translate-x-full'}`}
       >
         <div className="h-14 flex items-center gap-2.5 px-5 border-b border-line">
-          <img src="/overwatch-mark.png" alt="OverWatch" className="h-8 w-8 rounded-lg object-cover shadow" />
+          <img src="/monitorcloud-mark.png" alt="MonitorCloud" className="h-8 w-8 rounded-lg object-cover shadow" />
           <div className="leading-tight">
-            <div className="font-extrabold tracking-tight text-ink">OverWatch</div>
+            <div className="font-extrabold tracking-tight text-ink">MonitorCloud</div>
             <div className="text-[11px] text-ink3 font-mono -mt-0.5">AWS CNAPP</div>
           </div>
           <button onClick={onClose} aria-label="Close navigation" className="ml-auto lg:hidden h-7 w-7 grid place-items-center rounded-lg text-ink3 hover:bg-panel2">

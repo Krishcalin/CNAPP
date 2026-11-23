@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# OverWatch SARIF -> hub ingest. SHELL-ONLY (no committed Python under .github/, so the
+# MonitorCloud SARIF -> hub ingest. SHELL-ONLY (no committed Python under .github/, so the
 # repo's zero-telemetry tripwire has nothing to inspect) + READ-ONLY + zero-telemetry.
 #
 # THIS ACTION NO LONGER RUNS A SCANNER. Its default was Semgrep with the registry ruleset
 # p/security-audit, and Semgrep's registry rules are licensed under the Semgrep Rules
-# License, which forbids offering them as part of a product: OverWatch must neither ship
+# License, which forbids offering them as part of a product: MonitorCloud must neither ship
 # them nor default to them (docs/SCAN_RUNNER_LICENSES.md). For SAST, use
 # .github/actions/overwatch-scan, which runs the overwatch-scan runner: Opengrep with
-# OverWatch-authored rules, plus Gitleaks, Trivy, Syft, Checkov and the pipeline auditor.
+# MonitorCloud-authored rules, plus Gitleaks, Trivy, Syft, Checkov and the pipeline auditor.
 # What this action still does is post a SARIF file that already exists (CodeQL's, the
 # pipeline auditor's, or your own Semgrep run under your own licence terms) to the
 # operator's OWN hub:
@@ -31,7 +31,7 @@ if [ -z "${OW_SARIF_FILE:-}" ]; then
   if [ "${OW_SCANNER:-}" = "semgrep" ]; then
     fail "overwatch-sast-scan no longer runs Semgrep: its registry rules (p/security-audit)" \
          "are licensed under the Semgrep Rules License, which forbids shipping them in a" \
-         "product. Use .github/actions/overwatch-scan (Opengrep with OverWatch-authored rules)," \
+         "product. Use .github/actions/overwatch-scan (Opengrep with MonitorCloud-authored rules)," \
          "or run your own scanner and pass its output as sarif-file."
   fi
   fail "overwatch-sast-scan posts an existing SARIF file: set sarif-file, or use" \
@@ -108,7 +108,7 @@ HTTP_CODE="$(curl -sS --proto '=https' --max-redirs 0 -o "$RESP" -w '%{http_code
 
 cat "$RESP"; echo
 if [ "$HTTP_CODE" -ge 200 ] && [ "$HTTP_CODE" -lt 300 ]; then
-  echo "OverWatch SARIF ingest OK (HTTP ${HTTP_CODE})"
+  echo "MonitorCloud SARIF ingest OK (HTTP ${HTTP_CODE})"
 else
-  fail "OverWatch SARIF ingest failed (HTTP ${HTTP_CODE}): not delivered, which is not a pass"
+  fail "MonitorCloud SARIF ingest failed (HTTP ${HTTP_CODE}): not delivered, which is not a pass"
 fi

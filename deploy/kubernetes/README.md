@@ -1,6 +1,6 @@
-# Connecting a Kubernetes cluster to OverWatch
+# Connecting a Kubernetes cluster to MonitorCloud
 
-OverWatch reads a cluster through its own API server, with a token for a read-only service
+MonitorCloud reads a cluster through its own API server, with a token for a read-only service
 account. It needs no agent, never reads a Secret, and never reaches a node.
 
 ## Three steps
@@ -27,7 +27,7 @@ account. It needs no agent, never reads a Secret, and never reaches a node.
    ```
 
    The API server may cap the duration (`--service-account-max-token-expiration`). A token is
-   a long-lived shared secret, so OverWatch rates the connection DEGRADED until a keyless
+   a long-lived shared secret, so MonitorCloud rates the connection DEGRADED until a keyless
    method is available for the cluster. Rotate it by creating a new token and connecting
    again.
 

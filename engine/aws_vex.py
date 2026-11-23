@@ -2,7 +2,7 @@
 """aws_vex.py — standalone VEX ingest (OpenVEX + CSAF-VEX). PURE stdlib.
 
 A VEX (Vulnerability Exploitability eXchange) document asserts, per (vulnerability,
-product[, subcomponent]), whether the product is affected. OverWatch uses it to suppress
+product[, subcomponent]), whether the product is affected. MonitorCloud uses it to suppress
 (or re-open) a CVE with an auditable justification. This module PARSES the two open
 formats into a flat ``VexStatement`` list; owner resolution + persistence + suppression
 live in the hub (cnapp_service). Fails soft — a malformed statement is skipped, never
@@ -17,7 +17,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Dict, List, Optional
 
-# CSAF product_status key → OverWatch VEX status
+# CSAF product_status key → MonitorCloud VEX status
 _CSAF_STATUS = {
     "known_not_affected": "not_affected",
     "known_affected": "affected",

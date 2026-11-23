@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """aws_extsvc.py — extended AWS service coverage, batch 1.
 
-OverWatch instantiates 60 boto3 clients. botocore ships service models for **426**
+MonitorCloud instantiates 60 boto3 clients. botocore ships service models for **426**
 services, and 116 of the uncovered ones expose read APIs that answer a real security
 question. This module is the first batch off that gap analysis, chosen by
 *impact x readability*: each check below reads a field that AWS itself defines, and each
@@ -27,7 +27,7 @@ WHAT EACH SERVICE CONTRIBUTES
   ``artifacts.encryptionDisabled`` is an explicit opt-out, not a default.
 * **DocumentDB** — a cluster snapshot whose ``restore`` attribute contains ``all`` is
   **public**: any AWS account can restore your database. This is one of the few checks
-  in OverWatch that is a direct observation rather than an inference.
+  in MonitorCloud that is a direct observation rather than an inference.
 * **EC2 Image Builder** — an image resource policy is how an AMI pipeline's output gets
   shared; a permissive one shares whatever was baked into the image.
 * **Transfer Family** — ``FTP`` in ``Protocols`` is credentials and file contents in
@@ -231,7 +231,7 @@ def docdb_snapshot_exposure(snapshot_id: str,
                             attributes: Optional[Sequence]) -> dict:
     """A snapshot whose ``restore`` attribute contains ``all`` is PUBLIC.
 
-    One of the few OverWatch checks that is a direct observation rather than an
+    One of the few MonitorCloud checks that is a direct observation rather than an
     inference: the attribute either lists ``all`` or it does not, and if it does then any
     AWS account can restore the database."""
     shared_accounts, public = [], False

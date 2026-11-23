@@ -43,7 +43,7 @@ for vault in ${VAULTS:-}; do
     --logs '[{"category":"AuditEvent","enabled":true}]'
 done
 
-echo "paste the OverWatch ingest-tier token, then Ctrl-D:" >&2
+echo "paste the MonitorCloud ingest-tier token, then Ctrl-D:" >&2
 az keyvault secret set --vault-name "$KV" -n overwatch-ingest-token --file /dev/stdin >/dev/null
 SECRET_URI=$(az keyvault secret show --vault-name "$KV" -n overwatch-ingest-token --query id -o tsv)
 

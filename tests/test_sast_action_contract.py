@@ -3,10 +3,10 @@ SSRF-safe single POST, fail-closed on an empty token, and a SARIF body the hub r
 SAST lane. Mirrors tests/test_action_contract.py (the image-scan action).
 
 P1.2 changed what the action is. It defaulted to running Semgrep with the registry ruleset
-`p/security-audit`, whose rules are under the Semgrep Rules License: OverWatch must neither
+`p/security-audit`, whose rules are under the Semgrep Rules License: MonitorCloud must neither
 ship them nor default to them (docs/SCAN_RUNNER_LICENSES.md). It now runs no scanner at all
 and posts a SARIF file that already exists; scanning is .github/actions/overwatch-scan's job,
-which runs the overwatch-scan runner (Opengrep with OverWatch-authored rules). It also
+which runs the overwatch-scan runner (Opengrep with MonitorCloud-authored rules). It also
 passed the bearer token on curl's command line; it now hands curl a 0600 header file."""
 import os
 import shutil

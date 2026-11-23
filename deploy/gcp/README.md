@@ -1,6 +1,6 @@
-# Connecting Google Cloud to OverWatch
+# Connecting Google Cloud to MonitorCloud
 
-OverWatch reads Google Cloud as one service account that holds read-only roles. It reads
+MonitorCloud reads Google Cloud as one service account that holds read-only roles. It reads
 through Cloud Asset Inventory and three other declared reads, and it never writes.
 
 ## Three steps

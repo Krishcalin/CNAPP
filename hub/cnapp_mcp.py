@@ -1,6 +1,6 @@
-"""Phase 1 · slice 1.5 — a local, read-only MCP server over a finished OverWatch scan.
+"""Phase 1 · slice 1.5 — a local, read-only MCP server over a finished MonitorCloud scan.
 
-Decision D6 settled how this ships. The SERVER is inside the OverWatch boundary; the
+Decision D6 settled how this ships. The SERVER is inside the MonitorCloud boundary; the
 CLIENT — Claude Code, Cursor, Claude Desktop — never is, and there is no version of this
 product where we control it. Whatever model the operator's client is configured with
 receives everything this server returns, and our zero-telemetry guarantee does not and
@@ -77,11 +77,11 @@ AUDIT_ENV = "OVERWATCH_MCP_AUDIT"
 
 DEFAULT_AUDIT = os.path.join("evidence", "mcp_audit.jsonl")
 
-REFUSAL = f"""OverWatch MCP server: refusing to start.
+REFUSAL = f"""MonitorCloud MCP server: refusing to start.
 
-An MCP client is OUTSIDE the OverWatch boundary. Whatever model your client is
+An MCP client is OUTSIDE the MonitorCloud boundary. Whatever model your client is
 configured with will receive the scan data this server returns -- findings, and
-(if you enable them) account IDs, ARNs and resource names. OverWatch cannot see
+(if you enable them) account IDs, ARNs and resource names. MonitorCloud cannot see
 or control that hop, and the zero-telemetry guarantee does not cover it.
 
 This is a deliberate gate, not a licence check. Acknowledge it to proceed:
@@ -102,7 +102,7 @@ configuration in which this server's output stays inside your boundary.
 # ── the egress warning carried in every tool description ────────────────────
 # Belt and braces on top of the start gate. A model that reads this may decline or
 # caveat; the gate is what actually stops an unconsidered deployment.
-_EGRESS_NOTE = ("NOTE: results leave the OverWatch boundary via this MCP client and "
+_EGRESS_NOTE = ("NOTE: results leave the MonitorCloud boundary via this MCP client and "
                 "reach whatever model it is configured with. ")
 
 
@@ -272,7 +272,7 @@ TOOLS: List[Dict[str, Any]] = [
         "name": "overwatch_check_reference",
         "title": "Check reference",
         "description": (
-            "Risk, impact and remediation steps for a check id. This is OverWatch "
+            "Risk, impact and remediation steps for a check id. This is MonitorCloud "
             "reference material and contains NO customer data, so it is served in full "
             "whether or not identifiers are redacted."),
         "inputSchema": _obj({"check_id": {"type": "string",
@@ -416,7 +416,7 @@ HANDLERS = {
     "overwatch_coverage": (_tool_coverage, True),
     "overwatch_findings": (_tool_findings, True),
     "overwatch_attack_paths": (_tool_paths, True),
-    # False: reference text is OverWatch's own, carries no customer identifiers, and
+    # False: reference text is MonitorCloud's own, carries no customer identifiers, and
     # redacting it would mangle the example ARNs in remediation commands.
     "overwatch_check_reference": (_tool_reference, False),
 }
@@ -532,13 +532,13 @@ class Server:
             "protocolVersion": version,
             "capabilities": {"tools": {"listChanged": False},
                              "prompts": {"listChanged": False}},
-            "serverInfo": {"name": SERVER_NAME, "title": "OverWatch (read-only)",
+            "serverInfo": {"name": SERVER_NAME, "title": "MonitorCloud (read-only)",
                            "version": VERSION},
             "instructions": (
-                "Read-only access to a FINISHED OverWatch scan report. This server "
+                "Read-only access to a FINISHED MonitorCloud scan report. This server "
                 "cannot scan, change or reach AWS.\n\n"
-                "Everything returned here leaves the OverWatch boundary and reaches "
-                "the model behind this client; OverWatch's zero-telemetry guarantee "
+                "Everything returned here leaves the MonitorCloud boundary and reaches "
+                "the model behind this client; MonitorCloud's zero-telemetry guarantee "
                 "does not cover that hop.\n\n"
                 + ("Identifiers are REDACTED: ARNs, account IDs and IP addresses appear "
                    "as stable pseudonyms such as s3-7f3a2b. Pseudonyms are consistent "
@@ -634,7 +634,7 @@ class Server:
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="overwatch-mcp",
-        description="Local read-only MCP server over a finished OverWatch scan report.")
+        description="Local read-only MCP server over a finished MonitorCloud scan report.")
     p.add_argument("--report", default=os.environ.get(REPORT_ENV),
                    help="Path to a scan JSON report (or set %s)." % REPORT_ENV)
     p.add_argument("--audit", default=os.environ.get(AUDIT_ENV, DEFAULT_AUDIT),

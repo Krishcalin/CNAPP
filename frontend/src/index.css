@@ -1,7 +1,7 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* ── OverWatch design tokens — ALIGNED WITH MONITORRISK ──────────────────────
+/* ── MonitorCloud design tokens — ALIGNED WITH MONITORRISK ──────────────────────
    The neutrals (canvas/panel/ink/line), the blue accent and the severity scale
    are carried across VERBATIM from MonitorRisk's console
    (SAP-S4HANA-RISE-Security-Scanner/frontend/src/index.css), so the two KIZEN
@@ -9,14 +9,14 @@
    the same soft-grey light surface, the same #3b82f6 blue, the same rose/orange/
    amber severity hues and #22c55e green.
 
-   WHAT STAYS OVERWATCH. The cyan→indigo gradient spine (`--grad*`, used by the
+   WHAT STAYS MONITORCLOUD. The cyan→indigo gradient spine (`--grad*`, used by the
    wordmark, the active-nav rail and the attack-path edges), the gold HotNews
-   accent (`--gold`) and the NIST CSF function hues are OverWatch's own identity
+   accent (`--gold`) and the NIST CSF function hues are MonitorCloud's own identity
    and are kept — alignment, not erasure. Theme mechanism is unchanged: `.dark`
    is the override and the console follows the OS (lib/theme.ts), which is also
    MonitorRisk's default.
 
-   SEVERITY SEMANTICS ARE PRESERVED. `--low` is OverWatch's GREEN "healthy / pass
+   SEVERITY SEMANTICS ARE PRESERVED. `--low` is MonitorCloud's GREEN "healthy / pass
    / resolved" token (used across CopilotPanel, DriftCard, FindingDetail, format.ts),
    so it is pointed at MonitorRisk's green (`--ok` = #22c55e), NOT MonitorRisk's
    sky `--low`; `--info` takes that sky #38bdf8 for neutral/validating tones. */
@@ -118,7 +118,7 @@ body {
 
 .login-brand-side { display:flex; align-items:center; justify-content:center;
   padding:2rem; background:var(--canvas); border-left:1px solid var(--line); }
-.login-logo { width:100%; max-width:26rem; height:auto; }
+.login-logo { width:100%; max-width:26rem; height:auto; border-radius:1rem; }
 
 /* One column on a narrow viewport, brand first so the product is identified before
    the form is asked for — a bare username box with no branding above it is exactly

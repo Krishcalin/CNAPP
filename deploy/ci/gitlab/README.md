@@ -1,4 +1,4 @@
-# OverWatch scan: GitLab CI/CD component
+# MonitorCloud scan: GitLab CI/CD component
 
 [`templates/overwatch-scan.yml`](templates/overwatch-scan.yml) is a CI/CD component (a
 `spec:inputs` header, then one job). The job runs inside the overwatch-scan image, with its
@@ -20,7 +20,7 @@ include:
       fail-on: HIGH
 ```
 
-Or straight from a checkout of the OverWatch repository, pinned to a commit:
+Or straight from a checkout of the MonitorCloud repository, pinned to a commit:
 
 ```yaml
 include:

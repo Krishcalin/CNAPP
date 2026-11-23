@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """aws_siem_correlate.py — SIEM-style correlation over the detection store (opt-in lane).
 
-OverWatch's CDR spine escalates each detection on its own: one row per detection, ranked by
+MonitorCloud's CDR spine escalates each detection on its own: one row per detection, ranked by
 the attack-path it sits on. What a SOC also wants is the SIEM move — turn several events into
 one OFFENSE: "two different detectors fired on the same workload within an hour" is a case
 even when no single detection is an incident. That cross-source, time-windowed, entity-keyed

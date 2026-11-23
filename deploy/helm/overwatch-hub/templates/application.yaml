@@ -18,7 +18,7 @@ metadata:
   {{- end }}
 spec:
   descriptor:
-    type: OverWatch Hub
+    type: MonitorCloud Hub
     version: {{ .Chart.AppVersion | quote }}
     description: >-
       Self-hosted control plane of an agentless, read-only CNAPP. Billed per account or

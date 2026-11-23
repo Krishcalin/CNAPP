@@ -51,7 +51,7 @@ def test_sarif_shape_levels_and_real_lines(tmp_path):
     doc = json.loads(out.read_text())
     assert doc["version"] == "2.1.0" and len(doc["runs"]) == 1
     run = doc["runs"][0]
-    assert run["tool"]["driver"]["name"] == "OverWatch IaC Scanner"
+    assert run["tool"]["driver"]["name"] == "MonitorCloud IaC Scanner"
     # rules deduped by rule_id (R1/R2/R3), results one-per-finding (4)
     assert {r["id"] for r in run["tool"]["driver"]["rules"]} == {"R1", "R2", "R3"}
     assert len(run["results"]) == 4
@@ -245,7 +245,7 @@ def test_policy_gating_works_when_run_by_path(tmp_path):
     load the policy engine at all."""
     pol = _pol(tmp_path, "p.json", NEVER)
     rc, err = _gate(tmp_path, "--fail-on", "HIGH", "--policy", pol)
-    assert "requires the OverWatch policy engine" not in err
+    assert "requires the MonitorCloud policy engine" not in err
     assert rc == 0
 
 

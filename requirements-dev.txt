@@ -1,4 +1,4 @@
-# OverWatch — DEV/TEST deps (kept OUT of the runtime image). Pinned.
+# MonitorCloud — DEV/TEST deps (kept OUT of the runtime image). Pinned.
 -r requirements.txt
 pytest==9.0.3
 pyyaml==6.0.3

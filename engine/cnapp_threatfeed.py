@@ -1,4 +1,4 @@
-"""cnapp_threatfeed — turn what MISP and OpenCTI publish into OverWatch's threat-intel feed.
+"""cnapp_threatfeed — turn what MISP and OpenCTI publish into MonitorCloud's threat-intel feed.
 
 ``aws_threatintel`` reads ONE shape: ``{"cve": {CVE: {...}}, "ioc": {"domains", "cidrs",
 "hashes"}}``. It shipped with a curated pack and an operator's own file. This module adds
@@ -50,7 +50,7 @@ WHAT IS DELIBERATELY NOT TAKEN
 * A MISP indicator whose ``to_ids`` is false. The standard says ``to_ids`` "represents
   whether the attribute is meant to be actionable"; one that is not is context, and putting
   it on a blocklist would raise findings the feed's own author did not intend.
-* URLs. A URL names a page, and the only thing OverWatch could match it on is its host: a
+* URLs. A URL names a page, and the only thing MonitorCloud could match it on is its host: a
   malicious page on a shared host would flag every resource that names that host.
 * "Actively exploited" from MISP. No MISP field says it. From OpenCTI it is taken from
   ``x_opencti_cisa_kev`` and nothing else.
@@ -247,7 +247,7 @@ def misp_event_intel(doc) -> Optional[dict]:
         parts = list(zip(atype.split("|"), value.split("|"))) if "|" in atype else [(atype, value)]
         kinds = {t for t, _ in parts}
         if not kinds & {"domain", "hostname", "ip-src", "ip-dst", "ip", "md5", "sha1", "sha256"}:
-            continue                                # not an indicator type OverWatch matches
+            continue                                # not an indicator type MonitorCloud matches
         if a.get("to_ids") is not True:
             skip("not marked actionable (to_ids is false)")
             continue

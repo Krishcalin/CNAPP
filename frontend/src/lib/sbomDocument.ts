@@ -8,7 +8,7 @@
  * drawn as an empty value, a dash or a zero.
  *
  * The explanations describe CycloneDX fields as the CycloneDX 1.6 schema defines them and
- * what OverWatch does with each. They make no claim about any other standard.
+ * what MonitorCloud does with each. They make no claim about any other standard.
  */
 import type { SbomComponentRow, SbomDocument, SbomEstate } from '../api/types'
 
@@ -21,7 +21,7 @@ const date = (epoch: number | null | undefined): string =>
   epoch ? new Date(epoch * 1000).toISOString().replace('T', ' ').replace(/\.\d+Z$/, ' UTC') : NOT_STATED
 
 /** What the SBOM describes, in words: its subject as the document names it, else the
- *  resource OverWatch filed it under. */
+ *  resource MonitorCloud filed it under. */
 export function subjectText(d: Pick<SbomDocument, 'meta' | 'snapshot'>): string {
   const s = d.meta?.subject
   if (s?.name) return `${s.name}${s.version ? ` ${s.version}` : ''}${s.type ? ` (${s.type})` : ''}`
@@ -35,7 +35,7 @@ export function metaRows(d: SbomDocument): MetaRow[] {
   const tools = (m?.tools ?? []).map((t) => `${t.vendor ? `${t.vendor} ` : ''}${t.name}${t.version ? ` ${t.version}` : ''}`).join(', ')
   return [
     row('Describes', m?.subject?.name ? subjectText(d) : null, 'The thing this bill of materials is for (metadata.component): an application, a container image, a host.'),
-    row('Filed under', d.snapshot.subject_key, 'The resource in your estate OverWatch attached this SBOM to.'),
+    row('Filed under', d.snapshot.subject_key, 'The resource in your estate MonitorCloud attached this SBOM to.'),
     row('Format', `${d.snapshot.source_format}${m?.spec_version ? ` ${m.spec_version}` : ''}`, 'The format the document arrived in, and the specification version it says it follows.'),
     row('Serial number', m?.serial_number, 'A unique identifier for the document (serialNumber). The same number with a higher version is a revision of the same BOM.'),
     row('Document version', m?.bom_version, 'The revision of this BOM (version). It starts at 1 and goes up each time the same BOM is re-issued.'),
@@ -44,7 +44,7 @@ export function metaRows(d: SbomDocument): MetaRow[] {
     row('Lifecycle phase', [(m?.lifecycles ?? []).join(', '),
       m?.lifecycles_dropped ? `${m.lifecycles_dropped} more stated in a form the CycloneDX schema does not allow, left out` : '']
       .filter(Boolean).join('; '), 'The stage the inventory was taken at (metadata.lifecycles): a pre-defined phase such as build, or a phase the document names itself.'),
-    row('Received by OverWatch', date(d.snapshot.ingested_epoch), 'When the hub stored this snapshot.'),
+    row('Received by MonitorCloud', date(d.snapshot.ingested_epoch), 'When the hub stored this snapshot.'),
   ]
 }
 
@@ -52,7 +52,7 @@ export function metaRows(d: SbomDocument): MetaRow[] {
 export function noMetaReason(d: Pick<SbomDocument, 'meta' | 'snapshot'>): string | null {
   if (d.meta) return null
   return d.snapshot.source_format === 'cyclonedx'
-    ? 'Nothing the document says about itself is held for this snapshot. It was either stored before OverWatch kept that, or the document stated none of it. Send the SBOM again to keep its metadata.'
+    ? 'Nothing the document says about itself is held for this snapshot. It was either stored before MonitorCloud kept that, or the document stated none of it. Send the SBOM again to keep its metadata.'
     : `This snapshot came from a ${d.snapshot.source_format || 'non-CycloneDX'} source, which carries none of the CycloneDX document fields.`
 }
 
@@ -69,7 +69,7 @@ export const FIELD_HELP: Record<string, FieldHelp> = {
   purl: {
     label: 'Package URL (purl)',
     what: 'A standard identifier that names the package, its ecosystem and its version in one string, such as pkg:npm/lodash@4.17.21.',
-    why: 'It is what OverWatch matches against vulnerability records. A component without one is listed but never matched.',
+    why: 'It is what MonitorCloud matches against vulnerability records. A component without one is listed but never matched.',
   },
   license: {
     label: 'License',
@@ -152,7 +152,7 @@ export function exportFileName(d: Pick<SbomDocument, 'meta' | 'snapshot'>): stri
 
 // ── the estate tab, explained ─────────────────────────────────────────────────
 /**
- * Why the coverage figure is what it is. Coverage counts only SBOMs OverWatch built itself
+ * Why the coverage figure is what it is. Coverage counts only SBOMs MonitorCloud built itself
  * by scanning a workload (engine/aws_sbom_coverage.py); an uploaded SBOM is listed in its
  * own row and does not raise it. A reader who uploaded SBOMs and sees 0% needs that said.
  */
@@ -163,7 +163,7 @@ export function estateNotes(est: SbomEstate): string[] {
   if (t.workloads_total === 0) {
     out.push('No EC2 instance, Lambda function or container is in the stored scan, so there is no workload to measure coverage over.')
   } else {
-    out.push(`Coverage is the share of scannable workloads (${t.workloads_total.toLocaleString()} EC2 instances, Lambda functions and containers in the stored scan) for which OverWatch built an SBOM itself by reading the workload’s disk, package or image.`)
+    out.push(`Coverage is the share of scannable workloads (${t.workloads_total.toLocaleString()} EC2 instances, Lambda functions and containers in the stored scan) for which MonitorCloud built an SBOM itself by reading the workload’s disk, package or image.`)
   }
   if (uploaded) {
     out.push(`${uploaded.with_sbom.toLocaleString()} uploaded SBOM${uploaded.with_sbom === 1 ? '' : 's'} (${uploaded.components.toLocaleString()} components) ${uploaded.with_sbom === 1 ? 'is' : 'are'} listed in a row of ${uploaded.with_sbom === 1 ? 'its' : 'their'} own. Uploaded SBOMs do not raise the coverage figure, even when they describe one of those workloads.`)
@@ -172,7 +172,7 @@ export function estateNotes(est: SbomEstate): string[] {
     out.push('A workload with "no SBOM yet" has not been side-scanned. Run a scan with the side-scan options enabled to build one.')
   }
   if (t.managed_resources > 0) {
-    out.push(`${t.managed_resources.toLocaleString()} fully managed resource${t.managed_resources === 1 ? '' : 's'} (such as S3 or RDS) run no software OverWatch can read, so ${t.managed_resources === 1 ? 'it has' : 'they have'} no SBOM by nature.`)
+    out.push(`${t.managed_resources.toLocaleString()} fully managed resource${t.managed_resources === 1 ? '' : 's'} (such as S3 or RDS) run no software MonitorCloud can read, so ${t.managed_resources === 1 ? 'it has' : 'they have'} no SBOM by nature.`)
   }
   return out
 }
@@ -180,11 +180,11 @@ export function estateNotes(est: SbomEstate): string[] {
 // ── the glossary ──────────────────────────────────────────────────────────────
 export const GLOSSARY: { term: string; text: string }[] = [
   { term: 'SBOM', text: 'A software bill of materials: the list of every software component inside an application, image or host, with enough detail to identify each one.' },
-  { term: 'CycloneDX', text: 'An open SBOM format. OverWatch reads CycloneDX and SPDX documents and can write any stored SBOM back out as CycloneDX 1.6 JSON.' },
+  { term: 'CycloneDX', text: 'An open SBOM format. MonitorCloud reads CycloneDX and SPDX documents and can write any stored SBOM back out as CycloneDX 1.6 JSON.' },
   { term: 'Component', text: 'One entry in the list: a library, a package, an operating system, a file. It has a name and, usually, a version.' },
   { term: 'bom-ref', text: 'A label a component is given inside one document so other parts of the document, such as the dependency graph or a vulnerability, can point at it.' },
   { term: 'Dependency graph', text: 'Which component depends on which. It shows whether a vulnerable package is something you chose directly or something another package pulled in.' },
   { term: 'Scope', text: 'Whether a component is needed at run time: required, optional or excluded. A document that says nothing is to be read as required.' },
   { term: 'VEX', text: 'A statement about whether a known vulnerability actually affects a product: not affected, affected, fixed or under investigation. It is how a finding that cannot be exploited is set aside with a recorded reason.' },
-  { term: 'Snapshot', text: 'One SBOM as OverWatch stored it at one moment. Two snapshots of the same subject can be compared on the SBOM Diff tab.' },
+  { term: 'Snapshot', text: 'One SBOM as MonitorCloud stored it at one moment. Two snapshots of the same subject can be compared on the SBOM Diff tab.' },
 ]

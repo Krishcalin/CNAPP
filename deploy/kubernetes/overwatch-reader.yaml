@@ -1,4 +1,4 @@
-# OverWatch reader: what a cluster grants OverWatch, and nothing else.
+# MonitorCloud reader: what a cluster grants MonitorCloud, and nothing else.
 #
 #   kubectl apply -f overwatch-reader.yaml
 #   kubectl create token overwatch-reader -n overwatch --duration=720h

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Assemble the OverWatch air-gap bundle on a CONNECTED build host. Produces a single
+# Assemble the MonitorCloud air-gap bundle on a CONNECTED build host. Produces a single
 # tarball to carry across the air-gap: a pinned wheelhouse + the prebuilt SPA + the Docker
 # image + the deploy artifacts. NOTHING in this script runs on the air-gapped side.
 #

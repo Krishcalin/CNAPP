@@ -71,7 +71,7 @@ def render() -> str:
 
     w("# CIS AWS End User Compute Services Benchmark v1.2.0 — coverage")
     w("")
-    w(f"**All {total} recommendations, and what OverWatch does about each one.**")
+    w(f"**All {total} recommendations, and what MonitorCloud does about each one.**")
     w("")
     w("> **On the source document.** CIS Benchmarks may not be redistributed, and "
       "the PDF is deliberately not in this repository. This document cites "
@@ -90,7 +90,7 @@ def render() -> str:
       "— the machine they read mail on, the browser they are phished in, the "
       "documents they keep — running in your account and reachable from any device "
       "on the internet unless somebody narrowed that. Before this mapping, "
-      "OverWatch could see exactly one of the four (WorkSpaces Web, two checks).")
+      "MonitorCloud could see exactly one of the four (WorkSpaces Web, two checks).")
     w("")
     w("It is a **better document than its Storage sibling**. 13 of its 34 "
       "recommendations are Automated where Storage had none, and most of section 5 "

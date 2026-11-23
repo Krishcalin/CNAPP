@@ -1,9 +1,9 @@
-# OverWatch Pipeline Audit
+# MonitorCloud Pipeline Audit
 
 Audits a repository's CI/CD configuration — GitHub Actions workflows and composite actions,
 GitLab CI, and Jenkinsfiles — for the weaknesses that turn a pipeline into a way into
 production. The engine is `engine/cnapp_pipeline_audit.py`; this action runs it by file path
-from its own checkout of the OverWatch repository.
+from its own checkout of the MonitorCloud repository.
 
 ```yaml
 permissions:

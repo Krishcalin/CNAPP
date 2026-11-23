@@ -1,7 +1,7 @@
 {
   "name": "overwatch-iac",
-  "displayName": "OverWatch IaC (reference stub)",
-  "description": "Shift-left IaC security diagnostics — runs the OverWatch offline scanner on the open Terraform/CloudFormation file. Reference stub, not published.",
+  "displayName": "MonitorCloud IaC (reference stub)",
+  "description": "Shift-left IaC security diagnostics — runs the MonitorCloud offline scanner on the open Terraform/CloudFormation file. Reference stub, not published.",
   "version": "0.1.0",
   "private": true,
   "publisher": "overwatch",
@@ -15,10 +15,10 @@
   "main": "./out/extension.js",
   "contributes": {
     "commands": [
-      { "command": "overwatch.scanFile", "title": "OverWatch: Scan this IaC file" }
+      { "command": "overwatch.scanFile", "title": "MonitorCloud: Scan this IaC file" }
     ],
     "configuration": {
-      "title": "OverWatch IaC",
+      "title": "MonitorCloud IaC",
       "properties": {
         "overwatch.python": {
           "type": "string", "default": "python3",

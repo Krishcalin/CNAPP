@@ -1189,7 +1189,7 @@ def main(argv=None) -> int:
 
     p = argparse.ArgumentParser(
         prog="python -m hub.cnapp_worker",
-        description="Drain the hosted OverWatch scan-job queue.")
+        description="Drain the hosted MonitorCloud scan-job queue.")
     p.add_argument("--interval", type=int, default=0, metavar="SECONDS",
                    help="Run continuously, sleeping this long between ticks. "
                         "Default 0 = one tick and exit, for a cron/CronJob.")

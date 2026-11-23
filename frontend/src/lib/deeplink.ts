@@ -25,7 +25,7 @@ export const PANEL_PARAMS = [
   'api',               // APIs                    → entry detail panel (entry_id)
   'play',              // Pen Test Planner        → validation-play detail panel (play id)
   'csf',               // NIST CSF                 → subcategory detail panel (subcategory id)
-  'copilot',           // (global)                → Ask OverWatch slide-over chat
+  'copilot',           // (global)                → Ask MonitorCloud slide-over chat
 ] as const
 
 export type PanelParam = (typeof PANEL_PARAMS)[number]
