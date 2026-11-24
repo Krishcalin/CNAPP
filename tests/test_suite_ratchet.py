@@ -523,6 +523,7 @@ FLOORS = {
     "test_section_reachability.py": 12,
     "test_seed_demo_contract_v2.py": 4,
     "test_seed_demo_data.py": 48,
+    "test_seed_demo_surface.py": 4,
     "test_segmentation.py": 28,
     "test_segmentation_wiring.py": 14,
     "test_shadowai.py": 23,

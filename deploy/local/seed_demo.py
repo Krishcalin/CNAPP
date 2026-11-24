@@ -20,6 +20,11 @@ scanner's own code over the documents AWS would return: each role's federation t
 Identity Center's groups and assignments. No connected Azure directory holds the demo
 group's id, so the cross-cloud view lists it as an open boundary, not a path.
 
+Attack surface: both accounts also carry the public DNS records, Elastic IPs and (prod,
+the management account) organisation accounts a scan stores, one record per class of the
+outward view; a surface-history baseline; and an nmap scan of dev-web uploaded as the
+customer's own outside-in result.
+
 DEV ONLY. The data is synthetic; nothing here calls AWS. Delete it by dropping the two
 demo account ids from Cloud Accounts, or by recreating the overwatch-pgdata volume.
 """
@@ -299,6 +304,97 @@ def _identity_center(g: SecurityGraph, account: str) -> None:
     sc._collect_identity_center(_DemoSso(), [_IC_INSTANCE])
 
 
+# ── attack surface features 3-5: what the two accounts point at, and an outside scan ──
+# A real AWS scan stores its public Route 53 records, its Elastic IPs and (in the
+# management account) the organisation's accounts. These are built from Route 53 record
+# sets by the scanner's own helpers (aws_live_scanner._dns_record / _dns_inventory), so
+# the demo has the shape a scan writes. Each record shows one class of the outward view.
+DEV_PUBLIC_IP = "203.0.113.20"       # dev-web's interface (documentation range, RFC 5737)
+PROD_EIP = "203.0.113.30"            # an Elastic IP prod holds
+_DEV_ZONE = "dev.example.com"
+_PROD_ZONE = "example.com"
+_DEV_RECORDS = [
+    # held: dev's own bucket, served as a static website
+    {"Name": "reports.dev.example.com.", "Type": "CNAME", "ResourceRecords": [
+        {"Value": "dev-analytics-data.s3-website-us-east-1.amazonaws.com"}]},
+    # a CloudFront name no scanned account holds
+    {"Name": "beta.dev.example.com.", "Type": "CNAME", "ResourceRecords": [
+        {"Value": "d3k9example7ab.cloudfront.net"}]},
+    # API Gateway: MonitorCloud does not record its hostnames, so not established
+    {"Name": "api.dev.example.com.", "Type": "A", "AliasTarget": {
+        "DNSName": "a1b2c3d4e5.execute-api.us-east-1.amazonaws.com.",
+        "HostedZoneId": "Z1UJRXOUMOOFQ8"}},
+    # held: dev-web's own address
+    {"Name": "web.dev.example.com.", "Type": "A", "ResourceRecords": [
+        {"Value": DEV_PUBLIC_IP}]},
+]
+_PROD_RECORDS = [
+    # another name in an own zone
+    {"Name": "www.example.com.", "Type": "CNAME", "ResourceRecords": [
+        {"Value": "web.dev.example.com"}]},
+    # held: prod's Elastic IP
+    {"Name": "vpn.example.com.", "Type": "A", "ResourceRecords": [{"Value": PROD_EIP}]},
+    # an address no scanned account holds (a released address, or another provider's)
+    {"Name": "legacy.example.com.", "Type": "A", "ResourceRecords": [
+        {"Value": "198.51.100.23"}]},
+    # a host outside the cloud services MonitorCloud reads
+    {"Name": "status.example.com.", "Type": "CNAME", "ResourceRecords": [
+        {"Value": "acme-demo.statuspage.example.net"}]},
+]
+#: the organisation as prod (the management account) lists it
+_ORG_ACCOUNTS = [
+    {"id": DEV, "name": "dev", "status": "ACTIVE"},
+    {"id": PROD, "name": "prod", "status": "ACTIVE"},
+    {"id": "999999999999", "name": "sandbox", "status": "ACTIVE"},
+    {"id": "888888888888", "name": "retired", "status": "SUSPENDED"},
+]
+
+
+def _dns_inventory(zone: str, records: list) -> dict:
+    from engine import aws_live_scanner as als
+    kept: list = []
+    for rr in records:
+        als._dns_record(kept, zone, rr)
+    return als._dns_inventory(True, [zone], kept, [])
+
+
+def _outward(acct: str, g: SecurityGraph) -> dict:
+    """What a scan of ``acct`` would store about where it points outward."""
+    eni = f"arn:aws:ec2:us-east-1:{DEV}:network-interface/eni-1"
+    if acct == DEV:
+        return {"dns_inventory": _dns_inventory(_DEV_ZONE, _DEV_RECORDS),
+                "elastic_ips": {"read": True, "addresses": [], "gaps": []},
+                "net_index": {"addresses": [[DEV_PUBLIC_IP, [[eni]]]], "addresses_total": 1,
+                              "addresses_truncated": False, "gaps": []}}
+    return {"dns_inventory": _dns_inventory(_PROD_ZONE, _PROD_RECORDS),
+            "elastic_ips": {"read": True, "addresses": [PROD_EIP], "gaps": []},
+            "net_index": {"addresses": [], "addresses_total": 0, "addresses_truncated": False,
+                          "gaps": []},
+            "org_accounts": {"read": True, "gaps": [], "accounts": list(_ORG_ACCOUNTS)}}
+
+
+#: An outside scan the customer ran against dev-web, as nmap's XML. 443 is what
+#: configuration opens (corroborated); 22 answers although configuration does not open it
+#: (conflict); 8080 is closed as configured; 192.0.2.50 is held by nothing scanned.
+DEMO_NMAP = f"""<?xml version="1.0"?>
+<nmaprun scanner="nmap" start="{NOW}">
+  <host starttime="{NOW}" endtime="{NOW + 60}">
+    <address addr="{DEV_PUBLIC_IP}" addrtype="ipv4"/>
+    <hostnames><hostname name="web.dev.example.com" type="user"/></hostnames>
+    <ports>
+      <port protocol="tcp" portid="443"><state state="open"/><service name="https" product="nginx"/></port>
+      <port protocol="tcp" portid="22"><state state="open"/><service name="ssh" product="OpenSSH"/></port>
+      <port protocol="tcp" portid="8080"><state state="closed"/></port>
+    </ports>
+  </host>
+  <host starttime="{NOW}" endtime="{NOW + 60}">
+    <address addr="192.0.2.50" addrtype="ipv4"/>
+    <ports><port protocol="tcp" portid="80"><state state="open"/><service name="http"/></port></ports>
+  </host>
+</nmaprun>
+"""
+
+
 def _paths(g: SecurityGraph) -> list:
     admin = next((n["id"] for n in g.nodes("AdminCapability")), None)
     crown = aws_correlate.crown_nodes(g)
@@ -440,9 +536,16 @@ def main() -> int:
                            external_id_ref="demo")
         reg.set_onboarding_status(acct, "active", NOW)
         # stored with the provider fields, as the worker stores a real scan
-        svc.results.put(acct, {**_payload(acct, g), **svc.scope_fields(acct)})
+        svc.results.put(acct, {**_payload(acct, g), **_outward(acct, g),
+                               **svc.scope_fields(acct)})
+        # surface history (feature 4): this seed is the account's baseline
+        svc.record_surface_history(acct, scan_id=f"demo-{acct}")
         print(f"seeded account {acct}: {len(_catalog(acct))} findings, "
               f"{len(_payload(acct, g)['attack_paths'])} attack path(s)")
+
+    # Outside-in (feature 5): an nmap scan of dev-web the customer ran, uploaded as a file.
+    oi = svc.ingest_outside_in(DEV, fmt="nmap_xml", content=DEMO_NMAP)
+    print(f"outside-in (dev): {oi['observations']} observation(s), {oi['counts']}")
 
     # SAST: ingest a CodeQL SARIF against the prod data-reader role (the deployed resource).
     res = svc.ingest_document(PROD, doc=_codeql_sarif(),
