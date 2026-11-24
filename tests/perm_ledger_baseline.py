@@ -106,6 +106,7 @@ BASELINE = {
             "ec2:DescribeInstanceTypes",
             "ec2:DescribeInstances",
             "ec2:DescribeNetworkInterfaces",
+            "ec2:DescribeRouteTables",
             "ec2:DescribeSecurityGroups",
             "ec2:DescribeSnapshots",
             "ec2:DescribeVpcEndpoints",
@@ -348,6 +349,7 @@ BASELINE = {
             "ELC-09",
             "EMR-01",
             "EMR-02",
+            "EXPOSURE-04",
             "FARGATE-03",
             "FMS-01",
             "FMS-02",
@@ -485,7 +487,7 @@ BASELINE = {
             "XFER-03",
             "XRAY-01",
         ],
-        "annotated_policy_rows": 213,
+        "annotated_policy_rows": 214,
     },
     "shipped_role": {
         "missing_actions": [

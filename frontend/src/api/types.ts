@@ -170,6 +170,25 @@ export interface SurfaceAsset {
     application_candidates: string[]
   }
 }
+/** One interface with a public address, an internet route and a security group that
+ *  admits a public range short of the whole internet (engine/aws_exposure). */
+export interface LimitedExposureItem {
+  id: string
+  resource: string
+  region: string
+  sg_ids: string[]
+  ranges: { cidr: string; width: 'wide' | 'narrow'; ports: string; family: string }[]
+}
+export interface LimitedExposure {
+  read: boolean
+  items: LimitedExposureItem[]
+  items_total: number
+  items_truncated: boolean
+  interfaces_judged: number
+  wide: number
+  /** why the network ACL gate is not part of this list */
+  nacl: string
+}
 /** A resource whose CVE joined the known-exploited list between scans (feature 9). */
 export interface KevExposure {
   asset_id: string
@@ -296,6 +315,9 @@ export interface ExternalSurface {
     /** absent from a hub older than feature 9 */
     recently_kev_exposed?: KevExposure[]
   }
+  /** interfaces a public range short of the whole internet can reach as far as the
+   *  security group (feature 8); absent from a scan older than the feature */
+  limited_exposure?: LimitedExposure
   /** what the ownership blocks could and could not read (feature 7) */
   ownership?: {
     tags_read: boolean

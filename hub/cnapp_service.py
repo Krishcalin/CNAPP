@@ -391,7 +391,8 @@ def serialize_scanner(sc) -> dict:
         # Attack surface feature 3: what an AWS scan read the estate pointing OUTWARD at
         # (public DNS records, the account's Elastic IPs, the organisation's accounts).
         # Each says whether its read completed; absent when its section did not run.
-        **{k: getattr(sc, k) for k in ("dns_inventory", "elastic_ips", "org_accounts")
+        **{k: getattr(sc, k) for k in ("dns_inventory", "elastic_ips", "org_accounts",
+                                       "limited_exposure")
            if isinstance(getattr(sc, k, None), dict)},
         # The v1 row is defined once, in cnapp_finding (F7); the provider-neutral v2
         # finding adds provider / scope / location only where a reader asks for it.
@@ -2005,6 +2006,10 @@ class PlatformService(AspmService):
                 "coverage": cov}
         if own_ctx is not None and provider == "aws":
             surf = self._surface_ownership(account_id, surf, own_ctx)
+        # interfaces a public range short of the whole internet can reach as far as the
+        # security group (feature 8); absent when the scan predates it
+        if isinstance(p.get("limited_exposure"), dict):
+            surf["limited_exposure"] = p["limited_exposure"]
         # each asset's first-seen date and what closed recently (feature 4)
         try:
             surf = self.surface_history.annotate(account_id, surf, now=self.clock())

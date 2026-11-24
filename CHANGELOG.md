@@ -6,6 +6,25 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased — AccuKnox parity
 
+### Added — exposure width (attack surface feature 8, first slice)
+
+Only a rule open to the whole internet counted as exposure. An interface with a public
+address, an internet route and a security group open to a large public range was
+reported nowhere.
+
+- **`EXPOSURE-04`** (MEDIUM): such an interface admits a public range that is not the
+  whole internet. A wide range (an IPv4 prefix shorter than /16, an IPv6 prefix shorter
+  than /32) fails; a narrow one is listed as INFO; the check passes when interfaces
+  were judged and none is wide. Private and shared ranges, sg-references and prefix
+  lists are not ranges and are not listed. No new permission.
+- The scan stores these interfaces (`limited_exposure`) and the Attack Surface screen
+  lists them under "Limited exposure", apart from the internet-facing assets.
+- The network ACL gate answers for the whole internet only, so it is not evaluated for
+  a range, and every row and the list say so. Attack paths, `EXPOSURE-01` to `-03` and
+  the four-gate verdict are unchanged.
+- The catalogue is 606 checks. The AWS goldens gain the new row and the stored block.
+- Not in this slice: trusted ranges (a workspace setting).
+
 ### Added — domain and certificate expiry (attack surface feature 10)
 
 - **`R53-07`** (HIGH): a domain registered through Route 53 Domains has expired, or

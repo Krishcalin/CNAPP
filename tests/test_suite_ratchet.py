@@ -277,6 +277,7 @@ FLOORS = {
     "test_expiry_hygiene.py": 8,
     "test_export_detail_wiring.py": 12,
     "test_exposure.py": 60,
+    "test_exposure_width.py": 9,
     "test_extsvc.py": 51,
     "test_extsvc2_wiring.py": 39,
     "test_extsvc3.py": 37,

@@ -30,6 +30,7 @@ from __future__ import annotations
 
 from typing import Dict, List, Optional, Tuple, Set
 
+from engine import aws_checkdef as _cd
 from engine import cnapp_exposure
 
 Port = Tuple[str, int, int]   # (proto, from_port, to_port)
@@ -185,6 +186,133 @@ def sg_public_ports(ip_permissions: Optional[List[dict]], family: str) -> Set[Po
             out.add(("icmp", _int(perm.get("FromPort"), -1), _int(perm.get("ToPort"), -1)))
         # any other numeric protocol (e.g. GRE 47) opens no tcp/udp service port → skip
     return out
+
+
+# ─── exposure width: a public range that is not the whole internet (feature 8) ────
+#: A source range with a prefix shorter than this is "wide": more than 65,536 IPv4
+#: addresses, or more than a /32 allocation of IPv6. Anything longer is "narrow".
+WIDE_PREFIX = {"ipv4": 16, "ipv6": 32}
+
+
+def _admits_public(net) -> bool:
+    """True when ``net`` holds at least some publicly routable addresses: it is not
+    wholly inside a private, shared (100.64.0.0/10), loopback, link-local, multicast,
+    reserved or unspecified block (as the standard library's ``ipaddress`` classifies
+    them)."""
+    return bool(net.is_global) and not (net.is_loopback or net.is_link_local
+                                        or net.is_multicast or net.is_reserved
+                                        or net.is_unspecified)
+
+
+def limited_public_ranges(ip_permissions: Optional[List[dict]], family: str) -> List[dict]:
+    """The security-group ingress ranges that admit public sources WITHOUT admitting the
+    whole internet, for ``family``: ``[{cidr, width, ports}]``, sorted.
+
+    A rule whose ranges together cover the whole internet is gate 3's business
+    (``sg_public_ports``) and is not listed here. ``width`` is "wide" for a prefix
+    shorter than ``WIDE_PREFIX`` and "narrow" otherwise. ``ports`` is the rule's own
+    protocol and port span. sg-references and prefix lists are not ranges and are not
+    read, exactly as in gate 3."""
+    import ipaddress
+    version = 4 if family == "ipv4" else 6
+    key, field = ("IpRanges", "CidrIp") if family == "ipv4" else ("Ipv6Ranges", "CidrIpv6")
+    out: Dict[Tuple[str, str], dict] = {}
+    for perm in ip_permissions or []:
+        cidrs = [r.get(field) for r in perm.get(key, []) if r.get(field)]
+        if not cidrs or world_ranges(cidrs, family):
+            continue
+        proto = str(perm.get("IpProtocol"))
+        pl = proto.lower()
+        if proto == "-1":
+            ports = "all"
+        elif pl in ("tcp", "6", "udp", "17"):
+            name = "tcp" if pl in ("tcp", "6") else "udp"
+            lo, hi = _int(perm.get("FromPort"), 0), _int(perm.get("ToPort"), 65535)
+            ports = f"{name}/{lo}" if lo == hi else f"{name}/{lo}-{hi}"
+        else:
+            continue                                   # icmp and others open no service port
+        for c in cidrs:
+            try:
+                net = ipaddress.ip_network(str(c).strip(), strict=False)
+            except ValueError:
+                continue
+            if net.version != version or not _admits_public(net):
+                continue
+            width = "wide" if net.prefixlen < WIDE_PREFIX[family] else "narrow"
+            out.setdefault((str(net), ports), {"cidr": str(net), "width": width,
+                                                "ports": ports})
+    return [out[k] for k in sorted(out)]
+
+
+def limited_exposure(eni: dict, route_table: Optional[dict],
+                     sg_ip_permissions: List[dict]) -> Dict[str, List[dict]]:
+    """``{family: [range, ...]}`` for an interface that has a public address and an
+    internet route (gates 1 and 2) and a security group admitting a public range that
+    is not the whole internet. Empty when either gate is closed or no such range exists.
+
+    Gate 4 is NOT evaluated: the NACL oracle answers for the whole internet only, so
+    whether the subnet's NACL lets a given range through is not established here, and
+    a caller must say so rather than call the interface reachable from the range."""
+    out: Dict[str, List[dict]] = {}
+    for family in ("ipv4", "ipv6"):
+        entry = (eni.get("ipv4_public") in ("auto", "eip") if family == "ipv4"
+                 else bool(eni.get("ipv6_public")))
+        if not entry or not has_igw_default_route(route_table, family):
+            continue
+        ranges = limited_public_ranges(sg_ip_permissions, family)
+        if ranges:
+            out[family] = ranges
+    return out
+
+
+#: Same controls as EXPOSURE-02: boundary protection.
+_BOUNDARY = {"PCI-DSS": "1.3.1", "HIPAA": "164.312(e)(1)", "SOC2": "CC6.6", "NIST": "SC-7"}
+
+CHECKS = _cd.register(
+    _cd.CheckDef(
+        id="EXPOSURE-04", section="EXPOSURE", severity="MEDIUM", compliance=_BOUNDARY,
+        remediation=("Narrow the security group rule to the sources that need it: aws ec2 "
+                     "revoke-security-group-ingress --group-id <SG_ID> --protocol tcp --port "
+                     "<PORT> --cidr <WIDE_RANGE> then aws ec2 authorize-security-group-ingress "
+                     "--group-id <SG_ID> --protocol tcp --port <PORT> --cidr <KNOWN_SOURCE_RANGE>"),
+        risk=("A network interface with a public address and a route to an internet gateway "
+              "sits behind a security group that admits a wide public range: not the whole "
+              "internet, but a block of more than 65,536 addresses (an IPv4 prefix shorter "
+              "than /16, or an IPv6 prefix shorter than /32). Rules like this are usually "
+              "written to look restricted, or left behind when a provider's whole range was "
+              "allowed instead of the few addresses in use. Everyone who can obtain an "
+              "address inside the range, including any other customer of the same cloud or "
+              "hosting provider, can reach the open ports. The whole-internet checks "
+              "(EXPOSURE-01 and EXPOSURE-02) do not report it, because the rule is not "
+              "0.0.0.0/0. This finding reads the address, the route and the security group; "
+              "it does not evaluate the subnet's network ACL for the range."),
+        impact=("A service believed to be restricted is reachable by a large, uncontrolled "
+                "population, with the same consequences as an internet-facing port for "
+                "anyone inside the range."),
+        steps=("Find the rule: aws ec2 describe-security-groups --group-ids <SG_ID> --query "
+               "'SecurityGroups[].IpPermissions'",
+               "Establish which sources really connect. VPC Flow Logs for the interface show "
+               "the addresses that reach the port: aws ec2 describe-flow-logs --filter "
+               "Name=resource-id,Values=<ENI_ID>",
+               "Remove the wide range: aws ec2 revoke-security-group-ingress --group-id "
+               "<SG_ID> --protocol tcp --port <PORT> --cidr <WIDE_RANGE>",
+               "Add only the sources in use, as the narrowest ranges that cover them: aws ec2 "
+               "authorize-security-group-ingress --group-id <SG_ID> --protocol tcp --port "
+               "<PORT> --cidr <KNOWN_SOURCE_RANGE>",
+               "If the sources are a provider's published ranges, reference a managed prefix "
+               "list instead of copying its ranges into the rule.",
+               "Re-scan and confirm EXPOSURE-04 passes for the interface."),
+        permissions=(
+            _cd.Perm("ec2:DescribeNetworkInterfaces",
+                     "reads each interface's public address; without it no interface is "
+                     "judged and the exposure section is not evaluated"),
+            _cd.Perm("ec2:DescribeRouteTables",
+                     "reads the subnet's route to an internet gateway; without it a private "
+                     "subnet cannot be told from a public one"),
+            _cd.Perm("ec2:DescribeSecurityGroups",
+                     "reads the ingress rules whose source ranges this check classifies; "
+                     "without it no range is read"))),
+)
 
 
 # ─── Gate 4: stateless NACL ──────────────────────────────────────────────────

@@ -3408,6 +3408,9 @@ class AWSLiveScanner:
         # run; a dict always says whether its read completed.
         self.dns_inventory: Optional[Dict] = None      # ROUTE53: public-zone records
         self.elastic_ips: Optional[Dict] = None        # EC2: the account's Elastic IPs
+        # EXPOSURE: interfaces a public range that is not the whole internet can reach
+        # as far as the security group (attack surface feature 8)
+        self.limited_exposure: Optional[Dict] = None
         self.org_accounts: Optional[Dict] = None       # ORGANIZATIONS: the org's accounts
         self._k8s_get = None                         # older test seam: (cluster_ctx, path) -> dict|None
         self._k8s_request = None                      # seam: (cluster_ctx, path, params) -> k8s_source.Response
@@ -18938,6 +18941,7 @@ class AWSLiveScanner:
             perms: List[Dict] = []
             for grp in eni.get("Groups", []):
                 perms += sg_perms.get(grp.get("GroupId"), [])
+            self._limited_exposure_row(eni, ipkind, rt, perms)
             exposure = aws_exposure.compute_exposure(
                 {"ipv4_public": ipkind["ipv4"], "ipv6_public": ipkind["ipv6"]},
                 rt, nacl, perms)
@@ -19007,6 +19011,8 @@ class AWSLiveScanner:
                     self._add("FAIL", "EXPOSURE-02", "EXPOSURE", res,
                               f"Internet-reachable on {family} [{summary}] "
                               f"(public IP: {ipk}) | {res}")
+
+        self._limited_exposure_summary()
 
         # Layer A — static SG micro-segmentation (SEG-01..06): config-only, no new grant,
         # runs on the already-fetched SG/ENI data + overlays a verified=False SG subgraph.
@@ -19143,6 +19149,62 @@ class AWSLiveScanner:
             else:
                 self._add("PASS", "EXPOSURE-02", "EXPOSURE", "all-enis",
                           f"No internet-reachable workloads across {len(enis)} interface(s)")
+
+    #: The most limited-exposure interfaces one scan stores. Past it the list says so.
+    LIMITED_EXPOSURE_CAP = 1000
+
+    def _limited_exposure_row(self, eni: dict, ipkind: dict, rt, perms: List[Dict]) -> None:
+        """EXPOSURE-04 for one interface with a public address: record the public ranges,
+        short of the whole internet, that its security groups admit, and fail on a wide
+        one. Gates 1 to 3 only: the NACL is not evaluated for a range, and the stored
+        row says so."""
+        if self.limited_exposure is None:
+            self.limited_exposure = {"read": True, "items": [], "items_total": 0,
+                                     "items_truncated": False, "interfaces_judged": 0,
+                                     "wide": 0,
+                                     "nacl": "not evaluated for a range: the network ACL "
+                                             "gate answers for the whole internet only"}
+        le = self.limited_exposure
+        le["interfaces_judged"] += 1
+        by_family = aws_exposure.limited_exposure(
+            {"ipv4_public": ipkind["ipv4"], "ipv6_public": ipkind["ipv6"]}, rt, perms)
+        if not by_family:
+            return
+        eni_id = eni.get("NetworkInterfaceId", "eni-?")
+        res = (eni.get("Attachment") or {}).get("InstanceId", "") or eni_id
+        ranges = [{**r, "family": f} for f in sorted(by_family) for r in by_family[f]]
+        le["items_total"] += 1
+        if len(le["items"]) < self.LIMITED_EXPOSURE_CAP:
+            le["items"].append({"id": eni_id, "resource": res, "region": self.region,
+                                "sg_ids": sorted(gr.get("GroupId") for gr in eni.get("Groups", [])
+                                                 if gr.get("GroupId")),
+                                "ranges": ranges})
+        else:
+            le["items_truncated"] = True
+        wide = [r for r in ranges if r["width"] == "wide"]
+        narrow = [r for r in ranges if r["width"] == "narrow"]
+
+        def _txt(rs):
+            return ", ".join(f"{r['cidr']} [{r['ports']}]" for r in rs)
+        note = ("network ACL not evaluated for the range")
+        if wide:
+            le["wide"] += 1
+            self._add("FAIL", "EXPOSURE-04", "EXPOSURE", res,
+                      f"Public address, internet route and a security group admitting "
+                      f"wide public range(s) {_txt(wide)} ({note}) | {res}")
+        if narrow:
+            self._add("INFO", "EXPOSURE-04", "EXPOSURE", res,
+                      f"Public address, internet route and a security group admitting "
+                      f"narrow public range(s) {_txt(narrow)} ({note}) | {res}")
+
+    def _limited_exposure_summary(self) -> None:
+        """The aggregate EXPOSURE-04 row: PASS when interfaces were judged and none
+        admits a wide range; nothing when none was judged (no claim either way)."""
+        le = self.limited_exposure
+        if le and le["interfaces_judged"] and not le["wide"]:
+            self._add("PASS", "EXPOSURE-04", "EXPOSURE", "public-interfaces",
+                      f"No interface with a public address admits a wide public range "
+                      f"across {le['interfaces_judged']} interface(s) judged")
 
     # ── Phase 7 — L7 reachability (un-defers aws_exposure's deferred L7 axis) ──────
     @staticmethod
