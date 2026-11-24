@@ -115,11 +115,43 @@ def _top(seq, n):
     return list(seq or [])[:n]
 
 
+def _empty_surface_text(cov) -> str:
+    """An empty surface says what it covered. "Nothing is reachable" is claimed only when
+    every exposure check completed; otherwise it says what was not read (rule 2)."""
+    cov = cov if isinstance(cov, dict) else {}
+    if cov.get("complete") is True:
+        return ("No internet-facing assets were found: every exposure check completed "
+                "and none found an asset reachable from the internet.")
+    gaps = _surface_gaps(cov)
+    if not gaps:
+        return ("No internet-facing assets were found in the latest scan; whether every "
+                "exposure check completed is not stated.")
+    return ("No internet-facing assets were found among what was read, but the surface is "
+            "incomplete: " + "; ".join(gaps) + ".")
+
+
+def _surface_gaps(cov: dict) -> list:
+    """What an incomplete surface did not see, one phrase each."""
+    gaps = []
+    if cov.get("exposure_read") is False and "incomplete_accounts" not in cov:
+        gaps.append("the exposure checks did not run")
+    if cov.get("not_read_total"):
+        gaps.append(f"{cov['not_read_total']} exposure read(s) failed")
+    if cov.get("unscanned_regions"):
+        gaps.append(f"{len(cov['unscanned_regions'])} region(s) were not scanned")
+    if cov.get("incomplete_accounts"):
+        gaps.append(f"{len(cov['incomplete_accounts'])} account(s) were read incompletely")
+    if cov.get("unscanned_accounts"):
+        gaps.append(f"{len(cov['unscanned_accounts'])} account(s) have not been scanned")
+    gaps += [str(n).rstrip(".") for n in cov.get("notes") or []]
+    return gaps
+
+
 def _c_external_surface(r: dict):
     c = r.get("counts") or {}
     assets = r.get("assets") or []
     if not assets:
-        return "No internet-facing assets were found in scope — nothing is externally reachable.", []
+        return _empty_surface_text(r.get("coverage")), []
     validated = [a for a in assets if a.get("validated_exploit_path")]
     lines = [f"**{c.get('total', len(assets))} internet-facing asset(s)**; "
              f"{c.get('validated_paths', len(validated))} anchor a validated exploit path "
@@ -130,6 +162,11 @@ def _c_external_surface(r: dict):
                  else " → reaches crown data" if a.get("paths", {}).get("reaches_crown") else "")
         lines.append(f"- **{a.get('label') or a.get('id')}** ({a.get('kind')}, "
                      f"{a.get('exposure', {}).get('basis')}){tag}{reach}")
+    cov = r.get("coverage")
+    if isinstance(cov, dict) and cov.get("complete") is False:
+        gaps = _surface_gaps(cov) or ["what was not read is not stated"]
+        lines.append("_This surface is incomplete, so there may be more: "
+                     + "; ".join(gaps) + "._")
     return "\n".join(lines), [a.get("id") for a in _top(validated or assets, 5)]
 
 

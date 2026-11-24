@@ -13,8 +13,68 @@
  * which reads a rehydrated SecurityGraph whose props are nested under "props".
  */
 import type {
-  GraphFull, GEdge, GNode, AttackPath, ExternalSurface, SurfaceAsset,
+  GraphFull, GEdge, GNode, AttackPath, ExternalSurface, SurfaceAsset, SurfaceCoverage,
+  SurfaceNotRead,
 } from '../api/types'
+
+// ── what the surface could not see (mirror of aws_easm.surface_coverage) ─────────
+// A name ending in "-" is a prefix.
+export const EXPOSURE_CHECKS: Record<string, string[]> = {
+  aws: ['EXPOSURE-01', 'EXPOSURE-02', 'EXPOSURE-03', 'R53-06'],
+  azure: ['AZ-PATH-'],
+  gcp: ['GCP-PATH-'],
+}
+export const NOT_MODELLED: Record<string, string> = {
+  kubernetes: 'Kubernetes exposure is not modelled: the cluster\'s Services, Ingress '
+    + 'and Gateway objects are not read, so no in-cluster entry point from the internet is drawn.',
+}
+const NOT_READ_MARKERS = ['NOT EVALUATED', 'UNDETERMINED', 'could not be determined']
+const NOT_READ_CAP = 200
+
+interface ResultRow { check_id?: string; status?: string; resource?: string; message?: string }
+interface StoredCoverage { not_evaluated?: Record<string, string>; unscanned_regions?: string[] }
+
+const isExposureCheck = (cid: string, names: string[]) =>
+  names.some((n) => cid === n || (n.endsWith('-') && cid.startsWith(n)))
+
+/**
+ * What an account's surface could not see. `results` are the stored v1 rows; sample
+ * mode has none, so it passes `null` and says whether the graph drew an `internet` node,
+ * which stands in for "the exposure checks ran".
+ */
+export function surfaceCoverage(
+  provider: string, results: ResultRow[] | null, coverage: StoredCoverage | null | undefined,
+  graphHasInternet = false,
+): SurfaceCoverage {
+  const names = EXPOSURE_CHECKS[provider]
+  if (!names) {
+    return {
+      complete: false, exposure_read: false, not_read: [], not_read_total: 0,
+      not_read_truncated: false, unscanned_regions: [],
+      notes: [NOT_MODELLED[provider] ?? `MonitorCloud draws no internet exposure for ${provider} scopes.`],
+    }
+  }
+  const mine = (results ?? []).filter((r) => isExposureCheck(String(r.check_id ?? ''), names))
+  const notRead: SurfaceNotRead[] = mine
+    .filter((r) => (r.status === 'INFO' || r.status === 'WARN')
+      && NOT_READ_MARKERS.some((m) => String(r.message ?? '').includes(m)))
+    .map((r) => ({ check_id: String(r.check_id), resource: r.resource ?? '', reason: r.message ?? '' }))
+  const listed = new Set(notRead.map((r) => r.check_id))
+  for (const [cid, why] of Object.entries(coverage?.not_evaluated ?? {}).sort(([a], [b]) => a.localeCompare(b))) {
+    if (isExposureCheck(cid, names) && !listed.has(cid)) notRead.push({ check_id: cid, resource: '', reason: String(why) })
+  }
+  const unscanned = [...(coverage?.unscanned_regions ?? [])].map(String).sort()
+  const ran = results === null ? graphHasInternet : mine.length > 0
+  return {
+    complete: ran && notRead.length === 0 && unscanned.length === 0,
+    exposure_read: ran,
+    not_read: notRead.slice(0, NOT_READ_CAP),
+    not_read_total: notRead.length,
+    not_read_truncated: notRead.length > NOT_READ_CAP,
+    unscanned_regions: unscanned,
+    notes: ran ? [] : ['The exposure checks did not run in this scan, so which assets are internet-facing is not known.'],
+  }
+}
 
 const SURFACE_EDGES = ['EXPOSED_TO', 'CAN_TAKEOVER', 'SHARED_IMAGE', 'SHARED_SECRET', 'CAN_ASSUME']
 const PATH_EDGE = 'EXPOSED_TO'
@@ -180,4 +240,35 @@ export function computeExternalSurface(graph: GraphFull | null, paths: AttackPat
     || (b.max_path_score - a.max_path_score)
     || a.id.localeCompare(b.id))
   return { assets, counts: counts(assets) }
+}
+
+/** The lines an incomplete surface owes the reader, one per gap. */
+export function coverageGaps(cov: SurfaceCoverage): string[] {
+  const out: string[] = []
+  for (const n of cov.notes ?? []) out.push(n)
+  if (cov.unscanned_regions?.length) {
+    out.push(`Not scanned: ${cov.unscanned_regions.length} region(s) (${cov.unscanned_regions.join(', ')}).`)
+  }
+  for (const a of cov.incomplete_accounts ?? []) {
+    const parts = [
+      !a.exposure_read ? 'exposure checks did not run' : '',
+      a.not_read_total ? `${a.not_read_total} exposure read(s) failed` : '',
+      a.unscanned_regions.length ? `${a.unscanned_regions.length} region(s) not scanned` : '',
+      ...a.notes.filter((n) => a.exposure_read || !n.startsWith('The exposure checks did not run')),
+    ].filter(Boolean)
+    out.push(`Account ${a.account}: ${parts.join('; ') || 'incomplete'}.`)
+  }
+  if (cov.unscanned_accounts?.length) {
+    out.push(`Not scanned yet: ${cov.unscanned_accounts.length} account(s) (${cov.unscanned_accounts.join(', ')}).`)
+  }
+  return out
+}
+
+/** What an empty surface may honestly say. */
+export function emptySurfaceText(cov?: SurfaceCoverage): string {
+  if (!cov) return 'No internet-facing assets were found in the latest scan.'
+  if (cov.complete) {
+    return 'No internet-facing assets: every exposure check completed and none found an asset reachable from the internet.'
+  }
+  return 'No internet-facing assets among what was read. This surface is incomplete (see above), so this does not mean nothing is reachable.'
 }

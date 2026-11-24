@@ -12,6 +12,7 @@ import type {
   ExternalSurface, ImageAssurance, ThreatIntelView, AttackPath, FindingCatalogEntry,
   CopilotAnswer, CopilotToolCall,
 } from '../api/types'
+import { coverageGaps, emptySurfaceText } from './easm'
 import { ofTotal } from './cap'
 
 const SEV_RANK: Record<string, number> = { CRITICAL: 4, HIGH: 3, MEDIUM: 2, LOW: 1, INFO: 0 }
@@ -47,12 +48,17 @@ const top = <T>(a: T[] | undefined, n: number): T[] => (a ?? []).slice(0, n)
 function composeSurface(r: ExternalSurface): [string, string[]] {
   const c = r.counts
   const assets = r.assets ?? []
-  if (!assets.length) return ['No internet-facing assets were found in scope.', []]
+  // an empty surface says what it covered (mirror of aws_copilot_agent._empty_surface_text)
+  if (!assets.length) return [emptySurfaceText(r.coverage), []]
   const validated = assets.filter((a) => a.validated_exploit_path)
   const lines = [`**${c.total} internet-facing asset(s)**; ${c.validated_paths} anchor a validated exploit path to a crown jewel or admin.`]
   for (const a of top(validated.length ? validated : assets, 5)) {
     const reach = a.paths?.reaches_admin ? ' → reaches admin' : a.paths?.reaches_crown ? ' → reaches crown data' : ''
     lines.push(`- **${a.label || a.id}** (${a.kind}, ${a.exposure?.basis})${a.validated_exploit_path ? ' [validated path]' : ''}${reach}`)
+  }
+  if (r.coverage && !r.coverage.complete) {
+    const gaps = coverageGaps(r.coverage)
+    lines.push(`_This surface is incomplete, so there may be more: ${gaps.length ? gaps.join(' ') : 'what was not read is not stated.'}_`)
   }
   return [lines.join('\n'), top(validated.length ? validated : assets, 5).map((a) => a.id)]
 }

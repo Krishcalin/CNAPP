@@ -1897,11 +1897,16 @@ class PlatformService(AspmService):
         p = self.results.get_latest(account_id)
         if not p:
             return None
+        provider = (cnapp_ref.provider_of_scope(account_id)
+                    if cnapp_ref.is_scope_uid(account_id) else "aws")
+        # What the surface could not see travels with it: an empty list is "nothing
+        # internet-facing among what was read", never "nothing reachable" (rule 2).
+        cov = aws_easm.surface_coverage(provider, p.get("results"), p.get("coverage"))
         gd = p.get("graph_full")
         if gd is None:
-            return {"assets": [], "counts": aws_easm._empty_counts()}
+            return {"assets": [], "counts": aws_easm._empty_counts(), "coverage": cov}
         g = aws_graph.SecurityGraph.from_dict(gd)
-        return aws_easm.build_surface(g, p.get("attack_paths") or [])
+        return {**aws_easm.build_surface(g, p.get("attack_paths") or []), "coverage": cov}
 
     def org_external_surface(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """The external attack surface merged across every active account — the fleet
@@ -1909,16 +1914,32 @@ class PlatformService(AspmService):
         re-aggregated over the union. Scoped to ``workspace_id`` (a tenant); None =>
         every workspace (superadmin / single-tenant)."""
         assets: List[dict] = []
+        incomplete: List[dict] = []
+        unscanned: List[str] = []
         for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             acct = a["account_id"]
             surf = self.get_external_surface(acct)
             if not surf:
+                # an active account no scan has reached is not an empty surface
+                unscanned.append(acct)
                 continue
             for asset in surf.get("assets", []):
                 assets.append({**asset, "account": acct})
+            cov = surf.get("coverage") or {}
+            if not cov.get("complete"):
+                incomplete.append({"account": acct,
+                                   "exposure_read": bool(cov.get("exposure_read")),
+                                   "not_read_total": int(cov.get("not_read_total") or 0),
+                                   "unscanned_regions": list(cov.get("unscanned_regions") or []),
+                                   "notes": list(cov.get("notes") or [])})
         assets.sort(key=lambda a: (-aws_easm._SEV_RANK.get(a.get("severity", ""), 0),
                                    -a.get("max_path_score", 0), a.get("id", "")))
-        return {"assets": assets, "counts": aws_easm._counts(assets)}
+        return {"assets": assets, "counts": aws_easm._counts(assets),
+                # the fleet surface is complete only when every account's is and every
+                # active account has been scanned (rule 2)
+                "coverage": {"complete": not incomplete and not unscanned,
+                             "incomplete_accounts": incomplete,
+                             "unscanned_accounts": sorted(unscanned)}}
 
     # ── API inventory and OpenAPI spec posture (parity plan P6.1 / P6.2) ─────────
     def _stored_api_inventory(self, scope_uid: str, payload: Optional[dict]) -> dict:

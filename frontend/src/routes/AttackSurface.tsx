@@ -10,7 +10,8 @@ import { api } from '../api/client'
 import { Card, Loader, ErrorNote, Empty, Chip } from '../components/ui'
 import { nodeMeta } from '../lib/nodes'
 import { assetHref } from '../lib/surfaceDetail'
-import type { SurfaceAsset } from '../api/types'
+import type { SurfaceAsset, SurfaceCoverage } from '../api/types'
+import { coverageGaps, emptySurfaceText } from '../lib/easm'
 
 const SEV: Record<string, { fg: string; bg: string }> = {
   CRITICAL: { fg: 'var(--crit)', bg: 'var(--critbg)' },
@@ -125,6 +126,58 @@ function AssetRow({ a, org, scope }: { a: SurfaceAsset; org: boolean; scope: str
     : body
 }
 
+// ── what the surface could not see (rule 2: never a false clean) ─────────────────
+const SHOWN = 5
+
+function CoverageNote({ cov }: { cov?: SurfaceCoverage }) {
+  const [all, setAll] = useState(false)
+  if (!cov || cov.complete) return null
+  const rows = cov.not_read ?? []
+  const shown = all ? rows : rows.slice(0, SHOWN)
+  return (
+    <Card className="p-4 mb-4">
+      <div className="flex items-start gap-2.5">
+        <CircleAlert size={16} className="shrink-0 mt-0.5" style={{ color: 'var(--med)' }} />
+        <div className="min-w-0 flex-1 text-sm">
+          <div className="font-bold text-ink">This surface is incomplete</div>
+          <p className="text-ink2 mt-0.5">
+            Some exposure could not be read or decided, so there may be internet-facing assets that are not listed here.
+          </p>
+          <ul className="mt-2 space-y-1 text-ink2 list-disc pl-5">
+            {coverageGaps(cov).map((g) => <li key={g}>{g}</li>)}
+          </ul>
+          {rows.length > 0 && (
+            <div className="mt-3">
+              <div className="text-xs font-semibold uppercase tracking-wide text-ink3 mb-1">
+                Not read ({cov.not_read_total ?? rows.length})
+              </div>
+              <ul className="space-y-1">
+                {shown.map((r, i) => (
+                  <li key={`${r.check_id}:${r.resource}:${i}`} className="text-xs text-ink2 min-w-0">
+                    <span className="font-mono font-semibold text-ink">{r.check_id}</span>
+                    {r.resource ? <span className="font-mono text-ink3"> · {r.resource}</span> : null}
+                    <span className="block break-words">{r.reason}</span>
+                  </li>
+                ))}
+              </ul>
+              {!all && rows.length > SHOWN && (
+                <button onClick={() => setAll(true)} className="mt-1.5 text-xs font-semibold text-accent hover:underline">
+                  Show {rows.length - SHOWN} more
+                </button>
+              )}
+              {cov.not_read_truncated && (
+                <div className="mt-1 text-xs text-ink3">
+                  The list is cut at {rows.length} of {cov.not_read_total}.
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </Card>
+  )
+}
+
 interface Filters { q: string; sev: string | null; validatedOnly: boolean }
 const BLANK: Filters = { q: '', sev: null, validatedOnly: false }
 
@@ -225,9 +278,11 @@ export function AttackSurface() {
         )}
       </Card>
 
+      <CoverageNote cov={data.coverage} />
+
       {/* assets */}
       {assets.length === 0
-        ? <Card className="p-4"><Empty icon={<Radio size={22} />}>No internet-facing assets in scope — nothing is externally reachable.</Empty></Card>
+        ? <Card className="p-4"><Empty icon={<Radio size={22} />}>{emptySurfaceText(data.coverage)}</Empty></Card>
         : visible.length === 0
           ? <Card className="p-4"><Empty icon={<Target size={22} />}>No assets match these filters.</Empty></Card>
           : (
