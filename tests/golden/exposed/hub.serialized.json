@@ -14998,6 +14998,7 @@
    {
     "account": "123456789012",
     "choke_point": true,
+    "federated_trusts": [],
     "id": "arn:aws:iam::123456789012:role/app-role",
     "kind": "IAMRole",
     "name": "app-role",

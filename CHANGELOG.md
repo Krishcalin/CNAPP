@@ -6,6 +6,33 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased — AccuKnox parity
 
+### Changed (breaking) — contract v2: AWS output changes on purpose (decision #7)
+
+Shipped on 2026-11-24 by the owner's decision, ahead of the Phase 2 gate's GCP adversarial
+verification and live sandbox, which are not met. The AWS goldens were regenerated for it.
+
+- **Identity Center is read by default.** The scanner, the CLI, the plugin contract and
+  the hub read IAM Identity Center's groups and account assignments. Turn it off with
+  `--no-identity-center` or `CNAPP_AWS_IDENTITY_CENTER=0`. Only the management or
+  delegated-administrator account holds it. A scanner role from a template older than
+  the three grants records the refusal as a gap, never as "no assignments".
+- **Federation facts are recorded by default** in the scanner and the CLI too (the hub
+  has done so since 2026-11-17). Turn them off with `--no-federation-facts` or
+  `CNAPP_AWS_FEDERATION_FACTS=0`. When the hub says off, the worker now turns the scan's
+  collection off.
+- **Every stored scan and every v1 `/accounts/{id}` route that answers a JSON object
+  carries `provider`, `environment`, `scope_uid` and `scope_path`.** An AWS account's
+  environment is its partition, from its record; its path is itself, because the hub
+  stores no AWS organization tree. Another cloud's scope names its connection's
+  environment and its ancestry, root first. A route that answers a JSON array (findings,
+  paths, vulns, trend and 13 others) keeps its shape and carries none.
+- **EKS nodes name their twin in a connected cluster's scan.** Each Kubernetes node the
+  EKS path keys on the cluster ARN records `cluster_uid` and `alias_of`, read from the
+  kube-system namespace KSPM already lists. The cross-cloud view joins the two when the
+  cluster is also connected (`eks_aliases`), so an EKS access entry reaches the
+  cluster's own admin and the cluster's pod reaches the IRSA role. Check-id aliases
+  (`KSPM-*`/`KIEM-*` to `K8S-*`) are not part of this release.
+
 ### Added — audit-mode KubeArmor policies from proven attack paths (P3.6, first slice)
 
 A Kubernetes scan now proposes, for each pod that enters a proven path to cluster-admin,

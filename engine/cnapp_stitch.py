@@ -980,6 +980,47 @@ class CrossCloudAnalysis:
     identity_center: dict = None
     #: connected clusters named as the cloud-managed cluster they are (``cluster_links``)
     clusters: List[dict] = None
+    #: EKS nodes joined to the same object in a connected cluster's scan (``merge_aliases``)
+    aliases: List[dict] = None
+
+
+#: The node kinds an EKS scan builds under its cluster's ARN and names a neutral twin for.
+ALIAS_KINDS = frozenset({"KubeAdminCapability", "KubeServiceAccount", "KubePod"})
+
+
+def merge_aliases(g: SecurityGraph) -> List[dict]:
+    """Join each EKS-built Kubernetes node to its twin in a connected cluster's scan.
+
+    Contract v2 (docs/MULTICLOUD_ROADMAP.md, decision #7): an AWS scan names, on each
+    Kubernetes node it keys on a cluster ARN, the id the same object has in the cluster's
+    own scan (``alias_of``, from the cluster's kube-system namespace UID). When the union
+    holds that twin, with the same kind, the two are ONE object: every edge of the EKS
+    node is moved onto the twin, so a path through IRSA or an EKS access entry continues
+    into the cluster's own graph and the reverse. The EKS node stays, without edges, and
+    says where it went (``aliased_to``). A twin the union does not hold (the cluster is
+    not connected) leaves the EKS node exactly as it was: nothing is inferred about it."""
+    rows = []
+    for n in sorted(g.nodes(), key=lambda x: x["id"]):
+        if n.get("kind") not in ALIAS_KINDS:
+            continue
+        twin_id = _props(n).get("alias_of")
+        twin = g.node(twin_id) if twin_id else None
+        if not twin or twin_id == n["id"] or twin.get("kind") != n.get("kind"):
+            continue
+        legacy = n["id"]
+        moved = 0
+        for e in [e for e in g.edges() if legacy in (e["src"], e["dst"])]:
+            src = twin_id if e["src"] == legacy else e["src"]
+            dst = twin_id if e["dst"] == legacy else e["dst"]
+            g.remove_edge(e["src"], e["dst"], e["kind"])
+            g.add_edge(src, dst, e["kind"], **e["props"])
+            moved += 1
+        g.add_node(legacy, n["kind"], aliased_to=twin_id)
+        g.add_node(twin_id, twin["kind"], eks_node=legacy)
+        rows.append({"eks_node": legacy, "node": twin_id, "kind": n["kind"],
+                     "cluster_uid": str(_props(n).get("cluster_uid") or ""),
+                     "edges_moved": moved})
+    return rows
 
 
 def _subject_rows(g: SecurityGraph, nodes: Sequence[str], admins: Sequence[str],
@@ -1102,6 +1143,7 @@ def analyze(aws_graphs: Mapping[str, dict], scope_graphs: Mapping[str, dict]
     else:
         g = SecurityGraph()
     g.merge(cnapp_join.union_scope_graphs(scope_graphs))
+    aliases = merge_aliases(g)
     wi_edges = cnapp_join.stitch_workload_identity(g)
     st = stitch(g, aws_accounts=aws_graphs.keys(),
                 already={(e.managed_identity, e.fic_name) for e in wi_edges})
@@ -1125,7 +1167,7 @@ def analyze(aws_graphs: Mapping[str, dict], scope_graphs: Mapping[str, dict]
         aws_without_facts=sorted(a for a, gd in aws_graphs.items()
                                  if not _has_facts(gd)),
         identity_center=identity_center_coverage(g) if aws_graphs else None,
-        clusters=cluster_links(g))
+        clusters=cluster_links(g), aliases=aliases)
 
 
 def _has_facts(graph: Mapping) -> bool:

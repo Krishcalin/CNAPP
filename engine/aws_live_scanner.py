@@ -3152,25 +3152,25 @@ class AWSLiveScanner:
         sections: Optional[List[str]] = None,
         session:  object = None,
         all_regions: bool = False,
-        federation_facts: bool = False,
-        identity_center: bool = False,
+        federation_facts: bool = True,
+        identity_center: bool = True,
     ):
         self.region   = region
         self.verbose  = verbose
-        # Opt-in (--federation-facts): record on each role's graph node what its trust
-        # policy says about OIDC federation (issuer, subjects, patterns), for the
-        # cross-cloud stitcher (engine/cnapp_stitch). OFF by default, so every AWS output
-        # is byte-identical until contract v2 (docs/MULTICLOUD_ROADMAP.md, decision #7).
-        # Reads nothing new: the trust policies are already collected.
+        # Record on each role's graph node what its trust policy says about OIDC
+        # federation (issuer, subjects, patterns), for the cross-cloud stitcher
+        # (engine/cnapp_stitch). ON since contract v2 (docs/MULTICLOUD_ROADMAP.md,
+        # decision #7); --no-federation-facts turns it off. Reads nothing new: the trust
+        # policies are already collected.
         self.federation_facts = bool(federation_facts)
-        # Opt-in (--identity-center): read IAM Identity Center's groups and account
-        # assignments and put them on the graph, for the cross-cloud stitcher's shared
-        # identity provider join. OFF by default: it makes new read calls (sso:
-        # ListAccountAssignments, sso:ListAccountsForProvisionedPermissionSet,
-        # identitystore:ListGroups) and adds nodes, and AWS output is fixed until
-        # contract v2 (docs/MULTICLOUD_ROADMAP.md, decision #7).
+        # Read IAM Identity Center's groups and account assignments and put them on the
+        # graph, for the cross-cloud stitcher's shared identity provider join. ON since
+        # contract v2 (decision #7); --no-identity-center turns it off. It makes read
+        # calls (sso:ListAccountAssignments, sso:ListAccountsForProvisionedPermissionSet,
+        # identitystore:ListGroups) that both scanner-role templates grant; a role that
+        # lacks them is recorded in identity_center_gaps, never read as no assignments.
         self.identity_center = bool(identity_center)
-        #: what the opt-in collection could not read, for the stitcher and the report
+        #: what the collection could not read, for the stitcher and the report
         self.identity_center_gaps: List[str] = []
         _req = [s.upper() for s in sections] if sections else list(SECTIONS)
         # Run in canonical SECTIONS order regardless of --sections ordering: graph-building
@@ -3317,7 +3317,12 @@ class AWSLiveScanner:
         # SA->KubeAdminCap) stashed in EKS#18 (pre-clobber), replayed in VULN#40 so the
         # cross-plane path survives IAMPRIVESC's graph rebuild. Injected read-only K8s API seam.
         self._kube_payloads: List[dict] = []
-        self._k8s_get = None                          # older test seam: (cluster_ctx, path) -> dict|None
+        # Contract v2: cluster ARN -> its kube-system namespace UID, read with the
+        # namespaces KSPM already lists. Each Kubernetes node this scan builds under the
+        # cluster's ARN then names its twin under the neutral id (k8s_kiem.node_id), so
+        # the cross-cloud view joins it to a connected cluster's own scan.
+        self._eks_cluster_uids: Dict[str, str] = {}
+        self._k8s_get = None                         # older test seam: (cluster_ctx, path) -> dict|None
         self._k8s_request = None                      # seam: (cluster_ctx, path, params) -> k8s_source.Response
         self._ip_to_kube_pod: Dict[tuple, str] = {}   # (vpc_id, pod_ip) -> KubePod node
         self._exposed_kube: set = set()               # internet-reachable KubePod nodes
@@ -9908,6 +9913,9 @@ class AWSLiveScanner:
                       f"EKS '{cname}': K8s API {reads.explain(what)}.{hint} | {cname}")
 
         namespaces = probe.get("namespaces")
+        uid = k8s_source.cluster_uid(namespaces)
+        if uid:
+            self._eks_cluster_uids[cluster_arn] = uid
         pods = reads.get("pods") or []
         sas = reads.get("serviceaccounts") or []
         # NetworkPolicy absence is treated as a FAIL (KSPM-06), so an incomplete read must NOT
@@ -10596,11 +10604,38 @@ class AWSLiveScanner:
 
     # ── Phase 3 KSPM/KIEM: clobber-safe K8s cross-plane graph lane ───────────────
     @staticmethod
-    def _emit_one_kube(g, pl: dict) -> None:
+    def _kube_twins(pl: dict, uid: str):
+        """(legacy node id, kind, neutral twin id) for each Kubernetes node one stashed
+        payload builds. The legacy ids are keyed on the cluster ARN; the twin is the id a
+        connected cluster's own scan gives the same object (k8s_source.node_id)."""
+        ns = pl.get("namespace")
+        if pl.get("admin_cap"):
+            yield pl["admin_cap"], "KubeAdminCapability", k8s_source.admin_node_id(uid)
+        if pl.get("sa_node") and pl.get("sa_name"):
+            yield (pl["sa_node"], "KubeServiceAccount",
+                   k8s_source.node_id(uid, "ServiceAccount", ns, pl["sa_name"]))
+        if pl.get("pod_node") and pl.get("pod_name"):
+            yield pl["pod_node"], "KubePod", k8s_source.node_id(uid, "Pod", ns, pl["pod_name"])
+
+    @staticmethod
+    def _emit_one_kube(g, pl: dict, uid: Optional[str] = None) -> None:
         """Emit ONE stashed K8s payload's nodes/edges (MERGE-idempotent). Every edge reuses an
         existing E_PATH kind, so aws_correlate is UNCHANGED. ``KubeAdminCapability`` carries
         crown_jewel=True so aws_correlate.crown_nodes picks it up (prop-based) as a data terminal
-        with no kind edit. Shared by the EXPOSURE inline path and the VULN#40 replay."""
+        with no kind edit. Shared by the EXPOSURE inline path and the VULN#40 replay.
+
+        ``uid`` is the cluster's kube-system namespace UID when KSPM read it. Contract v2
+        then records on each node ``cluster_uid`` and ``alias_of``, the id the same object
+        has in a connected cluster's own scan; the cross-cloud view joins the two
+        (``cnapp_stitch.merge_aliases``). Props only: no node or edge is added for the
+        twin, so this account's own graph and paths are unchanged by it."""
+        AWSLiveScanner._emit_kube_nodes(g, pl)
+        if uid:
+            for nid, nkind, twin in AWSLiveScanner._kube_twins(pl, uid):
+                g.add_node(nid, nkind, cluster_uid=uid, alias_of=twin)
+
+    @staticmethod
+    def _emit_kube_nodes(g, pl: dict) -> None:
         kind = pl.get("kind")
         if kind == "principal_admin":
             cap = pl["admin_cap"]
@@ -10643,7 +10678,7 @@ class AWSLiveScanner:
         if g is None:
             return
         for pl in self._kube_payloads:
-            self._emit_one_kube(g, pl)
+            self._emit_one_kube(g, pl, self._eks_cluster_uids.get(pl.get("cluster_arn")))
 
     # ══════════════════════════════════════════════════════════════════════════
     # SECTION 20: AWS SECRETS MANAGER
@@ -14574,7 +14609,8 @@ class AWSLiveScanner:
             self._collect_identity_center(sso, instances)
 
     def _collect_identity_center(self, sso, instances) -> None:
-        """Opt-in (--identity-center): Identity Center's groups, each with the external ids
+        """On by default since contract v2 (--no-identity-center turns it off): Identity
+        Center's groups, each with the external ids
         its identity provider issued and the (account, permission set) pairs it is assigned,
         as ``IdentityCenterGroup`` nodes, under an ``IdentityCenterInstance`` node that
         says what was read. No finding is emitted: these are facts for the cross-cloud
@@ -24558,8 +24594,9 @@ def _load_pentest_results(path) -> dict:
 def _apply_phase6_config(sc, args) -> None:
     """Copy the Phase-6 side-scan flags onto a scanner before it runs."""
     # --federation-facts rides here too: this is the one seam both scan paths pass through.
-    sc.federation_facts = bool(getattr(args, "federation_facts", False))
-    sc.identity_center = bool(getattr(args, "identity_center", False))
+    # Both default ON (contract v2); an args object that predates the flags keeps them on.
+    sc.federation_facts = bool(getattr(args, "federation_facts", True))
+    sc.identity_center = bool(getattr(args, "identity_center", True))
     # Slice 3.2 — the operator's tool-description pattern set, loaded here because this
     # helper is the one seam BOTH the org path and the single-account path pass through.
     # A load failure costs the pattern check and nothing else: aws_toolpoison.load_patterns
@@ -24929,19 +24966,29 @@ examples:
         "--sla-days", metavar="N", dest="sla_days", type=int,
         help="SLA window in days — report the count of findings open past it",
     )
+    # Both ON since contract v2 (docs/MULTICLOUD_ROADMAP.md, decision #7). The positive
+    # flags are still accepted, so a script written for the opt-in keeps working.
     parser.add_argument(
-        "--federation-facts", dest="federation_facts", action="store_true",
+        "--federation-facts", dest="federation_facts", action="store_true", default=True,
         help="Record on each role's graph node what its trust policy says about OIDC "
              "federation (issuer, subjects, patterns), so the hub's cross-cloud view can "
              "match the role to an Azure, Google Cloud or Kubernetes identity. No extra "
-             "API call. Off by default: it adds a prop to the graph output.",
+             "API call. On by default.",
     )
     parser.add_argument(
-        "--identity-center", dest="identity_center", action="store_true",
-        help="Read IAM Identity Center's groups and account assignments (run it in the "
-             "management or delegated-administrator account) and put them on the graph, "
-             "so the hub's cross-cloud view can follow an identity-provider group into "
-             "the accounts it is assigned to. Extra read calls; off by default.",
+        "--no-federation-facts", dest="federation_facts", action="store_false",
+        help="Do not record the federation trusts on role nodes.",
+    )
+    parser.add_argument(
+        "--identity-center", dest="identity_center", action="store_true", default=True,
+        help="Read IAM Identity Center's groups and account assignments (it finds them "
+             "in the management or delegated-administrator account) and put them on the "
+             "graph, so the hub's cross-cloud view can follow an identity-provider group "
+             "into the accounts it is assigned to. Extra read calls. On by default.",
+    )
+    parser.add_argument(
+        "--no-identity-center", dest="identity_center", action="store_false",
+        help="Do not read IAM Identity Center's groups and account assignments.",
     )
     parser.add_argument(
         "--ciem", action="store_true",

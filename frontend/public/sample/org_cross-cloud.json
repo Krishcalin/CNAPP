@@ -269,6 +269,9 @@
   "managed_clusters": [],
   "managed_clusters_total": 0,
   "managed_clusters_truncated": false,
+  "eks_aliases": [],
+  "eks_aliases_total": 0,
+  "eks_aliases_truncated": false,
   "nodes": {
     "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x78": {
       "kind": "KubePod",
@@ -383,7 +386,7 @@
       "read": false,
       "instances": 0,
       "gaps": [],
-      "note": "no connected AWS account's scan read IAM Identity Center, so no identity-provider group is followed into AWS (set CNAPP_AWS_IDENTITY_CENTER=1 and rescan the management or delegated-administrator account)"
+      "note": "no connected AWS account's scan read IAM Identity Center, so no identity-provider group is followed into AWS (connect and scan the management or delegated-administrator account; the read is on unless the hub sets CNAPP_AWS_IDENTITY_CENTER=0)"
     },
     "truncated": [],
     "truncated_total": 0,

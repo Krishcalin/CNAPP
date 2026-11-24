@@ -843,7 +843,7 @@ not state; 2.15 Access Transparency has no API; 7.4 on Sensitive Data Protection
   - An unscanned scope becomes an open trust boundary marked "not established", never invented and never treated as clean.
 - **AWS Identity Center assignments and the SCIM group join (3 ew).**
   - `_check_identitycenter` today reads only permission-set inline policies (`aws_live_scanner.py:13562-13600`).
-  - The new collection runs behind an opt-in flag until contract v2, so AWS golden output stays fixed.
+  - The new collection ran behind an opt-in flag until contract v2, which turned it on (decision #7).
 
 **Progress: cross-cloud slice 1 (the stitcher, workload federation).** `engine/cnapp_stitch.py`
 unions a workspace's AWS account graphs and non-AWS scope graphs and draws the edges no
@@ -875,9 +875,9 @@ identity credential, a Google workload identity pool provider.
     them.
   - **Azure:** the tenant of every principal, and an app registration's federated
     credentials on its service principal.
-  - **AWS:** each role's OIDC trusts (`federated_trusts`). The scanner and CLI record them
-    only with `--federation-facts`, because AWS output is fixed until contract v2
-    (decision #7) and the golden harness pins it. The deployed hub records them by default
+  - **AWS:** each role's OIDC trusts (`federated_trusts`). The scanner and CLI recorded them
+    only with `--federation-facts` until contract v2 (decision #7) turned them on; the
+    golden harness pinned the off state until then. The deployed hub records them by default
     (`CNAPP_AWS_FEDERATION_FACTS=0` turns it off): the owner delegated this on 2026-11-17,
     because a cross-cloud view that is incomplete by default is the wrong default, and the
     prop is additive and changes no finding. Without it, the stitcher still reads the trusts
@@ -948,7 +948,7 @@ in each. `engine/cnapp_stitch.stitch_groups` does the join.
     its own roles, those of every read group it is nested in, and a tenant-wide Global or
     Privileged Role Administrator assignment. A role that could not be decided stays on
     the node as `undetermined`.
-  - **AWS (opt-in, `--identity-center` or `CNAPP_AWS_IDENTITY_CENTER=1`):**
+  - **AWS (on by default since contract v2; `--no-identity-center` or `CNAPP_AWS_IDENTITY_CENTER=0` turns it off):**
     `IdentityCenterGroup` nodes with their external ids and (account, permission set)
     assignments, under an `IdentityCenterInstance` node that says what was read. Three
     new read calls, granted in both role templates: `sso:ListAccountAssignments`,
@@ -1507,7 +1507,7 @@ Each follows the `aws_cis_*_map.py` pattern: mapping-as-data, renumbered and mis
 
 ### Console
 
-- **Data contract.** `provider`, `environment`, `scope_uid` and `scope_path` appear **only on v2 routes and non-AWS payloads**. AWS v1 payloads and fixtures stay byte-identical until contract v2 (decision #7).
+- **Data contract.** `provider`, `environment`, `scope_uid` and `scope_path` appear on v2 routes and, since contract v2 (decision #7, 2026-11-24), on every stored scan payload and every v1 `/accounts` route that answers a JSON object, AWS included. A route that answers an array keeps its shape and carries none.
 - **Navigation:**
   - Cloud Connections, with a wizard per provider. *(Azure's consent wizard is built; a Kubernetes form is not.)*
   - A posture-by-cloud view and a unified inventory. *(Built: Platform slice 2. The scope switcher lists every cloud's scopes; a non-AWS scope has its own Overview, Findings, Attack Paths and Inventory.)*
@@ -1588,7 +1588,7 @@ The SAP and Oracle EBS scanners (`sap-scanner/` and `oracle-scanner/` in RiskOve
 | 4 | Hub topology | **Decided by the owner (2026-11-01): one hub serves commercial, US Gov and China tenants**, recorded as D16. Sovereignty is per connection: its endpoints, authority and credential. UK Government and the AWS European Sovereign Cloud are decided when they are built |
 | 5 | Credentials (§4.10) | Shared secrets are DEGRADED. Asymmetric hub-held keys are acceptable. GCP SA keys are off by default |
 | 6 | Graph store | **Postgres** as the system of record, with Neptune as an export only. SQLite runs single-worker |
-| 7 | When AWS output may change ("contract v2") | **After Phase 2**, as one release. It covers the EKS → `K8S-*` aliases, the Identity Center collection and provider fields on v1 routes. One exception, delegated by the owner on 2026-11-17: the deployed hub records each role's federation trusts (`federated_trusts`, an additive graph prop) by default; the scanner and CLI do not, and the golden harness is unchanged |
+| 7 | When AWS output may change ("contract v2") | **Shipped (2026-11-24), by the owner's decision ahead of the Phase 2 gate's GCP adversarial verification and live sandbox**, which are not met. One release: Identity Center and federation facts on by default (scanner, CLI, hub), the four provider fields on stored payloads and on every v1 `/accounts` route that answers a JSON object, and EKS → Kubernetes node aliases joined in the cross-cloud view. Check-id aliases (`KSPM-*`/`KIEM-*` → `K8S-*`) are not part of it: each pair must first be shown to test the same thing. The AWS goldens were regenerated for it |
 | 8 | Widen the frozen NIST universe | **Yes**, starting with IA-8, AC-20 and CA-3, with source-verified edges |
 | 9 | Hosted-hub licence (GPL-3.0 or AGPL-3.0) and a CLA | Your call. Decide before taking external contributors |
 | 10 | Provider order | **Ratified:** fix-first → Foundation → Azure (+ Kubernetes in parallel) → GCP + cross-cloud → OCI → Alibaba International. Azure China and Alibaba China only on customer demand |

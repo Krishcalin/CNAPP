@@ -20,12 +20,13 @@ Moved out of `CLAUDE.md` word for word. `CLAUDE.md` holds the rules every task n
     `tests/test_cnapp_stitch_facts.py`, and plant a shape and a decoy in
     `tests/_synthetic_crosscloud.py`. `FederatedSubject`'s provider is `"federation"`, not
     `"shared"`: the AWS vocabulary must stay the frozen constants.
-  - **AWS federation facts: off in the scanner, ON in the deployed hub.** The scanner and
-    CLI record them only with `--federation-facts`, so every CLI output and the golden
-    harness stay byte-identical (decision #7). `hub/cnapp_server.build_service` turns them
-    on unless `CNAPP_AWS_FEDERATION_FACTS=0` (the owner's delegation, 2026-11-17): one
-    additive prop on role nodes, no finding or score changed. A `PlatformService` built
-    directly keeps them off. Without them an AWS graph carries no `federated_trusts`;
+  - **AWS federation facts: ON everywhere since contract v2.** The scanner, the CLI
+    (`--no-federation-facts` turns them off), the plugin contract and the hub
+    (`CNAPP_AWS_FEDERATION_FACTS=0` turns them off; the worker obeys the hub's switch)
+    record them: one additive prop on role nodes, no finding or score changed. The hub
+    had them on since the owner's delegation of 2026-11-17; contract v2 (decision #7)
+    turned them on in the scanner and regenerated the goldens. Without them an AWS graph
+    carries no `federated_trusts`;
     the stitcher then knows only IAMPE-23's class, draws an "open" trust CONDITIONED when
     it carries any condition, and names the account in the view's coverage.
   - **An AWS trust policy is read the way AWS evaluates it** (`cnapp_stitch.aws_trust_facts`):
@@ -58,8 +59,9 @@ Moved out of `CLAUDE.md` word for word. `CLAUDE.md` holds the rules every task n
   - **A group is a row, not a path.** Nothing exposes a person. `providers` is what is
     proven, `providers_conditioned` and `undetermined` are kept apart: an undecided role
     is never "reaches nothing".
-  - **Identity Center collection is OPT-IN** (`--identity-center`,
-    `CNAPP_AWS_IDENTITY_CENTER=1`): new read calls and new nodes, off until contract v2.
+  - **Identity Center collection is ON since contract v2** (`--no-identity-center`,
+    `CNAPP_AWS_IDENTITY_CENTER=0` turn it off): three read calls and new nodes, in the
+    management or delegated-administrator account; other accounts have no instance.
     Its node ids carry the scanning account, and `IdentityCenterInstance` says what was
     read. A refusal is recorded under `SSO-00`, never `SSO-01`; a throttle is a failed
     read, not a missing grant.
@@ -76,4 +78,21 @@ Moved out of `CLAUDE.md` word for word. `CLAUDE.md` holds the rules every task n
   - **Cross-cloud console screen:** `routes/CrossCloud.tsx` + `lib/crosscloud.ts`. A node's
     cloud is the hub's (`nodes` in the view, `cnapp_stitch.node_rows`), never guessed from
     an id. `/cross-cloud` is in `SCOPE_AWARE_ROUTES` because it is the same under every
-    scope. Bump `ESTATE_VIEW` when the view reads more (it is 4).
+    scope. Bump `ESTATE_VIEW` when the view reads more (it is 5).
+- **Contract v2 (decision #7, 2026-11-24):** AWS output changed on purpose, in one release.
+  - **Federation facts and Identity Center are on by default** (see above).
+  - **EKS nodes name their twin.** The EKS path reads the cluster's kube-system UID from
+    the namespaces KSPM already lists, and records `cluster_uid` and `alias_of` on each
+    Kubernetes node it keys on the cluster ARN (props only; the account's own graph and
+    paths are unchanged). `cnapp_stitch.merge_aliases` moves every edge of such a node
+    onto its twin when the union holds the twin with the same kind, and the view lists
+    the joins as `eks_aliases`. A twin the union lacks changes nothing. The ids come from
+    `k8s_source.node_id` / `admin_node_id`, which `k8s_kiem` uses too. Check-id aliases
+    (`KSPM-*`/`KIEM-*` to `K8S-*`) are NOT done: each pair must first be shown to test
+    the same thing.
+  - **The four provider fields** (`provider`, `environment`, `scope_uid`, `scope_path`)
+    are stored with every scan (`cnapp_worker._scope_fields`) and added by
+    `cnapp_api`'s middleware to every `/accounts/{account_id}` GET that answers a JSON
+    object (`PlatformService.scope_fields`). An array answer keeps its shape and carries
+    none. An AWS account's environment is its partition and its path is itself: the hub
+    stores no AWS organization tree. `tests/test_contract_v2.py` walks every route.

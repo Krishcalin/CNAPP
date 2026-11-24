@@ -44,6 +44,25 @@ def _net_index(sc) -> dict:
         return {}
 
 
+def _scope_fields(svc, scope_uid: str) -> dict:
+    """Contract v2's provider fields (provider, environment, scope_uid, scope_path),
+    stored with the scan so the payload says which scope it describes. From the hub's
+    records (``PlatformService.scope_fields``); a service without the method stores none."""
+    fn = getattr(svc, "scope_fields", None)
+    return fn(scope_uid) if callable(fn) else {}
+
+
+def _collection_switches(svc, spec: ScanSpec) -> ScanSpec:
+    """Federation facts and Identity Center are ON by default since contract v2. The
+    hub's off switches (CNAPP_AWS_FEDERATION_FACTS=0, CNAPP_AWS_IDENTITY_CENTER=0) are the
+    operator's: when the hub says off, the scan is off, whatever the spec defaulted to."""
+    if not getattr(svc, "aws_federation_facts", True) and spec.federation_facts:
+        spec = dataclasses.replace(spec, federation_facts=False)
+    if not getattr(svc, "aws_identity_center", True) and spec.identity_center:
+        spec = dataclasses.replace(spec, identity_center=False)
+    return spec
+
+
 #: The hub_health component a refusal of the hub's own AWS call is recorded against.
 HUB_ASSUME_ROLE = "aws.assume_role"
 #: How many other active accounts the worker tries, at most, to confirm that the hub's
@@ -402,12 +421,7 @@ def run_scan_job(svc, job: dict, *, spec: ScanSpec = None,
         from engine import cnapp_ref
         if cnapp_ref.provider_of_scope(spec.scope_uid) != "aws":
             spec = dataclasses.replace(spec, vuln_bundle=svc._vuln_bundle())
-    # The hub's opt-in for AWS federation facts (the cross-cloud view's exact matches).
-    # Only ever switched ON here: a caller's own spec is never overridden to off.
-    if getattr(svc, "aws_federation_facts", False) and not spec.federation_facts:
-        spec = dataclasses.replace(spec, federation_facts=True)
-    if getattr(svc, "aws_identity_center", False) and not spec.identity_center:
-        spec = dataclasses.replace(spec, identity_center=True)
+    spec = _collection_switches(svc, spec)
     now = svc.clock()
     if job.get("status") != "running":           # claimed jobs are already running
         if svc.registry.record_scan_job(account_id, job_id, "running", now_epoch=now,
@@ -500,7 +514,8 @@ def run_scan_job(svc, job: dict, *, spec: ScanSpec = None,
         return lost()
     try:
         prev_payload = svc.results.get_latest(account_id) if getattr(svc, "state", None) else None
-        payload = {**serialize_scanner(sc), **_net_index(sc)}
+        payload = {**serialize_scanner(sc), **_net_index(sc),
+                   **_scope_fields(svc, account_id)}
         svc.results.put(account_id, payload)
         _request_estate(svc, account_id)
         findings = payload.get("summary", {}).get("FAIL", 0)
@@ -744,7 +759,8 @@ def run_scope_job(svc, job: dict) -> dict:
                                                              vuln_bundle=bundle,
                                                              k8s_activity=k8s_activity,
                                                              k8s_runner=k8s_runner_facts))
-        payload = {**serialize_scanner(sc), **_net_index(sc)}
+        payload = {**serialize_scanner(sc), **_net_index(sc),
+                   **_scope_fields(svc, scope_uid)}
         if not store.heartbeat_scan(job_id, svc.clock()):   # reaped mid-scan: write nothing (R-30)
             return store.get_scan(job_id)
         svc.results.put(scope_uid, payload)

@@ -16,6 +16,7 @@
     {
       "name": "app-role",
       "account": "123456789012",
+      "federated_trusts": [],
       "choke_point": true,
       "paths_severed": 1,
       "id": "arn:aws:iam::123456789012:role/app-role",

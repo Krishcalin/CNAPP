@@ -137,7 +137,7 @@ CNAPP_AWS_FEDERATION_FACTS=0
 While it is on, every AWS scan the hub runs adds a `federated_trusts` prop to each role's
 graph node (issuer, subjects, patterns). It makes no extra AWS call: the trust policies
 are already collected. It changes no finding, score or report. The command-line scanner
-does not record it unless you pass `--federation-facts`. With it off:
+records it too; pass `--no-federation-facts` to leave it out. With it off:
 
 - The view still shows the trusts that IAMPE-23 flags (a public issuer such as GitHub with
   an open or wildcarded subject). Such a path is marked conditioned whenever the trust
@@ -150,16 +150,19 @@ An account scanned by an older hub, or while this was off, is matched after its 
 
 ### Following an identity-provider group into AWS
 
-To see which Entra groups hold access in AWS through IAM Identity Center, opt in:
+The hub reads IAM Identity Center by default, so you can see which Entra groups hold
+access in AWS through it. To turn it off:
 
 ```
-CNAPP_AWS_IDENTITY_CENTER=1
+CNAPP_AWS_IDENTITY_CENTER=0
 ```
 
-Then rescan the account that holds Identity Center: the organization's management account,
-or the account you delegated its administration to. The scan reads the groups and their
-account assignments. It needs three read permissions that the current scanner role
-template grants and an older deployment may not:
+The groups are read from the account that holds Identity Center: the organization's
+management account, or the account you delegated its administration to. Connect and scan
+that account. Other accounts have no Identity Center instance and add nothing. The
+command-line scanner reads it too; pass `--no-identity-center` to skip it. The read needs
+three permissions that the current scanner role template grants and an older deployment
+may not:
 
 - `sso:ListAccountAssignments`
 - `sso:ListAccountsForProvisionedPermissionSet`
@@ -167,7 +170,7 @@ template grants and an older deployment may not:
 
 Update the role from `deploy/cnapp-scanner-role.yaml` or the Terraform module first. If a
 read is refused, the view lists it under `coverage.identity_center.gaps` and reports
-itself incomplete. If you leave this off, the view says Identity Center was not read; it
+itself incomplete. If you turn this off, the view says Identity Center was not read; it
 does not claim that no group is shared.
 
 A group is matched to an Entra group only when the id AWS stores for it equals the Entra
