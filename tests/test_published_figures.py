@@ -141,3 +141,27 @@ def test_actionable_is_not_claimed_to_mean_fail_able(claude):
     assert "actionable (FAIL-able) checks" not in claude
     assert "CHECK_FIRING" in claude, (
         "the lockstep paragraph no longer points at the measurement that qualifies it")
+
+
+@pytest.mark.parametrize("doc", ["CLAUDE.md", "docs/claude/aws-live-scanner.md"])
+def test_the_firing_counts_quoted_match_the_measurement(doc):
+    """Both files quote docs/CHECK_FIRING.md's headline in words ("the suite drives N
+    of them to a FAIL, A are advisory by design ..., Q others never fail, and K are
+    never observed"). The measurement moved from 536 to 545 when AL2-FS-01..09 landed
+    and both quotes kept saying 536 -- 536 + 58 + 0 is 594, not the 603 the same
+    paragraph claims. The quote now has to equal the headline it quotes."""
+    m = re.search(r"\*\*(\d+) registered checks\.\*\* (\d+) are proven to FAIL in the "
+                  r"suite; (\d+) are advisory by design and report only WARN/INFO/PASS; "
+                  r"(\d+) run but have never been driven to a failure; (\d+) were "
+                  r"never observed", read("docs/CHECK_FIRING.md"))
+    assert m, "docs/CHECK_FIRING.md's headline sentence changed shape"
+    registered, failing, advisory, quiet, unseen = (int(g) for g in m.groups())
+    q = re.search(r"suite drives (\d+) of them to a FAIL, (\d+) are advisory by design "
+                  r"\([^)]*\), (\d+) others never fail, and (\d+) are never observed",
+                  read(doc))
+    assert q, "%s no longer quotes the firing measurement" % doc
+    got = tuple(int(g) for g in q.groups())
+    assert got == (failing, advisory, quiet, unseen), (
+        "%s quotes %s; docs/CHECK_FIRING.md measures %s"
+        % (doc, got, (failing, advisory, quiet, unseen)))
+    assert registered == CHECKS

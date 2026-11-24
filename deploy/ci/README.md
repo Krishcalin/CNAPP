@@ -40,7 +40,9 @@ and pass. Rebuild the image before you use it as a Pipe.
 
 ## The contract every wrapper keeps
 
-**The image is pinned by digest.** MonitorCloud publishes no image (decision D27): you build
+**The image is pinned by digest.** MonitorCloud publishes no image yet. Decision D27 approves
+a signed one once a release owner, a signing key and a redistribution review exist, and the
+wrappers will still take it by digest. Meanwhile you build
 the runner (`deploy/scan-runner/build.sh`), push it to your registry and give every wrapper
 `registry/overwatch-scan@sha256:<64 hex>`. A tag, `:latest` or a short digest is refused at
 one of three points:

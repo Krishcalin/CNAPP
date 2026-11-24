@@ -416,7 +416,9 @@ def analyze(col: Collection, cluster: ClusterInfo, issuer=None) -> KiemAnalysis:
                 continue            # it holds no token, so it carries none of the reach
             pod_id = _obj_id(uid, "Pod", ns, meta.get("name", "?"))
             g.add_node(pod_id, "KubePod", namespace=ns, name=meta.get("name"),
-                       service_account=sa_name)
+                       service_account=sa_name,
+                       # what a runtime policy selects the pod by (k8s_kubearmor)
+                       labels=dict(meta.get("labels") or {}) or None)
             g.add_edge(pod_id, _subject_node({"kind": "ServiceAccount", "namespace": ns,
                                               "name": sa_name}), "HAS_ROLE", conditioned=False,
                        api_token=api, exchange_audiences=exchange)

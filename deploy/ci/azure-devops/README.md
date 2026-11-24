@@ -51,7 +51,8 @@ unresolved CI variable reference") rather than posting it as a token.
 ## Why a YAML template and not a Marketplace task
 
 A `task.json` task needs a Node or PowerShell handler, and a publisher on the Visual Studio
-Marketplace. Publishing under a MonitorCloud name is the owner's call (decision D27). The
+Marketplace. Publishing under a MonitorCloud name is approved (decision D27) and waits on a
+Marketplace publisher identity. The
 template needs neither, and runs the same script as every other host-docker wrapper.
 
 ## Assumed, not observed

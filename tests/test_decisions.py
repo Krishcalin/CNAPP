@@ -374,9 +374,11 @@ def test_d25_no_agpl_dissect_in_the_shipped_tree():
 
 # ── D27: no CI wrapper defaults to an image MonitorCloud publishes ─────────────────
 def test_d27_no_wrapper_defaults_to_a_runner_image():
-    """D27 is the owner's: publishing the runner image makes MonitorCloud the distributor of
-    the engines in it, and a public digest a supply-chain promise. Until it is answered,
-    every CI wrapper takes the image as an input the customer fills, with no default."""
+    """D27 was the owner's, and is TAKEN (2026-11-23): publish a signed runner image and
+    list the wrappers, once a release owner, a signing key, the redistribution review and
+    a publisher identity exist. The decision keeps option (b)'s rule: every CI wrapper
+    takes the image as an input the customer fills, pinned by digest, with no default --
+    before publication and after it."""
     yaml = pytest.importorskip("yaml")
 
     def load(rel, split=False):
@@ -399,15 +401,20 @@ def test_d27_no_wrapper_defaults_to_a_runner_image():
     assert "(config.runnerImage ?: '')" in groovy
     doc = _src(DECISIONS)
     head = re.search(r"^## D27 .*$", doc, re.M).group(0)
-    assert "—" in head and "OPEN" in head
+    assert "—" in head and "TAKEN" in head and "OPEN" not in head
+    body = doc.split("## D27", 1)[1].split("\n## D28", 1)[0]
+    for duty in ("release owner", "signing key", "redistribution review",
+                 "publisher identity"):
+        assert duty in body, duty
 
 
 # ── D29: no shared SCM app; each workspace registers its own ────────────────────
 def test_d29_no_shared_scm_app_is_published_or_assumed():
-    """D29 is the owner's: one public GitHub App is one private key for every customer and
-    a relay MonitorCloud would have to run. Until it is answered the shipped manifest is a
-    PRIVATE app the customer registers, it asks for no contents permission, and the hub
-    holds no app identity of its own: every credential arrives with a connection."""
+    """D29 was the owner's, and is TAKEN (2026-11-23) as NO: one public GitHub App is one
+    private key for every customer and a relay MonitorCloud would have to run. The shipped
+    manifest stays a PRIVATE app the customer registers, it asks for no contents
+    permission, and the hub holds no app identity of its own: every credential arrives
+    with a connection."""
     import json as _json
     from hub import cnapp_scm as H
     manifest = _json.loads(_src(ROOT / "deploy" / "scm" / "github" / "app-manifest.json"))
@@ -423,4 +430,4 @@ def test_d29_no_shared_scm_app_is_published_or_assumed():
         assert not re.search(r"app_id\s*=\s*[\"']?\d{3,}", src), rel
     doc = _src(DECISIONS)
     head = re.search(r"^## D29 .*$", doc, re.M).group(0)
-    assert "—" in head and "OPEN" in head
+    assert "—" in head and "TAKEN" in head and "NO" in head and "OPEN" not in head

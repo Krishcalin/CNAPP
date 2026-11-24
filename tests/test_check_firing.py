@@ -295,6 +295,12 @@ DOC = os.path.join(ROOT, "docs", "CHECK_FIRING.md")
 #: a section name as an unregistered check id, and the test below holds both halves.
 MAX_NEVER_OBSERVED = 0
 MIN_PROVEN_FAILING = 545
+#: 2026-11-23: the 58 checks that "run but never fail" were read one by one. Every one
+#: reports WARN/INFO/PASS by design (cost hygiene, a flow-log observation, a
+#: recommendation, inventory), so scripts/check_firing.py now declares them in ADVISORY
+#: with the reason, and this bucket holds only what is left: a check that never fails
+#: and is not declared. That is a gap, and a new check may not add one.
+MAX_UNDECLARED_NEVER_FAILING = 0
 
 
 def doc_text() -> str:
@@ -307,11 +313,23 @@ def doc_text() -> str:
 
 
 def headline(text: str):
+    """(registered, failing, never-failing-and-undeclared, never observed). The
+    advisory count is read by ``advisory_count``; the other tests predate it."""
+    r, f, _a, s, u = _headline5(text)
+    return r, f, s, u
+
+
+def _headline5(text: str):
     m = re.search(r"\*\*(\d+) registered checks\.\*\* (\d+) are proven to FAIL in the "
-                  r"suite; (\d+) run but have never been driven to a failure; (\d+) "
+                  r"suite; (\d+) are advisory by design and report only WARN/INFO/PASS; "
+                  r"(\d+) run but have never been driven to a failure; (\d+) "
                   r"were never observed", text)
     assert m, "the doc's headline sentence has changed shape; update this test"
     return tuple(int(g) for g in m.groups())
+
+
+def advisory_count(text: str) -> int:
+    return _headline5(text)[2]
 
 
 def test_the_doc_exists_and_is_generated():
@@ -324,8 +342,8 @@ def test_the_doc_exists_and_is_generated():
 def test_the_headline_adds_up():
     """Three states, no fourth, and they partition the catalogue. A doc whose numbers
     do not sum is a doc nobody can quote."""
-    registered, failing, soft, unseen = headline(doc_text())
-    assert failing + soft + unseen == registered
+    registered, failing, advisory, soft, unseen = _headline5(doc_text())
+    assert failing + advisory + soft + unseen == registered
 
 
 def test_the_doc_describes_the_current_catalogue():
@@ -437,3 +455,43 @@ def test_a_section_that_raised_is_reported_and_not_counted_as_a_check():
     assert "`IAM` (FAIL)" in crash
     assert "**Reaching FAIL: `ZZZ-01`**" in unreg and "`IAM` (FAIL)" not in unreg
     assert "## Sections that raised in the suite" in doc_text()
+
+
+def _declared():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "check_firing", os.path.join(ROOT, "scripts", "check_firing.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_a_never_failing_check_is_declared_or_it_is_a_gap():
+    """THE NEW RATCHET. A check that never fails is either declared advisory, with its
+    reason, or a gap -- and a new check may not arrive as a gap. Declare it only if it
+    truly is not meant to fail; otherwise write the test that drives it there."""
+    _r, _f, soft, _u = headline(doc_text())
+    assert soft <= MAX_UNDECLARED_NEVER_FAILING, (
+        "%d checks never fail and are not declared in scripts/check_firing.py ADVISORY "
+        "(ceiling %d). Drive each to a FAIL, or declare it with its reason."
+        % (soft, MAX_UNDECLARED_NEVER_FAILING))
+
+
+def test_no_declaration_is_contradicted_by_the_recording():
+    """ADVISORY is a statement of intent, not a proof: reading the source cannot show a
+    check has no FAIL path. So the recording checks it. A declared check the suite
+    drives to FAIL, or one the catalogue no longer holds, makes the declaration false."""
+    text = doc_text()
+    sec = text.split("## Declared advisory, yet failing or not registered", 1)
+    assert len(sec) == 2, "the contradictions heading is missing; regenerate the doc"
+    assert sec[1].lstrip().startswith("None"), sec[1].split("\n## ")[0].strip()
+
+
+def test_the_doc_lists_exactly_the_declared_checks():
+    """The doc's advisory count is the declaration's size, so a check added to or taken
+    from ADVISORY without regenerating the doc is caught here."""
+    mod = _declared()
+    assert advisory_count(doc_text()) == len(mod.ADVISORY)
+    assert set(mod.ADVISORY.values()) <= set(mod.ADVISORY_KINDS)
+    for cid in mod.ADVISORY:
+        assert "| `%s` |" % cid in doc_text(), cid

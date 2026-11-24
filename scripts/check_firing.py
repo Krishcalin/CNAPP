@@ -34,7 +34,11 @@ WHAT THE OUTPUT MEANS, and the distinction that carries the value:
     severity, compliance and remediation from the maps **only for a FAIL**: a WARN is
     forced to LOW and carries no remediation, an INFO carries neither. So a check
     registered CRITICAL that only ever WARNs never renders what the catalogue
-    advertises for it.
+    advertises for it. Since 2026-11-23 this bucket holds only checks NOT declared in
+    ``ADVISORY``, so every entry in it is a gap to close.
+  * ADVISORY BY DESIGN -- it emits, never fails, and is declared in ``ADVISORY`` with
+    the reason it should not (cost hygiene, a flow-log observation, a recommendation,
+    inventory). The declaration is checked against the recording, not trusted.
   * NEVER OBSERVED -- no test made it emit anything. THREAT-02 is the known case:
     registered in all four maps, given a full remediation write-up, counted in the
     published total, and emitted by no code path anywhere.
@@ -56,6 +60,45 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 OUT = os.path.join(ROOT, "docs", "CHECK_FIRING.md")
+
+# ── Checks that report WARN/INFO/PASS BY DESIGN ──────────────────────────────────
+# "Runs but never fails" mixed two things: a check whose FAIL no test reaches (a gap)
+# and a check that is not meant to fail at all. This list DECLARES the second kind,
+# with the reason. It is a statement of intent, not a proof -- reading the source
+# cannot prove a check has no FAIL path (see the docstring above) -- so the recording
+# holds it to account both ways: a declared check observed at FAIL is reported under
+# its own heading, and a never-failing check that is NOT declared stays a gap.
+# tests/test_check_firing.py holds both at zero.
+#
+# Each kind's reason is taken from the scanner itself: the comment above the cost and
+# flow ids in CHECK_SEVERITY, each check's own message, and for DIRSVC-02 its catalogue
+# note ("a fact to verify, not a defect the scanner can call").
+ADVISORY_KINDS = {
+    "cost": "flags waste, not risk: emitted as WARN so it never moves the posture "
+            "score, which counts FAIL only",
+    "traffic": "an observation from opt-in VPC flow logs, WARN/INFO only by design",
+    "advice": "a hardening recommendation or a fact for the owner to verify (an "
+              "AWS-managed key, tracing off, a resource shared or public by intent); "
+              "the scanner cannot call it a defect",
+    "inventory": "states what exists, or what could not be established (NOT EVALUATED "
+                 "and UNDETERMINED are never a pass)",
+    "pair": "the clean half of a pair: the failure is reported under another id",
+}
+ADVISORY = {
+    **dict.fromkeys(("EBS-05", "EC2-09", "ELB-08", "RDS-13"), "cost"),
+    **dict.fromkeys(("FLOW-01", "FLOW-02"), "traffic"),
+    "WINVULN-04": "pair",                     # WINVULN-01/02 carry the Windows failures
+    **dict.fromkeys(("EKS-04", "EKS-07", "FARGATE-01", "MCP-04", "SEGREC-01",
+                     "WINVULN-03", "WKR-01", "XFER-03"), "inventory"),
+    **dict.fromkeys((
+        "ACM-03", "ACM-05", "AGC-03", "AGC-04", "AGT-01", "AGT-03", "AGW2-03",
+        "AILOG-05", "AILOG-06", "APIGW-04", "BDR-03", "BDR-04", "CNT-05", "COG-04",
+        "DDB-01", "DDB-03", "DIRSVC-02", "EC2-05", "EFS-03", "EKS-05", "ELB-04",
+        "GLC-03", "LMB-02", "LMB-05", "MART-03", "R53-02", "R53-04", "RDS-05", "RS-05",
+        "RS-07", "RSS-02", "SEC-03", "SEC-04", "SECRET-02", "SEG-06", "SFN-02",
+        "SFN-03", "SHAI-03", "SNS-01", "SQS-03", "SQS-04", "VPC-06", "WAF-01"),
+        "advice"),
+}
 
 HEADER = """# Check firing reference
 
@@ -86,15 +129,21 @@ def build(observed) -> str:
         status_of.setdefault(cid, set()).add(st)
 
     registered = sorted(CHECK_SEVERITY)
-    failing, soft, unseen = [], [], []
+    failing, advisory, soft, unseen = [], [], [], []
     for cid in registered:
         st = status_of.get(cid)
         if not st:
             unseen.append(cid)
         elif "FAIL" in st:
             failing.append(cid)
+        elif cid in ADVISORY:
+            advisory.append((cid, ADVISORY[cid], CHECK_SEVERITY[cid], "/".join(sorted(st))))
         else:
             soft.append((cid, CHECK_SEVERITY[cid], "/".join(sorted(st))))
+    # A declared-advisory check the suite drives to FAIL contradicts its declaration;
+    # one the catalogue no longer holds is a stale entry. Both are listed, never dropped.
+    contradicted = sorted(c for c in ADVISORY if "FAIL" in status_of.get(c, ()))
+    stale = sorted(c for c in ADVISORY if c not in CHECK_SEVERITY)
 
     # Emitted but absent from CHECK_SEVERITY: such a finding renders with the default
     # severity and no remediation, because `_add` looks both up by check id.
@@ -108,9 +157,10 @@ def build(observed) -> str:
     unregistered = [c for c in unregistered if c not in SECTION_LABELS]
 
     out = [HEADER]
-    out.append("**%d registered checks.** %d are proven to FAIL in the suite; %d run "
-               "but have never been driven to a failure; %d were never observed at "
-               "all.\n" % (len(registered), len(failing), len(soft), len(unseen)))
+    out.append("**%d registered checks.** %d are proven to FAIL in the suite; %d are "
+               "advisory by design and report only WARN/INFO/PASS; %d run but have never "
+               "been driven to a failure; %d were never observed at all.\n"
+               % (len(registered), len(failing), len(advisory), len(soft), len(unseen)))
 
     out.append("\n## Never observed\n")
     if unseen:
@@ -123,15 +173,44 @@ def build(observed) -> str:
 
     out.append("\n\n## Runs, but never fails\n")
     if soft:
-        out.append("These emit only WARN/INFO/PASS in the suite. Where the declared "
-                   "severity is above LOW, that severity has never been rendered.\n")
+        out.append("These emit only WARN/INFO/PASS in the suite and are not declared "
+                   "advisory. Each is a gap: either a test should drive it to a FAIL, or "
+                   "it belongs in `ADVISORY` in scripts/check_firing.py with its reason. "
+                   "Where the declared severity is above LOW, that severity has never "
+                   "been rendered.\n")
         out.append("| Check | Declared | Observed |")
         out.append("|---|---|---|")
         for cid, sev, st in soft:
             out.append("| `%s` | %s | %s |" % (cid, sev, st))
     else:
         out.append("None - every check that runs has been driven to a failure "
-                   "somewhere in the suite.")
+                   "somewhere in the suite, or is declared advisory below.")
+
+    out.append("\n\n## Advisory by design\n")
+    out.append("These report only WARN/INFO/PASS, and are meant to: `ADVISORY` in "
+               "scripts/check_firing.py declares each one and why. The declaration is "
+               "intent, not proof, so the recording checks it: a declared check the "
+               "suite drives to FAIL is listed under the next heading. A WARN renders at "
+               "LOW with its compliance mapping and no remediation.\n")
+    for kind, why in ADVISORY_KINDS.items():
+        rows = [a for a in advisory if a[1] == kind]
+        if not rows:
+            continue
+        out.append("\n**%s** - %s (%d)\n" % (kind, why, len(rows)))
+        out.append("| Check | Declared | Observed |")
+        out.append("|---|---|---|")
+        for cid, _k, sev, st in rows:
+            out.append("| `%s` | %s | %s |" % (cid, sev, st))
+
+    out.append("\n\n## Declared advisory, yet failing or not registered\n")
+    if contradicted or stale:
+        out.append("Each line contradicts `ADVISORY`; correct the declaration:\n")
+        for cid in contradicted:
+            out.append("- `%s` is declared advisory and the suite drives it to FAIL" % cid)
+        for cid in stale:
+            out.append("- `%s` is declared advisory and is not a registered check" % cid)
+    else:
+        out.append("None - every declared check is registered and never reaches FAIL.")
 
     if unregistered:
         # The sharp case is an unregistered id that reaches FAIL: `_add` looks up BOTH

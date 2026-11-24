@@ -103,6 +103,20 @@ def _npm_v1_chain(depth: int) -> bytes:
     return (head + levels + '{"version": "9.9.9"}' + "}}" * depth + "}}").encode()
 
 
+def _needs_decodable(depth: int) -> None:
+    """Skip, naming the limit, where this interpreter's own JSON decoder cannot read a
+    chain ``depth`` packages deep. The decoder's nesting limit is the interpreter's: on
+    CPython 3.12 for Windows it stops near 1,500 levels, and a 1,500-package npm v1
+    chain nests 3,001. There the side-scan correctly names the file it could not read
+    (the 6,000-level tests below hold that on every host); what cannot be shown is the
+    walk over a document the decoder never produces."""
+    try:
+        json.loads(_npm_v1_chain(depth))
+    except RecursionError:
+        pytest.skip(f"this interpreter's JSON decoder cannot read a {depth}-package npm "
+                    f"v1 chain ({2 * depth + 1} levels of nesting)")
+
+
 def _recursive_v1(deps, out):
     """The pre-fix walk, the reference for the order the iterative one must keep."""
     if not isinstance(deps, dict):
@@ -116,6 +130,7 @@ def _recursive_v1(deps, out):
 def test_a_deep_npm_v1_lockfile_is_inventoried_whole():
     """1,500 levels decode fine but recursed past the interpreter's limit: the parser
     raised RecursionError and the side-scan dropped every package of the file."""
+    _needs_decodable(1500)
     pkgs = ss.parse_package_lock(_npm_v1_chain(1500))
     names = [p.name for p in pkgs]
     assert len(pkgs) == 1501 and names[0] == "root" and names[-1] == "p1499"
@@ -150,6 +165,8 @@ def test_a_lockfile_too_deep_to_decode_is_an_error_naming_why():
 
 @pytest.mark.parametrize("depth, decodable", [(1500, True), (6000, False)])
 def test_the_side_scan_inventories_or_names_a_deep_lockfile(depth, decodable):
+    if decodable:
+        _needs_decodable(depth)
     ext = ss.DictExtractor({"/app/package-lock.json": _npm_v1_chain(depth),
                             "/srv/package-lock.json":
                                 b'{"lockfileVersion":1,"dependencies":{"lodash":'
