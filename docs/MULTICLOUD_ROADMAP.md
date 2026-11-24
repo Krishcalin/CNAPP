@@ -1507,7 +1507,7 @@ Each follows the `aws_cis_*_map.py` pattern: mapping-as-data, renumbered and mis
 
 ### Console
 
-- **Data contract.** `provider`, `environment`, `scope_uid` and `scope_path` appear on v2 routes and, since contract v2 (decision #7, 2026-11-24), on every stored scan payload and every v1 `/accounts` route that answers a JSON object, AWS included. A route that answers an array keeps its shape and carries none.
+- **Data contract.** `provider`, `environment`, `scope_uid` and `scope_path` appear on v2 routes and, since contract v2 (decision #7, 2026-11-24), on every stored scan payload and every v1 `/accounts` route that answers a JSON object, AWS included. A v1 route that answers an array keeps its shape and carries none; its object twin is `/scopes/{uid}/<view>` (`?envelope=1` for detections and incidents), and every `/scopes` view opens with the four fields.
 - **Navigation:**
   - Cloud Connections, with a wizard per provider. *(Azure's consent wizard is built; a Kubernetes form is not.)*
   - A posture-by-cloud view and a unified inventory. *(Built: Platform slice 2. The scope switcher lists every cloud's scopes; a non-AWS scope has its own Overview, Findings, Attack Paths and Inventory.)*

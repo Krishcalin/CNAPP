@@ -96,3 +96,13 @@ Moved out of `CLAUDE.md` word for word. `CLAUDE.md` holds the rules every task n
     object (`PlatformService.scope_fields`). An array answer keeps its shape and carries
     none. An AWS account's environment is its partition and its path is itself: the hub
     stores no AWS organization tree. `tests/test_contract_v2.py` walks every route.
+  - **Every array route has an object twin under `/scopes/{uid}/`** (the owner's option C,
+    2026-11-24): the four fields, `scanned` and `items`, where `items` is exactly the
+    `/accounts` array (`PlatformService.scope_items`, `cnapp_api._scope_list`). Thirteen
+    new routes (components, ingest/docs, issues, license-findings, registry/images and
+    /repos, sast, sbom/snapshots and /subjects, trend, vex, vulns, workflow/actions);
+    `/scopes/{uid}/detections` and `/incidents` answer the object with `?envelope=1` and
+    the array without it. Every `/scopes` view head (`_scope_head`) carries all four
+    fields. A twin whose store the hub lacks is a 503, never an empty list. A new
+    `/accounts` array route without a twin fails
+    `test_the_twins_cover_every_array_route_the_walk_finds`.

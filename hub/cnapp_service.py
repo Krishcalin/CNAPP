@@ -1188,10 +1188,10 @@ class PlatformService(AspmService):
         scanned=False is a scope MonitorCloud has not looked at, and must not read as clean."""
         provider = cnapp_ref.provider_of_scope(scope_uid)
         payload = self.results.get_latest(scope_uid)
+        head = self._scope_head(scope_uid, payload)
         if not payload:
-            return {"scope_uid": scope_uid, "provider": provider, "scanned": False,
-                    "findings": []}
-        return {"scope_uid": scope_uid, "provider": provider, "scanned": True,
+            return {**head, "findings": []}
+        return {**head,
                 "findings": [cnapp_finding.from_v1(r, provider=provider,
                                                    scope_uid=scope_uid).v2()
                              for r in payload.get("results", [])]}
@@ -1205,9 +1205,17 @@ class PlatformService(AspmService):
     # empty estate and never a 404.
 
     def _scope_head(self, scope_uid: str, payload: Optional[dict]) -> dict:
-        return {"scope_uid": scope_uid,
-                "provider": cnapp_ref.provider_of_scope(scope_uid),
-                "scanned": bool(payload)}
+        """What every /scopes/{uid} view opens with: contract v2's four provider fields
+        (``scope_fields``) and whether a scan has reached the scope."""
+        return {**self.scope_fields(scope_uid), "scanned": bool(payload)}
+
+    def scope_items(self, scope_uid: str, items) -> dict:
+        """A list answer for one scope, as contract v2 serves it: the scope head, then
+        ``items``. ``scanned`` says whether a scan has reached the scope, so an empty
+        list from a scope never scanned is not read as a clean one. ``items`` is exactly
+        what the matching /accounts/{account_id} route answers."""
+        return {**self._scope_head(scope_uid, self.results.get_latest(scope_uid)),
+                "items": list(items or [])}
 
     def scope_summary(self, scope_uid: str) -> dict:
         """The Overview's slice of a scope's latest scan: ``get_account_summary``'s body

@@ -223,3 +223,70 @@ def test_the_worker_follows_the_hubs_switches(facts, ic):
     # a service that predates the switches leaves the defaults on
     spec = cnapp_worker._collection_switches(SimpleNamespace(), ScanSpec())
     assert spec.federation_facts and spec.identity_center
+
+
+# ── the scope twins of the array routes (option C) ──────────────────────────────
+#: the /accounts/{account_id} routes that answer an array, and so carry no fields; each
+#: has a /scopes/{scope_uid} twin that answers the object (detections and incidents
+#: through ?envelope=1, because their scope routes already answered the array)
+ARRAY_VIEWS = ("components", "ingest/docs", "issues", "license-findings", "registry/images",
+               "registry/repos", "sast", "sbom/snapshots", "sbom/subjects", "trend", "vex",
+               "vulns", "workflow/actions")
+ENVELOPED = ("detections", "incidents")
+
+
+def test_the_twins_cover_every_array_route_the_walk_finds(hub):
+    """A new /accounts array route without a twin fails here, so the gap cannot reopen
+    quietly. findings and paths already had object twins."""
+    _, client = hub
+    _, arrays, _ = _walk(client, ACCOUNT)
+    covered = {f"/accounts/{{account_id}}/{v}" for v in ARRAY_VIEWS + ENVELOPED
+               + ("findings", "paths")}
+    assert set(arrays) <= covered, sorted(set(arrays) - covered)
+
+
+@pytest.mark.parametrize("uid", [ACCOUNT, F.ORG_SCOPE], ids=["aws", "gcp"])
+@pytest.mark.parametrize("view", ARRAY_VIEWS)
+def test_each_twin_is_its_account_route_inside_the_object(hub, uid, view):
+    svc, client = hub
+    v1 = client.get(f"/accounts/{uid}/{view}")
+    v2 = client.get(f"/scopes/{uid}/{view}")
+    assert v1.status_code == 200 and v2.status_code == 200, (v1.text, v2.text)
+    body = v2.json()
+    assert body["items"] == v1.json()
+    assert {k: body[k] for k in FIELDS} == svc.scope_fields(uid)
+    assert body["scanned"] is True
+    assert list(body) == [*FIELDS, "scanned", "items"]
+
+
+@pytest.mark.parametrize("view", ENVELOPED)
+def test_detections_and_incidents_keep_the_array_unless_asked(hub, view):
+    svc, client = hub
+    plain = client.get(f"/scopes/{F.ORG_SCOPE}/{view}")
+    wrapped = client.get(f"/scopes/{F.ORG_SCOPE}/{view}?envelope=1")
+    assert isinstance(plain.json(), list)
+    body = wrapped.json()
+    assert body["items"] == plain.json()
+    assert {k: body[k] for k in FIELDS} == svc.scope_fields(F.ORG_SCOPE)
+
+
+def test_the_scope_views_open_with_the_four_fields(hub):
+    svc, client = hub
+    for view in ("summary", "findings", "paths", "graph", "catalog"):
+        body = client.get(f"/scopes/{F.ORG_SCOPE}/{view}").json()
+        assert {k: body[k] for k in FIELDS} == svc.scope_fields(F.ORG_SCOPE), view
+
+
+def test_an_unscanned_scope_says_so_and_is_not_an_empty_clean_list(hub):
+    svc, _ = hub
+    body = svc.scope_items("999999999999", [])
+    assert body["scanned"] is False and body["items"] == []
+
+
+def test_a_twin_whose_store_is_missing_is_a_503_not_an_empty_list(hub, monkeypatch):
+    svc, client = hub
+    monkeypatch.setattr(svc, "state", None)
+    # sast needs the store; vulns reads "nothing ingested yet" without one, as v1 does
+    r = client.get(f"/scopes/{ACCOUNT}/sast")
+    assert r.status_code == 503 and "state store" in r.text
+    assert client.get(f"/scopes/{ACCOUNT}/vulns").json()["items"] == []
