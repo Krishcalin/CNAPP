@@ -12884,6 +12884,19 @@
   ],
   "unscanned_regions": []
  },
+ "dns_inventory": {
+  "gaps": [],
+  "read": true,
+  "records": [],
+  "records_total": 0,
+  "records_truncated": false,
+  "zones": []
+ },
+ "elastic_ips": {
+  "addresses": [],
+  "gaps": [],
+  "read": true
+ },
  "finding_catalog": [
   {
    "affected": [

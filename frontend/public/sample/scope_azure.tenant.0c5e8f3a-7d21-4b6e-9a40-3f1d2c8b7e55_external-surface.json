@@ -37,7 +37,9 @@
         "active_threat": false
       },
       "max_path_score": 100,
-      "severity": "CRITICAL"
+      "severity": "CRITICAL",
+      "first_seen": 1700000000,
+      "baseline": true
     },
     {
       "id": "/subscriptions/00000000-0000-0007-0000-000000000005/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x9",
@@ -71,7 +73,9 @@
         "active_threat": false
       },
       "max_path_score": 80,
-      "severity": "CRITICAL"
+      "severity": "CRITICAL",
+      "first_seen": 1700000000,
+      "baseline": true
     },
     {
       "id": "/subscriptions/00000000-0000-0007-0000-000000000016/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x43",
@@ -105,7 +109,9 @@
         "active_threat": false
       },
       "max_path_score": 80,
-      "severity": "CRITICAL"
+      "severity": "CRITICAL",
+      "first_seen": 1700000000,
+      "baseline": true
     },
     {
       "id": "/subscriptions/00000000-0000-0007-0000-000000000029/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x84",
@@ -139,7 +145,9 @@
         "active_threat": false
       },
       "max_path_score": 80,
-      "severity": "CRITICAL"
+      "severity": "CRITICAL",
+      "first_seen": 1700000000,
+      "baseline": true
     },
     {
       "id": "/subscriptions/00000000-0000-0007-0000-000000000003/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x6",
@@ -173,7 +181,9 @@
         "active_threat": false
       },
       "max_path_score": 0,
-      "severity": "HIGH"
+      "severity": "HIGH",
+      "first_seen": 1700000000,
+      "baseline": true
     },
     {
       "id": "/subscriptions/00000000-0000-0007-0000-000000000006/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x11",
@@ -207,7 +217,9 @@
         "active_threat": false
       },
       "max_path_score": 0,
-      "severity": "HIGH"
+      "severity": "HIGH",
+      "first_seen": 1700000000,
+      "baseline": true
     },
     {
       "id": "/subscriptions/00000000-0000-0007-0000-000000000008/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x14",
@@ -241,7 +253,9 @@
         "active_threat": false
       },
       "max_path_score": 0,
-      "severity": "HIGH"
+      "severity": "HIGH",
+      "first_seen": 1700000000,
+      "baseline": true
     },
     {
       "id": "/subscriptions/00000000-0000-0007-0000-00000000000e/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x26",
@@ -275,7 +289,9 @@
         "active_threat": false
       },
       "max_path_score": 0,
-      "severity": "HIGH"
+      "severity": "HIGH",
+      "first_seen": 1700000000,
+      "baseline": true
     },
     {
       "id": "/subscriptions/00000000-0000-0007-0000-000000000011/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x33",
@@ -309,7 +325,9 @@
         "active_threat": false
       },
       "max_path_score": 0,
-      "severity": "HIGH"
+      "severity": "HIGH",
+      "first_seen": 1700000000,
+      "baseline": true
     },
     {
       "id": "/subscriptions/00000000-0000-0007-0000-000000000015/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x41",
@@ -343,7 +361,9 @@
         "active_threat": false
       },
       "max_path_score": 0,
-      "severity": "HIGH"
+      "severity": "HIGH",
+      "first_seen": 1700000000,
+      "baseline": true
     },
     {
       "id": "/subscriptions/00000000-0000-0007-0000-00000000001c/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x54",
@@ -377,7 +397,9 @@
         "active_threat": false
       },
       "max_path_score": 0,
-      "severity": "HIGH"
+      "severity": "HIGH",
+      "first_seen": 1700000000,
+      "baseline": true
     },
     {
       "id": "/subscriptions/00000000-0000-0007-0000-000000000025/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x72",
@@ -411,7 +433,9 @@
         "active_threat": false
       },
       "max_path_score": 0,
-      "severity": "HIGH"
+      "severity": "HIGH",
+      "first_seen": 1700000000,
+      "baseline": true
     },
     {
       "id": "/subscriptions/00000000-0000-0007-0000-000000000028/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x80",
@@ -445,7 +469,9 @@
         "active_threat": false
       },
       "max_path_score": 0,
-      "severity": "HIGH"
+      "severity": "HIGH",
+      "first_seen": 1700000000,
+      "baseline": true
     },
     {
       "id": "/subscriptions/00000000-0000-0007-0000-000000000007/resourcegroups/rg/providers/microsoft.storage/storageaccounts/st7013/blobservices/default/containers/data-7x13",
@@ -477,7 +503,9 @@
         "active_threat": false
       },
       "max_path_score": 0,
-      "severity": "MEDIUM"
+      "severity": "MEDIUM",
+      "first_seen": 1700000000,
+      "baseline": true
     }
   ],
   "counts": {
@@ -509,5 +537,11 @@
     "limits": [
       "Azure exposure is drawn for network interfaces, the public load balancers and application gateways in front of them, and anonymously readable blob containers. Other internet-facing Azure services are not drawn."
     ]
+  },
+  "history": {
+    "tracked": true,
+    "tracked_since": 1700000000,
+    "recently_closed": [],
+    "recently_not_seen": []
   }
 }

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ChangeEvent } from 'react'
 import { Link } from 'react-router'
 import {
   Target, Search, RotateCcw, ShieldAlert, Database, KeyRound, Zap,
@@ -10,7 +10,10 @@ import { api } from '../api/client'
 import { Card, Loader, ErrorNote, Empty, Chip } from '../components/ui'
 import { nodeMeta } from '../lib/nodes'
 import { assetHref } from '../lib/surfaceDetail'
-import type { SurfaceAsset, SurfaceCoverage } from '../api/types'
+import type {
+  SurfaceAsset, SurfaceCoverage, OutsideRecord, ExternalSurface, SurfaceChange, OutsideInRow, OutsideInUpload,
+} from '../api/types'
+import { relTime } from '../lib/format'
 import { coverageGaps, emptySurfaceText } from '../lib/easm'
 import { PROVIDER_LABEL, providerOf, scopeCaption, type Provider } from '../lib/scopes'
 
@@ -42,7 +45,125 @@ function Kpi({ label, value, tone, active, dim, onClick }: {
   )
 }
 
+// ── what the customer's own outside-in scans saw (feature 5) ────────────────────
+const OI_TONE: Record<string, { fg: string; bg: string; label: string }> = {
+  corroborated: { fg: 'var(--crit)', bg: 'var(--critbg)', label: 'Seen open from outside' },
+  conflict: { fg: 'var(--high)', bg: 'var(--highbg)', label: 'Outside scan disagrees with configuration' },
+  not_observed: { fg: 'var(--ink2)', bg: 'var(--panel2)', label: 'Not seen from outside (configuration stands)' },
+  agrees_closed: { fg: 'var(--ink3)', bg: 'var(--panel2)', label: 'Seen closed from outside' },
+}
+
+function OutsideInChip({ v }: { v: NonNullable<SurfaceAsset['outside_in']> }) {
+  const t = OI_TONE[v.verdict] ?? OI_TONE.agrees_closed
+  return (
+    <div className="text-xs">
+      <span className="rounded-md px-2 py-0.5 font-semibold" style={{ color: t.fg, background: t.bg }}>{t.label}</span>
+      {v.tools.length > 0 && <span className="text-ink3"> · {v.tools.join(', ')}</span>}
+      {v.last_observed ? <span className="text-ink3"> · {relTime(v.last_observed)}</span> : null}
+    </div>
+  )
+}
+
+const OI_FORMATS: { value: OutsideInUpload['format']; label: string }[] = [
+  { value: 'nmap_xml', label: 'nmap XML (-oX)' },
+  { value: 'nuclei_jsonl', label: 'Nuclei JSON lines (-jsonl)' },
+  { value: 'httpx_jsonl', label: 'httpx JSON lines (-json)' },
+  { value: 'csv', label: 'CSV (host or address, port, protocol, state)' },
+]
+const OI_ROW_LABEL: Record<OutsideInRow['label'], string> = {
+  conflict: 'Disagrees with configuration',
+  unmatched: 'Not held by anything scanned',
+  not_observed: 'Not seen from outside, configuration says open',
+  corroborated: 'Corroborated',
+  agrees_closed: 'Closed, as configured',
+}
+const OI_ROWS = 10
+
+function OutsideInPanel({ scope }: { scope: string }) {
+  const [tick, setTick] = useState(0)
+  const { data } = useFetch(() => api.outsideIn(scope), [scope, tick])
+  const [fmt, setFmt] = useState<OutsideInUpload['format']>('nmap_xml')
+  const [tool, setTool] = useState('')
+  const [msg, setMsg] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [all, setAll] = useState(false)
+
+  async function onFile(e: ChangeEvent<HTMLInputElement>) {
+    const f = e.target.files?.[0]
+    e.target.value = ''
+    if (!f) return
+    setBusy(true)
+    setMsg(null)
+    try {
+      const r = await api.uploadOutsideIn(scope, { format: fmt, content: await f.text(), tool: tool.trim() || undefined })
+      setMsg(`Imported ${r.observations} observation(s).`)
+      setTick((n) => n + 1)
+    } catch (err) {
+      setMsg(String((err as Error)?.message ?? err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const notable = (data?.rows ?? []).filter((r) => r.label === 'conflict' || r.label === 'unmatched' || r.label === 'not_observed')
+  const shown = all ? notable : notable.slice(0, OI_ROWS)
+  return (
+    <Card className="p-4 mb-4">
+      <div className="font-bold text-ink text-sm">Outside-in scan results</div>
+      <p className="text-ink2 text-sm mt-0.5">
+        Import a scan you ran from outside (nmap, Nuclei, httpx or a CSV export). MonitorCloud sends no
+        traffic itself. A result corroborates the configuration verdict and never overrides it: a port seen
+        closed where configuration says open stays open here.
+      </p>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <select id="oi-format" aria-label="Format" value={fmt} onChange={(e) => setFmt(e.target.value as OutsideInUpload['format'])}
+                className="rounded-lg border border-line bg-panel2 px-3 py-1.5 text-sm text-ink2 focus:outline-none focus:border-accent">
+          {OI_FORMATS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </select>
+        <input id="oi-tool" aria-label="Tool name" value={tool} onChange={(e) => setTool(e.target.value)}
+               placeholder={fmt === 'csv' ? 'Tool name (required)' : 'Tool name (optional)'}
+               className="rounded-lg border border-line bg-panel2 px-3 py-1.5 text-sm text-ink placeholder:text-ink3 focus:outline-none focus:border-accent" />
+        <label className={`inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-sm font-semibold text-ink2 ${busy ? 'opacity-50' : 'cursor-pointer hover:bg-panel2'}`}>
+          {busy ? 'Importing' : 'Choose file'}
+          <input id="oi-file" type="file" className="sr-only" disabled={busy || (fmt === 'csv' && !tool.trim())} onChange={onFile} />
+        </label>
+      </div>
+      {msg && <div className="mt-2 text-xs text-ink2">{msg}</div>}
+      {data && data.observations > 0 && (
+        <div className="mt-3 text-xs text-ink2">
+          {data.observations} endpoint(s) observed:{' '}
+          {Object.entries(data.counts).map(([k, n]) => `${n} ${(OI_ROW_LABEL[k as OutsideInRow['label']] ?? k).toLowerCase()}`).join(', ')}.
+        </div>
+      )}
+      {notable.length > 0 && (
+        <ul className="mt-2 space-y-1.5">
+          {shown.map((r, i) => (
+            <li key={`${r.host}:${r.address}:${r.port}:${r.proto}:${i}`} className="text-xs text-ink2 min-w-0">
+              <span className="font-semibold text-ink">{OI_ROW_LABEL[r.label]}</span>
+              <span className="font-mono text-ink3 break-all"> · {r.host || r.address}{r.port ? `:${r.port}` : ''}{r.proto ? `/${r.proto}` : ''} ({r.state}, {r.tool})</span>
+              <span className="block text-ink3">{r.why}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {!all && notable.length > OI_ROWS && (
+        <button onClick={() => setAll(true)} className="mt-1.5 text-xs font-semibold text-accent hover:underline">
+          Show {notable.length - OI_ROWS} more
+        </button>
+      )}
+      {data?.rows_truncated && (
+        <div className="mt-1 text-xs text-ink3">The list is cut at {data.rows.length} of {data.rows_total}.</div>
+      )}
+    </Card>
+  )
+}
+
 // ── one internet-facing asset ─────────────────────────────────────────────────
+const NEW_SECONDS = 7 * 86400
+/** Became internet-facing in the last 7 days, after tracking began (feature 4). */
+function isNew(a: SurfaceAsset): boolean {
+  return Boolean(a.first_seen && !a.baseline && Date.now() / 1000 - a.first_seen < NEW_SECONDS)
+}
 function AssetRow({ a, org, scope }: { a: SurfaceAsset; org: boolean; scope: string }) {
   const meta = nodeMeta(a.kind)
   const Icon = meta.icon
@@ -69,9 +190,16 @@ function AssetRow({ a, org, scope }: { a: SurfaceAsset; org: boolean; scope: str
             </div>
           </div>
         </div>
-        <span className="shrink-0 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] font-bold uppercase tracking-wide"
-              style={{ color: s.fg, background: s.bg }}>
-          {a.severity}
+        <span className="shrink-0 inline-flex items-center gap-1.5">
+          {isNew(a) && (
+            <span className="rounded-full px-2 py-0.5 text-[12px] font-bold uppercase tracking-wide"
+                  style={{ color: 'var(--crit)', background: 'var(--critbg)' }}
+                  title="Became internet-facing in the last 7 days">New</span>
+          )}
+          <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] font-bold uppercase tracking-wide"
+                style={{ color: s.fg, background: s.bg }}>
+            {a.severity}
+          </span>
         </span>
       </div>
 
@@ -87,6 +215,12 @@ function AssetRow({ a, org, scope }: { a: SurfaceAsset; org: boolean; scope: str
         ))}
       </div>
       {ex.via && <div className="text-xs text-ink3 break-words">{ex.via}</div>}
+      {a.outside_in && <OutsideInChip v={a.outside_in} />}
+      {a.first_seen ? (
+        <div className="text-xs text-ink3">
+          {a.baseline ? 'Internet-facing since tracking began' : 'First seen internet-facing'} {relTime(a.first_seen)}
+        </div>
+      ) : null}
 
       {/* reachability + validated-path verdict */}
       <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -198,6 +332,132 @@ function CoverageNote({ cov }: { cov?: SurfaceCoverage }) {
       </div>
     </Card>
     </>
+  )
+}
+
+// ── what changed recently (feature 4) ──────────────────────────────────────────
+function HistoryNote({ h }: { h?: ExternalSurface['history'] }) {
+  if (!h || !h.tracked || (!h.recently_closed.length && !h.recently_not_seen.length)) return null
+  const row = (c: SurfaceChange) => (
+    <li key={c.asset_id} className="text-xs text-ink2">
+      <span className="font-semibold text-ink">{c.label}</span>
+      <span className="text-ink3"> · {nodeMeta(c.kind).label} · {relTime(c.changed_at)}</span>
+    </li>
+  )
+  return (
+    <Card className="p-4 mb-4">
+      <div className="font-bold text-ink text-sm">Changed in the last 30 days</div>
+      {h.recently_closed.length > 0 && (
+        <div className="mt-2">
+          <div className="text-xs font-semibold uppercase tracking-wide text-ink3 mb-1">
+            No longer exposed, verified ({h.recently_closed.length})
+          </div>
+          <ul className="space-y-1">{h.recently_closed.map(row)}</ul>
+        </div>
+      )}
+      {h.recently_not_seen.length > 0 && (
+        <div className="mt-2">
+          <div className="text-xs font-semibold uppercase tracking-wide text-ink3 mb-1">
+            Not seen, not verified closed ({h.recently_not_seen.length})
+          </div>
+          <p className="text-xs text-ink3 mb-1">
+            A later scan did not list these, but its surface was incomplete, so whether they closed is not established.
+          </p>
+          <ul className="space-y-1">{h.recently_not_seen.map(row)}</ul>
+        </div>
+      )}
+    </Card>
+  )
+}
+
+// ── where the estate points outside what MonitorCloud scans (feature 3) ──────────
+const OUTSIDE_LABEL: Record<OutsideRecord['class'], string> = {
+  cloud_not_held: 'Cloud names no scanned account holds',
+  cloud_unmatched: 'Cloud service names MonitorCloud does not record (not established)',
+  address_not_held: 'Addresses no scanned account holds',
+  address_not_established: 'Addresses not established (an address list was not read whole)',
+  other_host: 'Other hosts',
+}
+const OUTSIDE_ROWS = 10
+
+function OutsideGroup({ cls, rows, org }: { cls: OutsideRecord['class']; rows: OutsideRecord[]; org: boolean }) {
+  const [all, setAll] = useState(false)
+  const shown = all ? rows : rows.slice(0, OUTSIDE_ROWS)
+  return (
+    <div className="mt-3">
+      <div className="text-xs font-semibold uppercase tracking-wide text-ink3 mb-1">
+        {OUTSIDE_LABEL[cls]} ({rows.length})
+      </div>
+      <ul className="space-y-1.5">
+        {shown.map((r) => (
+          <li key={`${r.account}:${r.name}:${r.type}:${r.target}`} className="text-xs text-ink2 min-w-0">
+            <span className="font-mono font-semibold text-ink break-all">{r.name}</span>
+            <span className="text-ink3"> {r.type} → </span>
+            <span className="font-mono break-all">{r.target}</span>
+            {org && <span className="text-ink3"> · account {r.account}</span>}
+            <span className="block text-ink3">{r.why}</span>
+          </li>
+        ))}
+      </ul>
+      {!all && rows.length > OUTSIDE_ROWS && (
+        <button onClick={() => setAll(true)} className="mt-1.5 text-xs font-semibold text-accent hover:underline">
+          Show {rows.length - OUTSIDE_ROWS} more
+        </button>
+      )}
+    </div>
+  )
+}
+
+function OutsideEstateSection({ scope, org }: { scope: string; org: boolean }) {
+  const { data, loading, error } = useFetch(() => api.outsideEstate(), [])
+  if (loading || error || !data) return null
+  // Under an account, only what that account's own records and organisation listing say.
+  const records = org ? data.records : data.records.filter((r) => r.account === scope)
+  const orgAccounts = org ? data.org_accounts_not_onboarded
+    : data.org_accounts_not_onboarded.filter((a) => a.listed_by === scope)
+  const groups = (Object.keys(OUTSIDE_LABEL) as OutsideRecord['class'][])
+    .map((c) => [c, records.filter((r) => r.class === c)] as const).filter(([, rs]) => rs.length > 0)
+  const gaps = org ? data.coverage.gaps
+    : data.coverage.gaps.filter((g) => !g.startsWith('Account ') || g.startsWith(`Account ${scope}:`))
+  return (
+    <Card className="p-4 mb-4">
+      <div className="font-bold text-ink text-sm">Points outside what MonitorCloud scans</div>
+      <p className="text-ink2 text-sm mt-0.5">
+        Public DNS records in your Route 53 zones whose target no scanned resource holds, and
+        organisation accounts that are not onboarded in this workspace. Outside means outside what
+        MonitorCloud scans: it may be on-premises, with another provider, or a vendor you chose.
+      </p>
+      {groups.length === 0 && orgAccounts.length === 0 && (
+        <p className="text-sm text-ink3 mt-2">
+          {gaps.length
+            ? 'Nothing listed among what was read, but the read was incomplete (see below).'
+            : 'Every DNS record target read is held by a scanned resource or is in one of your own zones.'}
+        </p>
+      )}
+      {groups.map(([c, rs]) => <OutsideGroup key={c} cls={c} rows={rs} org={org} />)}
+      {data.records_truncated && (
+        <div className="mt-2 text-xs text-ink3">
+          The list is cut at {data.records.length} of {data.records_total}.
+        </div>
+      )}
+      {orgAccounts.length > 0 && (
+        <div className="mt-3">
+          <div className="text-xs font-semibold uppercase tracking-wide text-ink3 mb-1">
+            Organisation accounts not onboarded ({orgAccounts.length})
+          </div>
+          <ul className="space-y-1 text-xs text-ink2">
+            {orgAccounts.map((a) => (
+              <li key={a.id}><span className="font-mono text-ink">{a.id}</span>{a.name ? ` · ${a.name}` : ''} · not scanned</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {(gaps.length > 0 || data.coverage.limits.length > 0) && (
+        <ul className="mt-3 space-y-1 text-xs text-ink3 list-disc pl-5">
+          {[...gaps, ...data.coverage.limits].map((g) => <li key={g}>{g}</li>)}
+        </ul>
+      )}
+    </Card>
   )
 }
 
@@ -314,6 +574,9 @@ export function AttackSurface() {
       </Card>
 
       <CoverageNote cov={data.coverage} />
+      <HistoryNote h={data.history} />
+      {!org && <OutsideInPanel scope={scope} />}
+      {(org || providerOf(scope) === 'aws') && <OutsideEstateSection scope={scope} org={org} />}
 
       {/* assets */}
       {assets.length === 0

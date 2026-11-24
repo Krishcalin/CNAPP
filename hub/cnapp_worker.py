@@ -52,6 +52,21 @@ def _scope_fields(svc, scope_uid: str) -> dict:
     return fn(scope_uid) if callable(fn) else {}
 
 
+def _surface_history(svc, scope_uid: str, scan_id: str) -> None:
+    """Fold the scan just stored into the scope's surface history (attack surface
+    feature 4). Best-effort, like the lifecycle store: a history error never fails a
+    scan, and the digest then carries no surface changes for it."""
+    record = getattr(svc, "record_surface_history", None)
+    if not callable(record):
+        return
+    try:
+        record(scope_uid, scan_id=scan_id)
+    except (KeyboardInterrupt, SystemExit):
+        raise
+    except Exception:                                 # noqa: BLE001
+        pass
+
+
 def _collection_switches(svc, spec: ScanSpec) -> ScanSpec:
     """Federation facts and Identity Center are ON by default since contract v2. The
     hub's off switches (CNAPP_AWS_FEDERATION_FACTS=0, CNAPP_AWS_IDENTITY_CENTER=0) are the
@@ -519,6 +534,7 @@ def run_scan_job(svc, job: dict, *, spec: ScanSpec = None,
         svc.results.put(account_id, payload)
         _request_estate(svc, account_id)
         findings = payload.get("summary", {}).get("FAIL", 0)
+        _surface_history(svc, account_id, job_id)
     except (KeyboardInterrupt, SystemExit):
         raise
     except Exception as e:                            # noqa: BLE001
@@ -765,6 +781,7 @@ def run_scope_job(svc, job: dict) -> dict:
             return store.get_scan(job_id)
         svc.results.put(scope_uid, payload)
         _request_estate(svc, scope_uid)
+        _surface_history(svc, scope_uid, job_id)
     except (KeyboardInterrupt, SystemExit):
         raise
     except Exception as e:                            # noqa: BLE001
