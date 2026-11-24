@@ -196,6 +196,8 @@ const DISPLAY_ONLY: Record<string, string> = {
 
 /** `file: fragment` -> where the cut is stated to the reader, next to the list. */
 const DECLARED: Record<string, string> = {
+  'routes/AttackSurface.tsx: rows.slice(0, SHOWN)': 'a "Show N more" button under the not-read list opens every row the hub sent; when the hub itself cut the list, "The list is cut at N of M" says so.',
+  'lib/easm.ts: notRead.slice(0, NOT_READ_CAP)': 'not_read_total and not_read_truncated travel with the cut list (the mirror of aws_easm.surface_coverage), and the Attack Surface screen says "The list is cut at N of M".',
   'routes/FrameworkDetail.tsx: wins.slice(0, TOP_WINS)': 'capNote(shown, total) renders under the list; every failing check is also listed under its control.',
   'routes/FrameworkDetail.tsx: resources.slice(0, TOP_RESOURCES)': 'capNote(shown, total) renders under the list, with the 25-resource limit of a finding stated.',
   'routes/FrameworkDetail.tsx: rows.slice(0, EVIDENCE_ROWS)': 'capNote(shown, max(rows, distinct)) renders under the resources of each check.',

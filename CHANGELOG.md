@@ -6,6 +6,24 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased — AccuKnox parity
 
+### Fixed — the attack surface says what it could not read (attack surface feature 1)
+
+An empty Attack Surface used to say "nothing is externally reachable" whatever the scan
+had read, and the assistant said the same. That was a false clean when a load balancer
+listing was denied, a hosted zone could not be read, a region was skipped, or the
+exposure checks did not run at all.
+
+- `aws_easm.surface_coverage` reads what the stored scan already records: each NOT
+  EVALUATED or UNDETERMINED result of a check that decides exposure (AWS `EXPOSURE-01..03`
+  and `R53-06`, Azure `AZ-PATH-*`, Google Cloud `GCP-PATH-*`), the coverage ledger, and
+  the unscanned regions. A Kubernetes scope says its exposure is not modelled.
+- `/accounts/{id}/external-surface` carries it as `coverage`; `/org/external-surface`
+  names each incomplete account and each active account no scan has reached.
+- The Attack Surface screen shows what was not read above the assets. Its empty state
+  claims "nothing reachable" only when every exposure check completed. The assistant's
+  answer follows the same rule, in the hub and in sample mode.
+- No scan output changed (AWS golden parity holds).
+
 ### Added — contract v2's fields on every list, through scope twins
 
 The 17 `/accounts/{id}` routes that answer a JSON array carry no provider fields, and

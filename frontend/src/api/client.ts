@@ -26,7 +26,7 @@ import { deriveCrosswalk, edgeSources } from '../lib/crosswalk'
 import type { CrossCloudView } from '../lib/crosscloud'
 import { partitionOfRegion } from '../lib/awsPartition'
 import { computeBlastRadius, cmpId } from '../lib/blast'
-import { computeExternalSurface, surfaceCounts } from '../lib/easm'
+import { computeExternalSurface, surfaceCounts, surfaceCoverage } from '../lib/easm'
 import { computeImageAssurance, DEFAULT_POLICY as IMAGE_GATE_DEFAULT } from '../lib/imageassurance'
 import { computeThreatIntel } from '../lib/threatintel'
 import { agenticAnswer } from '../lib/copilotAgent'
@@ -673,6 +673,19 @@ const sbomApi = {
 // injected seam — the browser NEVER calls a model host, so air-gap holds.
 interface CopilotFixture { answers: { match: string[]; answer: CopilotAnswer }[]; abstain: CopilotAnswer }
 let _copilotFx: CopilotFixture | null = null
+// Sample-mode EASM: the account's surface from its graph + paths fixtures, and what it
+// could not see from the summary fixture's coverage (no result rows ship with samples,
+// so the graph's `internet` node stands in for "the exposure checks ran").
+async function sampleSurface(id: string): Promise<ExternalSurface> {
+  const [g, p, s] = await Promise.all([
+    get<GraphFull>(safePath`/sample/account_${id}_graph.json`).catch(() => null),
+    get<AttackPath[]>(safePath`/sample/account_${id}_paths.json`).catch(() => [] as AttackPath[]),
+    get<{ coverage?: { not_evaluated?: Record<string, string>; unscanned_regions?: string[] } }>(
+      safePath`/sample/account_${id}_summary.json`).catch(() => null)])
+  const hasInternet = Boolean(g?.nodes.some((n) => n.id === 'internet'))
+  return { ...computeExternalSurface(g, p), coverage: surfaceCoverage('aws', null, s?.coverage, hasInternet) }
+}
+
 async function sampleCopilot(question: string): Promise<CopilotAnswer> {
   if (!_copilotFx) _copilotFx = await get<CopilotFixture>('/sample/copilot.json')
   // most-specific match wins (longest matched keyword), so a broad 'summary' never shadows a
@@ -1302,21 +1315,22 @@ export const api = {
   // parity-mirrored easm.ts (same shape as cnapp_service.get_external_surface).
   externalSurface: async (id: string): Promise<ExternalSurface> => {
     if (!SAMPLE) return get<ExternalSurface>(API_BASE + safePath`/accounts/${id}/external-surface`)
-    const [g, p] = await Promise.all([
-      get<GraphFull>(safePath`/sample/account_${id}_graph.json`).catch(() => null),
-      get<AttackPath[]>(safePath`/sample/account_${id}_paths.json`).catch(() => [] as AttackPath[])])
-    return computeExternalSurface(g, p)
+    return sampleSurface(id)
   },
   orgExternalSurface: async (): Promise<ExternalSurface> => {
     if (!SAMPLE) return get<ExternalSurface>(`${API_BASE}/org/external-surface`)
-    const per = await Promise.all(SAMPLE_ACCOUNTS.map(async (a) => {
-      const [g, p] = await Promise.all([
-        get<GraphFull>(safePath`/sample/account_${a}_graph.json`).catch(() => null),
-        get<AttackPath[]>(safePath`/sample/account_${a}_paths.json`).catch(() => [] as AttackPath[])])
-      return computeExternalSurface(g, p).assets.map((x) => ({ ...x, account: a }))
+    const per = await Promise.all(SAMPLE_ACCOUNTS.map(async (a) => [a, await sampleSurface(a)] as const))
+    const assets = per.flatMap(([a, s]) => s.assets.map((x) => ({ ...x, account: a })))
+      .sort((a, b) => b.max_path_score - a.max_path_score)
+    const incomplete = per.filter(([, s]) => !s.coverage?.complete).map(([a, s]) => ({
+      account: a, exposure_read: Boolean(s.coverage?.exposure_read),
+      not_read_total: s.coverage?.not_read_total ?? 0,
+      unscanned_regions: s.coverage?.unscanned_regions ?? [], notes: s.coverage?.notes ?? [],
     }))
-    const assets = per.flat().sort((a, b) => b.max_path_score - a.max_path_score)
-    return { assets, counts: surfaceCounts(assets) }
+    return {
+      assets, counts: surfaceCounts(assets),
+      coverage: { complete: incomplete.length === 0, incomplete_accounts: incomplete, unscanned_accounts: [] },
+    }
   },
 
   // Image-assurance CI gate (P1 #5). Live hits the read-only hub route; sample re-derives

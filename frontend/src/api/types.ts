@@ -128,9 +128,41 @@ export interface ExternalSurfaceCounts {
   by_kind: Record<string, number>
   by_severity: Record<string, number>
 }
+/** One exposure read the scan could not make or decide (aws_easm.surface_coverage). */
+export interface SurfaceNotRead {
+  check_id: string
+  resource: string
+  reason: string
+}
+/** One account whose surface is incomplete, in the fleet view. */
+export interface SurfaceIncompleteAccount {
+  account: string
+  exposure_read: boolean
+  not_read_total: number
+  unscanned_regions: string[]
+  notes: string[]
+}
+/**
+ * What the surface could not see. An account surface carries complete, exposure_read,
+ * not_read, unscanned_regions and notes; the fleet surface carries complete,
+ * incomplete_accounts and unscanned_accounts. Absent from an older hub: then the screen
+ * claims nothing about completeness.
+ */
+export interface SurfaceCoverage {
+  complete: boolean
+  exposure_read?: boolean
+  not_read?: SurfaceNotRead[]
+  not_read_total?: number
+  not_read_truncated?: boolean
+  unscanned_regions?: string[]
+  notes?: string[]
+  incomplete_accounts?: SurfaceIncompleteAccount[]
+  unscanned_accounts?: string[]
+}
 export interface ExternalSurface {
   assets: SurfaceAsset[]
   counts: ExternalSurfaceCounts
+  coverage?: SurfaceCoverage
 }
 
 // K8s admission webhook (P2 #3). Mirror of the hub's admission_decisions ledger + summary.

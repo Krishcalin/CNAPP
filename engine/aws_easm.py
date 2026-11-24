@@ -242,6 +242,77 @@ def build_surface(g, paths: Optional[List[dict]] = None) -> dict:
     return {"assets": merged, "counts": _counts(merged)}
 
 
+#: The checks whose evaluation decides what counts as internet-facing, per provider. A
+#: name ending in "-" is a prefix. A failed read under one of them means the surface
+#: may be missing assets, so it is listed rather than read as "nothing exposed".
+EXPOSURE_CHECKS: Dict[str, tuple] = {
+    "aws": ("EXPOSURE-01", "EXPOSURE-02", "EXPOSURE-03", "R53-06"),
+    "azure": ("AZ-PATH-",),
+    "gcp": ("GCP-PATH-",),
+}
+#: Providers whose scan draws no internet exposure at all, and what that means.
+NOT_MODELLED: Dict[str, str] = {
+    "kubernetes": ("Kubernetes exposure is not modelled: the cluster's Services, Ingress "
+                   "and Gateway objects are not read, so no in-cluster entry point from "
+                   "the internet is drawn."),
+}
+#: How a check words "this could not be read or decided" in its result message.
+_NOT_READ_MARKERS = ("NOT EVALUATED", "UNDETERMINED", "could not be determined")
+NOT_READ_CAP = 200
+
+
+def _exposure_check(check_id: str, names) -> bool:
+    return any(check_id == n or (n.endswith("-") and check_id.startswith(n)) for n in names)
+
+
+def surface_coverage(provider: str, results, coverage) -> dict:
+    """What the surface could not see, from what the stored scan already says.
+
+    NEVER A FALSE CLEAN (CLAUDE.md rule 2). An empty surface is "no internet-facing
+    asset among what was read", and only that. This lists what was not read:
+
+    * ``not_read``: each NOT EVALUATED / UNDETERMINED result of a check that decides
+      exposure (``EXPOSURE_CHECKS``), and each such check the coverage ledger records as
+      not evaluated, with its reason;
+    * ``unscanned_regions``: regions the scan did not cover;
+    * ``exposure_read``: whether the exposure checks ran in this scan at all;
+    * ``notes``: a provider whose exposure is not modelled says so.
+
+    ``complete`` is True only when the exposure checks ran, nothing was left unread and
+    no region was skipped. Pure: it reads ``results`` (the stored v1 rows) and
+    ``coverage`` (the stored coverage block) and calls nothing."""
+    results = [r for r in (results or []) if isinstance(r, dict)]
+    coverage = coverage if isinstance(coverage, dict) else {}
+    names = EXPOSURE_CHECKS.get(provider)
+    if names is None:
+        note = NOT_MODELLED.get(provider) or (
+            f"MonitorCloud draws no internet exposure for {provider} scopes.")
+        return {"complete": False, "exposure_read": False, "not_read": [],
+                "not_read_total": 0, "not_read_truncated": False,
+                "unscanned_regions": [], "notes": [note]}
+    mine = [r for r in results if _exposure_check(str(r.get("check_id") or ""), names)]
+    not_read = [{"check_id": r.get("check_id"), "resource": r.get("resource") or "",
+                 "reason": r.get("message") or ""}
+                for r in mine
+                if r.get("status") in ("INFO", "WARN")
+                and any(m in str(r.get("message") or "") for m in _NOT_READ_MARKERS)]
+    listed = {row["check_id"] for row in not_read}
+    ledger = coverage.get("not_evaluated") or {}
+    if isinstance(ledger, dict):
+        not_read += [{"check_id": cid, "resource": "", "reason": str(why)}
+                     for cid, why in sorted(ledger.items())
+                     if _exposure_check(str(cid), names) and cid not in listed]
+    unscanned = sorted(str(r) for r in coverage.get("unscanned_regions") or [])
+    notes = [] if mine else [
+        "The exposure checks did not run in this scan, so which assets are internet-facing "
+        "is not known."]
+    return {"complete": bool(mine) and not not_read and not unscanned,
+            "exposure_read": bool(mine),
+            "not_read": not_read[:NOT_READ_CAP], "not_read_total": len(not_read),
+            "not_read_truncated": len(not_read) > NOT_READ_CAP,
+            "unscanned_regions": unscanned, "notes": notes}
+
+
 def validated_anchors(surface: dict) -> List[dict]:
     """The subset of surface assets that anchor a validated exploit path — the
     toxic combinations EASM-01 fires on."""
