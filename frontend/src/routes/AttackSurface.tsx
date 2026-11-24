@@ -12,6 +12,7 @@ import { nodeMeta } from '../lib/nodes'
 import { assetHref } from '../lib/surfaceDetail'
 import type { SurfaceAsset, SurfaceCoverage } from '../api/types'
 import { coverageGaps, emptySurfaceText } from '../lib/easm'
+import { PROVIDER_LABEL, providerOf, scopeCaption, type Provider } from '../lib/scopes'
 
 const SEV: Record<string, { fg: string; bg: string }> = {
   CRITICAL: { fg: 'var(--crit)', bg: 'var(--critbg)' },
@@ -49,8 +50,11 @@ function AssetRow({ a, org, scope }: { a: SurfaceAsset; org: boolean; scope: str
   const ex = a.exposure
   const p = a.paths
   // The whole card opens the asset's own page: its attacks, vulnerabilities,
-  // misconfigurations and fixes. An org asset with no account cannot be opened, and says so.
-  const openable = Boolean(a.account) || !org
+  // misconfigurations and fixes. That page reads AWS account routes, so another cloud's
+  // asset does not open it yet; an org asset with no account cannot be opened. Each says so.
+  const provider = a.provider ?? (org ? 'aws' : providerOf(scope) ?? 'aws')
+  const aws = provider === 'aws'
+  const openable = aws && (Boolean(a.account) || !org)
   const body = (
     <Card className={`p-4 flex flex-col gap-3 h-full `}>
       <div className="flex items-start justify-between gap-2">
@@ -61,7 +65,7 @@ function AssetRow({ a, org, scope }: { a: SurfaceAsset; org: boolean; scope: str
           <div className="min-w-0">
             <div className="text-sm font-bold text-ink truncate">{a.label}</div>
             <div className="font-mono text-[12px] text-ink3 truncate">
-              {meta.label}{a.region ? ` · ${a.region}` : ''}{org && a.account ? ` · ${a.account}` : ''}
+              {meta.label}{a.region ? ` · ${a.region}` : ''}{org && !aws ? ` · ${PROVIDER_LABEL[provider as Provider] ?? provider}` : ''}{org && a.account ? ` · ${a.account}` : ''}
             </div>
           </div>
         </div>
@@ -82,6 +86,7 @@ function AssetRow({ a, org, scope }: { a: SurfaceAsset; org: boolean; scope: str
           <Chip key={svc} fg="var(--high)" bg="var(--highbg)">{svc}</Chip>
         ))}
       </div>
+      {ex.via && <div className="text-xs text-ink3 break-words">{ex.via}</div>}
 
       {/* reachability + validated-path verdict */}
       <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -117,7 +122,9 @@ function AssetRow({ a, org, scope }: { a: SurfaceAsset; org: boolean; scope: str
       <div className="text-xs font-semibold text-accent inline-flex items-center gap-1">
         {openable
           ? <>Attacks, vulnerabilities, misconfigurations and fixes <ArrowRight size={12} /></>
-          : <span className="text-ink3 font-normal">This asset carries no account, so its detail page cannot be opened.</span>}
+          : <span className="text-ink3 font-normal">{aws
+              ? 'This asset carries no account, so its detail page cannot be opened.'
+              : 'The asset detail page covers AWS accounts only for now.'}</span>}
       </div>
     </Card>
   )
@@ -129,12 +136,27 @@ function AssetRow({ a, org, scope }: { a: SurfaceAsset; org: boolean; scope: str
 // ── what the surface could not see (rule 2: never a false clean) ─────────────────
 const SHOWN = 5
 
+function LimitsNote({ limits }: { limits?: string[] }) {
+  if (!limits?.length) return null
+  return (
+    <Card className="p-4 mb-4">
+      <div className="text-xs font-semibold uppercase tracking-wide text-ink3 mb-1">What is not modelled</div>
+      <ul className="space-y-1 text-sm text-ink2 list-disc pl-5">
+        {limits.map((l) => <li key={l}>{l}</li>)}
+      </ul>
+    </Card>
+  )
+}
+
 function CoverageNote({ cov }: { cov?: SurfaceCoverage }) {
   const [all, setAll] = useState(false)
-  if (!cov || cov.complete) return null
+  if (!cov) return null
+  if (cov.complete) return <LimitsNote limits={cov.limits} />
   const rows = cov.not_read ?? []
   const shown = all ? rows : rows.slice(0, SHOWN)
   return (
+    <>
+    <LimitsNote limits={cov.limits} />
     <Card className="p-4 mb-4">
       <div className="flex items-start gap-2.5">
         <CircleAlert size={16} className="shrink-0 mt-0.5" style={{ color: 'var(--med)' }} />
@@ -175,13 +197,15 @@ function CoverageNote({ cov }: { cov?: SurfaceCoverage }) {
         </div>
       </div>
     </Card>
+    </>
   )
 }
 
-interface Filters { q: string; sev: string | null; validatedOnly: boolean }
-const BLANK: Filters = { q: '', sev: null, validatedOnly: false }
+interface Filters { q: string; sev: string | null; validatedOnly: boolean; provider: string | null }
+const BLANK: Filters = { q: '', sev: null, validatedOnly: false, provider: null }
 
 function matches(a: SurfaceAsset, f: Filters): boolean {
+  if (f.provider && (a.provider ?? 'aws') !== f.provider) return false
   if (f.validatedOnly && !a.validated_exploit_path) return false
   if (f.sev && a.severity !== f.sev) return false
   if (f.q) {
@@ -199,9 +223,10 @@ export function AttackSurface() {
     () => (org ? api.orgExternalSurface() : api.externalSurface(scope)), [scope])
   const [f, setF] = useState<Filters>(BLANK)
 
-  const assets = data?.assets ?? []
+  const assets = useMemo(() => data?.assets ?? [], [data])
   const visible = useMemo(() => assets.filter((a) => matches(a, f)), [assets, f])
-  const dirty = f.q !== '' || f.sev !== null || f.validatedOnly
+  const dirty = f.q !== '' || f.sev !== null || f.validatedOnly || f.provider !== null
+  const providers = useMemo(() => [...new Set(assets.map((a) => a.provider ?? 'aws'))].sort(), [assets])
 
   if (loading) return <Loader />
   if (error) return <ErrorNote msg={error} />
@@ -215,11 +240,11 @@ export function AttackSurface() {
           <Target size={22} className="text-accent" /> Attack Surface
         </h1>
         <p className="text-ink2 text-sm mt-1">
-          The outside-in view of your {org ? 'entire estate' : `account ${scope}`}: every internet-facing
-          asset MonitorCloud proved reachable, and which of them anchor a <b>validated exploit path</b> to a
-          crown-jewel datastore or an admin capability. Validated means proven end to end by effective
-          configuration — the four-gate reachability oracle plus the exploitability gate — not actively
-          exploited.
+          The outside-in view of {org ? 'your entire estate, every cloud' : scopeCaption(scope)}: every
+          internet-facing asset MonitorCloud proved reachable, and which of them anchor a <b>validated
+          exploit path</b> to a crown-jewel datastore or an admin capability. Validated means proven end to
+          end by effective configuration (every network gate open, plus the exploitability gate), not
+          actively exploited.
         </p>
       </div>
 
@@ -264,6 +289,16 @@ export function AttackSurface() {
           <option value="ALL">All severities</option>
           {SEV_RANK.map((s) => <option key={s} value={s}>{s}</option>)}
         </select>
+        {providers.length > 1 && (
+          <select
+            aria-label="Cloud"
+            value={f.provider ?? 'ALL'} onChange={(e) => setF((p) => ({ ...p, provider: e.target.value === 'ALL' ? null : e.target.value }))}
+            className="rounded-lg border border-line bg-panel2 px-3 py-1.5 text-sm text-ink2 focus:outline-none focus:border-accent"
+          >
+            <option value="ALL">All clouds</option>
+            {providers.map((p) => <option key={p} value={p}>{PROVIDER_LABEL[p as Provider] ?? p}</option>)}
+          </select>
+        )}
         <button
           onClick={() => setF((p) => ({ ...p, validatedOnly: !p.validatedOnly }))}
           className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold transition-colors ${

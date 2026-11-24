@@ -26,7 +26,7 @@ import { deriveCrosswalk, edgeSources } from '../lib/crosswalk'
 import type { CrossCloudView } from '../lib/crosscloud'
 import { partitionOfRegion } from '../lib/awsPartition'
 import { computeBlastRadius, cmpId } from '../lib/blast'
-import { computeExternalSurface, surfaceCounts, surfaceCoverage } from '../lib/easm'
+import { computeExternalSurface, surfaceCounts, surfaceCoverage, MODEL_LIMITS } from '../lib/easm'
 import { computeImageAssurance, DEFAULT_POLICY as IMAGE_GATE_DEFAULT } from '../lib/imageassurance'
 import { computeThreatIntel } from '../lib/threatintel'
 import { agenticAnswer } from '../lib/copilotAgent'
@@ -1314,22 +1314,45 @@ export const api = {
   // hub route; sample re-derives it from the account's graph + paths fixtures via the
   // parity-mirrored easm.ts (same shape as cnapp_service.get_external_surface).
   externalSurface: async (id: string): Promise<ExternalSurface> => {
+    // Any other cloud's scope reads the scope route, under the scope head (feature 2).
+    const provider = providerOf(id)
+    if (provider && provider !== 'aws') {
+      return scopeView<ExternalSurface>(id, 'external-surface', {
+        assets: [], counts: surfaceCounts([]),
+        coverage: {
+          complete: false, exposure_read: false, not_read: [], not_read_total: 0,
+          unscanned_regions: [], notes: ['No scan of this scope has completed.'],
+          limits: [...(MODEL_LIMITS[provider] ?? [])],
+        },
+      })
+    }
     if (!SAMPLE) return get<ExternalSurface>(API_BASE + safePath`/accounts/${id}/external-surface`)
     return sampleSurface(id)
   },
   orgExternalSurface: async (): Promise<ExternalSurface> => {
     if (!SAMPLE) return get<ExternalSurface>(`${API_BASE}/org/external-surface`)
-    const per = await Promise.all(SAMPLE_ACCOUNTS.map(async (a) => [a, await sampleSurface(a)] as const))
-    const assets = per.flatMap(([a, s]) => s.assets.map((x) => ({ ...x, account: a })))
+    // every sample AWS account, then every sample scope of another cloud (feature 2)
+    const scopes = (await api.listScopes().catch(() => [] as ScopeRow[]))
+      .filter((s) => s.provider !== 'aws').map((s) => s.scope_uid)
+    const per = await Promise.all([
+      ...SAMPLE_ACCOUNTS.map(async (a) => [a, 'aws', await sampleSurface(a)] as const),
+      ...scopes.map(async (u) => [u, providerOf(u) ?? '', await api.externalSurface(u)] as const),
+    ])
+    const scanned = per.filter(([, , s]) => s.scanned !== false)
+    const assets = scanned.flatMap(([a, p, s]) => s.assets.map((x) => ({ ...x, account: a, provider: p })))
       .sort((a, b) => b.max_path_score - a.max_path_score)
-    const incomplete = per.filter(([, s]) => !s.coverage?.complete).map(([a, s]) => ({
-      account: a, exposure_read: Boolean(s.coverage?.exposure_read),
+    const incomplete = scanned.filter(([, , s]) => !s.coverage?.complete).map(([a, p, s]) => ({
+      account: a, provider: p, exposure_read: Boolean(s.coverage?.exposure_read),
       not_read_total: s.coverage?.not_read_total ?? 0,
       unscanned_regions: s.coverage?.unscanned_regions ?? [], notes: s.coverage?.notes ?? [],
     }))
+    const limits = [...new Set(scanned.flatMap(([, , s]) => s.coverage?.limits ?? []))]
     return {
       assets, counts: surfaceCounts(assets),
-      coverage: { complete: incomplete.length === 0, incomplete_accounts: incomplete, unscanned_accounts: [] },
+      coverage: {
+        complete: incomplete.length === 0, incomplete_accounts: incomplete,
+        unscanned_accounts: per.filter(([, , s]) => s.scanned === false).map(([a]) => a), limits,
+      },
     }
   },
 

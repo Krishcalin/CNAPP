@@ -94,6 +94,8 @@ export interface SurfaceExposure {
   scheme: string | null
   auth_posture: string | null
   sensitive_services: string[]
+  /** the provider's own words for how it is exposed (Google Cloud); absent or null otherwise */
+  via?: string | null
 }
 export interface SurfaceAssetPaths {
   count: number
@@ -115,7 +117,10 @@ export interface SurfaceAsset {
   paths: SurfaceAssetPaths
   max_path_score: number
   severity: string
+  /** the account or scope the asset belongs to, in the fleet view */
   account?: string
+  /** the cloud it belongs to, in the fleet view (feature 2: every cloud is folded in) */
+  provider?: string
 }
 export interface ExternalSurfaceCounts {
   total: number
@@ -137,6 +142,7 @@ export interface SurfaceNotRead {
 /** One account whose surface is incomplete, in the fleet view. */
 export interface SurfaceIncompleteAccount {
   account: string
+  provider?: string
   exposure_read: boolean
   not_read_total: number
   unscanned_regions: string[]
@@ -156,6 +162,8 @@ export interface SurfaceCoverage {
   not_read_truncated?: boolean
   unscanned_regions?: string[]
   notes?: string[]
+  /** what the provider's exposure model does not draw; stated even when complete */
+  limits?: string[]
   incomplete_accounts?: SurfaceIncompleteAccount[]
   unscanned_accounts?: string[]
 }
@@ -163,6 +171,10 @@ export interface ExternalSurface {
   assets: SurfaceAsset[]
   counts: ExternalSurfaceCounts
   coverage?: SurfaceCoverage
+  /** the scope head, when read through /scopes/{uid}/external-surface */
+  provider?: string
+  scope_uid?: string
+  scanned?: boolean
 }
 
 // K8s admission webhook (P2 #3). Mirror of the hub's admission_decisions ledger + summary.

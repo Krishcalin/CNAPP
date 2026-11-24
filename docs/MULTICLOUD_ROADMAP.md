@@ -1431,7 +1431,7 @@ Every AWS-only module gets a disposition, so none of them silently does nothing 
 | `aws_finding_detail` | **Per-provider generated detail files**, required by `CheckDef` | with each provider |
 | `aws_ownership`, `aws_scorecard`, `aws_kra`, `aws_sla`, `aws_riskscore` | **Neutral**. Change the account tier to a scope tier | P1 |
 | `aws_engine_eol` | **Per-provider EOL data**: Azure SQL/PostgreSQL/MySQL, Cloud SQL, Autonomous DB, ApsaraDB | P2–P4 |
-| `aws_easm` | **Feed** each provider's public endpoints into it | P2 |
+| `aws_easm` | **Feed** each provider's public endpoints into it | P2. **Done (2026-11-24):** Azure and Google Cloud graphs feed it (`/scopes/{uid}/external-surface`, and the fleet view folds every scanned scope in), each with its modelling limits stated; Kubernetes says it is not modelled |
 | `aws_ueba`, `aws_siem_correlate` | `siem_correlate` is neutral. UEBA **ports** over each cloud's audit log inside that provider's CDR item, plus own rules for OCI Audit and ActionTrail | per provider; P4 |
 | `aws_apisec` | **New per-provider API-gateway posture**: APIM, Apigee/API Gateway, OCI API Gateway, Alibaba API Gateway | P4 |
 | `aws_sidescan_lambda` | **Serverless code side-scan**:<br>• Cloud Run and OCI Functions are images, so they go through the registry side-scan<br>• Azure Functions packages and Alibaba FC code are content reads, so they use the opt-in identity<br>• Plaintext secrets in function env vars, which ordinary `get` calls return, are flagged by name and entropy only, and never stored | P3 |

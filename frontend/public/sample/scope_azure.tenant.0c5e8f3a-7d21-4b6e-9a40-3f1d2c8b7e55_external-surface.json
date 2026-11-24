@@ -1,0 +1,513 @@
+{
+  "provider": "azure",
+  "environment": "public",
+  "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+  "scope_path": [
+    "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
+  ],
+  "scanned": true,
+  "assets": [
+    {
+      "id": "/subscriptions/00000000-0000-0007-0000-00000000001b/resourcegroups/rg/providers/microsoft.storage/storageaccounts/st7053/blobservices/default/containers/data-7x53",
+      "kind": "AzureBlobContainer",
+      "label": "data-7x53",
+      "region": null,
+      "exposure": {
+        "edge_kind": "EXPOSED_TO",
+        "basis": "config-reachable",
+        "via": null,
+        "family": null,
+        "ports": null,
+        "ip_kind": null,
+        "stable": false,
+        "authoritative": false,
+        "scheme": null,
+        "auth_posture": null,
+        "sensitive_services": []
+      },
+      "reachability": "unconditional",
+      "validated_exploit_path": true,
+      "paths": {
+        "count": 1,
+        "max_score": 100,
+        "worst_severity": "CRITICAL",
+        "reaches_admin": false,
+        "reaches_crown": true,
+        "kev": false,
+        "active_threat": false
+      },
+      "max_path_score": 100,
+      "severity": "CRITICAL"
+    },
+    {
+      "id": "/subscriptions/00000000-0000-0007-0000-000000000005/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x9",
+      "kind": "AzureNetworkInterface",
+      "label": "nic-7x9",
+      "region": null,
+      "exposure": {
+        "edge_kind": "EXPOSED_TO",
+        "basis": "config-reachable",
+        "via": null,
+        "family": null,
+        "ports": "tcp/22",
+        "ip_kind": null,
+        "stable": false,
+        "authoritative": false,
+        "scheme": null,
+        "auth_posture": null,
+        "sensitive_services": [
+          "SSH"
+        ]
+      },
+      "reachability": "unconditional",
+      "validated_exploit_path": true,
+      "paths": {
+        "count": 1,
+        "max_score": 80,
+        "worst_severity": "CRITICAL",
+        "reaches_admin": true,
+        "reaches_crown": false,
+        "kev": false,
+        "active_threat": false
+      },
+      "max_path_score": 80,
+      "severity": "CRITICAL"
+    },
+    {
+      "id": "/subscriptions/00000000-0000-0007-0000-000000000016/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x43",
+      "kind": "AzureNetworkInterface",
+      "label": "nic-7x43",
+      "region": null,
+      "exposure": {
+        "edge_kind": "EXPOSED_TO",
+        "basis": "config-reachable",
+        "via": null,
+        "family": null,
+        "ports": "tcp/22",
+        "ip_kind": null,
+        "stable": false,
+        "authoritative": false,
+        "scheme": null,
+        "auth_posture": null,
+        "sensitive_services": [
+          "SSH"
+        ]
+      },
+      "reachability": "unconditional",
+      "validated_exploit_path": true,
+      "paths": {
+        "count": 41,
+        "max_score": 80,
+        "worst_severity": "CRITICAL",
+        "reaches_admin": true,
+        "reaches_crown": false,
+        "kev": false,
+        "active_threat": false
+      },
+      "max_path_score": 80,
+      "severity": "CRITICAL"
+    },
+    {
+      "id": "/subscriptions/00000000-0000-0007-0000-000000000029/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x84",
+      "kind": "AzureNetworkInterface",
+      "label": "nic-7x84",
+      "region": null,
+      "exposure": {
+        "edge_kind": "EXPOSED_TO",
+        "basis": "config-reachable",
+        "via": null,
+        "family": null,
+        "ports": "tcp/22",
+        "ip_kind": null,
+        "stable": false,
+        "authoritative": false,
+        "scheme": null,
+        "auth_posture": null,
+        "sensitive_services": [
+          "SSH"
+        ]
+      },
+      "reachability": "unconditional",
+      "validated_exploit_path": true,
+      "paths": {
+        "count": 1,
+        "max_score": 80,
+        "worst_severity": "CRITICAL",
+        "reaches_admin": true,
+        "reaches_crown": false,
+        "kev": false,
+        "active_threat": false
+      },
+      "max_path_score": 80,
+      "severity": "CRITICAL"
+    },
+    {
+      "id": "/subscriptions/00000000-0000-0007-0000-000000000003/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x6",
+      "kind": "AzureNetworkInterface",
+      "label": "nic-7x6",
+      "region": null,
+      "exposure": {
+        "edge_kind": "EXPOSED_TO",
+        "basis": "config-reachable",
+        "via": null,
+        "family": null,
+        "ports": "tcp/22",
+        "ip_kind": null,
+        "stable": false,
+        "authoritative": false,
+        "scheme": null,
+        "auth_posture": null,
+        "sensitive_services": [
+          "SSH"
+        ]
+      },
+      "reachability": "unconditional",
+      "validated_exploit_path": false,
+      "paths": {
+        "count": 0,
+        "max_score": 0,
+        "worst_severity": "",
+        "reaches_admin": false,
+        "reaches_crown": false,
+        "kev": false,
+        "active_threat": false
+      },
+      "max_path_score": 0,
+      "severity": "HIGH"
+    },
+    {
+      "id": "/subscriptions/00000000-0000-0007-0000-000000000006/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x11",
+      "kind": "AzureNetworkInterface",
+      "label": "nic-7x11",
+      "region": null,
+      "exposure": {
+        "edge_kind": "EXPOSED_TO",
+        "basis": "config-reachable",
+        "via": null,
+        "family": null,
+        "ports": "tcp/22",
+        "ip_kind": null,
+        "stable": false,
+        "authoritative": false,
+        "scheme": null,
+        "auth_posture": null,
+        "sensitive_services": [
+          "SSH"
+        ]
+      },
+      "reachability": "unconditional",
+      "validated_exploit_path": false,
+      "paths": {
+        "count": 0,
+        "max_score": 0,
+        "worst_severity": "",
+        "reaches_admin": false,
+        "reaches_crown": false,
+        "kev": false,
+        "active_threat": false
+      },
+      "max_path_score": 0,
+      "severity": "HIGH"
+    },
+    {
+      "id": "/subscriptions/00000000-0000-0007-0000-000000000008/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x14",
+      "kind": "AzureNetworkInterface",
+      "label": "nic-7x14",
+      "region": null,
+      "exposure": {
+        "edge_kind": "EXPOSED_TO",
+        "basis": "config-reachable",
+        "via": null,
+        "family": null,
+        "ports": "tcp/22",
+        "ip_kind": null,
+        "stable": false,
+        "authoritative": false,
+        "scheme": null,
+        "auth_posture": null,
+        "sensitive_services": [
+          "SSH"
+        ]
+      },
+      "reachability": "unconditional",
+      "validated_exploit_path": false,
+      "paths": {
+        "count": 0,
+        "max_score": 0,
+        "worst_severity": "",
+        "reaches_admin": false,
+        "reaches_crown": false,
+        "kev": false,
+        "active_threat": false
+      },
+      "max_path_score": 0,
+      "severity": "HIGH"
+    },
+    {
+      "id": "/subscriptions/00000000-0000-0007-0000-00000000000e/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x26",
+      "kind": "AzureNetworkInterface",
+      "label": "nic-7x26",
+      "region": null,
+      "exposure": {
+        "edge_kind": "EXPOSED_TO",
+        "basis": "config-reachable",
+        "via": null,
+        "family": null,
+        "ports": "tcp/22",
+        "ip_kind": null,
+        "stable": false,
+        "authoritative": false,
+        "scheme": null,
+        "auth_posture": null,
+        "sensitive_services": [
+          "SSH"
+        ]
+      },
+      "reachability": "unconditional",
+      "validated_exploit_path": false,
+      "paths": {
+        "count": 0,
+        "max_score": 0,
+        "worst_severity": "",
+        "reaches_admin": false,
+        "reaches_crown": false,
+        "kev": false,
+        "active_threat": false
+      },
+      "max_path_score": 0,
+      "severity": "HIGH"
+    },
+    {
+      "id": "/subscriptions/00000000-0000-0007-0000-000000000011/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x33",
+      "kind": "AzureNetworkInterface",
+      "label": "nic-7x33",
+      "region": null,
+      "exposure": {
+        "edge_kind": "EXPOSED_TO",
+        "basis": "config-reachable",
+        "via": null,
+        "family": null,
+        "ports": "tcp/22",
+        "ip_kind": null,
+        "stable": false,
+        "authoritative": false,
+        "scheme": null,
+        "auth_posture": null,
+        "sensitive_services": [
+          "SSH"
+        ]
+      },
+      "reachability": "unconditional",
+      "validated_exploit_path": false,
+      "paths": {
+        "count": 0,
+        "max_score": 0,
+        "worst_severity": "",
+        "reaches_admin": false,
+        "reaches_crown": false,
+        "kev": false,
+        "active_threat": false
+      },
+      "max_path_score": 0,
+      "severity": "HIGH"
+    },
+    {
+      "id": "/subscriptions/00000000-0000-0007-0000-000000000015/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x41",
+      "kind": "AzureNetworkInterface",
+      "label": "nic-7x41",
+      "region": null,
+      "exposure": {
+        "edge_kind": "EXPOSED_TO",
+        "basis": "config-reachable",
+        "via": null,
+        "family": null,
+        "ports": "tcp/22",
+        "ip_kind": null,
+        "stable": false,
+        "authoritative": false,
+        "scheme": null,
+        "auth_posture": null,
+        "sensitive_services": [
+          "SSH"
+        ]
+      },
+      "reachability": "unconditional",
+      "validated_exploit_path": false,
+      "paths": {
+        "count": 0,
+        "max_score": 0,
+        "worst_severity": "",
+        "reaches_admin": false,
+        "reaches_crown": false,
+        "kev": false,
+        "active_threat": false
+      },
+      "max_path_score": 0,
+      "severity": "HIGH"
+    },
+    {
+      "id": "/subscriptions/00000000-0000-0007-0000-00000000001c/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x54",
+      "kind": "AzureNetworkInterface",
+      "label": "nic-7x54",
+      "region": null,
+      "exposure": {
+        "edge_kind": "EXPOSED_TO",
+        "basis": "config-reachable",
+        "via": null,
+        "family": null,
+        "ports": "tcp/22",
+        "ip_kind": null,
+        "stable": false,
+        "authoritative": false,
+        "scheme": null,
+        "auth_posture": null,
+        "sensitive_services": [
+          "SSH"
+        ]
+      },
+      "reachability": "unconditional",
+      "validated_exploit_path": false,
+      "paths": {
+        "count": 0,
+        "max_score": 0,
+        "worst_severity": "",
+        "reaches_admin": false,
+        "reaches_crown": false,
+        "kev": false,
+        "active_threat": false
+      },
+      "max_path_score": 0,
+      "severity": "HIGH"
+    },
+    {
+      "id": "/subscriptions/00000000-0000-0007-0000-000000000025/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x72",
+      "kind": "AzureNetworkInterface",
+      "label": "nic-7x72",
+      "region": null,
+      "exposure": {
+        "edge_kind": "EXPOSED_TO",
+        "basis": "config-reachable",
+        "via": null,
+        "family": null,
+        "ports": "tcp/22",
+        "ip_kind": null,
+        "stable": false,
+        "authoritative": false,
+        "scheme": null,
+        "auth_posture": null,
+        "sensitive_services": [
+          "SSH"
+        ]
+      },
+      "reachability": "unconditional",
+      "validated_exploit_path": false,
+      "paths": {
+        "count": 0,
+        "max_score": 0,
+        "worst_severity": "",
+        "reaches_admin": false,
+        "reaches_crown": false,
+        "kev": false,
+        "active_threat": false
+      },
+      "max_path_score": 0,
+      "severity": "HIGH"
+    },
+    {
+      "id": "/subscriptions/00000000-0000-0007-0000-000000000028/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x80",
+      "kind": "AzureNetworkInterface",
+      "label": "nic-7x80",
+      "region": null,
+      "exposure": {
+        "edge_kind": "EXPOSED_TO",
+        "basis": "config-reachable",
+        "via": null,
+        "family": null,
+        "ports": "tcp/22",
+        "ip_kind": null,
+        "stable": false,
+        "authoritative": false,
+        "scheme": null,
+        "auth_posture": null,
+        "sensitive_services": [
+          "SSH"
+        ]
+      },
+      "reachability": "unconditional",
+      "validated_exploit_path": false,
+      "paths": {
+        "count": 0,
+        "max_score": 0,
+        "worst_severity": "",
+        "reaches_admin": false,
+        "reaches_crown": false,
+        "kev": false,
+        "active_threat": false
+      },
+      "max_path_score": 0,
+      "severity": "HIGH"
+    },
+    {
+      "id": "/subscriptions/00000000-0000-0007-0000-000000000007/resourcegroups/rg/providers/microsoft.storage/storageaccounts/st7013/blobservices/default/containers/data-7x13",
+      "kind": "AzureBlobContainer",
+      "label": "data-7x13",
+      "region": null,
+      "exposure": {
+        "edge_kind": "EXPOSED_TO",
+        "basis": "config-reachable",
+        "via": null,
+        "family": null,
+        "ports": null,
+        "ip_kind": null,
+        "stable": false,
+        "authoritative": false,
+        "scheme": null,
+        "auth_posture": null,
+        "sensitive_services": []
+      },
+      "reachability": "unconditional",
+      "validated_exploit_path": false,
+      "paths": {
+        "count": 0,
+        "max_score": 0,
+        "worst_severity": "",
+        "reaches_admin": false,
+        "reaches_crown": false,
+        "kev": false,
+        "active_threat": false
+      },
+      "max_path_score": 0,
+      "severity": "MEDIUM"
+    }
+  ],
+  "counts": {
+    "total": 14,
+    "unconditional": 14,
+    "conditioned": 0,
+    "validated_paths": 4,
+    "sensitive_ports": 12,
+    "reaches_crown": 1,
+    "reaches_admin": 3,
+    "by_kind": {
+      "AzureBlobContainer": 2,
+      "AzureNetworkInterface": 12
+    },
+    "by_severity": {
+      "CRITICAL": 4,
+      "HIGH": 9,
+      "MEDIUM": 1
+    }
+  },
+  "coverage": {
+    "complete": true,
+    "exposure_read": true,
+    "not_read": [],
+    "not_read_total": 0,
+    "not_read_truncated": false,
+    "unscanned_regions": [],
+    "notes": [],
+    "limits": [
+      "Azure exposure is drawn for network interfaces, the public load balancers and application gateways in front of them, and anonymously readable blob containers. Other internet-facing Azure services are not drawn."
+    ]
+  }
+}

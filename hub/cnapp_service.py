@@ -1906,16 +1906,58 @@ class PlatformService(AspmService):
         if gd is None:
             return {"assets": [], "counts": aws_easm._empty_counts(), "coverage": cov}
         g = aws_graph.SecurityGraph.from_dict(gd)
-        return {**aws_easm.build_surface(g, p.get("attack_paths") or []), "coverage": cov}
+        return {**aws_easm.build_surface(g, p.get("attack_paths") or [], provider),
+                "coverage": cov}
+
+    def scope_external_surface(self, scope_uid: str) -> dict:
+        """One scope's external surface under the scope head (contract v2's four fields
+        and ``scanned``), for every cloud. A scope no scan has reached says so: no assets,
+        and a coverage that is not complete, never an empty surface read as clean."""
+        p = self.results.get_latest(scope_uid)
+        head = self._scope_head(scope_uid, p)
+        surf = self.get_external_surface(scope_uid)
+        if surf is None:
+            return {**head, "assets": [], "counts": aws_easm._empty_counts(),
+                    "coverage": {"complete": False, "exposure_read": False, "not_read": [],
+                                 "not_read_total": 0, "not_read_truncated": False,
+                                 "unscanned_regions": [],
+                                 "notes": ["No scan of this scope has completed."],
+                                 "limits": list(aws_easm.MODEL_LIMITS.get(
+                                     head["provider"], ()))}}
+        return {**head, **surf}
 
     def org_external_surface(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
-        """The external attack surface merged across every active account — the fleet
-        EASM view. Each asset is tagged with the account it belongs to; counts are
+        """The external attack surface merged across every active AWS account and every
+        scanned Azure, Google Cloud and Kubernetes scope — the fleet EASM view. Each asset
+        is tagged with the account or scope it belongs to and its provider; counts are
         re-aggregated over the union. Scoped to ``workspace_id`` (a tenant); None =>
         every workspace (superadmin / single-tenant)."""
         assets: List[dict] = []
         incomplete: List[dict] = []
         unscanned: List[str] = []
+        limits: Dict[str, List[str]] = {}
+        seen: set = set()
+
+        def fold(uid: str, provider: str, surf: dict) -> None:
+            for asset in surf.get("assets", []):
+                # A tenant's scan and its subscription's can both hold one resource, so
+                # another cloud's asset is listed once. Each AWS account is its own scan
+                # of its own resources, so an AWS asset is keyed by its account too.
+                key = (provider, uid if provider == "aws" else "", asset.get("id"))
+                if key in seen:
+                    continue
+                seen.add(key)
+                assets.append({**asset, "account": uid, "provider": provider})
+            cov = surf.get("coverage") or {}
+            if cov.get("limits"):
+                limits[provider] = list(cov["limits"])
+            if not cov.get("complete"):
+                incomplete.append({"account": uid, "provider": provider,
+                                   "exposure_read": bool(cov.get("exposure_read")),
+                                   "not_read_total": int(cov.get("not_read_total") or 0),
+                                   "unscanned_regions": list(cov.get("unscanned_regions") or []),
+                                   "notes": list(cov.get("notes") or [])})
+
         for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             acct = a["account_id"]
             surf = self.get_external_surface(acct)
@@ -1923,23 +1965,29 @@ class PlatformService(AspmService):
                 # an active account no scan has reached is not an empty surface
                 unscanned.append(acct)
                 continue
-            for asset in surf.get("assets", []):
-                assets.append({**asset, "account": acct})
-            cov = surf.get("coverage") or {}
-            if not cov.get("complete"):
-                incomplete.append({"account": acct,
-                                   "exposure_read": bool(cov.get("exposure_read")),
-                                   "not_read_total": int(cov.get("not_read_total") or 0),
-                                   "unscanned_regions": list(cov.get("unscanned_regions") or []),
-                                   "notes": list(cov.get("notes") or [])})
+            fold(acct, "aws", surf)
+        # Every other cloud's scanned scopes. A connection's root scope is what a scan
+        # runs on, so a root no scan has reached is unscanned; a child scope with no scan
+        # of its own is covered by its root's and is not listed.
+        roots = ({c["root_scope_uid"] for c in self.scopes.list_connections(
+                     self._scoped_ws(workspace_id))} if self.scopes is not None else set())
+        for s in self._ws_scopes(workspace_id, visible):
+            uid = s["scope_uid"]
+            surf = self.get_external_surface(uid)
+            if not surf:
+                if uid in roots:
+                    unscanned.append(uid)
+                continue
+            fold(uid, s["provider"], surf)
         assets.sort(key=lambda a: (-aws_easm._SEV_RANK.get(a.get("severity", ""), 0),
                                    -a.get("max_path_score", 0), a.get("id", "")))
         return {"assets": assets, "counts": aws_easm._counts(assets),
-                # the fleet surface is complete only when every account's is and every
-                # active account has been scanned (rule 2)
+                # the fleet surface is complete only when every scope's is and every
+                # active account and connected root has been scanned (rule 2)
                 "coverage": {"complete": not incomplete and not unscanned,
                              "incomplete_accounts": incomplete,
-                             "unscanned_accounts": sorted(unscanned)}}
+                             "unscanned_accounts": sorted(unscanned),
+                             "limits": [x for prov in sorted(limits) for x in limits[prov]]}}
 
     # ── API inventory and OpenAPI spec posture (parity plan P6.1 / P6.2) ─────────
     def _stored_api_inventory(self, scope_uid: str, payload: Optional[dict]) -> dict:
