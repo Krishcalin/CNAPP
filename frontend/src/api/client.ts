@@ -683,7 +683,7 @@ async function sampleSurface(id: string): Promise<ExternalSurface> {
     get<{ coverage?: { not_evaluated?: Record<string, string>; unscanned_regions?: string[] } }>(
       safePath`/sample/account_${id}_summary.json`).catch(() => null)])
   const hasInternet = Boolean(g?.nodes.some((n) => n.id === 'internet'))
-  return { ...computeExternalSurface(g, p), coverage: surfaceCoverage('aws', null, s?.coverage, hasInternet) }
+  return { ...computeExternalSurface(g, p, 'aws', Math.floor(Date.now() / 1000)), coverage: surfaceCoverage('aws', null, s?.coverage, hasInternet) }
 }
 
 async function sampleCopilot(question: string): Promise<CopilotAnswer> {

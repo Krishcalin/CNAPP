@@ -201,6 +201,7 @@ FACTORS: Dict[str, tuple] = {
     "reaches_crown": ("attractive", "A validated path reaches crown-jewel data"),
     "reaches_admin": ("attractive", "A validated path reaches admin"),
     "ai_endpoint": ("attractive", "AI endpoint"),
+    "certificate_expiring": ("attractive", "Serves a certificate that expires soon"),
     "public_dns_name": ("discoverable", "Has a public DNS name"),
 }
 
@@ -210,8 +211,20 @@ def _factor(key: str, evidence: str) -> dict:
     return {"factor": key, "group": group, "label": label, "evidence": evidence}
 
 
-def _factors(kind: str, props: dict, sensitive: List[str], mine: List[dict]) -> List[dict]:
+#: A certificate this close to its expiry (or past it) is a ranking factor (feature 10).
+CERT_SOON_SECONDS = 30 * 86400
+
+
+def _factors(kind: str, props: dict, sensitive: List[str], mine: List[dict],
+             now: Optional[int] = None) -> List[dict]:
     out: List[dict] = []
+    not_after = props.get("cert_not_after")
+    if now is not None and isinstance(not_after, int)             and not_after - int(now) <= CERT_SOON_SECONDS:
+        days = (not_after - int(now)) // 86400
+        out.append(_factor("certificate_expiring", (
+            f"the certificate record expired {abs(days)} day(s) ago" if days < 0 else
+            f"the certificate record expires in {days} day(s)")
+            + "; read from the record, not from what the endpoint serves"))
     if sensitive:
         out.append(_factor("sensitive_port", ", ".join(sensitive)))
     if props.get("authless") is True:
@@ -261,7 +274,8 @@ def add_dns_names(surface: dict, names: Dict[str, List[str]], *, read: bool) -> 
 DNS_NAMES_CAP = 20
 
 
-def _asset(g, e: dict, paths: List[dict], provider: str = "aws") -> dict:
+def _asset(g, e: dict, paths: List[dict], provider: str = "aws",
+           now: Optional[int] = None) -> dict:
     nid = e["dst"]
     nd = g.node(nid) or {}
     props = nd.get("props") or {}
@@ -322,7 +336,12 @@ def _asset(g, e: dict, paths: List[dict], provider: str = "aws") -> dict:
         # what sits behind it, hop by hop (feature 7)
         "why": _why(g, nid),
         # the facts it is ordered by within its severity (feature 11)
-        "factors": _factors(nd.get("kind") or "", props, sensitive, mine),
+        "factors": _factors(nd.get("kind") or "", props, sensitive, mine, now),
+        # the earliest expiry among the certificates a front serves (feature 10): None
+        # when it names none; ``read`` False when a named one was not read by the scan
+        "certificate": ({"not_after": props.get("cert_not_after"),
+                         "read": props.get("cert_expiry_read") is not False}
+                        if props.get("cert_ids") else None),
     }
 
 
@@ -350,7 +369,8 @@ def _counts(assets: List[dict]) -> dict:
     return c
 
 
-def build_surface(g, paths: Optional[List[dict]] = None, provider: str = "aws") -> dict:
+def build_surface(g, paths: Optional[List[dict]] = None, provider: str = "aws",
+                  now: Optional[int] = None) -> dict:
     """Build the external attack-surface inventory from a graph + its ranked paths.
 
     ``g`` is a rehydrated ``aws_graph.SecurityGraph``; ``paths`` is the list of
@@ -358,7 +378,9 @@ def build_surface(g, paths: Optional[List[dict]] = None, provider: str = "aws") 
     ``{"assets": [...], "counts": {...}}``, assets ranked worst-first (severity,
     then max path score, then id — deterministic). An account with no internet node
     returns an empty, well-formed surface. Within a severity, assets are ordered by how
-    many ranking factors they carry (``FACTORS``). ``provider`` names the cloud the graph came
+    many ranking factors they carry (``FACTORS``). ``now`` (epoch seconds) is what a
+    certificate's expiry is judged against; without it no certificate factor is drawn.
+    ``provider`` names the cloud the graph came
     from, so an edge without a basis of its own is described in that cloud's terms."""
     if g is None or g.node("internet") is None:
         return {"assets": [], "counts": _empty_counts()}
@@ -367,7 +389,7 @@ def build_surface(g, paths: Optional[List[dict]] = None, provider: str = "aws") 
     by_id: Dict[str, dict] = {}
     for kind in _SURFACE_EDGES:
         for e in g.out_edges("internet", {kind}):
-            a = _asset(g, e, paths, provider)
+            a = _asset(g, e, paths, provider, now)
             cur = by_id.get(a["id"])
             # An asset reachable by more than one edge kind keeps the most severe
             # record, but a path-anchoring EXPOSED_TO always wins over context.

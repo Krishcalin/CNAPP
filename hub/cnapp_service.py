@@ -2000,7 +2000,8 @@ class PlatformService(AspmService):
         if gd is None:
             return {"assets": [], "counts": aws_easm._empty_counts(), "coverage": cov}
         g = aws_graph.SecurityGraph.from_dict(gd)
-        surf = {**aws_easm.build_surface(g, p.get("attack_paths") or [], provider),
+        surf = {**aws_easm.build_surface(g, p.get("attack_paths") or [], provider,
+                                         now=int(self.clock())),
                 "coverage": cov}
         if own_ctx is not None and provider == "aws":
             surf = self._surface_ownership(account_id, surf, own_ctx)

@@ -6,6 +6,24 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased — AccuKnox parity
 
+### Added — domain and certificate expiry (attack surface feature 10)
+
+- **`R53-07`** (HIGH): a domain registered through Route 53 Domains has expired, or
+  expires within 30 days with automatic renewal off. It uses the read `R53-03` already
+  made, which printed the expiry date and never judged it.
+- **`IAM-16`** (HIGH): a TLS certificate stored in IAM has expired (FAIL) or expires
+  within 30 days (WARN). New read: `iam:ListServerCertificates`, in both scanner-role
+  templates.
+- An internet-facing load balancer or CloudFront distribution now carries the earliest
+  expiry among the certificates it serves, and the Attack Surface screen orders it by a
+  new factor, "Serves a certificate that expires soon". A certificate the scan did not
+  read is shown as not read, never as not expiring. All three read the record, not what
+  an endpoint serves on the wire, and say so.
+- The catalogue is 605 checks (`engine/aws_expiry.py`, declared through `aws_checkdef`).
+  The AWS goldens are regenerated for the two new rows; in the synthetic empty account
+  they lift coverage from 89.8% to 90.0%, which moves its grade from withheld to a
+  provisional F under the existing coverage rule.
+
 ### Added — attack surface quick wins (features 7, 9, 11 and 12)
 
 - **The Kubernetes service behind a load balancer (12).** The scan reads the tags of

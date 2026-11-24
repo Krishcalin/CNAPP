@@ -11843,20 +11843,20 @@
  },
  "permission_ledger": null,
  "posture_coverage": {
-  "caveat": "12 of 118 checks were not evaluated (90% coverage). Had they all failed the score would be 0.0, so this posture is a ceiling rather than a measurement. Grade withheld: too much of the estate was not evaluated for a letter to mean anything. The score is still shown because it is a true statement about what was read \u2014 but it is a ceiling, not a verdict. Largest gaps: IAM-04 (the IAM credential report could not be read), IAM-06 (the IAM credential report could not be read), IDENTITY-01 (the IAM credential report could not be read).",
-  "checks_evaluated": 106,
+  "caveat": "12 of 120 checks were not evaluated (90% coverage). Had they all failed the score would be 0.0, so this posture is a ceiling rather than a measurement. Grade is provisional. Largest gaps: IAM-04 (the IAM credential report could not be read), IAM-06 (the IAM credential report could not be read), IDENTITY-01 (the IAM credential report could not be read).",
+  "checks_evaluated": 108,
   "checks_not_evaluated": 12,
-  "coverage_pct": 89.8,
-  "posture_grade": null,
-  "posture_grade_provisional": false,
-  "posture_grade_withheld": true,
+  "coverage_pct": 90.0,
+  "posture_grade": "F",
+  "posture_grade_provisional": true,
+  "posture_grade_withheld": false,
   "posture_score": 6.5,
   "unassessed_penalty": 39.0,
   "unassessed_penalty_is_lower_bound": false,
   "unassessed_unknown_severity": 0,
   "worst_case_score": 0.0
  },
- "posture_grade": null,
+ "posture_grade": "F",
  "posture_score": 6.5,
  "region": "us-east-1",
  "results": [
@@ -12070,6 +12070,16 @@
    "section": "IAM",
    "severity": "",
    "status": "PASS"
+  },
+  {
+   "check_id": "IAM-16",
+   "compliance": {},
+   "message": "No IAM server certificates",
+   "remediation_cmd": "",
+   "resource": "server-certificates",
+   "section": "IAM",
+   "severity": "",
+   "status": "INFO"
   },
   {
    "check_id": "S3-01",
@@ -12460,6 +12470,16 @@
   },
   {
    "check_id": "R53-03",
+   "compliance": {},
+   "message": "No Route 53 registered domains (may be registered elsewhere)",
+   "remediation_cmd": "",
+   "resource": "domains",
+   "section": "ROUTE53",
+   "severity": "",
+   "status": "INFO"
+  },
+  {
+   "check_id": "R53-07",
    "compliance": {},
    "message": "No Route 53 registered domains (may be registered elsewhere)",
    "remediation_cmd": "",
@@ -13192,7 +13212,7 @@
  ],
  "summary": {
   "FAIL": 22,
-  "INFO": 72,
+  "INFO": 74,
   "PASS": 13,
   "WARN": 9
  }
