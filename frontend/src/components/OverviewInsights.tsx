@@ -72,7 +72,7 @@ function EstatePanel({ o, clouds }: { o: OrgOverview; clouds: Clouds | null }) {
   return (
     <Panel title="Cloud estate" to="/accounts" cta="Manage" sub="What is connected, and how much of it a scan covers">
       {!clouds ? (
-        <Quiet>The per-cloud roll-up did not load. {plural(o.accounts_scanned, 'AWS account')} scanned; see Cloud Accounts for the rest.</Quiet>
+        <Quiet>The per-cloud summary did not load. {plural(o.accounts_scanned, 'AWS account')} scanned; see Cloud Accounts for the rest.</Quiet>
       ) : clouds.providers.length === 0 ? (
         <Quiet>Nothing is connected yet.</Quiet>
       ) : (
@@ -110,7 +110,7 @@ function ResourcesPanel() {
     <Panel title="Resources by type" to="/inventory" cta="Cloud Assets"
       sub={counts ? `${plural(counts.total, 'resource')} across ${plural(counts.kinds.length, 'type')} in the AWS accounts' graphs` : 'From the scanned accounts’ graphs'}>
       {loading ? <Waiting /> : error ? <Unread what="The resource graph" error={error} /> : !counts || counts.total === 0 ? (
-        <Quiet>No resource is in a stored graph yet. That is what an estate no scan has reached looks like, not an empty estate.</Quiet>
+        <Quiet>No resource is in a stored graph yet. This means no scan has reached the estate. It does not mean the estate is empty.</Quiet>
       ) : (
         <>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -180,7 +180,7 @@ function FindingsPanel({ rows, error, loading, none }: {
             ))}
           </div>
           {cats!.note && <div className="text-[12px] text-ink3 mt-1.5">{cats!.note} categories, on Findings.</div>}
-          <div className="text-[12px] text-ink3 mt-1.5">The dot is the category’s worst severity. Hover a row for its split.</div>
+          <div className="text-[12px] text-ink3 mt-1.5">The dot shows the worst severity in the category. Hover over a row to see the count for each severity.</div>
         </>
       )}
     </Panel>
@@ -226,7 +226,7 @@ function TrendsPanel({ accounts, histories }: {
               <Stat icon={<BellOff size={15} />} value={snoozed.error || snoozed.loading ? null : (snoozed.data ?? 0)} label="Snoozed now"
                 why={snoozed.loading ? 'Loading…' : 'The workflow annotations could not be read.'} />
             </div>
-            <div className="text-[12px] text-ink3 mt-2">Opened, closed and reopened are what each scan in the window reported, summed. Snoozed is how many findings are snoozed at this moment.</div>
+            <div className="text-[12px] text-ink3 mt-2">Opened, closed and reopened are the totals that the scans in this period reported. Snoozed is the number of findings that are snoozed now.</div>
             {t.unread.length > 0 && <div className="text-[12px] mt-1.5" style={{ color: 'var(--high)' }}>Not counted: {plural(t.unread.length, 'account')} whose history could not be read ({t.unread.map((u) => u.account).join(', ')}).</div>}
           </>
         )}
@@ -284,10 +284,10 @@ function ToxicPanel({ o }: { o: OrgOverview }) {
     { n: t.kev, text: <>on a path through a <b>known-exploited vulnerability</b></> },
     { n: t.five, text: <>with <b>all five</b> toxic properties at once</> },
     { n: t.fourPlus, text: <>with <b>four or more</b> toxic properties</> },
-    { n: t.total, text: <>stacking <b>two or more</b> toxic properties</> },
+    { n: t.total, text: <>with <b>two or more</b> toxic properties</> },
   ]
   return (
-    <Panel title="Toxic combinations" to="/toxic-risks" sub="Resources where several risk properties meet on one attack path">
+    <Panel title="Toxic combinations" to="/toxic-risks" sub="Resources that have several risk properties on one attack path">
       {none ? <Quiet>No account has a completed scan, so no path has been ranked.</Quiet> : (
         <>
           <div className="flex flex-col divide-y divide-line/60">
@@ -300,7 +300,7 @@ function ToxicPanel({ o }: { o: OrgOverview }) {
           </div>
           {/* the organization roll-up is the hub's top-ranked paths, not all of them */}
           <div className="text-[12px] text-ink3 mt-2">
-            Worked out over {note ? `the ${o.top_attack_paths.length} highest-ranked of ${o.top_attack_paths_total} attack paths, so these are lower bounds` : `the ${plural(o.top_attack_paths.length, 'ranked attack path')} the hub lists for the organization`}.
+            Calculated from {note ? `the ${o.top_attack_paths.length} highest-ranked of ${o.top_attack_paths_total} attack paths, so the real counts can be higher` : `the ${plural(o.top_attack_paths.length, 'ranked attack path')} the hub lists for the organization`}.
           </div>
         </>
       )}
@@ -316,7 +316,7 @@ function ShortlistPanel({ rows, error, loading, o }: {
 }) {
   const items = rows ? cap(shortlist(rows, o.top_attack_paths), SHORTLIST) : null
   return (
-    <Panel title="If you only have five minutes" to="/top-risks" cta="Top Risks" sub="The findings to open first: on an attack path, then by severity">
+    <Panel title="What to open first" to="/top-risks" cta="Top Risks" sub="The findings to open first: on an attack path, then by severity">
       {loading ? <Waiting /> : error ? <Unread what="The findings" error={error} /> : o.accounts_scanned === 0 ? (
         <Quiet>No account has a completed scan yet.</Quiet>
       ) : !items || items.total === 0 ? <Quiet>{NO_FINDINGS_TEXT}</Quiet> : (

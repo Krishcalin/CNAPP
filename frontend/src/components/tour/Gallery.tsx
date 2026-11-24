@@ -21,7 +21,7 @@ export function Gallery({ onPick, onClose }: { onPick: (id: string, atIndex?: nu
           <span className="h-7 w-7 rounded-lg ow-grad grid place-items-center text-white shrink-0"><Compass size={15} /></span>
           <div className="leading-tight flex-1">
             <div className="text-sm font-bold text-ink">Take a tour</div>
-            <div className="text-[12px] text-ink3">Guided replays over the live console · sample data</div>
+            <div className="text-[12px] text-ink3">Guided tours in this console · sample data</div>
           </div>
           <button onClick={onClose} aria-label="Close" className="h-7 w-7 grid place-items-center rounded-md text-ink3 hover:text-ink hover:bg-panel2"><X size={15} /></button>
         </div>

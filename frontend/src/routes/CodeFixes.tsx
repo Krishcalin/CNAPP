@@ -138,7 +138,7 @@ function ProposalCard({ p, openerWired, account }: { p: CodeRemediationProposal;
                   <GitPullRequestArrow size={13} /> Open pull request
                 </button>
                 <span className="text-[12px] text-ink3">
-                  {openerWired ? 'opens against the connected repo' : 'opt-in, off by default — live mode returns the exact PR it would open'}
+                  {openerWired ? 'opens against the connected repo' : 'opt-in and off by default. Live mode returns the exact PR that it would open.'}
                 </span>
               </div>
               {prResult && <div className="mt-2 text-[12px] text-ink2">{prResult}</div>}
@@ -171,10 +171,10 @@ export function CodeFixes() {
           <GitPullRequestArrow size={22} className="text-accent" /> Code Fixes
         </h1>
         <p className="text-ink2 text-sm mt-1">
-          Closed-loop code-to-cloud remediation. MonitorCloud traces a flagged resource back to the
-          Terraform that provisioned it, writes the minimal source change, and opens a pull request
-          against your repo — so the fix lands in the code and does not drift back on the next apply.
-          Pairs with the runtime <Link to="/remediation" className="text-accent font-semibold">Remediation</Link> lane,
+          Fixes in your source code. MonitorCloud finds the Terraform that created a flagged
+          resource, writes the smallest source change, and opens a pull request
+          against your repo. The fix is then in the code, so the next apply does not undo it.
+          Use it with the runtime <Link to="/remediation" className="text-accent font-semibold">Remediation</Link> screen,
           which fixes the live resource now. Opening a PR is opt-in and off by default.
         </p>
       </div>
@@ -187,9 +187,9 @@ export function CodeFixes() {
         <Card className="p-4"><Empty icon={<GitPullRequestArrow size={22} />}>
           {aws
             ? <>No auto-fixable findings for this account. Controls MonitorCloud can fix at the source include
-              public S3, public/unencrypted databases, world-open security groups and over-privileged IAM roles.</>
+              public S3, public/unencrypted databases, security groups open to the whole internet and over-privileged IAM roles.</>
             : <>No failing finding in this scope names a resource that Terraform or an ARM template
-              declares, so there is nothing to trace back to code.</>}
+              declares, so there is nothing to trace to code.</>}
         </Empty></Card>
       ) : (
         <div className="flex flex-col gap-4">
@@ -222,7 +222,7 @@ export function CodeFixes() {
                 No provisioning repository is connected, so the findings below show what MonitorCloud
                 <span className="font-semibold"> could </span> auto-fix. Connect the account's IaC repo
                 (POST its Terraform to <span className="font-mono text-[13px]">/accounts/{scope}/iac-source</span>)
-                and each finding gains a matched file, a source diff and a ready-to-open pull request.
+                and each finding then gets a matched file, a source diff and a pull request that is ready to open.
               </div>
             </Card>
           ) : (

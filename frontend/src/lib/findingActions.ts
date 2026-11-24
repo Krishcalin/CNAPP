@@ -33,7 +33,7 @@ export const WAIVER_LIVE_REASON =
   'Not available from the console: the hub has no waiver endpoint. A waiver needs a named '
   + 'approver, a reason and an expiry recorded in the scan state store, so it is recorded with '
   + 'the scanner: --suppress <finding key> --approver <name> --reason <text> --expires 30d '
-  + '--state <db>. A waived finding stays open, scored and visible; it only leaves --fail-on gating.'
+  + '--state <db>. A waived finding stays open, scored and visible. The only change is that --fail-on gating ignores it.'
 
 /** Whether this console may offer a ticket for one finding. `mode` is api/client DATA_MODE. */
 export function ticketAction(mode: string): Availability {
@@ -49,7 +49,7 @@ export function waiverAction(mode: string): Availability {
   if (mode === 'live') return { available: false, reason: WAIVER_LIVE_REASON }
   return {
     available: true, demo: true,
-    note: 'Demo (sample mode): nothing is recorded, and the waiver is gone on reload.',
+    note: 'Demo (sample mode): nothing is recorded. The waiver disappears when the page reloads.',
   }
 }
 

@@ -152,15 +152,15 @@ export function ThreatIntel() {
           <Crosshair size={22} className="text-accent" /> Threat Intel
         </h1>
         <p className="text-ink2 text-sm mt-1">
-          Adversary context for your {org ? 'entire estate' : `account ${scope}`}: which threat actors,
-          campaigns and ransomware families exploit the CVEs you carry, which are under active
-          exploitation, and which estate identifiers match an indicator blocklist. KEV says a bug is
-          exploited; this says by whom, and the sources below say who told us.
+          Threat actor information for your {org ? 'entire estate' : `account ${scope}`}. It shows which threat actors,
+          campaigns and ransomware families exploit the CVEs you have, which CVEs are being exploited
+          now, and which estate identifiers match an indicator blocklist. KEV says a vulnerability is
+          exploited. This page says who exploits it, and the sources below say who reported it.
         </p>
       </div>
 
       <ThreatIntelSources onFeedChanged={onFeedChanged} />
-      {error && data && <div className="mb-4"><ErrorNote msg={`The latest read failed, so this is the previous one: ${error}`} /></div>}
+      {error && data && <div className="mb-4"><ErrorNote msg={`The latest read failed. This page shows the previous read: ${error}`} /></div>}
 
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-4">
         <Kpi label="Actively exploited" value={s.actively_exploited} tone="var(--crit)"
@@ -207,7 +207,7 @@ export function ThreatIntel() {
       </Card>
 
       {cves.length === 0
-        ? <Card className="p-4"><Empty icon={<Crosshair size={22} />}>No CVE in this scope has adversary context in the sources above. That is not a clean result on its own: it also reads this way when no image or host inventory has been ingested for the scope.</Empty></Card>
+        ? <Card className="p-4"><Empty icon={<Crosshair size={22} />}>No CVE in this scope has threat actor information in the sources above. This alone is not a clean result: the page shows the same message when no image or host inventory has been ingested for the scope.</Empty></Card>
         : visible.length === 0
           ? <Card className="p-4"><Empty icon={<ShieldAlert size={22} />}>No CVEs match these filters.</Empty></Card>
           : (

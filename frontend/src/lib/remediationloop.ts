@@ -96,9 +96,9 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "fix" {
     bucket_key_enabled = true
   }
 }`) },
-  { re: /(security group|ingress|0\.0\.0\.0|open port|ssh|rdp)/i, title: 'Remove the world-open ingress rule',
+  { re: /(security group|ingress|0\.0\.0\.0|open port|ssh|rdp)/i, title: 'Remove the ingress rule that is open to the internet',
     code: () => TF(`
-# Replace the 0.0.0.0/0 ingress with your corporate CIDR(s). Do NOT keep 22/3389 open to the world.
+# Replace the 0.0.0.0/0 ingress with your corporate CIDR(s). Do NOT keep 22/3389 open to the internet.
 resource "aws_security_group_rule" "fix" {
   type              = "ingress"
   security_group_id = "SECURITY_GROUP_ID"
@@ -126,7 +126,7 @@ resource "aws_db_instance" "fix" {
 }`) },
   { re: /(iam|policy).*(wildcard|admin|\*|least privilege|over.?privileg)/i, title: 'Replace the wildcard IAM policy with least privilege',
     code: () => TF(`
-# Scope Action and Resource down from "*". Grant only what the principal uses.
+# Replace "*" in Action and Resource with specific values. Grant only what the principal uses.
 data "aws_iam_policy_document" "fix" {
   statement {
     effect    = "Allow"
@@ -165,10 +165,10 @@ export function iacFor(e: Pick<FindingCatalogEntry, 'check_id' | 'section' | 'ri
   const cmd = (e.remediation_cmd || '').replace(/"/g, '\\"') || '# see remediation steps'
   return {
     lang: 'terraform', derived: false,
-    title: 'No native Terraform template for this control — codified CLI remediation',
+    title: 'No Terraform template exists for this control. This block runs the CLI fix instead.',
     code: TF(`
-# ${e.check_id}: no first-class Terraform template yet. This runs the verified CLI
-# fix as a reviewable, PR-gated step until a native resource is modelled.
+# ${e.check_id}: there is no Terraform template for this control yet. This block runs
+# the CLI fix, so the change can still be reviewed in a pull request.
 resource "null_resource" "fix_${(e.check_id || 'x').replace(/[^a-z0-9]+/gi, '_').toLowerCase()}" {
   provisioner "local-exec" {
     command = "${cmd}"

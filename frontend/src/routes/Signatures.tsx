@@ -11,7 +11,7 @@ function freshness(epoch: number | null): string {
   if (!epoch) return 'never'
   const d = Math.floor(Date.now() / 1000 - epoch)
   if (d < 0) return 'just now'
-  if (d < 3600) return 'under an hour old'
+  if (d < 3600) return 'less than an hour old'
   if (d < 86400) return `${Math.round(d / 3600)} hour${Math.round(d / 3600) === 1 ? '' : 's'} old`
   const days = Math.round(d / 86400)
   return `${days} day${days === 1 ? '' : 's'} old`
@@ -66,7 +66,7 @@ export function Signatures() {
         setMsg({ ok: false, feed, text: `${label} was not updated: the feed could not be fetched${one?.detail ? ` (${one.detail})` : ''}. The data shown is what was held before.` })
       } else {
         setMsg(st.any_source_failed
-          ? { ok: false, feed: 'all', text: 'Updated, but one or more feeds were unreachable.' }
+          ? { ok: false, feed: 'all', text: 'Updated, but one or more feeds could not be reached.' }
           : { ok: true, feed: feed ?? 'all', text: `${label} updated.` })
       }
     } catch (e) {
@@ -88,8 +88,8 @@ export function Signatures() {
           </h1>
           <p className="text-ink2 text-sm mt-1">
             The public feeds MonitorCloud matches your Windows, Linux and software inventory against.
-            The database is platform-global: one refresh updates CVE matching for every workspace.
-            Each feed updates on its own over HTTPS — public data in, nothing about your estate leaves.
+            The database is shared by the whole platform: one refresh updates CVE matching for every workspace.
+            Each feed updates separately over HTTPS. The hub downloads public data only. It sends no data about your estate.
           </p>
         </div>
         <button
@@ -197,7 +197,7 @@ export function Signatures() {
                 )}
                 {status.persist_path && (
                   <div className="text-[12px] text-ink3">
-                    Persisted to <code className="font-mono text-ink2">{status.persist_path}</code> — survives a hub restart{status.signed ? ' and is Ed25519-signed' : ''}.
+                    Persisted to <code className="font-mono text-ink2">{status.persist_path}</code>. It is kept when the hub restarts{status.signed ? ' and is Ed25519-signed' : ''}.
                   </div>
                 )}
               </div>
@@ -210,11 +210,11 @@ export function Signatures() {
                 <AlertTriangle size={15} style={{ color: 'var(--med)' }} /> Live updating is off on this hub
               </div>
               <p className="text-xs text-ink2">
-                The feeds above are listed from the catalogue but have not been fetched. Enable the opt-in live
-                fetch by setting <code className="font-mono text-ink">CNAPP_VULNDB_LIVE_FETCH=1</code> on the hub,
-                or keep the air-gapped path and load a signed offline bundle via <code className="font-mono text-ink">CNAPP_VULN_DB</code>.
-                Updating a feed reaches the public internet and changes a platform-global database, so it is a
-                platform-superadmin action.
+                The feeds above are listed from the catalogue but have not been fetched. To turn on live
+                fetching, set <code className="font-mono text-ink">CNAPP_VULNDB_LIVE_FETCH=1</code> on the hub.
+                To stay offline, load a signed offline bundle with <code className="font-mono text-ink">CNAPP_VULN_DB</code>.
+                Updating a feed connects to the public internet and changes a database shared by the whole platform, so only a
+                platform superadmin can do it.
               </p>
             </Card>
           )}

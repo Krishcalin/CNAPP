@@ -196,7 +196,7 @@ function DocumentView({ id, snapshot }: { id: string; snapshot: string }) {
 
       {/* field coverage, with what each field is */}
       <Card className="p-5">
-        <Head sub="How many of this document’s components carry each field. A count, not a score: it shows what this SBOM can and cannot be used for.">What each component carries</Head>
+        <Head sub="How many of this document’s components carry each field. This is a count, not a score. It shows what this SBOM can and cannot be used for.">What each component carries</Head>
         <div className="flex flex-col divide-y divide-line/60">
           {coverageRows(d).map((r) => (
             <div key={r.field} className="py-3 grid grid-cols-1 lg:grid-cols-[12rem_14rem_1fr] gap-x-5 gap-y-1.5 items-start">
@@ -238,7 +238,7 @@ function DocumentView({ id, snapshot }: { id: string; snapshot: string }) {
       {/* the components */}
       <Card className="overflow-hidden">
         <div className="flex items-center justify-between gap-3 px-5 pt-4 pb-3 flex-wrap">
-          <Head sub="Click a component for its identifiers, hashes and matched vulnerabilities.">Components</Head>
+          <Head sub="Click a component to see its identifiers, hashes and matched vulnerabilities.">Components</Head>
           <div className="relative">
             <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-ink3" />
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, purl, license, supplier…"

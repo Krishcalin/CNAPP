@@ -28,7 +28,7 @@ export function Coverage() {
     setLoading(true); setError('')
     api.accountSummary(scope)
       .then(setData)
-      .catch((e) => setError(e instanceof Error ? e.message : 'could not load coverage'))
+      .catch((e) => setError(e instanceof Error ? e.message : 'Coverage could not be loaded.'))
       .finally(() => setLoading(false))
   }, [scope])
 
@@ -38,8 +38,8 @@ export function Coverage() {
         <Header />
         <Card className="p-5">
           <Empty icon={<Info size={16} />}>
-            Coverage is a property of one scan of one account — which regions it reached,
-            which permissions it held. Pick an account in the scope switcher above.
+            Coverage belongs to one scan of one account. It records which regions the scan
+            reached and which permissions it held. Pick an account in the scope switcher above.
           </Empty>
         </Card>
       </div>
@@ -61,8 +61,8 @@ export function Coverage() {
         <Header />
         <Card className="p-5">
           <Empty icon={<Info size={16} />}>
-            This scan carries no coverage record — it ran before coverage was tracked.
-            That is not the same as complete coverage. Re-scan to produce one.
+            This scan has no coverage record. It ran before coverage was tracked.
+            This does not mean coverage was complete. Run a new scan to produce a record.
           </Empty>
         </Card>
       </div>
@@ -91,8 +91,8 @@ export function Coverage() {
           <div>
             <div className="text-lg font-semibold">
               {cov.complete
-                ? 'This scan withheld nothing'
-                : 'This scan did not see everything'}
+                ? 'This scan was complete'
+                : 'This scan was not complete'}
             </div>
             <p className="text-sm text-ink2 mt-1">
               {cov.complete
@@ -100,8 +100,9 @@ export function Coverage() {
                    for ${data.account} is measured over the whole account.`
                 : `${notEvaluated.length} check${notEvaluated.length === 1 ? '' : 's'} could not
                    be evaluated and ${unscanned.length} region${unscanned.length === 1 ? ' was' : 's were'}
-                   not examined. Read the posture grade for ${data.account} with that in mind:
-                   the findings below are absent evidence, not negative evidence.`}
+                   not examined. Keep this in mind when you read the posture grade for ${data.account}.
+                   Where a check did not run or a region was not examined, a missing finding does not
+                   mean there is no problem.`}
             </p>
           </div>
         </div>
@@ -112,8 +113,8 @@ export function Coverage() {
         <Card className="p-5">
           <SectionLabel n={String(notEvaluated.length)}>Checks that were not evaluated</SectionLabel>
           <p className="text-sm text-ink2 mt-1 mb-3">
-            These did not pass. They did not run. Nothing in the findings list represents
-            them, in either direction.
+            These checks did not pass. They did not run. The findings list shows no result
+            for them, neither a pass nor a fail.
           </p>
           <div className="flex flex-col divide-y divide-line">
             {notEvaluated.map(([checkId, reason]) => (
@@ -149,8 +150,8 @@ export function Coverage() {
         </div>
         {unscanned.length > 0 && (
           <p className="text-xs text-ink3 mt-3">
-            A clean result across one region is not a clean result across the account.
-            Re-run with <span className="font-mono">--all-regions</span> for full coverage.
+            A clean result in one region is not a clean result for the whole account.
+            Run the scan again with <span className="font-mono">--all-regions</span> for full coverage.
           </p>
         )}
       </Card>
@@ -160,12 +161,12 @@ export function Coverage() {
         <Card className="p-5">
           <SectionLabel n={String(ledger.annotated_policy.length)}>
             <KeyRound size={13} className="inline -mt-0.5 mr-1" />
-            Permissions that would close the gap
+            Permissions that would let the missing checks run
           </SectionLabel>
           <p className="text-sm text-ink2 mt-1 mb-3">
-            Every action below is read-only and individually justified. Decline any one of
-            them and the checks it enables stay un-evaluated — which is a decision you can
-            now make deliberately rather than by omission.
+            Every action below is read-only, and each one has its reason listed. If you
+            decline an action, the checks that need it stay not evaluated. You can now make
+            that choice knowingly.
           </p>
           <div className="flex flex-col divide-y divide-line">
             {ledger.annotated_policy.map((row) => (
@@ -179,7 +180,7 @@ export function Coverage() {
                 <p className="text-sm text-ink2 mt-1">{row.why}</p>
                 {row.forfeited_if_declined.length > 0 && (
                   <p className="text-xs text-ink3 mt-1">
-                    Decline this and you forfeit{' '}
+                    If you decline this, these checks stay not evaluated:{' '}
                     <span className="font-mono">{row.forfeited_if_declined.join(', ')}</span>.
                   </p>
                 )}
@@ -188,10 +189,10 @@ export function Coverage() {
           </div>
 
           <div className="mt-4">
-            <SectionLabel>The minimal policy, and nothing more</SectionLabel>
+            <SectionLabel>The minimal policy</SectionLabel>
             <p className="text-sm text-ink2 mt-1 mb-2">
-              Only what is actually missing, so a reviewer can diff it against what they
-              already grant.
+              It holds only the missing actions, so a reviewer can compare it with what
+              they already grant.
             </p>
             <CopyField text={JSON.stringify({
               Version: '2012-10-17',
@@ -209,10 +210,10 @@ export function Coverage() {
       {/* Free checks — worth stating, because they cost the reviewer nothing. */}
       {ledger && (ledger.free ?? []).length > 0 && (
         <Card className="p-5">
-          <SectionLabel>Checks that need no permission at all</SectionLabel>
+          <SectionLabel>Checks that need no permission</SectionLabel>
           <p className="text-sm text-ink2 mt-1 mb-2">
-            These reason over data the scan already holds — cached IAM principals and graph
-            edges other checks produced. They are free.
+            These checks use data the scan already holds: cached IAM principals and graph
+            edges that other checks produced. They need no extra permission.
           </p>
           <div className="flex flex-wrap gap-2">
             {ledger.free.map((c) => <Chip key={c} mono>{c}</Chip>)}
@@ -228,8 +229,8 @@ function Header() {
     <div>
       <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2"><ScanSearch size={22} className="text-accent" /> Coverage</h1>
       <p className="text-ink2 text-sm mt-1">
-        What this scan did not establish. Every other screen shows what was found; this one
-        shows the boundary of the search, so a grade is read with its denominator.
+        What this scan did not establish. Every other screen shows what was found. This screen
+        shows what the scan did and did not examine, so you know what a grade covers.
       </p>
     </div>
   )
@@ -242,11 +243,11 @@ function CoverageSummary({ notEvaluated, scanned, unscanned, free }: {
     [notEvaluated, 'Not evaluated', notEvaluated ? 'var(--med)' : 'var(--ok)'],
     [scanned, 'Regions examined', 'var(--info)'],
     [unscanned, 'Regions not examined', unscanned ? 'var(--high)' : 'var(--ok)'],
-    [free, 'Free checks', 'var(--ink)'],
+    [free, 'Checks needing no permission', 'var(--ink)'],
   ]
   return (
     <Card className="p-4">
-      <div className="text-xs font-bold uppercase tracking-wide text-ink3 mb-3">Scan boundary</div>
+      <div className="text-xs font-bold uppercase tracking-wide text-ink3 mb-3">Scan coverage</div>
       <div className="flex flex-wrap gap-2 mb-3">
         {tiles.map(([n, l, tone]) => (
           <div key={l} className="rounded-xl border border-line bg-panel px-3.5 py-2.5 min-w-[96px]">

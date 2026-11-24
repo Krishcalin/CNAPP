@@ -541,9 +541,9 @@ export function AttackPathCanvas({
               </p>
             ) : (
               <p className="text-xs text-ink3 leading-relaxed">
-                No catalog finding names any resource on this path by id. That does not mean these
-                resources are clean — account-scoped checks name the account rather than the
-                resource, and would not match here.
+                No catalog finding names any resource on this path by id. This does not mean these
+                resources are clean. Account-scoped checks name the account, not the
+                resource, so they do not match here.
               </p>
             )}
           </div>
@@ -551,7 +551,7 @@ export function AttackPathCanvas({
           {onFocusNode && (
             <div className="border-t border-line pt-3 flex items-start gap-2">
               <Radar size={13} className="text-ink3 shrink-0 mt-0.5" />
-              <p className="text-[12px] text-ink3 leading-snug">Click any node on the spine for its blast radius.</p>
+              <p className="text-[12px] text-ink3 leading-snug">Click any node on the path to see its blast radius.</p>
             </div>
           )}
 

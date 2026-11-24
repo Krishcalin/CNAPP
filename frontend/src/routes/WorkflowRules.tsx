@@ -112,7 +112,7 @@ export function WorkflowRules() {
           <button disabled={!acct} onClick={() => guard(async () => { const r = await workflowApi.run(ws, acct); setRan(JSON.stringify(r.counts)); setPreview(null) })}
             className="flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-white" style={{ background: 'var(--accent)' }}><Play size={12} /> Run now</button>
         </div>
-        <p className="text-[12px] text-ink3">The preview writes nothing and sends nothing; it is the same evaluation a run performs. Each rule acts on a finding at most once per action, so re-running a scan changes nothing.</p>
+        <p className="text-[12px] text-ink3">The preview writes nothing and sends nothing. It uses the same evaluation as a run. Each rule acts on a finding at most once for each action, so running a scan again changes nothing.</p>
         {ran && <div className="text-xs text-ink2">Run complete: <span className="font-mono">{ran}</span></div>}
         {preview && <PreviewTable p={preview} />}
       </Card>
@@ -129,7 +129,7 @@ function StatusVocabulary({ statuses, onCreate, onDelete }: {
   return (
     <Card className="p-4 flex flex-col gap-3">
       <div className="text-sm font-bold text-ink flex items-center gap-1.5"><ClipboardList size={14} /> Custom statuses · {statuses.length}</div>
-      <p className="text-[12px] text-ink3">A custom status is a triage annotation shown beside the scan-verified state. A name that claims closure (resolved, fixed, closed) or a granted exception (risk accepted, false positive, won't fix) is refused: a rescan resolves a finding and an approver-bound waiver excepts it. Say what is true instead: "awaiting rescan", "risk accepted pending approval".</p>
+      <p className="text-[12px] text-ink3">A custom status is a triage annotation shown beside the scan-verified state. A name that claims closure (resolved, fixed, closed) or a granted exception (risk accepted, false positive, won't fix) is refused, because a rescan resolves a finding and a waiver with a named approver excepts it. Use a name that states the real situation, for example "awaiting rescan" or "risk accepted pending approval".</p>
       <div className="flex gap-1.5 flex-wrap">
         {statuses.map((s) => (
           <span key={s.id} title={s.description} className="inline-flex items-center gap-1 rounded-lg border border-dashed px-2 py-1 text-xs" style={{ borderColor: 'var(--accent)', color: 'var(--accent)' }}>
@@ -209,7 +209,7 @@ function RuleEditor({ statuses, connectors, onPreview, onSave }: {
         {F({ label: 'Sections', children: <input className={INPUT} value={sections} onChange={(e) => setSections(e.target.value)} placeholder="S3, IAM" /> })}
         {F({ label: 'Account / scope patterns', children: <input className={INPUT} value={accounts} onChange={(e) => setAccounts(e.target.value)} placeholder="1234*" /> })}
         {F({ label: 'Frameworks', children: <input className={INPUT} value={frameworks} onChange={(e) => setFrameworks(e.target.value)} placeholder="PCI-DSS, CIS" /> })}
-        {F({ label: 'Carries a label', children: <input className={INPUT} value={labelsAny} onChange={(e) => setLabelsAny(e.target.value)} /> })}
+        {F({ label: 'Has a label', children: <input className={INPUT} value={labelsAny} onChange={(e) => setLabelsAny(e.target.value)} /> })}
         {F({ label: 'On an attack path', children: (
           <select className={INPUT} value={onPath} onChange={(e) => setOnPath(e.target.value as 'any' | 'yes' | 'no')}>
             <option value="any">any</option><option value="yes">yes</option><option value="no">no</option>
@@ -261,7 +261,7 @@ function PreviewTable({ p }: { p: PreviewResult }) {
         {Object.entries(p.counts).map(([k, v]) => <span key={k} className="rounded-md px-1.5 py-0.5" style={{ color: OUTCOME_TONE[k] }}>{k}: {v}</span>)}
         {p.draft && <Chip>draft rule</Chip>}
       </div>
-      {shown.length === 0 ? <div className="text-xs text-ink3">Nothing to do: every matching action has already acted, or nothing matched.</div> : (
+      {shown.length === 0 ? <div className="text-xs text-ink3">Nothing to do: every matching action has already been applied, or nothing matched.</div> : (
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead><tr className="text-left text-ink3"><th className="py-1 pr-3">Finding</th><th className="pr-3">Rule</th><th className="pr-3">Action</th><th className="pr-3">Outcome</th><th>Why</th></tr></thead>

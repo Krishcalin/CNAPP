@@ -235,8 +235,8 @@ export function CustomFrameworks() {
           <p className="text-ink2 text-sm mt-1">
             Build your own compliance framework from existing checks and saved controls, and grade
             your {org ? 'estate' : `account ${scope}`} against it. A control fails when any check it
-            maps to is failing. Custom frameworks are evaluated at read-time and never change the
-            shipped native/derived frameworks on <span className="font-semibold">Compliance</span>.
+            maps to is failing. Custom frameworks are evaluated each time you open them. They never change
+            the built-in native/derived frameworks on <span className="font-semibold">Compliance</span>.
           </p>
         </div>
         {editing === undefined && (
@@ -276,7 +276,7 @@ export function CustomFrameworks() {
       })()}
 
       {defs.length === 0
-        ? <Card className="p-4"><Empty icon={<ListChecks size={22} />}>No custom frameworks yet. Build one from your checks and saved controls — an admin can author it, and everyone in the workspace sees the scorecard.</Empty></Card>
+        ? <Card className="p-4"><Empty icon={<ListChecks size={22} />}>No custom frameworks yet. Build one from your checks and saved controls. An admin can create it, and everyone in the workspace sees the scorecard.</Empty></Card>
         : (
           <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-3">
             {defs.map((d) => (

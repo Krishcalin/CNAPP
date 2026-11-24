@@ -123,7 +123,7 @@ export function riskTrendWithheld(t: RiskTrend): string | null {
   if (t.points.length > 0) return null
   if (t.accounts === 0 && t.unread.length > 0) return 'The scan history could not be read.'
   if (t.withheld) return 'Every scan in this window read too little for a posture grade, so nothing is drawn.'
-  if (t.regionMixed) return 'Every account in this window was last scanned one region at a time, in different regions, so no total is established and nothing is drawn.'
+  if (t.regionMixed) return 'Every account in this window was last scanned one region at a time, in different regions. No total is established, so nothing is drawn.'
   return t.days === null ? 'No scan has completed yet.' : `No scan completed in the last ${t.days} days.`
 }
 
@@ -134,16 +134,16 @@ export function riskTrendWithheld(t: RiskTrend): string | null {
 export function coverageNote(t: RiskTrend): string | null {
   const mixed = t.regionMixed ?? 0
   if (mixed > 0) {
-    return `On some days up to ${mixed} account${mixed === 1 ? ' was' : 's were'} last scanned one region at a time, in different regions, so ${mixed === 1 ? 'its' : 'their'} total is not established and is left out of those days' counts.`
+    return `On some days up to ${mixed} account${mixed === 1 ? ' was' : 's were'} last scanned one region at a time, in different regions. ${mixed === 1 ? 'Its' : 'Their'} total is not established and is left out of those days' counts.`
   }
   const held = t.withheld ?? 0
   if (held > 0) {
-    return `On some days up to ${held} account${held === 1 ? "'s latest scan" : "s' latest scans"} read too little for a posture grade, so ${held === 1 ? 'it is' : 'they are'} left out of those days' counts rather than read as having no failed checks.`
+    return `On some days up to ${held} account${held === 1 ? "'s latest scan" : "s' latest scans"} read too little for a posture grade. ${held === 1 ? 'It is' : 'They are'} left out of those days' counts. ${held === 1 ? 'It is' : 'They are'} not counted as having no failed checks.`
   }
   if (t.points.length < 2) return null
   const first = t.points[0].accounts, last = t.points[t.points.length - 1].accounts
   if (first === last) return null
-  return `The accounts counted go from ${first} to ${last} across this window, so part of the change is accounts being scanned for the first time, not risk appearing.`
+  return `The accounts counted go from ${first} to ${last} across this window. Part of the change is accounts being scanned for the first time, not new risk.`
 }
 
 /** The change in one severity from the first point to the last; null with fewer than two. */

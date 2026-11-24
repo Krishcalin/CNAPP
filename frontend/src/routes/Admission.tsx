@@ -83,11 +83,11 @@ export function Admission() {
                 style={{ color: 'var(--med)', background: 'var(--medbg)' }}>opt-in</span>
         </h1>
         <p className="text-ink2 text-sm mt-1">
-          KSPM enforced at admission time. For teams that accept an in-cluster component, the
-          validating webhook stops a privileged, host-namespaced, over-capable, or
-          untrusted-registry workload <b>before it runs</b> — not just flags it after. Off by
-          default; the webhook forwards each AdmissionReview to the hub, which decides and
-          records every block/warning here. Policy mode: <b>{p.mode}</b>.
+          KSPM enforced at admission time. This needs a component that runs inside the cluster.
+          The validating webhook stops a workload <b>before it runs</b> when the workload is
+          privileged, uses host namespaces, has too many capabilities, or comes from an untrusted
+          registry. It is off by default. The webhook sends each AdmissionReview to the hub. The
+          hub decides, and records every block and warning here. Policy mode: <b>{p.mode}</b>.
         </p>
       </div>
 
@@ -122,7 +122,7 @@ export function Admission() {
       </Card>
 
       {rows.length === 0
-        ? <Card className="p-4"><Empty icon={<Boxes size={22} />}>No admission decisions recorded. The webhook is opt-in — enable it on a workspace and deploy the in-cluster component to populate this.</Empty></Card>
+        ? <Card className="p-4"><Empty icon={<Boxes size={22} />}>No admission decisions are recorded. The webhook is opt-in. To see decisions here, enable it on a workspace and deploy the in-cluster component.</Empty></Card>
         : visible.length === 0
           ? <Card className="p-4"><Empty icon={<ShieldHalf size={22} />}>No decisions match these filters.</Empty></Card>
           : (

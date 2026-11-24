@@ -191,7 +191,7 @@ export function PatchInstance() {
 
       <Section n="02" icon={<ShieldPlus size={14} />} title="Missing patches" count={assessable ? i.missing.length : undefined}>
         {!assessable
-          ? <Nothing>{i.note ?? STATE[i.state].meaning} No list of missing patches exists for it, which is not the same as having none.</Nothing>
+          ? <Nothing>{i.note ?? STATE[i.state].meaning} No list of missing patches exists for it. This does not mean that no patch is missing.</Nothing>
           : i.missing.length === 0
             ? <Nothing>No approved patch is missing as of the last patch scan ({i.last_scan_epoch ? relTime(i.last_scan_epoch) : 'never run'}).</Nothing>
             : <Patches i={i} asOf={patch.data!.as_of_epoch} />}
@@ -217,7 +217,7 @@ export function PatchInstance() {
         {paths.loading ? <Loader />
           : paths.error ? <Unread what="Attack paths" error={paths.error} />
           : d.attacks.length === 0
-            ? <Nothing>No ranked attack path crosses this machine.</Nothing>
+            ? <Nothing>No ranked attack path goes through this machine.</Nothing>
             : d.attacks.map((p, k) => <Attack key={k} p={p} account={account} />)}
       </Section>
 
@@ -227,7 +227,7 @@ export function PatchInstance() {
             <div className="text-sm font-bold text-ink">Install the missing patches</div>
             <p className="text-sm text-ink2 leading-relaxed">
               Run the patch baseline against this machine in a maintenance window. The command installs every approved missing patch
-              and restarts the machine if a patch needs it, so schedule it; MonitorCloud does not run it for you.
+              and restarts the machine if a patch needs it, so plan a time for it. MonitorCloud does not run the command for you.
             </p>
             <CopyField text={install} />
           </Card>
@@ -235,7 +235,7 @@ export function PatchInstance() {
         {i.reboot_pending && (
           <Card className="p-4 text-sm text-ink2">
             <b className="text-ink">Restart the machine. </b>
-            Patches are installed and waiting for a restart; until then the running kernel or services are still the unpatched ones.
+            Patches are installed and need a restart. Until the restart, the running kernel or services are still unpatched.
           </Card>
         )}
         {d.chokes.length > 0 && (
@@ -263,7 +263,7 @@ export function PatchInstance() {
           </Card>
         )}
         {!(assessable && i.missing.length > 0) && !i.reboot_pending && d.chokes.length === 0 && fixes.length === 0 && fixable.length === 0 && (
-          <Nothing>Nothing on this page carries a recorded fix.</Nothing>
+          <Nothing>No item on this page has a recorded fix.</Nothing>
         )}
         {summary.error && <Unread what="Choke points" error={summary.error} />}
       </Section>

@@ -77,7 +77,7 @@ export function attackPathLine(link: PathLink | null, state: PathsState, complet
   if (state === 'error') return { text: 'Not known: the attack paths did not load', on: false, known: false }
   // Over a cut list, "none" is not established: the finding may drive a path past the
   // ones held (review 2026-11-22 follow-up, FD-2).
-  if (!link && !complete) return { text: 'Not on the top-ranked attack paths held here; whether it drives one further down is not known', on: false, known: false }
+  if (!link && !complete) return { text: 'Not on the top-ranked attack paths held here. It is not known whether it is on a lower-ranked path', on: false, known: false }
   if (!link) return { text: 'On none of the ranked attack paths', on: false, known: true }
   return { text: link.count > 1 ? `On ${link.count} attack paths` : 'On 1 attack path', on: true, known: true }
 }

@@ -226,7 +226,7 @@ function Body({ d }: { d: TCve }) {
             )}
           </Section>
 
-          <Section title="Impact in your environment" sub="Worked out from the resources listed below.">
+          <Section title="Impact in your environment" sub="Calculated from the resources listed below.">
             {impact.length === 0 ? <p className="text-sm text-ink3">{noAffectedText(d)}</p> : (
               <ul className="flex flex-col gap-1.5 text-sm text-ink2 list-disc pl-5 leading-relaxed">
                 {impact.map((l) => <li key={l}>{l}</li>)}

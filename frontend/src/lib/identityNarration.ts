@@ -115,7 +115,7 @@ export function narrate(p: NarratedPrincipal, catalog: FindingCatalogEntry[]): N
       ? `can make itself an administrator${where}, when a condition on its policy is met`
       : `can make itself an administrator${where}`)
   }
-  if (toOther.length) parts.push(`can take over ${list(toOther.map((r) => tail(r.target)))}`)
+  if (toOther.length) parts.push(`can take control of ${list(toOther.map((r) => tail(r.target)))}`)
   if (assumes.length) parts.push(`can assume ${list(assumes.map((r) => tail(r.target)))}`)
   if (crownReads.length) parts.push(`can read crown-jewel data (${list(crownReads.map((r) => tail(r.target)))})`)
   if (exposed) parts.push('is reachable from the internet')
@@ -128,29 +128,29 @@ export function narrate(p: NarratedPrincipal, catalog: FindingCatalogEntry[]): N
   if (toAdmin.length) {
     explanations.push({
       title: 'Escalation to administrator',
-      text: `Whoever controls this ${what} controls the account: its ${what === 'user' ? 'password or access keys' : 'credentials, or any workload that runs as it'} are enough to grant itself full access, read or change every resource, create new credentials and switch off logging. `
+      text: `Anyone who controls this ${what} controls the account. Its ${what === 'user' ? 'password or access keys' : 'credentials, or any workload that runs as it'} are enough to grant itself full access, read or change every resource, create new credentials and turn off logging. `
         + (toAdmin.every((r) => r.conditioned)
-          ? 'The grant carries a condition, so it holds only when that condition is met; confirm the condition before relying on it.'
-          : 'No condition, permission boundary or organization policy the scan could read removes the grant.'),
+          ? 'The grant has a condition, so it applies only when that condition is met. Check the condition before you rely on it.'
+          : 'No condition, permission boundary or organization policy that the scan could read removes the grant.'),
     })
   }
   if (toOther.length || assumes.length) {
     const names = list([...toOther, ...assumes].map((r) => tail(r.target)))
     explanations.push({
-      title: 'Reach into other identities',
-      text: `It can act as ${names}. Everything ${names} is allowed to do is reachable from this ${what}, so its real access is the two combined.`,
+      title: 'Access to other identities',
+      text: `It can act as ${names}. This ${what} can do everything ${names} is allowed to do, so its real access is both combined.`,
     })
   }
   if (crownReads.length) {
     explanations.push({
       title: 'Read access to crown-jewel data',
-      text: `It is allowed to read ${list(crownReads.map((r) => tail(r.target)))}, which the scan classifies as crown-jewel data. A compromise of this ${what} is a breach of that data with no further escalation needed.`,
+      text: `It is allowed to read ${list(crownReads.map((r) => tail(r.target)))}, which the scan classifies as crown-jewel data. If this ${what} is compromised, that data is breached. No further escalation is needed.`,
     })
   }
   if (profiles.length) {
     explanations.push({
       title: 'Attached to compute',
-      text: `It is the role of instance profile ${list(profiles.map((r) => tail(r.target)))}. Any instance launched with that profile acts as this role, so a compromise of the instance is a compromise of the role.`,
+      text: `It is the role of instance profile ${list(profiles.map((r) => tail(r.target)))}. Any instance launched with that profile acts as this role, so if the instance is compromised, the role is compromised.`,
     })
   }
   if (exposed) {
@@ -181,6 +181,6 @@ export function narrate(p: NarratedPrincipal, catalog: FindingCatalogEntry[]): N
   return {
     headline, explanations, observations,
     noObservations: observations.length ? ''
-      : 'No failing check in the latest scan names this identity with a recorded message. A scan stored before per-resource messages were recorded, or a check whose list of resources was cut, shows nothing here.',
+      : 'No failing check in the latest scan names this identity with a recorded message. Nothing is shown here for a scan stored before per-resource messages were recorded, or for a check whose list of resources was cut.',
   }
 }

@@ -90,7 +90,7 @@ function RiskCard({ r, org, onOpen }: { r: ToxicRisk; org: boolean; onOpen: () =
         </div>
         <span className="shrink-0 inline-flex items-center gap-1 text-xs font-bold px-2 py-0.5 rounded-full tabular-nums"
           style={{ color: sevColor(tier.sev), background: sevBg(tier.sev) }}
-          title={`${r.factorCount} of the 5 toxic properties stack on this resource`}>
+          title={`This resource has ${r.factorCount} of the 5 toxic properties`}>
           {r.factorCount} of 5
         </span>
       </div>
@@ -126,11 +126,11 @@ function Drawer({ r, onClose }: { r: ToxicRisk; onClose: () => void }) {
         </div>
         <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-4">
           <div className="rounded-lg px-3 py-2.5 text-sm" style={{ color: tone, background: sevBg(tier.sev) }}>
-            <b>{tier.label}.</b> {r.factorCount} of the 5 toxic properties stack on this resource.
+            <b>{tier.label}.</b> This resource has {r.factorCount} of the 5 toxic properties.
           </div>
 
           <div>
-            <div className="text-xs font-bold uppercase tracking-wide text-ink3 mb-1.5">What stacks on it</div>
+            <div className="text-xs font-bold uppercase tracking-wide text-ink3 mb-1.5">Properties of this resource</div>
             <ul className="flex flex-col gap-1.5">
               {TOXIC_FACTORS.map((f) => {
                 const Icon = FACTOR_ICON[f.key]
@@ -151,7 +151,7 @@ function Drawer({ r, onClose }: { r: ToxicRisk; onClose: () => void }) {
 
           {r.rationale && (
             <div>
-              <div className="text-xs font-bold uppercase tracking-wide text-ink3 mb-1">Why its worst path ranks where it does</div>
+              <div className="text-xs font-bold uppercase tracking-wide text-ink3 mb-1">Why its worst path has this rank</div>
               <p className="text-sm text-ink2 leading-relaxed break-words">{r.rationale}</p>
             </div>
           )}
@@ -236,7 +236,7 @@ export function ToxicRisks() {
       <div className="p-6 md:p-8 max-w-[1440px] mx-auto">
         <div className="mb-4">{head}</div>
         {isOrg || isAwsScope(scope)
-          ? <Card><Empty icon={<Biohazard size={26} />}>No account has a completed scan, so no attack path has been ranked and there is nothing to fuse. That is not the same as no toxic risk.</Empty></Card>
+          ? <Card><Empty icon={<Biohazard size={26} />}>No account has a completed scan, so no attack path has been ranked and there is nothing to combine. This does not mean there is no toxic risk.</Empty></Card>
           : <NotScanned uid={scope} what="toxic risks" />}
       </div>
     )
@@ -251,7 +251,7 @@ export function ToxicRisks() {
   const open = openKey ? (all.find((r) => riskKey(r) === openKey) ?? null) : null
   const crossCut = data.cross.length > 0 && data.crossTotal !== data.cross.length
     ? (data.crossTotal == null
-      ? `Cross-account paths cover the top ${data.cross.length} the hub listed; it did not say how many it found.`
+      ? `Cross-account paths cover the top ${data.cross.length} the hub listed. The hub did not say how many it found.`
       : `Cross-account paths cover the top ${data.cross.length} of ${data.crossTotal}.`)
     : null
   const partial = [partialPathsNote(data.view.paths, 'These figures'), crossCut].filter(Boolean).join(' ') || null
@@ -279,17 +279,17 @@ export function ToxicRisks() {
         </div>
       </div>
       <p className="text-ink2 text-sm">
-        The resources where risk properties stack: publicly exposed, exploitable, reaching sensitive data, reaching admin, on a confirmed path. Any one alone is noise; several on one resource is what to fix first.
+        The resources that have several risk properties at once: publicly exposed, exploitable, reaching sensitive data, reaching admin, on a confirmed path. One property alone matters little. Fix first the resources that have several.
       </p>
       <p className="text-ink3 text-xs mt-1 mb-4">
-        {scopeCaption(scope)} · {all.length} resource{all.length === 1 ? '' : 's'} stack two or more properties
+        {scopeCaption(scope)} · {all.length} resource{all.length === 1 ? '' : 's'} with two or more properties
         {isOrg && accounts.length > 0 && ` · ${accounts.length} account${accounts.length === 1 ? '' : 's'}`}
       </p>
 
       {(partial || unscanned || data.crossError || data.view.caveats.length > 0) && (
         <Card className="p-3 mb-4 text-sm flex flex-col gap-1">
           {unscanned && <div><span className="font-semibold" style={{ color: 'var(--high)' }}>Not the whole organization.</span> <span className="text-ink2">{unscanned.total} active account{unscanned.total === 1 ? ' has' : 's have'} no completed scan and {unscanned.total === 1 ? 'is' : 'are'} not in these figures: {unscanned.accounts.join(', ')}{unscanned.accounts.length < unscanned.total ? ` and ${unscanned.total - unscanned.accounts.length} more` : ''}.</span></div>}
-          {partial && <div><span className="font-semibold" style={{ color: 'var(--high)' }}>Lower bounds.</span> <span className="text-ink2">{partial} A resource on a path the hub did not list is missing here, and a listed one may stack more than shown.</span></div>}
+          {partial && <div><span className="font-semibold" style={{ color: 'var(--high)' }}>Lower bounds.</span> <span className="text-ink2">{partial} A resource on a path that the hub did not list is missing here, and a listed resource may have more properties than shown.</span></div>}
           {data.crossError && <div><span className="font-semibold" style={{ color: 'var(--high)' }}>Cross-account paths did not load.</span> <span className="text-ink2">{data.crossError}. Resources whose toxic path spans two accounts are not counted.</span></div>}
           {data.view.caveats.map((c) => <div key={c} className="text-ink2">{c}</div>)}
         </Card>
@@ -297,9 +297,9 @@ export function ToxicRisks() {
 
       {all.length === 0 ? (
         <Card><Empty icon={<Biohazard size={26} />}>
-          {partial ? 'No resource on the listed attack paths stacks two or more risk properties. The hub listed only its top-ranked paths, so this is not the whole scope.'
-            : unscanned ? 'No resource on the scanned accounts’ attack paths stacks two or more risk properties. Accounts with no scan are not covered.'
-            : 'No resource in this scope stacks two or more risk properties on its attack paths.'}
+          {partial ? 'No resource on the listed attack paths has two or more risk properties. The hub listed only its top-ranked paths, so this is not the whole scope.'
+            : unscanned ? 'No resource on the scanned accounts’ attack paths has two or more risk properties. Accounts with no scan are not covered.'
+            : 'No resource in this scope has two or more risk properties on its attack paths.'}
         </Empty></Card>
       ) : (
         <>
@@ -325,7 +325,7 @@ export function ToxicRisks() {
             </Card>
 
             <Card className="p-2">
-              <div className="text-xs font-bold uppercase tracking-wide text-ink3 px-2 pt-2 pb-1">Resources by property · click to require one</div>
+              <div className="text-xs font-bold uppercase tracking-wide text-ink3 px-2 pt-2 pb-1">Resources by property · click a property to filter by it</div>
               <div>
                 {TOXIC_FACTORS.map((fd) => {
                   const Icon = FACTOR_ICON[fd.key]
@@ -392,7 +392,7 @@ export function ToxicRisks() {
           )}
 
           <p className="text-[12px] text-ink3 leading-relaxed mt-4">
-            Ranked by how many of the five properties stack on one resource, then by its worst attack-path score. The properties come from the attack-path correlator; this screen groups them per resource and adds no score of its own.
+            Ranked by how many of the five properties one resource has, then by its worst attack-path score. The properties come from the attack-path correlator. This screen groups them per resource and adds no score of its own.
           </p>
         </>
       )}

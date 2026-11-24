@@ -14,8 +14,8 @@ export type Source = 'all' | 'misconfig' | 'vuln' | 'data' | 'code'
  *  organization answers an empty list both when it is clean and when no scan has reached
  *  it, and the catalog does not say which. The screens said "clean across this scope" for
  *  both (adversarial review 2026-11-22). */
-export const NO_FINDINGS_TEXT = 'No findings are recorded for this scope. That is a clean result only '
-  + 'if the scope has been scanned: a scope no scan has reached has none either.'
+export const NO_FINDINGS_TEXT = 'No findings are recorded for this scope. This is a clean result only '
+  + 'if the scope has been scanned. A scope that no scan has reached also has no findings.'
 
 const NOT_EVALUATED = /not evaluated/i
 

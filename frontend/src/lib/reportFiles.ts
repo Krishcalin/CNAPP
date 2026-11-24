@@ -55,8 +55,8 @@ export const REPORT_MEDIA: Record<ReportFormat, string> = {
 /** Why the buttons are disabled in sample mode. Stated, never a dead link. */
 export const SAMPLE_MODE_REASON =
   'DOCX and PDF reports are rendered by the hub from its stored scans, so they need live mode. '
-  + 'Sample mode has no hub to render them; the Executive HTML above is built in the console '
-  + 'and prints to PDF.'
+  + 'Sample mode has no hub to render them. The Executive HTML above is built in the console '
+  + 'and can be printed to PDF.'
 
 export function reportAvailability(mode: string): { enabled: boolean; reason: string | null } {
   return mode === 'live' ? { enabled: true, reason: null } : { enabled: false, reason: SAMPLE_MODE_REASON }

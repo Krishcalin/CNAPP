@@ -27,7 +27,7 @@ describe('narrate', () => {
   it('says so when the escalation holds only under a condition', () => {
     const n = narrate(principal({ rels: [{ rel: 'CAN_PRIVESC_TO', target: ADMIN, dir: 'out', conditioned: true }] }), [])
     expect(n.headline).toContain('when a condition on its policy is met')
-    expect(n.explanations[0].text).toContain('holds only when that condition is met')
+    expect(n.explanations[0].text).toContain('applies only when that condition is met')
   })
 
   it('names the data, the role and the instance profile it talks about', () => {
@@ -40,7 +40,7 @@ describe('narrate', () => {
     const n = narrate(role, [])
     expect(n.headline).toBe('This role can assume data-reader and can read crown-jewel data (crown-bucket).')
     expect(n.explanations.map((e) => e.title)).toEqual([
-      'Reach into other identities', 'Read access to crown-jewel data', 'Attached to compute'])
+      'Access to other identities', 'Read access to crown-jewel data', 'Attached to compute'])
     expect(n.explanations[2].text).toContain('p-dev')
     // a read of a store that is not classified is not narrated as a crown read
     expect(n.headline).not.toContain('logs')

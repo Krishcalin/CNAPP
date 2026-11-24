@@ -118,7 +118,7 @@ export function BlastRadius({ account, node, onClose }: { account: string; node:
                 </p>
               )}
               <p className="text-xs text-ink3 -mt-2">
-                Reachability over attack edges only (exposure, trust, privilege-escalation, data access) — the same edge universe that scores attack paths. Vulnerability, image and threat annotations are excluded.
+                This counts attack edges only: exposure, trust, privilege escalation and data access. Attack path scores use the same edges. Vulnerability, image and threat annotations are not counted.
               </p>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5">

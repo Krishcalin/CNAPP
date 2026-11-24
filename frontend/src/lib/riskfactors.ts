@@ -120,14 +120,14 @@ const num = (v: unknown, fallback = 1): number =>
 function meaningOf(key: string, v: number, p: AttackPath): string {
   switch (key) {
     case 'exposure':
-      return v >= 0.95 ? 'Entry point is directly internet-reachable'
-        : v >= 0.8 ? 'Entry point is reachable, with one qualifying gate'
-        : 'Entry is indirect or partially gated'
+      return v >= 0.95 ? 'Entry point is directly reachable from the internet'
+        : v >= 0.8 ? 'Entry point is reachable, with one condition to pass'
+        : 'Entry is indirect or partly restricted'
     case 'exploitability':
-      if (p.kev) return 'A known-exploited vulnerability sits on the path'
+      if (p.kev) return 'A known-exploited vulnerability is on the path'
       return v >= 0.9 ? 'A usable flaw with public exploit code'
         : v >= 0.5 ? 'A flaw with meaningful exploitation likelihood'
-        : v <= 0.2 ? 'No vulnerability on the path — exposure alone'
+        : v <= 0.2 ? 'No vulnerability on the path, only exposure'
         : 'Limited exploitation likelihood'
     case 'privilege':
       return v >= 1 ? 'Path reaches administrative control'
@@ -139,9 +139,9 @@ function meaningOf(key: string, v: number, p: AttackPath): string {
         : v >= 0.85 ? 'Terminal grants administrative control'
         : 'Terminal is not classified crown-jewel'
     case 'reach':
-      return v >= 0.9 ? 'Opens most of what this identity can touch'
-        : v >= 0.6 ? 'Opens a substantial share of the estate'
-        : 'Narrow onward reach'
+      return v >= 0.9 ? 'Gives access to most of what this identity can reach'
+        : v >= 0.6 ? 'Gives access to a large part of the estate'
+        : 'Reaches few other resources'
     case 'boost':
       return p.active_threat ? 'An active threat was observed against this path'
         : p.kev ? 'KEV listing raises the likelihood'
@@ -205,8 +205,8 @@ export function factorTable(path: AttackPath): FactorTable {
     if (saturated) {
       return {
         ...base, state: 'saturated', ifNeutral: null, withheld: null,
-        note: 'The factor product exceeded 1.0 and was clamped, so no single factor '
-          + 'moves the score at this level.',
+        note: 'The factor product exceeded 1.0 and was clamped to 1.0, so changing one '
+          + 'factor does not change the score at this level.',
       }
     }
     // The counterfactual: neutralise this one term, hold the rest. Dividing rather than
@@ -241,10 +241,10 @@ function verdictFor(d: Determination, arithmetic: number, score: number,
       + `a hop on the path is condition-guarded. The cap decided this score.`
   }
   if (saturated) {
-    return `The factor product exceeded 1.0 and was clamped, so the score is ${score} and `
-      + `no single factor moves it at this level.`
+    return `The factor product exceeded 1.0 and was clamped to 1.0, so the score is ${score} and `
+      + `changing one factor does not change it at this level.`
   }
-  return `The factors multiply out to ${score}. "If neutral" below is the score this path `
-    + `would carry if that one factor were 1.0 and the rest held — put it in the formula `
-    + `and you get the same number back.`
+  return `The factors multiply to ${score}. "If neutral" below is the score this path `
+    + `would have if that one factor were 1.0 and the others stayed the same. Put it in the `
+    + `formula and you get the same number.`
 }

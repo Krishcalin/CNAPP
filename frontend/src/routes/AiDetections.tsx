@@ -33,7 +33,7 @@ import {
 const KIND: Record<VerdictKind, { label: string; fg: string; bg: string; icon: LucideIcon; meaning: string }> = {
   ALLOWED: { label: 'Allowed', fg: 'var(--crit)', bg: 'var(--critbg)', icon: Eye, meaning: 'The detector saw the request and let it through.' },
   FLAGGED: { label: 'Flagged', fg: 'var(--med)', bg: 'var(--medbg)', icon: ShieldAlert, meaning: 'The detector marked the request but did not stop it.' },
-  BLOCKED: { label: 'Blocked', fg: 'var(--low)', bg: 'var(--lowbg)', icon: ShieldX, meaning: 'The detector stopped the request: the control held.' },
+  BLOCKED: { label: 'Blocked', fg: 'var(--low)', bg: 'var(--lowbg)', icon: ShieldX, meaning: 'The detector stopped the request. The control worked.' },
 }
 
 const kindParts = (c: Record<VerdictKind, number>) =>
@@ -79,7 +79,7 @@ function VerdictCard({ d, org, onOpen }: { d: Verdict; org: boolean; onOpen: () 
       <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
         {d.reached_model ? <span className="font-bold uppercase tracking-wide" style={{ color: 'var(--crit)' }}>reached model</span> : null}
         {d.severity && <Chip>{d.severity}</Chip>}
-        {d.count > 1 && <span title={`${d.count} requests folded into this verdict`}><Chip mono>×{d.count}</Chip></span>}
+        {d.count > 1 && <span title={`${d.count} requests counted in this verdict`}><Chip mono>×{d.count}</Chip></span>}
         {org && <Chip mono>{d.account}</Chip>}
         <span className="ml-auto text-ink3 font-mono">{relTime(d.last_seen_epoch)}</span>
       </div>
@@ -167,7 +167,7 @@ function Drawer({ d, onClose }: { d: Verdict; onClose: () => void }) {
           <div className="rounded-xl px-4 py-3 text-[15px] leading-relaxed" style={{ color: v.fg, background: v.bg }}>
             <b>{v.label}.</b> {v.meaning}
             {reached
-              ? <> The request <b>reached the model</b>: this is the kind to act on.</>
+              ? <> The request <b>reached the model</b>. Act on this kind of verdict first.</>
               : k === 'BLOCKED' ? ' The request did not reach the model.' : ''}
           </div>
 
@@ -193,7 +193,7 @@ function Drawer({ d, onClose }: { d: Verdict; onClose: () => void }) {
           {/* the figures */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <Figure label="Requests in this verdict" value={d.count > 0 ? d.count.toLocaleString() : <span className="text-ink3 text-sm font-semibold">{NOT_RECORDED}</span>}
-              sub={d.count > 1 ? 'Repeated requests are folded into one verdict.' : undefined} />
+              sub={d.count > 1 ? 'Repeated requests are counted as one verdict.' : undefined} />
             <Figure label="Control held" value={<span style={{ color: held ? 'var(--low)' : 'var(--crit)' }}>{held ? 'Yes' : 'No'}</span>}
               sub={held ? 'The detector stopped the request.' : 'The detector did not stop the request.'} />
             <Figure label="First seen" value={first.value} sub={first.sub} />
@@ -305,9 +305,9 @@ export function AiDetections() {
         </div>
       </div>
       <p className="text-ink2 text-sm">
-        Verdicts from a runtime detector on requests to your AI models (prompt injection, jailbreak, data exfiltration). An{' '}
-        <b>opt-in lane</b>: the detector pushes its decision and MonitorCloud never sees the prompt. A{' '}
-        <span className="font-semibold" style={{ color: 'var(--crit)' }}>reached-model</span> verdict is the one to act on: the control saw an attack and let it through.{' '}
+        Verdicts from a runtime detector on requests to your AI models (prompt injection, jailbreak, data exfiltration). This is an{' '}
+        <b>opt-in feature</b>. The detector sends its decision, and MonitorCloud never sees the prompt. Act first on a{' '}
+        <span className="font-semibold" style={{ color: 'var(--crit)' }}>reached-model</span> verdict: the control saw an attack and let it through.{' '}
         <Link to="/ai-security" className="text-accent font-semibold">AI posture →</Link>
       </p>
       <p className="text-ink3 text-xs mt-1 mb-4">
@@ -318,12 +318,12 @@ export function AiDetections() {
       {data.failed.length > 0 && (
         <Card className="p-3 mb-4 text-sm">
           <span className="font-semibold" style={{ color: 'var(--high)' }}>Some verdicts are not shown.</span>{' '}
-          <span className="text-ink2">The verdicts of {data.failed.map((x) => x.account).join(', ')} did not load ({data.failed[0].error}). The figures at the top are the hub’s and include them; the cards below do not.</span>
+          <span className="text-ink2">The verdicts of {data.failed.map((x) => x.account).join(', ')} did not load ({data.failed[0].error}). The figures at the top come from the hub and include them. The cards below do not.</span>
         </Card>
       )}
 
       {data.total === 0 && all.length === 0 ? (
-        <Card className="p-4"><Empty icon={<BrainCircuit size={22} />}>No AI-runtime-detection verdicts. The lane is opt-in: a workspace admin enables it, then a runtime detector pushes verdicts to the hub. No verdicts is not the same as no attacks.</Empty></Card>
+        <Card className="p-4"><Empty icon={<BrainCircuit size={22} />}>No AI-runtime-detection verdicts. This feature is opt-in: a workspace admin enables it, then a runtime detector sends verdicts to the hub. No verdicts does not mean no attacks.</Empty></Card>
       ) : (
         <>
           {/* ── summary ── */}

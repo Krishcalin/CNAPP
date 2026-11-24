@@ -233,8 +233,8 @@ function Mappings({ idp }: { idp: Idp }) {
         <button className={BTN} disabled={!draft.value}><Plus size={13} /> Map</button>
       </form>
       <div className="mt-1 text-xs text-ink3">
-        Visibility groups restrict what the people this mapping signs in may see, inside that
-        workspace only. Where several mappings match, the most restrictive wins.
+        Visibility groups limit what people signed in by this mapping can see. They apply inside that
+        workspace only. Where several mappings match, the most restrictive one applies.
       </div>
       {error && <div className="mt-2"><ErrorNote msg={error} /></div>}
     </div>
@@ -318,8 +318,8 @@ function PolicyCard({ idps }: { idps: Idp[] }) {
       <p className="text-sm text-ink2 mt-1">
         Require single sign-on for everyone except named break-glass accounts. Break-glass
         accounts keep their password and second factor, and the sign-in throttle still
-        applies to them. At least one must be a platform superadmin, so an identity-provider
-        outage never locks everybody out. Turning this on ends every other password session.
+        applies to them. At least one must be a platform superadmin, so that an identity-provider
+        outage cannot block every sign-in. Turning this on ends every other password session.
       </p>
       {policy == null && !error ? <Loader /> : (
         <div className="mt-3 flex flex-wrap items-end gap-3">
@@ -364,8 +364,8 @@ export function SsoSettings() {
           </h1>
           <p className="text-ink2 text-sm mt-1">
             OpenID Connect sign-in through your own identity provider (Okta, Entra ID, Auth0,
-            Google, or an internal one). Access comes only from the mappings below; nobody
-            is let in by default, and no mapping can make anyone a platform superadmin.
+            Google, or an internal one). Access comes only from the mappings below. Nobody
+            gets access by default, and no mapping can make anyone a platform superadmin.
           </p>
         </div>
         {LIVE && !editing && (
@@ -397,8 +397,8 @@ export function SsoSettings() {
           <div className="text-xs text-ink3 flex items-start gap-1.5">
             <Info size={13} className="mt-0.5 shrink-0" />
             An identity provider on a private network must be named in the hub's
-            CNAPP_SSO_PRIVATE_HOSTS setting; loopback and metadata addresses are refused
-            regardless. SAML 2.0 is not available yet (docs/DECISIONS.md, D24).
+            CNAPP_SSO_PRIVATE_HOSTS setting. Loopback and metadata addresses are always
+            refused. SAML 2.0 is not available yet (docs/DECISIONS.md, D24).
           </div>
         </>
       )}

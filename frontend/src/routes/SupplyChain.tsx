@@ -103,7 +103,7 @@ function DiffTab({ id }: { id: string }) {
   if (subjects.error) return <ErrorNote msg={subjects.error} />
   if (subs.length === 0) {
     return <Card><Empty icon={<GitCompareArrows size={26} />}>
-      No SBOM snapshots yet. Post one from CI with the <b>MonitorCloud Image Scan</b> Action, then two builds become a diff.
+      No SBOM snapshots yet. Post one from CI with the <b>MonitorCloud Image Scan</b> Action. After two builds, you can compare them here.
     </Empty></Card>
   }
   const d = diff.data
@@ -119,7 +119,7 @@ function DiffTab({ id }: { id: string }) {
       </div>
 
       {diff.loading ? <Loader /> : diff.error ? <ErrorNote msg={`The diff for this subject did not load: ${diff.error}`} /> : !d ? (
-        <Card><Empty icon={<GitCompareArrows size={26} />}>This subject has only one snapshot — a second build makes it diffable.</Empty></Card>
+        <Card><Empty icon={<GitCompareArrows size={26} />}>This subject has only one snapshot. A second build is needed to compare.</Empty></Card>
       ) : (
         <>
           {(d.cve_delta.new.length > 0 || d.cve_delta.fixed.length > 0) && (
@@ -162,7 +162,7 @@ function ComponentsTab({ id }: { id: string }) {
   if (comps.loading) return <Loader />
   if (comps.error) return <ErrorNote msg={comps.error} />
   if ((comps.data ?? []).length === 0 && !licFilter) {
-    return <Card><Empty icon={<Scale size={26} />}>No SBOM components yet. Post an SBOM from CI to inventory licenses.</Empty></Card>
+    return <Card><Empty icon={<Scale size={26} />}>No SBOM components yet. Post an SBOM from CI to list its licenses.</Empty></Card>
   }
 
   const cats = ['network_copyleft', 'proprietary', 'strong_copyleft', 'unknown', 'weak_copyleft', 'permissive']
@@ -175,7 +175,7 @@ function ComponentsTab({ id }: { id: string }) {
           <div className="text-sm font-bold text-ink mb-1 flex items-center gap-1.5"><ShieldAlert size={15} style={{ color: 'var(--crit)' }} /> License policy</div>
           <div className="text-xs text-ink2">
             <b style={{ color: 'var(--crit)' }}>{lf.filter((f) => f.verdict === 'deny').length} denied</b> ·{' '}
-            <b style={{ color: 'var(--med)' }}>{lf.filter((f) => f.verdict === 'review').length} to review</b> — computed on read from the current policy.
+            <b style={{ color: 'var(--med)' }}>{lf.filter((f) => f.verdict === 'review').length} to review</b>. Calculated from the current policy when you open this page.
           </div>
         </Card>
       )}
@@ -281,8 +281,8 @@ function RegistryTab({ id }: { id: string }) {
   const imgs = images.data ?? []
   if (rs.length === 0) {
     return <Card><Empty icon={<PackageCheck size={26} />}>
-      No ECR repositories in the latest scan. Tier-A native scan findings run automatically;
-      the opt-in <b>--side-scan-images</b> layer-pull adds an own-SBOM CVE + license view.
+      No ECR repositories in the latest scan. Tier-A native scan findings run automatically.
+      The optional <b>--side-scan-images</b> layer pull adds a CVE and license view from MonitorCloud's own SBOM.
     </Empty></Card>
   }
   return (
@@ -365,8 +365,8 @@ function EstateTab({ id, org }: { id: string; org: boolean }) {
   return (
     <div className="flex flex-col gap-5">
       <p className="text-sm text-ink2">
-        SBOMs MonitorCloud <b className="text-ink">detects</b> from its agentless side-scan of running workloads — EC2, Lambda and containers.
-        Fully-managed services run no inspectable software, so they are shown as explicit gaps rather than given a fabricated SBOM.
+        SBOMs that MonitorCloud <b className="text-ink">detects</b> from its agentless side-scan of running workloads: EC2, Lambda and containers.
+        Fully-managed services run no software that can be inspected. They are shown as gaps, and no SBOM is invented for them.
       </p>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <EstateStat label="Workload SBOM coverage" value={t.coverage_pct != null ? `${t.coverage_pct}%` : '—'} tone="var(--accent)" />
@@ -438,7 +438,7 @@ export function SupplyChain() {
   // a specific account and are hidden org-wide.
   if (org) {
     return (
-      <Page title="Supply Chain" sub="SBOM detection across all accounts — select an account for diff · license · VEX">
+      <Page title="Supply Chain" sub="SBOM detection across all accounts. Select an account for diff · license · VEX">
         <EstateTab id={scope} org />
       </Page>
     )

@@ -158,7 +158,7 @@ export function Compliance() {
       <div className="flex items-center gap-2 mb-3 flex-wrap">
         <span className="h-[3px] w-6 rounded ow-grad" />
         <span className="text-sm font-bold text-ink">Crosswalk-derived via NIST 800-53</span>
-        <span className="text-xs text-ink3">— coverage inferred from the NIST spine</span>
+        <span className="text-xs text-ink3">— coverage inferred from the NIST 800-53 controls</span>
         <div className="ml-auto flex items-center gap-2 flex-wrap">
           <select value={fam} onChange={(e) => setFam(e.target.value)} className="rounded-lg border border-line bg-panel px-2 py-1 text-xs text-ink capitalize">
             {families.map((f) => <option key={f} value={f}>{f === 'all' ? 'all families' : f}</option>)}
@@ -179,7 +179,7 @@ export function Compliance() {
 
       <div className="flex items-start gap-2 mt-6 rounded-xl border border-line px-4 py-3 text-xs text-ink2" style={{ background: 'var(--panel2)' }}>
         <Info size={14} className="mt-0.5 shrink-0 text-ink3" />
-        <span>Crosswalk-derived frameworks are inferred from the NIST 800-53 control each check is tagged with, using published authoritative crosswalks (confidence shown per mapping). They are <b>informational</b> — confirm exact scope and applicability with your assessor. The 5 directly-tested frameworks carry per-check control tags. Crosswalk {data.version}.</span>
+        <span>Crosswalk-derived frameworks are inferred from the NIST 800-53 control that each check is tagged with. The mapping uses published authoritative crosswalks, and each mapping shows its confidence. These frameworks are <b>informational</b>. Confirm the exact scope and applicability with your assessor. The 5 directly-tested frameworks carry per-check control tags. Crosswalk {data.version}.</span>
       </div>
     </div>
   )

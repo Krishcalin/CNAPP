@@ -156,7 +156,7 @@ export function FindingDetail({ e, onPath, onClose, waiver = null, onWaive, tria
                     ) : (
                       <>
                         <div className="text-xs font-semibold text-ink mb-1">Create a tracking ticket</div>
-                        <div className="text-xs text-ink2 mb-3">On a live hub, a connector rule files it: priority mapped from <b>{e.severity}</b>.</div>
+                        <div className="text-xs text-ink2 mb-3">On a live hub, a connector rule files the ticket. The priority comes from <b>{e.severity}</b>.</div>
                         <button onClick={() => setTickets((t) => ({ ...t, [e.check_id]: demoTicketKey(e.check_id) }))} className="rounded-lg px-3 py-1.5 text-xs font-semibold text-white ow-grad">Create demo ticket</button>
                       </>
                     )}
@@ -194,7 +194,7 @@ export function FindingDetail({ e, onPath, onClose, waiver = null, onWaive, tria
             {panel === 'iac' && (
               <div className="mt-3 rounded-xl border border-line p-4 flex items-start gap-2 text-sm text-ink2">
                 <FileCode2 size={15} className="mt-0.5 shrink-0 text-ink3" />
-                <span>No IaC repository connected. Connect a Terraform / CloudFormation repo in <b className="text-ink">Settings → Integrations</b> to trace this finding to its source resource and get a diff. Until then, apply the remediation steps above.</span>
+                <span>No IaC repository connected. Connect a Terraform / CloudFormation repo in <b className="text-ink">Settings → Integrations</b> to see the source resource for this finding and a diff. Until then, apply the remediation steps above.</span>
               </div>
             )}
           </div>
@@ -305,7 +305,7 @@ export function FindingDetail({ e, onPath, onClose, waiver = null, onWaive, tria
         <div className="p-6 flex flex-col gap-5">
           {onPath && (
             <Link to="/attack-paths" className="flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold" style={{ background: 'var(--critbg)', color: 'var(--crit)' }}>
-              <Waypoints size={15} /> On a critical attack path — view the path
+              <Waypoints size={15} /> This finding is on a critical attack path. View the path
             </Link>
           )}
 
@@ -318,7 +318,7 @@ export function FindingDetail({ e, onPath, onClose, waiver = null, onWaive, tria
 
           {e.steps.length > 0 && (
             <div>
-              <Label>Remediation — step by step</Label>
+              <Label>Remediation steps</Label>
               <ol className="flex flex-col gap-2 mt-2">
                 {e.steps.map((s, i) => (
                   <li key={i} className="flex gap-3 text-sm text-ink2">
@@ -336,7 +336,7 @@ export function FindingDetail({ e, onPath, onClose, waiver = null, onWaive, tria
 
           {Object.keys(e.compliance).length > 0 && (
             <div>
-              <Label>Frameworks — one fix clears several</Label>
+              <Label>Frameworks: one fix applies to all of these</Label>
               <div className="flex gap-1.5 flex-wrap mt-2">
                 {Object.entries(e.compliance).map(([fw, ctrl]) => (
                   <span key={fw} className="rounded-lg border border-line px-2.5 py-1 text-xs" style={{ background: 'var(--panel2)' }}>

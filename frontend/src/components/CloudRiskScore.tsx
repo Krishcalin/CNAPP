@@ -133,8 +133,8 @@ function Methodology({ c }: { c: CloudRisk }) {
       <div className="mt-2 flex flex-col gap-1.5 leading-relaxed">
         <p>The composite risk model of docs/RISK_MODEL.md ({m.label}, version <span className="font-mono">{m.model_version}</span>), the same one the application scorecards are graded with. {m.direction}</p>
         <p>Weights: {m.factors.map((f) => `${f.label} ${f.weight_normalised_pct}%`).join(' · ')}. {m.unavailable_factors}</p>
-        <p>Bands, read off the risk: {c.bands.map((b) => `${b.grade} ${b.risk_from} to ${b.risk_to}`).join(' · ')}.</p>
-        <p>This is not the posture score above. Posture is 100 minus the severity penalties of a scan’s failed checks; CloudRisk also weighs exploitability, exposure and the direction of the posture over time.</p>
+        <p>Bands, set by the risk: {c.bands.map((b) => `${b.grade} ${b.risk_from} to ${b.risk_to}`).join(' · ')}.</p>
+        <p>This is not the posture score above. Posture is 100 minus the severity penalties of a scan’s failed checks. CloudRisk also counts exploitability, exposure and how the posture changes over time.</p>
       </div>
     </details>
   )
@@ -159,7 +159,7 @@ function Body({ c }: { c: CloudRisk }) {
             {worst ?? 'No account has a score yet.'}
           </SideCard>
           <SideCard icon={<ShieldAlert size={14} className="text-ink3" />} title="Exposure">
-            {!paths ? 'No security graph is stored, so no attack path was computed. That is not an unexposed estate.' : (
+            {!paths ? 'No security graph is stored, so no attack path was computed. This does not mean the estate is not exposed.' : (
               <>
                 <b className="text-ink tabular-nums">{paths.lower_bound ? 'At least ' : ''}{paths.unconditioned.toLocaleString()}</b> of {paths.stored.toLocaleString()} stored attack path{paths.stored === 1 ? '' : 's'} hold{paths.unconditioned === 1 ? 's' : ''} with no unproven condition.
                 {c.exposure_gate.tripped && <span className="block mt-1" style={{ color: 'var(--crit)' }}>Live exposure: {c.exposure_gate.reason}.</span>}
@@ -182,7 +182,7 @@ function Body({ c }: { c: CloudRisk }) {
 
         {/* right: what carries it */}
         <div className="min-w-0">
-          <div className="text-[12px] font-bold uppercase tracking-wide text-ink3 mb-0.5">What carries the score</div>
+          <div className="text-[12px] font-bold uppercase tracking-wide text-ink3 mb-0.5">What makes up the score</div>
           <div className="flex flex-col divide-y divide-line/60">
             {rankFactors(c.factors).map((f) => <FactorRow key={f.key} f={f} />)}
           </div>
@@ -217,7 +217,7 @@ function Body({ c }: { c: CloudRisk }) {
       )}
 
       {/* what the number rests on, and what it leaves out */}
-      {(!c.score.refused && c.score.caveat) && <p className="text-[12px] text-ink3 mt-3 leading-relaxed"><span className="font-semibold text-ink2">What this score rests on.</span> {c.score.caveat}</p>}
+      {(!c.score.refused && c.score.caveat) && <p className="text-[12px] text-ink3 mt-3 leading-relaxed"><span className="font-semibold text-ink2">What this score is based on.</span> {c.score.caveat}</p>}
       {notes.length > 0 && (
         <ul className="mt-2 flex flex-col gap-1">
           {notes.map((n) => (
@@ -237,7 +237,7 @@ export function CloudRiskScore() {
       <div className="flex items-start justify-between gap-3 px-5 pt-4 pb-3">
         <div className="min-w-0">
           <h2 className="text-[16px] font-bold text-ink flex items-center gap-2"><Gauge size={16} className="text-ink3" />CloudRisk Score</h2>
-          <div className="text-[12px] text-ink3 mt-0.5">One number for the risk of the AWS estate, the factors that carry it, and the accounts behind it</div>
+          <div className="text-[12px] text-ink3 mt-0.5">One number for the risk of the AWS estate, the factors that make it up, and the scores of its accounts</div>
         </div>
         <Link to="/scorecards" className="text-xs font-semibold text-accent hover:underline flex items-center gap-1 shrink-0 mt-0.5">Scorecards <ArrowRight size={12} /></Link>
       </div>

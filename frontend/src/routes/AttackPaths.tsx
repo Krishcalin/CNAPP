@@ -126,8 +126,8 @@ function PathDetail({ p, chokes, account, onClose, onFocusNode, onExpand }: { p:
 
           <div data-tour="path-graph">
             <div className="flex items-center justify-between mb-2">
-              <div className="text-xs font-semibold uppercase tracking-wide text-ink3">Blast path</div>
-              {onFocusNode && <div className="flex items-center gap-1 text-[12px] text-ink3"><Radar size={12} /> Click a node for its blast radius</div>}
+              <div className="text-xs font-semibold uppercase tracking-wide text-ink3">Path graph</div>
+              {onFocusNode && <div className="flex items-center gap-1 text-[12px] text-ink3"><Radar size={12} /> Click a node to see its blast radius</div>}
             </div>
             <PathGraph path={p} height={280} onNodeFocus={onFocusNode} />
             <div className="mt-2"><PathChain nodes={p.nodes} terminalKind={p.terminal_kind} /></div>
@@ -168,7 +168,7 @@ function PathDetail({ p, chokes, account, onClose, onFocusNode, onExpand }: { p:
 
           <div data-tour="path-sever">
             <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-ink3 mb-2">
-              <Scissors size={13} /> Sever this path
+              <Scissors size={13} /> Cut this path
             </div>
             {onPath.length === 0 ? (
               <div className="text-sm text-ink3 rounded-xl border border-line2 px-4 py-3">No single choke point on this path.</div>
@@ -314,7 +314,7 @@ export function AttackPaths() {
           </p>
         )}
         {data.caveats.map((c, i) => (
-          <p key={i} className="text-xs mt-1" style={{ color: 'var(--med)' }}>Not the whole picture: {c}</p>
+          <p key={i} className="text-xs mt-1" style={{ color: 'var(--med)' }}>Incomplete: {c}</p>
         ))}
       </div>
 
@@ -348,8 +348,8 @@ export function AttackPaths() {
               </div>
               <div className="p-3 flex flex-col gap-3">
                 <p className="text-xs text-ink2 px-1">
-                  A foothold in one account assumes a role into another and reaches crown data there —
-                  the toxic combination no single-account scan can see.
+                  An attacker who gets into one account can assume a role in another account and reach crown data there.
+                  A scan of a single account cannot see this toxic combination.
                 </p>
                 {xacct.data.paths.map((p, i) => (
                   <PathCard key={`xa${i}`} p={p} onOpen={() => setOpenId(pathId(p))} />
@@ -358,7 +358,7 @@ export function AttackPaths() {
             </Card>
           )}
           {filtered.length === 0 ? (
-            <Card><Empty icon={<Waypoints size={28} />}>{paths.length === 0 ? 'No attack paths — clean across this scope.' : 'No paths match the current filters.'}</Empty></Card>
+            <Card><Empty icon={<Waypoints size={28} />}>{paths.length === 0 ? 'No attack paths were found in this scope.' : 'No paths match the current filters.'}</Empty></Card>
           ) : (
             filtered.map((p, i) => <PathCard key={i} p={p} dataTour={i === 0 ? 'path-card-0' : undefined} onOpen={() => setOpenId(pathId(p))} />)
           )}
@@ -375,7 +375,7 @@ export function AttackPaths() {
               {topChoke && (
                 <div className="rounded-xl px-4 py-3" style={{ background: 'var(--accentdim)' }}>
                   <div className="text-sm font-bold text-accent">Fix {Math.min(3, chokes.length)} to cut the most paths</div>
-                  <div className="text-xs text-ink2 mt-0.5">Top choke severs {topChoke.paths_severed}/{topChoke.total_paths} paths</div>
+                  <div className="text-xs text-ink2 mt-0.5">The top choke point cuts {topChoke.paths_severed}/{topChoke.total_paths} paths</div>
                 </div>
               )}
               {chokes.length === 0 ? <Empty icon={<Scissors size={24} />}>No choke points.</Empty>
@@ -388,7 +388,7 @@ export function AttackPaths() {
           <Card className="p-5">
             <div className="flex items-center gap-2 text-sm font-bold text-ink mb-2"><ShieldCheck size={15} className="text-accent" /> How paths are scored</div>
             <p className="text-xs text-ink2 leading-relaxed">
-              Every path is ranked by a <b className="text-ink">gated-multiplicative</b> score — internet exposure × exploitability × privilege/impact × reachability × threat boost. Any missing factor collapses the path, so a high-CVSS-but-unreachable finding never floats to the top. Open a path to see its factor breakdown.
+              Every path is ranked by a <b className="text-ink">gated-multiplicative</b> score: internet exposure × exploitability × privilege/impact × reachability × threat boost. If any factor is missing, the path gets a low score. So a finding with a high CVSS score that cannot be reached is not ranked near the top. Open a path to see its factors.
             </p>
           </Card>
         </div>

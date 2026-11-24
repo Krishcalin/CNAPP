@@ -141,7 +141,7 @@ function WorkspaceSwitcher() {
       <button
         onClick={() => setOpen((o) => !o)}
         aria-label={`Workspace: ${label}`}
-        title="The workspace every screen reads"
+        title="Every screen shows data from this workspace"
         className="flex items-center gap-2 rounded-lg border border-line bg-panel2 px-3 py-1.5 text-sm font-semibold text-ink hover:border-accent/40 transition-colors"
       >
         <Layers size={15} className="text-ink3" />
@@ -349,7 +349,7 @@ export function TopBar({ onMenu }: { onMenu?: () => void }) {
 
       <button
         onClick={() => setCopilot('1')}
-        title="Ask MonitorCloud — grounded copilot over your scan"
+        title="Ask MonitorCloud. Answers are based on your scan data."
         className="flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-semibold text-white ow-grad shadow-sm hover:opacity-90 transition-opacity">
         <Sparkles size={15} />
         <span className="hidden sm:inline">Ask MonitorCloud</span>

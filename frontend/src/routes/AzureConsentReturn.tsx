@@ -93,7 +93,7 @@ export function AzureConsentReturn() {
   if (!ret) {
     return shell(
       <Card className="p-6 text-sm text-ink2 flex flex-col gap-3">
-        <div>Nothing to complete here. Microsoft sends you to this page after you consent, with the request it belongs to.</div>
+        <div>There is nothing to complete here. Microsoft sends you to this page after you consent, together with the consent request.</div>
         <Link to="/accounts?tab=connections" className="text-accent font-semibold inline-flex items-center gap-1">Go to Cloud Accounts <ArrowRight size={14} /></Link>
       </Card>,
     )
@@ -113,8 +113,8 @@ export function AzureConsentReturn() {
         ) : (
           <>
             <p className="text-sm text-ink2">
-              This consent was not started in this browser tab. Complete it in the workspace that started it;
-              the hub refuses it in any other.
+              This consent was not started in this browser tab. Complete it in the workspace that started it.
+              The hub refuses it in any other workspace.
             </p>
             <div className="flex items-center gap-3">
               <WorkspacePicker options={choice.options} value={choice.workspace} onChange={choice.setWorkspace} disabled={!choice.ready} />
@@ -168,7 +168,7 @@ export function AzureConsentReturn() {
         <Step n={2} title="Validate">
           <p className="text-sm text-ink2">
             MonitorCloud opens a session, checks the token was issued for this tenant, and lists the subscriptions it
-            can see. None means Reader is not granted yet, or was granted below them.
+            can see. If it lists none, Reader is not granted yet, or it was granted at a level below the subscriptions.
           </p>
           <ValidatePanel workspace={workspace} connectionId={c.connection_id} />
         </Step>

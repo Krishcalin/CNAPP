@@ -46,9 +46,9 @@ export function ReportSchedules({ scope, isOrg, enabled, reason }:
         <CalendarClock size={16} className="text-accent" /> Scheduled delivery
       </div>
       <div className="text-xs text-ink3 mb-4">
-        Mail a report on a cadence as an attachment through an email connector — once per day, ISO week or
-        month, retried on the next hourly pass if the relay fails. An account with no scan is skipped and says so,
-        rather than mailing an empty report.
+        Send a report by email on a schedule. The report is an attachment and goes through an email connector.
+        It is sent once per day, ISO week or month. If the mail relay fails, the hub tries again on the next hourly pass.
+        An account with no scan is skipped, and the schedule says so. No empty report is sent.
       </div>
       {!enabled && <div className="mb-3 text-xs text-ink2">{reason}</div>}
       {error && <ErrorNote msg={error} />}

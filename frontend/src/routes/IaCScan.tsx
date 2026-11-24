@@ -63,9 +63,9 @@ export function IaCScan() {
           <GitPullRequest size={22} className="text-accent" /> IaC Scan &amp; PR Gate
         </h1>
         <p className="text-ink2 text-sm mt-1">
-          Scan Terraform or CloudFormation before it ships — the same risk checks the cloud scanner
-          runs, on the declared resource, in the pull request. The gate blocks a merge on findings at
-          or above the chosen severity.
+          Scan Terraform or CloudFormation before it is deployed. This runs the same risk checks as
+          the cloud scanner, on the declared resources, in the pull request. The gate blocks a merge
+          when a finding is at or above the chosen severity.
         </p>
       </div>
 
@@ -155,7 +155,7 @@ export function IaCScan() {
               <Card className="p-4">
                 <div className="flex items-center gap-2 mb-2">
                   <Chip mono>PR comment</Chip>
-                  <span className="text-[12px] text-ink3">what the CI check posts back on the pull request</span>
+                  <span className="text-[12px] text-ink3">what the CI check posts on the pull request</span>
                   <span className="ml-auto"><CopyBtn text={prComment(result)} label="Copy comment" /></span>
                 </div>
                 <pre className="rounded-lg border border-line bg-panel2 p-3 text-[12px] leading-relaxed overflow-x-auto whitespace-pre-wrap" style={{ color: 'var(--ink2)' }}>{prComment(result)}</pre>

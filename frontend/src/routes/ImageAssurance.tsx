@@ -34,7 +34,7 @@ function PolicyCard({ p }: { p: ImageGatePolicy }) {
     <Card className="p-4 mb-5">
       <div className="text-sm font-bold text-ink mb-3 flex items-center gap-1.5">
         <BadgeCheck size={15} className="text-accent" /> Active gate policy
-        <span className="text-ink3 font-normal">— an image must clear this to deploy</span>
+        <span className="text-ink3 font-normal">— an image must pass this policy before it can deploy</span>
       </div>
       <div className="flex flex-wrap gap-1.5 text-xs">
         <Chip fg="var(--high)" bg="var(--highbg)">fail on ≥ {p.fail_on}</Chip>
@@ -82,7 +82,7 @@ function ImageRow({ img, org }: { img: ImageAssuranceRow; org: boolean }) {
       </div>
 
       {ok ? (
-        <div className="text-xs text-ink3">Clears the gate — no policy violations.</div>
+        <div className="text-xs text-ink3">Passes the gate. No policy violations.</div>
       ) : (
         (() => {
           const v = cap(img.violations, 6)
@@ -138,10 +138,10 @@ export function ImageAssurance() {
           <BadgeCheck size={22} className="text-accent" /> Image Assurance
         </h1>
         <p className="text-ink2 text-sm mt-1">
-          The shift-left gate for your {org ? 'entire estate' : `account ${scope}`}: every registry
-          image and whether it clears the assurance policy — known-exploited and reachable CVEs,
-          a severity floor, fix-availability and VEX. In CI the same policy fails the build on a
-          blocked image; here it is the live posture of what you have already pushed.
+          The image gate for your {org ? 'entire estate' : `account ${scope}`}. It lists every registry
+          image and whether it passes the assurance policy. The policy checks known-exploited and reachable CVEs,
+          a minimum severity, whether a fix is available, and VEX. In CI the same policy fails the build for a
+          blocked image. This page shows the current state of the images you have already pushed.
         </p>
       </div>
 
@@ -176,7 +176,7 @@ export function ImageAssurance() {
       </Card>
 
       {images.length === 0
-        ? <Card className="p-4"><Empty icon={<Boxes size={22} />}>No registry images in scope — scan or ingest an image SBOM to populate this.</Empty></Card>
+        ? <Card className="p-4"><Empty icon={<Boxes size={22} />}>No registry images in scope. Run a scan or ingest an image SBOM to fill this list.</Empty></Card>
         : visible.length === 0
           ? <Card className="p-4"><Empty icon={<BadgeCheck size={22} />}>No images match these filters.</Empty></Card>
           : (

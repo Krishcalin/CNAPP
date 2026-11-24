@@ -152,7 +152,7 @@ function Drawer({ r, paths, onFinding, onClose, Icon, what }: {
           </div>
 
           <div className="flex flex-col gap-2">
-            <div className="text-[12px] font-bold uppercase tracking-wide text-ink3">Findings · open one for the fix</div>
+            <div className="text-[12px] font-bold uppercase tracking-wide text-ink3">Findings · open one to see the fix</div>
             <div className="flex flex-col gap-2">
               {r.findings.map((f) => {
                 const said = evidenceOn(f, r.name)
@@ -167,7 +167,7 @@ function Drawer({ r, paths, onFinding, onClose, Icon, what }: {
                       <ChevronRight size={14} className="ml-auto text-ink3" />
                     </div>
                     <div className="text-xs text-ink2 mt-1.5">{said || f.risk}</div>
-                    {!said && <div className="text-[12px] text-ink3 mt-1">What the scan saw on this resource is not recorded on this entry; this is the check's general risk.</div>}
+                    {!said && <div className="text-[12px] text-ink3 mt-1">What the scan found on this resource is not recorded on this entry. This text is the general risk of the check.</div>}
                   </button>
                 )
               })}

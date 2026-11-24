@@ -122,13 +122,13 @@ export function PathProof({ path, account }: { path: AttackPath; account: string
   return (
     <Card dataTour="path-proof" className="p-5">
       <div className="text-sm font-bold text-ink mb-1">Proof of this path</div>
-      <p className="text-[12px] text-ink3 mb-3">What the scan read to believe each hop, how firmly, and how to re-read it. Every command is a describe, get or list call.</p>
+      <p className="text-[12px] text-ink3 mb-3">For each hop: what the scan read, how strong the evidence is, and how to read it again. Every command is a describe, get or list call.</p>
       {!account ? (
-        <div className="text-sm text-ink3">Hop-by-hop proof is written for AWS accounts so far. This path belongs to another kind of scope, so nothing is shown rather than borrowed.</div>
+        <div className="text-sm text-ink3">Proof for each hop exists only for AWS accounts at present. This path belongs to another kind of scope, so no proof is shown.</div>
       ) : loading ? <div className="text-sm text-ink3">Loading…</div>
         : error ? <div className="text-sm" style={{ color: 'var(--crit)' }}><b>The proof could not be read.</b> <span className="text-ink2">{error}</span></div>
           : !proof ? (
-            <div className="text-sm text-ink3">The hub holds no proof for this exact path. That happens when the path spans accounts or the account was rescanned since the list loaded; it is not a statement about the path.</div>
+            <div className="text-sm text-ink3">The hub holds no proof for this exact path. This happens when the path spans accounts, or when the account was rescanned after the list loaded. It says nothing about the path itself.</div>
           ) : (
             <>
               <div className="rounded-lg px-3 py-2.5 text-sm text-ink mb-3" style={{ background: 'var(--panel2)' }}>
@@ -141,7 +141,7 @@ export function PathProof({ path, account }: { path: AttackPath; account: string
                 {data!.strengths.slice().reverse().map((s) => (
                   <span key={s.id} title={s.meaning} className="inline-flex items-center gap-1.5"><Strength strength={s.id} /></span>
                 ))}
-                <span>Hover a label for what it means.</span>
+                <span>Hover over a label to see what it means.</span>
               </div>
               <div className="flex flex-col gap-2.5">
                 {proof.hops.map((h, i) => <Hop key={`${h.from}${h.to}${i}`} h={h} n={i + 1} />)}

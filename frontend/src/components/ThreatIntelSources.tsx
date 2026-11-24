@@ -55,9 +55,9 @@ export function ThreatIntelSources({ onFeedChanged }: { onFeedChanged: () => voi
       // A refresh already running answers at once with the rows it had: that is not a
       // completed refresh (review 2026-11-22 follow-up, TF-5).
       setMsg(next.refreshing
-        ? { ok: false, text: 'A refresh is already running. The rows below are from before it; they update when it ends.' }
+        ? { ok: false, text: 'A refresh is already running. The rows below are from before that refresh. They update when it ends.' }
         : failed.length
-        ? { ok: false, text: `Refreshed, but ${failed.length} of ${next.sources.length} source${next.sources.length === 1 ? '' : 's'} could not be read: ${failed.map((s) => s.name).join(', ')}. Each says why on its row.` }
+        ? { ok: false, text: `Refreshed, but ${failed.length} of ${next.sources.length} source${next.sources.length === 1 ? '' : 's'} could not be read: ${failed.map((s) => s.name).join(', ')}. Each row gives the reason.` }
         : { ok: true, text: `All ${next.sources.length} source${next.sources.length === 1 ? '' : 's'} refreshed.` })
     } catch (e) {
       const text = (e as Error).message
@@ -66,7 +66,7 @@ export function ThreatIntelSources({ onFeedChanged }: { onFeedChanged: () => voi
   }
 
   if (loadErr && !st) {
-    return <Card className="p-4 mb-4 text-sm" ><span style={{ color: 'var(--crit)' }} className="font-semibold">The intelligence sources could not be read.</span> <span className="text-ink2">{loadErr} The CVE context below is still the hub’s; where it came from is not shown.</span></Card>
+    return <Card className="p-4 mb-4 text-sm" ><span style={{ color: 'var(--crit)' }} className="font-semibold">The intelligence sources could not be read.</span> <span className="text-ink2">{loadErr} The CVE context below still comes from the hub. Its source is not shown.</span></Card>
   }
   if (!st) return null
 
@@ -150,7 +150,7 @@ export function ThreatIntelSources({ onFeedChanged }: { onFeedChanged: () => voi
             <div className="text-xs text-ink3">
               {st.reports_truncated
                 ? `${st.reports.length} of the ${st.reports_total} reports read`
-                : `${st.reports_total} report${st.reports_total === 1 ? '' : 's'} read`} · most recently updated first · not limited to what your estate carries
+                : `${st.reports_total} report${st.reports_total === 1 ? '' : 's'} read`} · most recently updated first · not limited to what your estate has
             </div>
           </div>
           <div className="max-h-[340px] overflow-y-auto divide-y divide-line/60 border-t border-line">

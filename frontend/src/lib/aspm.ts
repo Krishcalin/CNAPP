@@ -34,9 +34,9 @@ export const TIER_TONE: Record<AspmTier, { fg: string; bg: string }> = {
 
 /** What a tier means, said once beside the counts. */
 export const TIER_MEANING =
-  'A finding is traced from the commit a pipeline scanned, through a build attestation that '
-  + 'names that commit, to an image digest, to the workloads the latest scan saw running it. '
-  + 'Unknown ranks above "built, not seen running": a finding nobody could place may be running.'
+  'A finding is traced in steps: from the commit that a pipeline scanned, to a build attestation that '
+  + 'names that commit, to an image digest, to the workloads that the latest scan saw running it. '
+  + 'Unknown ranks above "built, not seen running", because a finding that could not be traced may be running.'
 
 export type Basis = 'verified' | 'unverified' | 'none'
 

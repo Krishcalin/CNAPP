@@ -49,7 +49,7 @@ function Kpi({ label, value, tone, active, dim, onClick }: {
 const OI_TONE: Record<string, { fg: string; bg: string; label: string }> = {
   corroborated: { fg: 'var(--crit)', bg: 'var(--critbg)', label: 'Seen open from outside' },
   conflict: { fg: 'var(--high)', bg: 'var(--highbg)', label: 'Outside scan disagrees with configuration' },
-  not_observed: { fg: 'var(--ink2)', bg: 'var(--panel2)', label: 'Not seen from outside (configuration stands)' },
+  not_observed: { fg: 'var(--ink2)', bg: 'var(--panel2)', label: 'Not seen from outside (the configuration verdict is kept)' },
   agrees_closed: { fg: 'var(--ink3)', bg: 'var(--panel2)', label: 'Seen closed from outside' },
 }
 
@@ -74,7 +74,7 @@ const OI_ROW_LABEL: Record<OutsideInRow['label'], string> = {
   conflict: 'Disagrees with configuration',
   unmatched: 'Not held by anything scanned',
   not_observed: 'Not seen from outside, configuration says open',
-  corroborated: 'Corroborated',
+  corroborated: 'Confirmed by the outside scan',
   agrees_closed: 'Closed, as configured',
 }
 const OI_ROWS = 10
@@ -112,8 +112,8 @@ function OutsideInPanel({ scope }: { scope: string }) {
       <div className="font-bold text-ink text-sm">Outside-in scan results</div>
       <p className="text-ink2 text-sm mt-0.5">
         Import a scan you ran from outside (nmap, Nuclei, httpx or a CSV export). MonitorCloud sends no
-        traffic itself. A result corroborates the configuration verdict and never overrides it: a port seen
-        closed where configuration says open stays open here.
+        traffic itself. A result can support the configuration verdict but never replaces it. If a scan sees a port
+        closed and the configuration says it is open, the port stays open here.
       </p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <select id="oi-format" aria-label="Format" value={fmt} onChange={(e) => setFmt(e.target.value as OutsideInUpload['format'])}
@@ -179,13 +179,13 @@ function AssetFacts({ a }: { a: SurfaceAsset }) {
       )}
       {k && (k.read ? (
         <div className="text-xs text-ink2 break-words">
-          Fronts {k.service ? <>service <span className="font-mono">{k.service}</span></>
+          In front of {k.service ? <>service <span className="font-mono">{k.service}</span></>
             : k.ingress ? <>ingress <span className="font-mono">{k.ingress}</span></>
             : 'a Kubernetes object'}
           {k.cluster ? <> in cluster <span className="font-mono">{k.cluster}</span></> : ' (the tags name no cluster)'}
         </div>
       ) : (
-        <div className="text-xs text-ink3">Its tags could not be read, so whether it fronts a Kubernetes service is not known.</div>
+        <div className="text-xs text-ink3">Its tags could not be read, so whether it is in front of a Kubernetes service is not known.</div>
       ))}
       {names.length > 0 ? (
         <div className="text-xs text-ink2 break-words">
@@ -193,7 +193,7 @@ function AssetFacts({ a }: { a: SurfaceAsset }) {
           {(a.dns_names_total ?? names.length) > names.length ? ` (${names.length} of ${a.dns_names_total})` : ''}
         </div>
       ) : a.dns_names_read === false ? (
-        <div className="text-xs text-ink3">DNS names not established: a DNS inventory was not read whole.</div>
+        <div className="text-xs text-ink3">DNS names not established: a DNS inventory was not read completely.</div>
       ) : null}
       {a.certificate && (a.certificate.not_after
         ? (
@@ -326,7 +326,7 @@ function AssetRow({ a, org, scope }: { a: SurfaceAsset; org: boolean; scope: str
         {openable
           ? <>Attacks, vulnerabilities, misconfigurations and fixes <ArrowRight size={12} /></>
           : <span className="text-ink3 font-normal">{aws
-              ? 'This asset carries no account, so its detail page cannot be opened.'
+              ? 'This asset has no account recorded, so its detail page cannot be opened.'
               : 'The asset detail page covers AWS accounts only for now.'}</span>}
       </div>
     </Card>
@@ -411,8 +411,8 @@ function LimitedExposureNote({ le }: { le?: ExternalSurface['limited_exposure'] 
     <Card className="p-4 mb-4">
       <div className="font-bold text-ink text-sm">Limited exposure</div>
       <p className="text-xs text-ink2 mt-0.5">
-        These interfaces have a public address, an internet route and a security group that admits a
-        public range which is not the whole internet. They are not counted as internet-facing above.
+        These interfaces have a public address, an internet route and a security group that allows a
+        public range that is not the whole internet. They are not counted as internet-facing above.
         The network ACL is {le.nacl}.
       </p>
       <details className="mt-2">
@@ -462,7 +462,7 @@ function HistoryNote({ h }: { h?: ExternalSurface['history'] }) {
             Newly known-exploited on an internet-reachable resource ({kev.length})
           </div>
           <p className="text-xs text-ink3 mb-1">
-            A CVE these resources carry joined the known-exploited list at a signature refresh, between scans.
+            A CVE on these resources was added to the known-exploited list during a signature refresh, between scans.
           </p>
           <ul className="space-y-1">
             {kev.map((e) => (
@@ -505,7 +505,7 @@ const OUTSIDE_LABEL: Record<OutsideRecord['class'], string> = {
   cloud_not_held: 'Cloud names no scanned account holds',
   cloud_unmatched: 'Cloud service names MonitorCloud does not record (not established)',
   address_not_held: 'Addresses no scanned account holds',
-  address_not_established: 'Addresses not established (an address list was not read whole)',
+  address_not_established: 'Addresses not established (an address list was not read completely)',
   other_host: 'Other hosts',
 }
 const OUTSIDE_ROWS = 10
@@ -637,11 +637,11 @@ export function AttackSurface() {
           <Target size={22} className="text-accent" /> Attack Surface
         </h1>
         <p className="text-ink2 text-sm mt-1">
-          The outside-in view of {org ? 'your entire estate, every cloud' : scopeCaption(scope)}: every
-          internet-facing asset MonitorCloud proved reachable, and which of them anchor a <b>validated
-          exploit path</b> to a crown-jewel datastore or an admin capability. Validated means proven end to
-          end by effective configuration (every network gate open, plus the exploitability gate), not
-          actively exploited.
+          The view from outside of {org ? 'your entire estate, in every cloud' : scopeCaption(scope)}. It lists every
+          internet-facing asset that MonitorCloud proved reachable. It also shows which of them start a <b>validated
+          exploit path</b> to a crown-jewel datastore or an admin capability. Validated means the effective
+          configuration proves the whole path (every network gate is open, and the exploitability gate too). It does
+          not mean the path is being exploited.
         </p>
       </div>
 

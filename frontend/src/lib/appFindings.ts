@@ -16,7 +16,7 @@ export const STATE_ORDER: FindingState[] = ['open', 'excepted', 'resolved']
 export const STATE_LABEL: Record<FindingState, string> = { open: 'Open', excepted: 'Excepted', resolved: 'Resolved' }
 export const STATE_MEANING: Record<FindingState, string> = {
   open: 'Reported by the latest scan and not waived.',
-  excepted: 'Still present, set aside by an active waiver. It is not counted as open and it is not fixed.',
+  excepted: 'Still present, but covered by an active waiver. It is not counted as open and it is not fixed.',
   resolved: 'No longer reported by the scan. Listed because it was resolved in this period.',
 }
 
@@ -43,9 +43,9 @@ export const RULE_LABEL: Record<string, string> = {
 }
 export const RULE_MEANING: Record<string, string> = {
   'explicit-resource': 'The application names this resource directly.',
-  tag: 'The resource carries a tag one of the application’s tag selectors matches.',
+  tag: 'The resource has a tag that matches one of the application’s tag selectors.',
   account: 'The application owns the whole account the resource is in.',
-  ambiguous: 'More than one application claims this resource, so it is given to none of them rather than to a guess.',
+  ambiguous: 'More than one application claims this resource, so it is not assigned to any of them.',
   none: 'No application names the resource, matches its tags or owns its account.',
 }
 export const ruleLabel = (rule: string): string => RULE_LABEL[rule] ?? rule

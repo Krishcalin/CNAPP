@@ -58,7 +58,7 @@ function SensorRow({ s, org }: { s: OwnedSensor; org: boolean }) {
         {s.version && <Chip mono>v{s.version}</Chip>}
         {s.status && <Chip>{s.status}</Chip>}
         <span className="ml-auto text-[12px] text-ink3 font-mono">
-          last beat {relTime(nowEpoch - s.last_seen_ago_seconds)}
+          last heartbeat {relTime(nowEpoch - s.last_seen_ago_seconds)}
         </span>
       </div>
     </Card>
@@ -97,11 +97,12 @@ export function Sensors() {
           <Cpu size={22} className="text-accent" /> Sensors
         </h1>
         <p className="text-ink2 text-sm mt-1">
-          The owned eBPF runtime sensor fleet for your {org ? 'entire estate' : `account ${scope}`} —
-          an <b>opt-in SKU</b> for kernel-level runtime depth. Enrolled sensors push process, syscall
-          and network telemetry to your own hub (inbound only — zero-telemetry holds), and their
-          runtime detections fold into the same reachability-ranked incidents as every other source.
-          A sensor that stops beating within {Math.round(sm.fresh_seconds / 3600)}h ages out.
+          The owned eBPF runtime sensors for your {org ? 'entire estate' : `account ${scope}`}.
+          This is an <b>opt-in SKU</b> that adds kernel-level runtime detail. Enrolled sensors send
+          process, syscall and network telemetry to your own hub. The data only comes in to your hub,
+          so the zero-telemetry rule still holds. Their runtime detections go into the same
+          reachability-ranked incidents as every other source. A sensor that sends no heartbeat
+          for more than {Math.round(sm.fresh_seconds / 3600)}h is shown as Stale.
         </p>
       </div>
 
@@ -140,7 +141,7 @@ export function Sensors() {
       </Card>
 
       {sensors.length === 0
-        ? <Card className="p-4"><Empty icon={<Server size={22} />}>No sensors enrolled. The owned-sensor SKU is opt-in — a workspace admin enables it, then sensors enroll against the hub.</Empty></Card>
+        ? <Card className="p-4"><Empty icon={<Server size={22} />}>No sensors are enrolled. The owned-sensor SKU is opt-in. A workspace admin enables it, and then sensors enroll with the hub.</Empty></Card>
         : visible.length === 0
           ? <Card className="p-4"><Empty icon={<Cpu size={22} />}>No sensors match these filters.</Empty></Card>
           : (

@@ -89,8 +89,8 @@ function AssistantMsg({ answer }: { answer: CopilotAnswer }) {
         <div className="flex items-center gap-1.5 text-[12px] text-ink3">
           <ShieldCheck size={12} style={{ color: 'var(--low)' }} />
           <span>{answer.mode === 'agentic'
-            ? 'Agentic · read-only tools · answered from live scan data, nothing left your boundary'
-            : 'Grounded · retrieval-only · answered from this scan, nothing left your boundary'}</span>
+            ? 'Agentic · read-only tools · answered from live scan data · no data left your boundary'
+            : 'Grounded · retrieval-only · answered from this scan · no data left your boundary'}</span>
         </div>
       )}
     </div>
@@ -137,7 +137,7 @@ export function CopilotPanel() {
           <span className="h-7 w-7 grid place-items-center rounded-lg text-white ow-grad"><Sparkles size={15} /></span>
           <div className="flex flex-col leading-tight">
             <span className="text-sm font-extrabold text-ink">Ask MonitorCloud</span>
-            <span className="text-[12px] text-ink3">Grounded in {scopeLabel}'s own scan</span>
+            <span className="text-[12px] text-ink3">Answers use only {scopeLabel}'s own scan</span>
           </div>
           <button onClick={() => setOpen(null)} className="ml-auto h-8 w-8 grid place-items-center rounded-lg border border-line text-ink3 hover:text-ink"><X size={16} /></button>
         </div>
@@ -146,9 +146,9 @@ export function CopilotPanel() {
           {messages.length === 0 && (
             <div className="flex flex-col gap-3 pt-4">
               <p className="text-sm text-ink2 leading-relaxed">
-                Ask about your findings, attack paths, choke points, or how to remediate a specific check.
-                Answers are composed <b className="text-ink">only</b> from this scan — no data leaves your boundary,
-                and I abstain rather than invent.
+                Ask about your findings, attack paths, choke points, or how to fix a specific check.
+                Answers use <b className="text-ink">only</b> this scan. No data leaves your boundary.
+                If the scan does not hold the answer, I say so and do not guess.
               </p>
               <div className="flex flex-col gap-1.5">
                 {SUGGESTIONS.map((s) => (

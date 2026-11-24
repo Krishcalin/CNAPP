@@ -20,7 +20,7 @@ const PROVENANCE: Record<string, Provenance> = {
   persisted: { label: 'saved', tone: 'var(--info)', meaning: 'The last pull, kept across a hub restart. Not fetched again since the hub started.' },
   stale: { label: 'stale', tone: 'var(--high)', meaning: 'The latest attempt failed. What is shown is the last pull that succeeded.' },
   unavailable: { label: 'unavailable', tone: 'var(--crit)', meaning: 'The source has never answered, so it contributes nothing.' },
-  'never fetched': { label: 'not fetched yet', tone: 'var(--ink3)', meaning: 'Configured, and not asked yet. Update to fetch it.' },
+  'never fetched': { label: 'not fetched yet', tone: 'var(--ink3)', meaning: 'Configured, but not fetched yet. Update to fetch it.' },
 }
 export const provenanceOf = (s: Pick<ThreatIntelSource, 'provenance'>): Provenance =>
   PROVENANCE[s.provenance] ?? { label: s.provenance, tone: 'var(--ink3)', meaning: '' }

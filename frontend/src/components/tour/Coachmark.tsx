@@ -76,7 +76,7 @@ export function Coachmark({
         <div className="mt-3 flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold"
           style={{ background: 'var(--accentdim)', color: 'var(--accent)' }}>
           <MousePointerClick size={14} className="shrink-0" />
-          {step.mode?.kind === 'interactive' && step.mode.hint ? step.mode.hint : 'Your turn — click the highlighted control to continue.'}
+          {step.mode?.kind === 'interactive' && step.mode.hint ? step.mode.hint : 'Click the highlighted control to continue.'}
         </div>
       )}
 

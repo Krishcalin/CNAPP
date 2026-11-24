@@ -109,8 +109,8 @@ function CategoryCard({ r, onOpenRow }: { r: CategoryResult; onOpenRow: (key: st
           <p className="text-xs text-ink3 leading-relaxed">
             No findings in this category for this scope.
             <br />
-            <span className="text-[12px]">That is an absence of findings, not a proof of safety —
-            checks that were denied or skipped appear under Coverage.</span>
+            <span className="text-[12px]">This means no findings were recorded. It does not prove the scope is safe.
+            Checks that were denied or skipped are listed under Coverage.</span>
           </p>
         </div>
       ) : (
@@ -187,35 +187,35 @@ export function TopRisks() {
         <Card className="p-5 mb-5">
           <h2 className="text-sm font-bold text-ink mb-2">There is no single risk number, so none is shown</h2>
           <p className="text-sm text-ink2 leading-relaxed mb-3">
-            A finding carries a severity band, the resources it affects, and nothing numeric.
-            Printing a 0–10 next to it would be inventing a precision the scan never produced,
-            so a row shows a number only when a real one exists, and says which kind:
+            A finding has a severity band and the resources it affects. It has no number.
+            A 0–10 score next to it would claim a precision that the scan did not produce.
+            So a row shows a number only when a real one exists, and says which kind:
           </p>
           <div className="flex flex-col gap-2">
             <div className="flex items-start gap-3">
               <Chip mono fg="var(--crit)" bg="var(--critbg)">path</Chip>
               <p className="text-xs text-ink2 leading-relaxed flex-1">
-                <b className="text-ink">0–100.</b> The score of the attack path this finding drives —
-                exposure × exploitability × max(privilege, impact) × reach × threat boost. The only
-                whole-risk number the product computes, and the one that outranks everything else,
-                because it is the only one that accounts for whether anything can reach the flaw.
+                <b className="text-ink">0–100.</b> The score of the attack path this finding drives:
+                exposure × exploitability × max(privilege, impact) × reach × threat boost. It is the
+                only whole-risk number the product computes. It ranks above everything else, because
+                it is the only number that takes into account whether anything can reach the flaw.
               </p>
             </div>
             <div className="flex items-start gap-3">
               <Chip mono fg="var(--high)" bg="var(--highbg)">cvss</Chip>
               <p className="text-xs text-ink2 leading-relaxed flex-1">
                 <b className="text-ink">0–10, as published.</b> The base score of the worst CVE on an
-                affected resource. Ingested, not derived — and deliberately ranked below a path
-                score, since CVSS describes a component in isolation and says nothing about
-                reachability.
+                affected resource. MonitorCloud reads this score and does not calculate it. It is
+                ranked below a path score on purpose: CVSS describes one component alone and says
+                nothing about reachability.
               </p>
             </div>
             <div className="flex items-start gap-3">
               <Chip mono>band</Chip>
               <p className="text-xs text-ink2 leading-relaxed flex-1">
-                <b className="text-ink">No number.</b> The severity band is what is known. These rows
-                fall below the scored ones and are ordered by severity, then by how many resources
-                they touch.
+                <b className="text-ink">No number.</b> Only the severity band is known. These rows
+                come after the scored rows. They are ordered by severity, then by the number of
+                resources they affect.
               </p>
             </div>
           </div>

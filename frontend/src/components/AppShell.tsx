@@ -29,9 +29,9 @@ function ScopeGate({ children }: { children: ReactNode }) {
           <div className="text-sm text-ink2 flex flex-col gap-2">
             <div className="font-semibold text-ink">This screen reads AWS account data</div>
             <p>
-              The scope is {/^[aeiou]/i.test(scopeKindLabel(scope)) ? 'an' : 'a'} {scopeKindLabel(scope)}. For it, Overview, Findings,
-              Attack Paths, Inventory and Code Fixes read the scope's own scan; this screen does not yet, and showing it empty
-              would read as a clean result.
+              The scope is {/^[aeiou]/i.test(scopeKindLabel(scope)) ? 'an' : 'a'} {scopeKindLabel(scope)}. For this scope, Overview, Findings,
+              Attack Paths, Inventory and Code Fixes read the scope's own scan. This screen does not do that yet. An empty
+              screen would look like a clean result, so it is not shown.
             </p>
             <div className="flex items-center gap-4 flex-wrap">
               <Link to="/" className="inline-flex items-center gap-1 text-xs font-semibold text-accent">Overview <ArrowRight size={12} /></Link>

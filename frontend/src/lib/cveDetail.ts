@@ -60,7 +60,7 @@ export function descriptionText(d: Pick<CveDetail, 'description' | 'held' | 'adv
 
 // ── who exploits it ───────────────────────────────────────────────────────────
 export const NO_INTEL = 'No source this hub holds names an actor, a ransomware family or a campaign for this CVE. '
-  + 'That is not evidence that nobody exploits it.'
+  + 'This does not mean that nobody exploits it.'
 
 /** Whether the feed names anyone at all for the CVE. */
 export function intelNames(d: Pick<CveDetail, 'threat_intel'>): boolean {
@@ -78,8 +78,8 @@ export function impactLines(d: Pick<CveDetail, 'summary'>): string[] {
     ? `${s.reachable_from_internet} of them ${s.reachable_from_internet === 1 ? 'is' : 'are'} reachable from the internet.`
     : 'None of them is reachable from the internet on a path MonitorCloud found.')
   out.push(s.on_attack_path > 0
-    ? `${s.on_attack_path} ${s.on_attack_path === 1 ? 'sits' : 'sit'} on an attack path${s.reaches_crown > 0 ? `, and ${s.reaches_crown} can reach crown-jewel data or admin` : ''}.`
-    : 'None sits on a ranked attack path.')
+    ? `${s.on_attack_path} ${s.on_attack_path === 1 ? 'is' : 'are'} on an attack path${s.reaches_crown > 0 ? `, and ${s.reaches_crown} can reach crown-jewel data or admin` : ''}.`
+    : 'None is on a ranked attack path.')
   out.push(s.with_fix === s.resources ? 'A fixed version is recorded for every one of them.'
     : s.with_fix > 0 ? `A fixed version is recorded for ${s.with_fix} of them; the rest have none recorded.`
       : 'No fixed version is recorded for any of them.')
@@ -90,7 +90,7 @@ export function impactLines(d: Pick<CveDetail, 'summary'>): string[] {
 export function noAffectedText(d: Pick<CveDetail, 'summary'>): string {
   return d.summary.suppressed > 0
     ? `No resource is counted as affected: the ${plural(d.summary.suppressed, 'match', 'matches')} found ${d.summary.suppressed === 1 ? 'is' : 'are'} set aside by a VEX statement or a suppression, and listed below.`
-    : 'No resource in the accounts you can see is recorded with this vulnerability. That covers what has been scanned or uploaded, not software MonitorCloud has not inventoried.'
+    : 'No resource in the accounts you can see is recorded with this vulnerability. This covers only what has been scanned or uploaded. It does not cover software MonitorCloud has not inventoried.'
 }
 
 export interface ExposureTag { key: string; label: string; sev: string }

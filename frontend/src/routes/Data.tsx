@@ -35,7 +35,7 @@ function SharingCard({ org, scope }: { org: boolean; scope: string }) {
   return (
     <Card className="p-4">
       <div className="text-xs font-bold uppercase tracking-wide text-ink3 mb-3 flex items-center gap-1.5">
-        <Share2 size={13} /> Sharing exposure — who can read this data beyond the account
+        <Share2 size={13} /> Sharing exposure — who outside the account can read this data
       </div>
       <div className="grid grid-cols-3 gap-3 mb-4">
         <Stat label="Public sensitive stores" value={t.shared_public} tone={t.shared_public ? 'var(--crit)' : 'var(--ok)'} />
@@ -159,7 +159,7 @@ export function Data() {
         <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2">
           <Database size={22} className="text-accent" /> Data Security
         </h1>
-        <p className="text-ink2 text-sm mt-1">Your sensitive-data inventory (DSPM) — which stores hold regulated data (PII / PCI / PHI), which are exposed or unencrypted, and who can read them — classified agentlessly from Amazon Macie + data-classification tags, with stores the opt-in deep-content sampler has confirmed from object bytes marked <span className="font-semibold text-ok">verified</span>. <Link to="/query" className="text-accent font-semibold inline-flex items-center gap-0.5">Query it <ArrowRight size={12} /></Link></p>
+        <p className="text-ink2 text-sm mt-1">Your sensitive-data inventory (DSPM). It shows which stores hold regulated data (PII / PCI / PHI), which stores are exposed or unencrypted, and who can read them. Stores are classified without an agent, from Amazon Macie and data-classification tags. A store is marked <span className="font-semibold text-ok">verified</span> when the opt-in deep-content sampler has confirmed the data from object bytes. <Link to="/query" className="text-accent font-semibold inline-flex items-center gap-0.5">Query it <ArrowRight size={12} /></Link></p>
       </div>
       <DataInventoryView stores={data.stores} org={org} unencrypted={data.unencrypted} unread={data.unread}
                          caption={org ? 'Organization' : `Account ${scope}`} />

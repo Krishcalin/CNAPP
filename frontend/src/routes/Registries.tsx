@@ -109,7 +109,7 @@ function ConnectorCard({ c }: { c: RegistryConnectorRow }) {
       setImgs(r.images)
       setGaps(r.gaps ?? [])
       // An empty result WITH a gap means the scan could not look, not that nothing is there.
-      if (r.images.length === 0 && !(r.gaps && r.gaps.length)) setNote(r.notes[0] || 'No images returned — check the connector config.')
+      if (r.images.length === 0 && !(r.gaps && r.gaps.length)) setNote(r.notes[0] || 'No images returned. Check the connector configuration.')
     } catch (e) {
       setNote(String((e as Error)?.message ?? e))
     } finally {
@@ -168,13 +168,13 @@ function ConnectorCard({ c }: { c: RegistryConnectorRow }) {
       {c.config_error && (
         <p className="mt-3 text-xs rounded-lg px-3 py-2 flex items-start gap-1.5" style={{ background: 'var(--critbg)', color: 'var(--crit)' }}>
           <AlertTriangle size={13} className="mt-0.5 shrink-0" />
-          <span>Not scanning — the configuration was rejected: {c.config_error}</span>
+          <span>Not scanning. The configuration was rejected: {c.config_error}</span>
         </p>
       )}
 
       {gaps.length > 0 && (
         <div className="mt-3 text-xs rounded-lg px-3 py-2" style={{ background: 'var(--medbg)', color: 'var(--med)' }}>
-          <div className="font-semibold flex items-center gap-1.5"><AlertTriangle size={13} /> Incomplete — {gaps.length} part{gaps.length === 1 ? '' : 's'} of this registry could not be read, so the result is not a clean bill of health.</div>
+          <div className="font-semibold flex items-center gap-1.5"><AlertTriangle size={13} /> Incomplete: {gaps.length} part{gaps.length === 1 ? '' : 's'} of this registry could not be read, so the result does not show that the registry is clean.</div>
           <ul className="mt-1 list-disc pl-5 text-ink2">
             {gaps.map((g, i) => <li key={i}><span className="font-mono">{g.stage}</span> {g.target}: {g.reason}</li>)}
           </ul>
@@ -201,9 +201,9 @@ export function Registries() {
           <Server size={22} className="text-accent" /> Registries
         </h1>
         <p className="text-ink2 text-sm mt-1">
-          Agentless vulnerability side-scan of your non-AWS container registries — GitHub GHCR,
+          Vulnerability scan, without agents, of your non-AWS container registries: GitHub GHCR,
           Docker Hub, Harbor, Azure ACR, Google Artifact Registry, Quay, JFrog Artifactory,
-          Sonatype Nexus and Mirantis MSR/DTR — reusing the same SBOM + OSV engine as ECR.
+          Sonatype Nexus and Mirantis MSR/DTR. It uses the same SBOM + OSV engine as ECR.
           Read-only: images are pulled and inspected, never modified.
         </p>
       </div>

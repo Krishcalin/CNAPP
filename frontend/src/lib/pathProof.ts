@@ -62,6 +62,6 @@ export function verifyNote(h: Pick<HopProof, 'known' | 'rule_written' | 'verify'
   if (!h.known) return null
   if (!h.rule_written) return 'No re-check command is written for this kind of hop yet.'
   if (h.verify.length === 0 && h.verify_withheld === 0) return 'No re-check command is given for this hop.'
-  if (h.verify_withheld > 0) return `${plural(h.verify_withheld, 'command')} left out: the graph does not hold an id ${h.verify_withheld === 1 ? 'it needs' : 'they need'}, and a command with a blank in it would not be a check.`
+  if (h.verify_withheld > 0) return `${plural(h.verify_withheld, 'command')} left out: the graph does not hold an id ${h.verify_withheld === 1 ? 'it needs' : 'they need'}. A command with a missing id would not check anything.`
   return null
 }

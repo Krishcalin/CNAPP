@@ -128,7 +128,7 @@ export function GlobalSearch() {
             )
           })}
           {total > shown && (
-            <div className="px-2.5 pt-2 text-[12px] text-ink3">Showing {ofTotal(shown, total)} matches — keep typing to narrow.</div>
+            <div className="px-2.5 pt-2 text-[12px] text-ink3">Showing {ofTotal(shown, total)} matches. Type more to shorten the list.</div>
           )}
           {accountsError && (
             <div className="px-2.5 pt-2 text-[12px]" style={{ color: 'var(--crit)' }}>Accounts did not load, so none are listed: {accountsError}</div>

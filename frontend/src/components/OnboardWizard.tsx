@@ -138,10 +138,10 @@ export function OnboardWizard({ onClose, onComplete }: { onClose: () => void; on
             {/* STEP 0 — scope */}
             {step === 0 && (
               <div className="flex flex-col gap-3">
-                <p className="text-sm text-ink2">How do you want to connect? MonitorCloud never uses access keys — it assumes a read-only role you deploy.</p>
+                <p className="text-sm text-ink2">How do you want to connect? MonitorCloud never uses access keys. It assumes a read-only role that you deploy.</p>
                 {([
                   { k: 'single', icon: <Cloud size={18} />, t: 'Single AWS account', d: 'Deploy one CloudFormation stack that creates the read-only role.' },
-                  { k: 'org', icon: <Building2 size={18} />, t: 'AWS Organization', d: 'A service-managed StackSet auto-enrolls every member account (and future ones).' },
+                  { k: 'org', icon: <Building2 size={18} />, t: 'AWS Organization', d: 'A service-managed StackSet adds every member account, and accounts created later.' },
                 ] as const).map((o) => (
                   <button key={o.k} onClick={() => setScope(o.k)}
                     className="flex items-start gap-3 rounded-xl border-2 p-4 text-left transition-colors"
@@ -160,7 +160,7 @@ export function OnboardWizard({ onClose, onComplete }: { onClose: () => void; on
             {/* STEP 1 — identify */}
             {step === 1 && (
               <div className="flex flex-col gap-4 max-w-md">
-                <Field label={orgMode ? 'Management account ID' : 'AWS account ID'} hint="12 digits — validated client- and server-side.">
+                <Field label={orgMode ? 'Management account ID' : 'AWS account ID'} hint="12 digits. The console and the hub both check it.">
                   <input value={accountId} onChange={(e) => setAccountId(e.target.value.replace(/\D/g, '').slice(0, 12))}
                     placeholder="123456789012" className={`${inputCls} font-mono`} inputMode="numeric" />
                   {accountId && !idValid && <div className="text-[12px] mt-1" style={{ color: 'var(--crit)' }}>Must be exactly 12 digits.</div>}
@@ -170,7 +170,7 @@ export function OnboardWizard({ onClose, onComplete }: { onClose: () => void; on
                     {AWS_PARTITIONS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
                   </select>
                 </Field>
-                <Field label="Label / alias" hint="A friendly name shown across the console."><input value={alias} onChange={(e) => setAlias(e.target.value)} placeholder="prod-payments" className={inputCls} /></Field>
+                <Field label="Label / alias" hint="A name you choose. The console shows it for this account."><input value={alias} onChange={(e) => setAlias(e.target.value)} placeholder="prod-payments" className={inputCls} /></Field>
                 <Field label="Environment tag">
                   <select value={env} onChange={(e) => setEnv(e.target.value)} className={inputCls}>
                     <option>production</option><option>staging</option><option>development</option><option>sandbox</option>
@@ -195,13 +195,13 @@ export function OnboardWizard({ onClose, onComplete }: { onClose: () => void; on
                     <button onClick={() => setRevealEid((v) => !v)} className="text-xs font-semibold text-accent">{revealEid ? 'Hide' : 'Reveal'}</button>
                     <CopyBtn text={externalId} />
                   </div>
-                  <div className="text-[12px] text-ink3 mt-2">Minted server-side (never caller-supplied) and stored only as a secret reference. It is baked into the stack below.</div>
+                  <div className="text-[12px] text-ink3 mt-2">The hub creates it. The caller never supplies it. It is stored only as a secret reference. The stack below already contains it.</div>
                 </div>
 
                 {orgMode ? (
                   <div className="rounded-xl border border-line p-4">
                     <div className="text-sm font-semibold text-ink mb-1.5">Deploy the Organization StackSet</div>
-                    <p className="text-xs text-ink2 mb-3">From the management account, deploy a service-managed StackSet so every member account gets the read-only role{autoConnect ? ' and future accounts auto-enroll' : ''}.</p>
+                    <p className="text-xs text-ink2 mb-3">From the management account, deploy a service-managed StackSet so every member account gets the read-only role{autoConnect ? ' and future accounts are added automatically' : ''}.</p>
                     <a href={onboarding.cfn_launch_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white ow-grad">
                       <Rocket size={15} /> Launch StackSet <ExternalLink size={13} />
                     </a>
@@ -212,7 +212,7 @@ export function OnboardWizard({ onClose, onComplete }: { onClose: () => void; on
                     <a href={onboarding.cfn_launch_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white ow-grad mb-3">
                       <Rocket size={15} /> Launch CloudFormation stack <ExternalLink size={13} />
                     </a>
-                    <div className="text-xs text-ink3 mb-1.5">…or via the AWS CLI:</div>
+                    <div className="text-xs text-ink3 mb-1.5">Or use the AWS CLI:</div>
                     <CodeBox text={onboarding.cli} />
                     <div className="text-[12px] text-ink3 mt-2">Grants <b>SecurityAudit + ViewOnlyAccess</b> only. No write permissions.</div>
                   </div>
@@ -223,7 +223,7 @@ export function OnboardWizard({ onClose, onComplete }: { onClose: () => void; on
             {/* STEP 3 — validate */}
             {step === 3 && (
               <div className="flex flex-col gap-4">
-                <p className="text-sm text-ink2">Once the stack shows <b>CREATE_COMPLETE</b>, validate the connection. MonitorCloud assumes the role, confirms the account id matches (a fail-closed hard stop), and runs a read canary.</p>
+                <p className="text-sm text-ink2">Once the stack shows <b>CREATE_COMPLETE</b>, validate the connection. MonitorCloud assumes the role and confirms that the account id matches. If it does not match, validation stops. It then runs one test read.</p>
                 <button onClick={doValidate} disabled={busy}
                   className="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white ow-grad disabled:opacity-60 w-fit">
                   {busy ? <Loader2 size={15} className="animate-spin" /> : <ShieldCheck size={15} />}
@@ -261,7 +261,7 @@ export function OnboardWizard({ onClose, onComplete }: { onClose: () => void; on
                     <div className="flex items-center gap-2 text-sm" style={{ color: 'var(--low)' }}>
                       <Check size={16} /> <b>{alias || accountId}</b> is connected and healthy.
                     </div>
-                    <p className="text-sm text-ink2">Kick off the first read-only scan. Findings, attack paths, and compliance land on the dashboard when it finishes.</p>
+                    <p className="text-sm text-ink2">Start the first read-only scan. Findings, attack paths, and compliance appear on the dashboard when it finishes.</p>
                     <button onClick={doScan} disabled={busy} className="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white ow-grad disabled:opacity-60 w-fit">
                       {busy ? <Loader2 size={15} className="animate-spin" /> : <Rocket size={15} />}
                       {busy ? 'Queuing…' : 'Run first scan'}
@@ -271,7 +271,7 @@ export function OnboardWizard({ onClose, onComplete }: { onClose: () => void; on
                   <div className="flex flex-col items-center text-center gap-3 py-6">
                     <div className="h-14 w-14 rounded-2xl ow-grad grid place-items-center text-white"><Rocket size={26} /></div>
                     <div className="text-lg font-bold text-ink">Scan queued</div>
-                    <div className="text-sm text-ink2 max-w-sm">Job <code className="font-mono text-xs">{scanJob}</code> is running. The account now appears in Cloud Accounts; results populate the dashboard shortly.</div>
+                    <div className="text-sm text-ink2 max-w-sm">Job <code className="font-mono text-xs">{scanJob}</code> is running. The account now appears in Cloud Accounts. Results appear on the dashboard soon.</div>
                   </div>
                 )}
               </div>

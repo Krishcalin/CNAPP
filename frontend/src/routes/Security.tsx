@@ -82,9 +82,9 @@ export default function Security() {
         <Card className="p-5 mb-4" >
           <div className="text-sm font-bold text-ink flex items-center gap-1.5 mb-2" style={{ color: 'var(--high)' }}><KeyRound size={15} /> Recovery codes</div>
           <p className="text-sm text-ink2 mb-3">
-            <strong>Save these now.</strong> Only fingerprints are stored, so this is the one
-            time they can be shown — they can never be redisplayed, only regenerated. Each works
-            once, and they are the way back in if the phone is lost or wiped.
+            <strong>Save these now.</strong> Only hashes of the codes are stored, so they can be shown
+            only this one time. They cannot be shown again. You can only create a new set. Each code
+            works once. Use them to sign in if the phone is lost or erased.
           </p>
           <ul className="grid grid-cols-2 sm:grid-cols-3 gap-2 mb-3">
             {codes.map((c) => <li key={c} className="font-mono text-sm rounded-lg px-3 py-2 text-ink" style={{ background: 'var(--panel2)' }}>{c}</li>)}
@@ -98,13 +98,13 @@ export default function Security() {
           <div className="text-sm font-bold text-ink flex items-center gap-1.5 mb-2"><ShieldCheck size={15} style={{ color: 'var(--low)' }} /> Two-factor is on</div>
           <p className="text-sm text-ink2 mb-3">
             Recovery codes remaining: <strong className="text-ink">{status!.recovery_codes_left}</strong>
-            {status!.recovery_codes_left === 0 && ' — none left. Turn two-factor off and on again to issue a new set.'}
+            {status!.recovery_codes_left === 0 && '. None are left. Turn two-factor off and on again to get a new set.'}
           </p>
           <form className="flex flex-col gap-2.5 max-w-sm" onSubmit={disable}>
             <p className="text-xs text-ink3 leading-snug">
-              Turning it off re-proves <em>both</em> factors. A live session is not enough:
-              removing 2FA from a borrowed unlocked browser would otherwise be trivial, and it is
-              the one change that weakens every future sign-in.
+              To turn it off, you must prove <em>both</em> factors again. A signed-in session is not
+              enough. Otherwise anyone using your unlocked browser could remove 2FA, and that
+              change weakens every future sign-in.
             </p>
             <input className={INPUT} type="password" placeholder="Current password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
             <input className={INPUT} inputMode="numeric" placeholder="6-digit code" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} />
@@ -114,17 +114,17 @@ export default function Security() {
       ) : enrol ? (
         <Card className="p-5">
           <div className="text-sm font-bold text-ink flex items-center gap-1.5 mb-2"><QrCode size={15} className="text-accent" /> Add it to your authenticator</div>
-          <p className="text-sm text-ink2 mb-3">Scan this with Microsoft Authenticator, Google Authenticator, Authy, 1Password — anything that speaks the standard.</p>
+          <p className="text-sm text-ink2 mb-3">Scan this with Microsoft Authenticator, Google Authenticator, Authy, 1Password, or any other app that supports the standard.</p>
           {enrol.qr_svg && (
             <div className="inline-block rounded-xl border border-line bg-white p-3 mb-3"
               /* Safe: the encoder emits only <rect> at numeric coordinates, so nothing from the URI reaches the markup. */
               dangerouslySetInnerHTML={{ __html: enrol.qr_svg }} />
           )}
-          <p className="text-sm text-ink2 mb-2 flex items-center gap-1.5"><Smartphone size={14} className="text-ink3" /> On a phone already? <a className="text-accent font-semibold hover:underline" href={enrol.uri}>Open in your authenticator app</a></p>
-          <p className="text-sm text-ink3 mb-1">Or enter this setup key by hand:</p>
+          <p className="text-sm text-ink2 mb-2 flex items-center gap-1.5"><Smartphone size={14} className="text-ink3" /> Already on your phone? <a className="text-accent font-semibold hover:underline" href={enrol.uri}>Open in your authenticator app</a></p>
+          <p className="text-sm text-ink3 mb-1">Or type this setup key:</p>
           <p className="font-mono text-sm rounded-lg px-3 py-2 mb-3 inline-block" style={{ background: 'var(--panel2)', color: 'var(--ink)' }}>{enrol.formatted_secret}</p>
           <form className="flex flex-col gap-2.5 max-w-sm" onSubmit={confirm}>
-            <p className="text-xs text-ink3 leading-snug">Then enter the code it shows. Nothing changes until this succeeds, so a mistyped key cannot lock you out.</p>
+            <p className="text-xs text-ink3 leading-snug">Then enter the code it shows. Nothing changes until this succeeds, so a mistyped key cannot block your sign-in.</p>
             <input className={INPUT} inputMode="numeric" placeholder="123456" autoComplete="one-time-code" autoFocus value={code} onChange={(e) => setCode(e.target.value)} />
             <button className={`${BTN} self-start`} style={{ background: 'var(--accent)' }} type="submit" disabled={busy}><ShieldCheck size={15} /> {busy ? 'Verifying…' : 'Turn on two-factor'}</button>
           </form>
@@ -132,7 +132,7 @@ export default function Security() {
       ) : (
         <Card className="p-5">
           <div className="text-sm font-bold text-ink flex items-center gap-1.5 mb-2"><ShieldOff size={15} style={{ color: 'var(--high)' }} /> Two-factor is off</div>
-          <p className="text-sm text-ink2 mb-3">A second factor means a stolen password is not enough on its own. You will need an authenticator app on your phone.</p>
+          <p className="text-sm text-ink2 mb-3">With a second factor, a stolen password alone is not enough to sign in. You will need an authenticator app on your phone.</p>
           <button className={BTN} style={{ background: 'var(--accent)' }} onClick={begin} disabled={busy}><ShieldCheck size={15} /> {busy ? 'Preparing…' : 'Set up two-factor'}</button>
         </Card>
       )}

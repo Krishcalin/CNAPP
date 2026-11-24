@@ -80,7 +80,7 @@ function portRangeHitsSensitive(from: number | null, to: number | null): boolean
 export function parseIac(text: string): { provider: IacProvider | null; resources: IacResource[]; error?: string } {
   let doc: unknown
   try { doc = JSON.parse(text) } catch { return { provider: null, resources: [], error: 'Input is not JSON. Paste `terraform show -json`, a .tf.json, or a CloudFormation JSON template.' } }
-  if (!doc || typeof doc !== 'object') return { provider: null, resources: [], error: 'Empty or non-object JSON.' }
+  if (!doc || typeof doc !== 'object') return { provider: null, resources: [], error: 'The JSON is empty or is not an object.' }
   const d = doc as Record<string, unknown>
 
   if (d.Resources && typeof d.Resources === 'object') {
@@ -96,7 +96,7 @@ export function parseIac(text: string): { provider: IacProvider | null; resource
   if (d.resource && typeof d.resource === 'object') {   // .tf.json config
     return { provider: 'terraform', resources: parseTfConfig(d.resource as Record<string, unknown>) }
   }
-  return { provider: null, resources: [], error: 'Unrecognised shape — expected CloudFormation `Resources`, or Terraform `resource` / `resource_changes` / `planned_values`.' }
+  return { provider: null, resources: [], error: 'The JSON is not a recognised format. Expected CloudFormation `Resources`, or Terraform `resource` / `resource_changes` / `planned_values`.' }
 }
 
 function kindOf(rawType: string): IacKind {
@@ -256,7 +256,7 @@ export function checkResource(r: IacResource): IacFinding[] {
       else f('HIGH', 'IAC-SG-WORLD', 'Security group open to the internet', `Ingress from 0.0.0.0/0 on ${portTxt}.`, 'Restrict the ingress CIDR to the minimum trusted range.')
     }
   } else if (r.kind === 'db_instance') {
-    if (r.publiclyAccessible) f('HIGH', 'IAC-RDS-PUBLIC', 'RDS instance is publicly accessible', 'publicly_accessible / PubliclyAccessible is true.', 'Set it to false and reach the database only from within the VPC.')
+    if (r.publiclyAccessible) f('HIGH', 'IAC-RDS-PUBLIC', 'RDS instance is publicly accessible', 'publicly_accessible / PubliclyAccessible is true.', 'Set it to false and connect to the database only from inside the VPC.')
     if (r.storageEncrypted === false) f('MEDIUM', 'IAC-RDS-ENC', 'RDS storage is not encrypted', 'storage_encrypted / StorageEncrypted is false.', 'Enable storage encryption with a KMS key.')
   } else if (r.kind === 'ebs_volume') {
     if (r.encrypted === false) f('MEDIUM', 'IAC-EBS-ENC', 'EBS volume is not encrypted', 'The volume (or root block device) is not encrypted.', 'Set encrypted = true, or enable EBS encryption-by-default for the region.')
@@ -294,7 +294,7 @@ export function prComment(result: IacScanResult): string {
   const g = result.gate
   if (result.error) {
     return `### ❌ MonitorCloud IaC gate: BLOCKED\nThe template could not be scanned: ${result.error}\n` +
-      `A template that cannot be parsed is not a pass — fix the input (e.g. supply JSON) and re-run.`
+      `A template that cannot be parsed is not a pass. Fix the input (for example, supply JSON) and run the scan again.`
   }
   const head = g.verdict === 'block'
     ? `### ❌ MonitorCloud IaC gate: BLOCKED\n${g.blockedBy.length} finding(s) at or above ${g.policy.blockSeverity} must be fixed before merge.`

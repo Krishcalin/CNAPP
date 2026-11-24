@@ -21,7 +21,7 @@ export interface Found {
 }
 
 export const NO_EVIDENCE_REASON =
-  'This entry lists the affected resources only. What was found on each one is recorded by scans run after the per-resource detail was added, and is not recorded for policy, control and coverage entries.'
+  'This entry lists only the affected resources. What was found on each resource is recorded only by scans that ran after the per-resource detail was added. It is not recorded for policy, control and coverage entries.'
 
 /**
  * What the scan found on each resource of a finding, for the remediation team.

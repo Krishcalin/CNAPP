@@ -49,7 +49,7 @@ export function Projects() {
         <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2">
           <FolderKanban size={22} className="text-accent" /> Projects
         </h1>
-        <p className="text-ink2 text-sm mt-1">Business-impact groupings (HBI / MBI / LBI) that roll up your findings by owning team or application — configured on the hub, read-only.</p>
+        <p className="text-ink2 text-sm mt-1">Groups by business impact (HBI / MBI / LBI). Each group collects your findings by owning team or application. They are configured on the hub and are read-only here.</p>
       </div>
 
       {projects.length === 0 ? (

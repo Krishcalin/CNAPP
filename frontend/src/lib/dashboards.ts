@@ -18,7 +18,7 @@ export interface DashboardSpec {
 export const DASHBOARDS: DashboardSpec[] = [
   {
     slug: 'exposure', title: 'External Exposure', icon: Globe,
-    blurb: 'Internet-reachable resources and true exposure paths — 4-gate reachability-verified, never "0.0.0.0/0 SG alone".',
+    blurb: 'Resources the internet can reach, and the exposure paths to them. Each path is verified through 4 reachability gates. A security group open to 0.0.0.0/0 is not enough by itself.',
     prefixes: ['EXPOSURE-', 'SEG-', 'FARGATE-'], sections: ['EXPOSURE'],
   },
   {
@@ -33,17 +33,17 @@ export const DASHBOARDS: DashboardSpec[] = [
   },
   {
     slug: 'ai-security', title: 'AI Security', icon: BrainCircuit,
-    blurb: 'Managed AWS AI (SageMaker / Bedrock) posture plus AI execution-role blast radius.',
+    blurb: 'Posture of managed AWS AI (SageMaker / Bedrock), and what each AI execution role can reach.',
     prefixes: ['SM-', 'BDR-', 'AGT-', 'AISPM-', 'AIPATH-'], sections: ['AI', 'SAGEMAKER', 'BEDROCK'],
   },
   {
     slug: 'secrets', title: 'Secure Use of Secrets', icon: KeyRound,
-    blurb: 'AWS-resident secret posture — plaintext vs KMS, staleness, and over-permissive resource policies.',
+    blurb: 'Posture of secrets stored in AWS: plaintext or KMS-encrypted, how old they are, and resource policies that allow too much.',
     prefixes: ['SEC-'], sections: ['SECRETS'],
   },
   {
     slug: 'excessive-access', title: 'Excessive Access', icon: UserRoundMinus,
-    blurb: 'Over-privileged identities — granted-but-unused access and least-privilege right-sizing.',
+    blurb: 'Identities with more access than they need: access that is granted but not used, and how to reduce it to least privilege.',
     prefixes: ['CIEM-'], sections: [],
   },
 ]

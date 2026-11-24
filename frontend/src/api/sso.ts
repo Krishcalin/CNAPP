@@ -26,7 +26,7 @@ export class SsoApiError extends Error {
 }
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
-  if (!LIVE) throw new SsoApiError(0, 'Single sign-on is configured on a live hub; this console is showing sample data.')
+  if (!LIVE) throw new SsoApiError(0, 'Single sign-on is configured on a live hub. This console is showing sample data.')
   const r = await fetch(`${API_BASE}${path}`, {
     credentials: 'same-origin',
     ...init,
