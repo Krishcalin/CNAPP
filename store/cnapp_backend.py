@@ -345,6 +345,10 @@ class SqliteBackend(Backend):
         if aws_state_dialect.sqlite_needs_outside_in(self.raw):
             self.raw.executescript(aws_state.OUTSIDE_IN_DDL)
             self.raw.commit()
+        # v49 (attack surface feature 9): KEV exposure events. Additive, keyed on the table.
+        if aws_state_dialect.sqlite_needs_kev_exposure(self.raw):
+            self.raw.executescript(aws_state.KEV_EXPOSURE_DDL)
+            self.raw.commit()
         # v40 (parity plan P6.2): ingested OpenAPI specs. Additive, keyed on the table.
         if aws_state_dialect.sqlite_needs_api_specs(self.raw):
             self.raw.executescript(aws_state.API_SPECS_DDL)

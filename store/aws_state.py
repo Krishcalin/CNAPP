@@ -79,7 +79,8 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 # v47 (attack surface feature 4): surface_assets and surface_events (SURFACE_HISTORY_DDL).
 # v48 (attack surface feature 5): outside_observations (OUTSIDE_IN_DDL). Both created on
 # any open that finds them missing.
-SCHEMA_VERSION = 48
+# v49 (attack surface feature 9): kev_exposure_events (KEV_EXPOSURE_DDL), likewise.
+SCHEMA_VERSION = 49
 KEY_VERSION = 1
 
 #: Every connector type the hub can route findings to, and the ONE place the list lives.
@@ -1351,6 +1352,22 @@ CREATE TABLE IF NOT EXISTS outside_observations(
 CREATE INDEX IF NOT EXISTS ix_outside_obs_scope ON outside_observations(scope_uid, received_at);
 """
 _DDL += OUTSIDE_IN_DDL
+#: v49 (attack surface feature 9, hub/cnapp_surface_history.py): a resource the latest
+#: scan proved reachable from the internet carries a CVE that joined the known-exploited
+#: list at a signature refresh, between scans. One row per (scope, refresh, resource);
+#: ``cves`` is the comma-separated list that joined.
+KEV_EXPOSURE_DDL = """
+CREATE TABLE IF NOT EXISTS kev_exposure_events(
+  scope_uid TEXT NOT NULL,
+  refresh_id TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  node_id TEXT NOT NULL,
+  node_kind TEXT NOT NULL DEFAULT '',
+  cves TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY(scope_uid, refresh_id, node_id));
+CREATE INDEX IF NOT EXISTS ix_kev_exposure_at ON kev_exposure_events(scope_uid, at);
+"""
+_DDL += KEV_EXPOSURE_DDL
 #: v39 (AccuKnox parity P0.4, hub/cnapp_visibility.py): visibility groups inside a
 #: workspace. Groups control what a member SEES; their role still controls what they DO.
 #: Kept as its own script, like SSO_DDL, so ``cnapp_backend.migrate`` creates it on any

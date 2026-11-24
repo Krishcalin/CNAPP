@@ -158,6 +158,65 @@ function OutsideInPanel({ scope }: { scope: string }) {
   )
 }
 
+// ── why it is exposed, who owns it, and what it is ordered by (features 7, 11, 12) ──
+function AssetFacts({ a }: { a: SurfaceAsset }) {
+  const k = a.kubernetes
+  const why = a.why
+  const own = a.ownership
+  const names = a.dns_names ?? []
+  return (
+    <>
+      {a.factors && a.factors.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5" aria-label="Ranking factors">
+          {a.factors.map((f) => (
+            <span key={f.factor} title={`${f.label}: ${f.evidence}`}
+                  className="rounded-full px-2 py-0.5 text-[12px] font-semibold"
+                  style={{ color: 'var(--ink2)', background: 'var(--panel2)' }}>
+              {f.label}
+            </span>
+          ))}
+        </div>
+      )}
+      {k && (k.read ? (
+        <div className="text-xs text-ink2 break-words">
+          Fronts {k.service ? <>service <span className="font-mono">{k.service}</span></>
+            : k.ingress ? <>ingress <span className="font-mono">{k.ingress}</span></>
+            : 'a Kubernetes object'}
+          {k.cluster ? <> in cluster <span className="font-mono">{k.cluster}</span></> : ' (the tags name no cluster)'}
+        </div>
+      ) : (
+        <div className="text-xs text-ink3">Its tags could not be read, so whether it fronts a Kubernetes service is not known.</div>
+      ))}
+      {names.length > 0 ? (
+        <div className="text-xs text-ink2 break-words">
+          DNS: <span className="font-mono">{names.join(', ')}</span>
+          {(a.dns_names_total ?? names.length) > names.length ? ` (${names.length} of ${a.dns_names_total})` : ''}
+        </div>
+      ) : a.dns_names_read === false ? (
+        <div className="text-xs text-ink3">DNS names not established: a DNS inventory was not read whole.</div>
+      ) : null}
+      {why && why.hops.length > 0 && (
+        <div className="text-xs text-ink2 break-words">
+          Leads to: {why.hops.map((h) => `${h.label} (${nodeMeta(h.kind).label})`).join(', ')}
+          {why.hops_truncated ? ` (${why.hops.length} of ${why.hops_total})` : ''}
+        </div>
+      )}
+      {own && (
+        <div className="text-xs text-ink3 break-words">
+          {own.application
+            ? <>Application <span className="text-ink2 font-semibold">{own.application.name}</span>{own.application.owner ? `, owner ${own.application.owner}` : ', no owner set'} · </>
+            : own.application_rule === 'ambiguous'
+              ? <>Claimed by more than one application · </>
+              : null}
+          {own.ou_read && own.ou_path
+            ? <>{own.account_name ? `${own.account_name} · ` : ''}{own.ou_path.join(' / ')}</>
+            : <span title={own.ou_why}>Organisation path not read</span>}
+        </div>
+      )}
+    </>
+  )
+}
+
 // ── one internet-facing asset ─────────────────────────────────────────────────
 const NEW_SECONDS = 7 * 86400
 /** Became internet-facing in the last 7 days, after tracking began (feature 4). */
@@ -215,6 +274,7 @@ function AssetRow({ a, org, scope }: { a: SurfaceAsset; org: boolean; scope: str
         ))}
       </div>
       {ex.via && <div className="text-xs text-ink3 break-words">{ex.via}</div>}
+      <AssetFacts a={a} />
       {a.outside_in && <OutsideInChip v={a.outside_in} />}
       {a.first_seen ? (
         <div className="text-xs text-ink3">
@@ -337,7 +397,8 @@ function CoverageNote({ cov }: { cov?: SurfaceCoverage }) {
 
 // ── what changed recently (feature 4) ──────────────────────────────────────────
 function HistoryNote({ h }: { h?: ExternalSurface['history'] }) {
-  if (!h || !h.tracked || (!h.recently_closed.length && !h.recently_not_seen.length)) return null
+  const kev = h?.recently_kev_exposed ?? []
+  if (!h || (!kev.length && (!h.tracked || (!h.recently_closed.length && !h.recently_not_seen.length)))) return null
   const row = (c: SurfaceChange) => (
     <li key={c.asset_id} className="text-xs text-ink2">
       <span className="font-semibold text-ink">{c.label}</span>
@@ -347,6 +408,25 @@ function HistoryNote({ h }: { h?: ExternalSurface['history'] }) {
   return (
     <Card className="p-4 mb-4">
       <div className="font-bold text-ink text-sm">Changed in the last 30 days</div>
+      {kev.length > 0 && (
+        <div className="mt-2">
+          <div className="text-xs font-semibold uppercase tracking-wide mb-1" style={{ color: 'var(--crit)' }}>
+            Newly known-exploited on an internet-reachable resource ({kev.length})
+          </div>
+          <p className="text-xs text-ink3 mb-1">
+            A CVE these resources carry joined the known-exploited list at a signature refresh, between scans.
+          </p>
+          <ul className="space-y-1">
+            {kev.map((e) => (
+              <li key={`${e.asset_id}:${e.at}`} className="text-xs text-ink2">
+                <span className="font-semibold text-ink">{e.label}</span>
+                <span className="text-ink3"> · {nodeMeta(e.kind).label} · {relTime(e.at)} · </span>
+                <span className="font-mono">{e.cves}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {h.recently_closed.length > 0 && (
         <div className="mt-2">
           <div className="text-xs font-semibold uppercase tracking-wide text-ink3 mb-1">

@@ -34,6 +34,7 @@
     "tracked": false,
     "tracked_since": null,
     "recently_closed": [],
-    "recently_not_seen": []
+    "recently_not_seen": [],
+    "recently_kev_exposed": []
   }
 }

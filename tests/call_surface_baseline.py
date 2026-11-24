@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from typing import Dict, Tuple
 
-#: 397 IAM actions, each mapped to the engine modules that can issue it.
+#: 398 IAM actions, each mapped to the engine modules that can issue it.
 CALL_SURFACE: Dict[str, Tuple[str, ...]] = {
     "access-analyzer:GetFindingV2": ("aws_live_scanner.py",),
     "access-analyzer:ListAnalyzers": ("aws_live_scanner.py",),
@@ -190,6 +190,7 @@ CALL_SURFACE: Dict[str, Tuple[str, ...]] = {
     "elasticloadbalancing:DescribeLoadBalancerPolicies": ("aws_live_scanner.py",),
     "elasticloadbalancing:DescribeLoadBalancers": ("aws_live_scanner.py",),
     "elasticloadbalancing:DescribeRules": ("aws_live_scanner.py",),
+    "elasticloadbalancing:DescribeTags": ("aws_live_scanner.py",),
     "elasticloadbalancing:DescribeTargetGroups": ("aws_live_scanner.py",),
     "elasticloadbalancing:DescribeTargetHealth": ("aws_live_scanner.py",),
     "elasticmapreduce:DescribeCluster": ("aws_live_scanner.py",),

@@ -1890,7 +1890,93 @@ class PlatformService(AspmService):
         p = self.results.get_latest(account_id)
         return (p or {}).get("graph_full")
 
-    def get_external_surface(self, account_id: str) -> Optional[dict]:
+    # ── who owns each surface asset (attack surface feature 7) ────────────────
+    def surface_ownership_ctx(self, *, workspace_id: Optional[str] = None,
+                              visible=None) -> dict:
+        """What the workspace's stored AWS scans say about who owns a surface asset, read
+        once for any number of surfaces: the public DNS names that point at each
+        resource, where each account sits in the organisation, and the application
+        registry.
+
+        DNS names are joined over the accounts ``visible`` grants only, and the result
+        then says the join was partial: a record in a hidden account is never shown.
+        The organisation listing is read from any active account's scan in the
+        workspace, because it describes the caller's own account."""
+        from engine import cnapp_outward
+        payloads: Dict[str, dict] = {}
+        org: Dict[str, dict] = {}
+        for a in self._ws_accounts(workspace_id, None, onboarding_status="active"):
+            acct = a["account_id"]
+            p = self.results.get_latest(acct)
+            if not p:
+                continue
+            oa = p.get("org_accounts")
+            if isinstance(oa, dict) and oa.get("read"):
+                for row in oa.get("accounts") or ():
+                    if row.get("id"):
+                        org.setdefault(str(row["id"]), {
+                            "name": row.get("name") or "", "ou_path": row.get("ou_path"),
+                            "ou_gap": oa.get("ou_gap"), "listed_by": acct})
+            if self.sees(visible, acct):
+                payloads[acct] = p
+        apps = None
+        if self.applications is not None:
+            try:
+                apps = self.applications.applications(self._scoped_ws(workspace_id))
+            except Exception:                         # noqa: BLE001
+                apps = None
+        dns = cnapp_outward.names_pointing_at(payloads)
+        return {"names": dns["names"], "dns_read": bool(dns["read"]) and visible is None,
+                "dns_partial": visible is not None, "org": org, "apps": apps}
+
+    @staticmethod
+    def _surface_ownership(account_id: str, surf: dict, ctx: dict) -> dict:
+        """Put the ownership block on each asset of an AWS account's surface and re-rank
+        it. Every field is read from a stored scan or the application registry. What
+        was not read says so: an account no scan lists has no organisation path, and
+        resource tags are not read at all, so no owner tag is shown."""
+        from engine import aws_ownership
+        org = ctx["org"].get(account_id)
+        if org is None:
+            ou_why = ("No scanned account in this workspace lists the organisation: the "
+                      "management account is not onboarded, or its scan could not list "
+                      "the organisation's accounts.")
+        elif org.get("ou_path") is None:
+            ou_why = (org.get("ou_gap") or "the latest scan of the management account "
+                      "did not walk the organisation's units")
+        else:
+            ou_why = ""
+        apps = ctx.get("apps")
+        aws_easm.add_dns_names(surf, ctx["names"].get(account_id) or {},
+                               read=ctx["dns_read"])
+        for a in surf.get("assets") or []:
+            own = {"account": account_id, "account_name": (org or {}).get("name") or None,
+                   "ou_path": (org or {}).get("ou_path"),
+                   "ou_read": bool(org and org.get("ou_path") is not None),
+                   "ou_why": ou_why, "application": None, "application_rule": None,
+                   "application_basis": "", "application_candidates": []}
+            if apps is None:
+                own["application_basis"] = "no application registry is configured"
+            else:
+                att = aws_ownership.attribute(str(a.get("id") or ""), None, account_id, apps)
+                app = next((x for x in apps if x.app_id == att.app_id), None)
+                own["application"] = ({"id": app.app_id, "name": app.name,
+                                       "owner": app.owner} if app else None)
+                own["application_rule"] = att.rule
+                own["application_basis"] = att.basis
+                own["application_candidates"] = list(att.candidates)
+            a["ownership"] = own
+        surf["ownership"] = {
+            "tags_read": False,
+            "tags_note": ("Resource tags are not read, so an owner, team or cost-centre "
+                          "tag is not shown and an application's tag selector cannot "
+                          "match."),
+            "dns_read": bool(ctx["dns_read"]), "dns_partial": bool(ctx["dns_partial"]),
+            "org_read": org is not None}
+        return surf
+
+    def get_external_surface(self, account_id: str, *,
+                             own_ctx: Optional[dict] = None) -> Optional[dict]:
         """External Attack Surface Management view: every internet-facing asset in
         this account's persisted graph joined to the config-validated exploit paths
         that begin at it (read-only, zero AWS calls). Recomputed on demand from the
@@ -1898,7 +1984,10 @@ class PlatformService(AspmService):
         single-sourced with the scan-time pass that fires EASM-01, mirrored by the
         frontend's lib/easm.ts in sample mode. None (→404) when the account has no
         scan; a well-formed empty surface when a scan exists but nothing is
-        internet-facing."""
+        internet-facing.
+
+        ``own_ctx`` (``surface_ownership_ctx``) adds each AWS asset's ownership block
+        and the DNS names pointing at it (feature 7)."""
         p = self.results.get_latest(account_id)
         if not p:
             return None
@@ -1913,6 +2002,8 @@ class PlatformService(AspmService):
         g = aws_graph.SecurityGraph.from_dict(gd)
         surf = {**aws_easm.build_surface(g, p.get("attack_paths") or [], provider),
                 "coverage": cov}
+        if own_ctx is not None and provider == "aws":
+            surf = self._surface_ownership(account_id, surf, own_ctx)
         # each asset's first-seen date and what closed recently (feature 4)
         try:
             surf = self.surface_history.annotate(account_id, surf, now=self.clock())
@@ -1981,9 +2072,10 @@ class PlatformService(AspmService):
                                    "unscanned_regions": list(cov.get("unscanned_regions") or []),
                                    "notes": list(cov.get("notes") or [])})
 
+        own_ctx = self.surface_ownership_ctx(workspace_id=workspace_id, visible=visible)
         for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             acct = a["account_id"]
-            surf = self.get_external_surface(acct)
+            surf = self.get_external_surface(acct, own_ctx=own_ctx)
             if not surf:
                 # an active account no scan has reached is not an empty surface
                 unscanned.append(acct)
@@ -2002,8 +2094,7 @@ class PlatformService(AspmService):
                     unscanned.append(uid)
                 continue
             fold(uid, s["provider"], surf)
-        assets.sort(key=lambda a: (-aws_easm._SEV_RANK.get(a.get("severity", ""), 0),
-                                   -a.get("max_path_score", 0), a.get("id", "")))
+        assets = aws_easm.rank(assets)
         return {"assets": assets, "counts": aws_easm._counts(assets),
                 # the fleet surface is complete only when every scope's is and every
                 # active account and connected root has been scanned (rule 2)
@@ -3711,7 +3802,93 @@ class PlatformService(AspmService):
                 "live vuln-signature fetch is disabled; set CNAPP_VULNDB_LIVE_FETCH=1 to "
                 "enable it, or load a signed offline bundle via CNAPP_VULN_DB")
         only = {feed} if feed else None
-        return self._vulndb_refresher.refresh(triggered_by=triggered_by, only=only)
+        before = self._held_kev()
+        status = self._vulndb_refresher.refresh(triggered_by=triggered_by, only=only)
+        # attack surface feature 9: a CVE that just joined KEV, on something a stored
+        # scan already proved internet-reachable, is news now, not at the next scan
+        try:
+            recheck = self.kev_exposure_recheck(before)
+        except Exception as e:                        # noqa: BLE001
+            recheck = {"compared": False, "why": f"the re-check failed ({type(e).__name__})"}
+        return {**status, "kev_exposure": recheck}
+
+    def _held_kev(self) -> Optional[set]:
+        """The KEV list the signature DB holds now, or None when it holds no bundle."""
+        b = self._vulndb_refresher.bundle_callable() if self._vulndb_refresher else None
+        if not b:
+            return None
+        return {str(c).upper() for c in b.get("kev") or ()}
+
+    #: How many newly known-exploited rows one re-check lists per account; the count
+    #: beside the list is over all of them.
+    KEV_RECHECK_CAP = 200
+
+    def kev_exposure_recheck(self, before: Optional[set]) -> dict:
+        """Compare the KEV list held before a refresh with the one held after it, and
+        find every stored vulnerability whose CVE just joined it on a resource the
+        latest scan proved reachable from the internet.
+
+        Never a false clean (rule 2): when the refresh brought no usable KEV list, or
+        none was held before, nothing is compared and the answer says so. It covers the
+        vulnerabilities the hub holds (uploaded scanner and SBOM results); a CVE on a
+        resource nothing was uploaded for cannot be flagged, and ``limits`` says that.
+
+        Each account's hits are kept in the surface history (``record_kev``) and sent
+        through the workspace's digest connectors."""
+        limits = ["Covers the vulnerabilities the hub holds for each account. A resource "
+                  "with no uploaded scanner or SBOM result carries no CVE to match."]
+        applied = (self._vulndb_refresher.last_applied()
+                   if self._vulndb_refresher is not None else set())
+        after = self._held_kev()
+        if "kev" not in applied or after is None:
+            return {"compared": False, "limits": limits,
+                    "why": "this refresh brought no usable KEV list (not requested, "
+                           "failed or empty), so nothing was compared"}
+        if not before:
+            return {"compared": False, "baseline": True, "limits": limits,
+                    "why": "no KEV list was held before this refresh, so there is "
+                           "nothing to compare against"}
+        added = after - before
+        out = {"compared": True, "kev_added": len(added), "accounts": [], "limits": limits,
+               "exposed_total": 0, "held_not_exposed_total": 0}
+        if not added or self.state is None:
+            if self.state is None:
+                out.update(compared=False, why="no state store is configured, so no "
+                                               "stored vulnerability could be read")
+            return out
+        now = int(self.clock())
+        refresh_id = f"kev-{now}"
+        for a in self.registry.list_accounts(onboarding_status="active"):
+            acct = a["account_id"]
+            rows = [r for r in self.state.account_ingested_rows(acct)
+                    if str(r.get("cve") or "").upper() in added and not r.get("suppressed")]
+            if not rows:
+                continue
+            hits = sorted(({"node_id": r["node_id"], "node_kind": r.get("node_kind") or "",
+                            "cve": str(r["cve"]).upper(), "severity": r.get("severity") or ""}
+                           for r in rows if r.get("reachable_from_internet")),
+                          key=lambda x: (x["node_id"], x["cve"]))
+            out["exposed_total"] += len(hits)
+            out["held_not_exposed_total"] += len(rows) - len(hits)
+            entry = {"account": acct, "exposed_total": len(hits),
+                     "exposed": hits[:self.KEV_RECHECK_CAP],
+                     "exposed_truncated": len(hits) > self.KEV_RECHECK_CAP,
+                     "held_not_exposed": len(rows) - len(hits)}
+            if hits:
+                try:
+                    self.surface_history.record_kev(acct, refresh_id=refresh_id, at=now,
+                                                    items=hits)
+                except Exception:                     # noqa: BLE001
+                    entry["recorded"] = False
+                try:
+                    drift = {**(self._latest_drift(acct) or {}), "posture_delta": None}
+                    entry["notified"] = self.notify_digest(
+                        acct, drift, scan_id=refresh_id, scan_epoch=now,
+                        became_reachable=[{**h, "kev": True} for h in hits])
+                except Exception as e:                # noqa: BLE001
+                    entry["notified"] = {"digested": 0, "error": type(e).__name__}
+            out["accounts"].append(entry)
+        return out
 
     def _vuln_bundle(self) -> dict:
         b = self._vuln_bundle_data
