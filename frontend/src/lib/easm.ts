@@ -28,6 +28,15 @@ export const NOT_MODELLED: Record<string, string> = {
   kubernetes: 'Kubernetes exposure is not modelled: the cluster\'s Services, Ingress '
     + 'and Gateway objects are not read, so no in-cluster entry point from the internet is drawn.',
 }
+// What each provider's exposure model does not draw (mirror of aws_easm.MODEL_LIMITS).
+export const MODEL_LIMITS: Record<string, string[]> = {
+  azure: ['Azure exposure is drawn for network interfaces, the public load balancers '
+    + 'and application gateways in front of them, and anonymously readable blob '
+    + 'containers. Other internet-facing Azure services are not drawn.'],
+  gcp: ["Google Cloud L7 fronts are not drawn: a backend service's members are not in "
+    + 'Cloud Asset Inventory, so a load balancer never exposes an instance here. '
+    + 'Cloud Armor and IAP are not read.'],
+}
 const NOT_READ_MARKERS = ['NOT EVALUATED', 'UNDETERMINED', 'could not be determined']
 const NOT_READ_CAP = 200
 
@@ -52,6 +61,7 @@ export function surfaceCoverage(
       complete: false, exposure_read: false, not_read: [], not_read_total: 0,
       not_read_truncated: false, unscanned_regions: [],
       notes: [NOT_MODELLED[provider] ?? `MonitorCloud draws no internet exposure for ${provider} scopes.`],
+      limits: [],
     }
   }
   const mine = (results ?? []).filter((r) => isExposureCheck(String(r.check_id ?? ''), names))
@@ -73,6 +83,7 @@ export function surfaceCoverage(
     not_read_truncated: notRead.length > NOT_READ_CAP,
     unscanned_regions: unscanned,
     notes: ran ? [] : ['The exposure checks did not run in this scan, so which assets are internet-facing is not known.'],
+    limits: [...(MODEL_LIMITS[provider] ?? [])],
   }
 }
 
@@ -146,7 +157,14 @@ function assetSeverity(worst: string, hasPaths: boolean, sensitive: boolean, edg
   return 'LOW'
 }
 
-function buildAsset(edge: GEdge, node: GNode | undefined, paths: AttackPath[]): SurfaceAsset {
+// An EXPOSED_TO edge with no basis of its own, per provider (mirror of aws_easm._basis):
+// AWS's four-gate oracle, every other cloud's own gates.
+function basisOf(edgeKind: string, provider: string): string {
+  if (edgeKind === PATH_EDGE) return provider === 'aws' ? '4-gate-reachable' : 'config-reachable'
+  return BASIS_DEFAULT[edgeKind] || edgeKind
+}
+
+function buildAsset(edge: GEdge, node: GNode | undefined, paths: AttackPath[], provider = 'aws'): SurfaceAsset {
   const nid = edge.target
   const n = (node ?? { id: nid, kind: 'Unknown' }) as GNode
   const conditioned = Boolean((edge as Record<string, unknown>).conditioned
@@ -165,10 +183,11 @@ function buildAsset(edge: GEdge, node: GNode | undefined, paths: AttackPath[]): 
     id: nid,
     kind: n.kind || 'Unknown',
     label: (props.name as string) || seg(nid),
-    region: (props.region as string) || regionFromArn(nid),
+    region: (props.region as string) || (props.location as string) || regionFromArn(nid),
     exposure: {
       edge_kind: edge.kind,
-      basis: ((edge as Record<string, unknown>).basis as string) || BASIS_DEFAULT[edge.kind] || edge.kind,
+      basis: ((edge as Record<string, unknown>).basis as string) || basisOf(edge.kind, provider),
+      via: ((edge as Record<string, unknown>).via as string) ?? null,
       family: ((edge as Record<string, unknown>).family as string) ?? null,
       ports: ports ?? null,
       ip_kind: ((edge as Record<string, unknown>).ip_kind as string) ?? null,
@@ -216,7 +235,7 @@ function counts(assets: SurfaceAsset[]): ExternalSurface['counts'] {
   return c
 }
 
-export function computeExternalSurface(graph: GraphFull | null, paths: AttackPath[]): ExternalSurface {
+export function computeExternalSurface(graph: GraphFull | null, paths: AttackPath[], provider = 'aws'): ExternalSurface {
   if (!graph || !graph.nodes.some((n) => n.id === 'internet')) {
     return { assets: [], counts: counts([]) }
   }
@@ -227,7 +246,7 @@ export function computeExternalSurface(graph: GraphFull | null, paths: AttackPat
   for (const kind of SURFACE_EDGES) {
     for (const e of graph.edges) {
       if (e.source !== 'internet' || e.kind !== kind) continue
-      const a = buildAsset(e, byId.get(e.target), paths)
+      const a = buildAsset(e, byId.get(e.target), paths, provider)
       const cur = picked.get(a.id)
       if (!cur) picked.set(a.id, a)
       else if (a.validated_exploit_path && !cur.validated_exploit_path) picked.set(a.id, a)
@@ -267,6 +286,9 @@ export function coverageGaps(cov: SurfaceCoverage): string[] {
 /** What an empty surface may honestly say. */
 export function emptySurfaceText(cov?: SurfaceCoverage): string {
   if (!cov) return 'No internet-facing assets were found in the latest scan.'
+  if (cov.complete && cov.limits?.length) {
+    return 'No internet-facing assets among what MonitorCloud models: every exposure check completed. What it does not model is listed above.'
+  }
   if (cov.complete) {
     return 'No internet-facing assets: every exposure check completed and none found an asset reachable from the internet.'
   }

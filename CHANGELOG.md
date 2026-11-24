@@ -6,6 +6,27 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased — AccuKnox parity
 
+### Added — one attack surface across AWS, Azure and Google Cloud (attack surface feature 2)
+
+The Attack Surface read AWS accounts only. It now covers every cloud MonitorCloud scans.
+
+- `aws_easm.build_surface` runs on Azure and Google Cloud graphs (proved over real scans
+  of the test estates). An exposure without a basis of its own is "config-reachable"
+  there, not AWS's "4-gate-reachable", and Google Cloud's own wording ("allUsers as
+  roles/storage.objectViewer") travels with the asset as `via`.
+- New `/scopes/{uid}/external-surface`, under the scope head; a scope no scan has reached
+  says so. `/org/external-surface` folds in every scanned Azure, Google Cloud and
+  Kubernetes scope with its provider, names connected roots no scan has reached, and
+  lists a resource held by both a root scope and its child once.
+- Each cloud states what its exposure model does not draw (`aws_easm.MODEL_LIMITS`): for
+  Azure, the services it does not draw; for Google Cloud, L7 fronts, Cloud Armor and IAP.
+  The screen shows them even when the surface is complete, and an empty surface says
+  "among what MonitorCloud models".
+- The console's Attack Surface works under an Azure, Google Cloud or Kubernetes scope,
+  filters the fleet view by cloud, and shows each asset's provider wording. Another
+  cloud's asset does not open the asset detail page yet, and says so.
+- No AWS scan output changed.
+
 ### Fixed — the attack surface says what it could not read (attack surface feature 1)
 
 An empty Attack Surface used to say "nothing is externally reachable" whatever the scan

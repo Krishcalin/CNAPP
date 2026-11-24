@@ -168,6 +168,8 @@ def build() -> Dict[str, object]:
         out[f"scope_{uid}_catalog.json"] = svc.scope_catalog(uid)
         out[f"scope_{uid}_paths.json"] = svc.scope_paths(uid)
         out[f"scope_{uid}_graph.json"] = svc.scope_graph(uid)
+        # the Attack Surface screen under a non-AWS scope (attack surface feature 2)
+        out[f"scope_{uid}_external-surface.json"] = svc.scope_external_surface(uid)
     # Code-to-cloud (P1.3): the Azure tenant with a demo provisioning repo connected that
     # declares ONE of the estate's failing storage accounts, so the Code Fixes screen shows
     # a traced finding beside untraced ones. Connected last: the views above are the scan's.

@@ -119,6 +119,10 @@ def _empty_surface_text(cov) -> str:
     """An empty surface says what it covered. "Nothing is reachable" is claimed only when
     every exposure check completed; otherwise it says what was not read (rule 2)."""
     cov = cov if isinstance(cov, dict) else {}
+    if cov.get("complete") is True and cov.get("limits"):
+        return ("No internet-facing assets were found among what MonitorCloud models: every "
+                "exposure check completed. Not modelled: "
+                + " ".join(str(x) for x in cov["limits"]))
     if cov.get("complete") is True:
         return ("No internet-facing assets were found: every exposure check completed "
                 "and none found an asset reachable from the internet.")

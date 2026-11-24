@@ -1395,6 +1395,13 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
     def scope_catalog(scope_uid: str):
         return service.scope_catalog(scope_uid)
 
+    @app.get("/scopes/{scope_uid}/external-surface",
+             dependencies=[Depends(scope_gate("auditor"))])
+    def scope_external_surface(scope_uid: str):
+        # attack surface feature 2: one scope's internet-facing assets, any cloud, under
+        # the scope head; a scope no scan has reached says so (scanned: false)
+        return service.scope_external_surface(scope_uid)
+
     @app.get("/scopes/{scope_uid}/paths", dependencies=[Depends(scope_gate("auditor"))])
     def scope_paths(scope_uid: str):
         return service.scope_paths(scope_uid)

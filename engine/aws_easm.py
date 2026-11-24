@@ -49,6 +49,19 @@ _BASIS_DEFAULT = {
 }
 
 
+#: An EXPOSED_TO edge with no basis of its own, per provider. AWS's comes from the
+#: four-gate oracle (aws_exposure); Azure's and Google Cloud's from their own gates on
+#: cnapp_exposure, which are not AWS's four, so they are not called that.
+_EXPOSED_BASIS = {"aws": "4-gate-reachable"}
+_EXPOSED_BASIS_OTHER = "config-reachable"
+
+
+def _basis(edge_kind: str, provider: str) -> str:
+    if edge_kind == _PATH_EDGE:
+        return _EXPOSED_BASIS.get(provider, _EXPOSED_BASIS_OTHER)
+    return _BASIS_DEFAULT.get(edge_kind, edge_kind)
+
+
 def _label(g, nid: str) -> str:
     nd = g.node(nid) or {}
     nm = (nd.get("props") or {}).get("name")
@@ -129,7 +142,7 @@ def _asset_severity(worst_path_sev: str, has_paths: bool, sensitive: bool,
     return "LOW"
 
 
-def _asset(g, e: dict, paths: List[dict]) -> dict:
+def _asset(g, e: dict, paths: List[dict], provider: str = "aws") -> dict:
     nid = e["dst"]
     nd = g.node(nid) or {}
     props = nd.get("props") or {}
@@ -156,10 +169,13 @@ def _asset(g, e: dict, paths: List[dict]) -> dict:
         "id": nid,
         "kind": nd.get("kind") or "Unknown",
         "label": _label(g, nid),
-        "region": props.get("region") or _region_from_arn(nid),
+        "region": props.get("region") or props.get("location") or _region_from_arn(nid),
         "exposure": {
             "edge_kind": e["kind"],
-            "basis": ep.get("basis") or _BASIS_DEFAULT.get(e["kind"], e["kind"]),
+            "basis": ep.get("basis") or _basis(e["kind"], provider),
+            # the provider's own words for how it is exposed (Google Cloud states it on
+            # the edge: "allUsers as roles/storage.objectViewer"); None when not stated
+            "via": ep.get("via"),
             "family": ep.get("family"),
             "ports": ports,
             "ip_kind": ep.get("ip_kind"),
@@ -209,14 +225,15 @@ def _counts(assets: List[dict]) -> dict:
     return c
 
 
-def build_surface(g, paths: Optional[List[dict]] = None) -> dict:
+def build_surface(g, paths: Optional[List[dict]] = None, provider: str = "aws") -> dict:
     """Build the external attack-surface inventory from a graph + its ranked paths.
 
     ``g`` is a rehydrated ``aws_graph.SecurityGraph``; ``paths`` is the list of
     ``AttackPath.to_dict()`` already stored on the scan. Returns
     ``{"assets": [...], "counts": {...}}``, assets ranked worst-first (severity,
     then max path score, then id — deterministic). An account with no internet node
-    returns an empty, well-formed surface."""
+    returns an empty, well-formed surface. ``provider`` names the cloud the graph came
+    from, so an edge without a basis of its own is described in that cloud's terms."""
     if g is None or g.node("internet") is None:
         return {"assets": [], "counts": _empty_counts()}
     paths = paths or []
@@ -224,7 +241,7 @@ def build_surface(g, paths: Optional[List[dict]] = None) -> dict:
     by_id: Dict[str, dict] = {}
     for kind in _SURFACE_EDGES:
         for e in g.out_edges("internet", {kind}):
-            a = _asset(g, e, paths)
+            a = _asset(g, e, paths, provider)
             cur = by_id.get(a["id"])
             # An asset reachable by more than one edge kind keeps the most severe
             # record, but a path-anchoring EXPOSED_TO always wins over context.
@@ -256,6 +273,19 @@ NOT_MODELLED: Dict[str, str] = {
                    "and Gateway objects are not read, so no in-cluster entry point from "
                    "the internet is drawn."),
 }
+#: What each provider's exposure model draws, where it is narrower than "everything
+#: internet-facing". Stated on every surface of that provider, read or not, so an empty
+#: list is never taken to cover what is not modelled. Each is read from the code that
+#: draws the edges (engine/azure_graph.py) or the provider's guide
+#: (docs/claude/multicloud-gcp.md, "Not drawn yet").
+MODEL_LIMITS: Dict[str, tuple] = {
+    "azure": ("Azure exposure is drawn for network interfaces, the public load balancers "
+              "and application gateways in front of them, and anonymously readable blob "
+              "containers. Other internet-facing Azure services are not drawn.",),
+    "gcp": ("Google Cloud L7 fronts are not drawn: a backend service's members are not in "
+            "Cloud Asset Inventory, so a load balancer never exposes an instance here. "
+            "Cloud Armor and IAP are not read.",),
+}
 #: How a check words "this could not be read or decided" in its result message.
 _NOT_READ_MARKERS = ("NOT EVALUATED", "UNDETERMINED", "could not be determined")
 NOT_READ_CAP = 200
@@ -276,7 +306,10 @@ def surface_coverage(provider: str, results, coverage) -> dict:
       not evaluated, with its reason;
     * ``unscanned_regions``: regions the scan did not cover;
     * ``exposure_read``: whether the exposure checks ran in this scan at all;
-    * ``notes``: a provider whose exposure is not modelled says so.
+    * ``notes``: a provider whose exposure is not modelled says so;
+    * ``limits``: what the provider's exposure model does not draw (``MODEL_LIMITS``).
+      They do not make a surface incomplete, which is about what was READ, but every
+      screen states them beside it.
 
     ``complete`` is True only when the exposure checks ran, nothing was left unread and
     no region was skipped. Pure: it reads ``results`` (the stored v1 rows) and
@@ -289,7 +322,7 @@ def surface_coverage(provider: str, results, coverage) -> dict:
             f"MonitorCloud draws no internet exposure for {provider} scopes.")
         return {"complete": False, "exposure_read": False, "not_read": [],
                 "not_read_total": 0, "not_read_truncated": False,
-                "unscanned_regions": [], "notes": [note]}
+                "unscanned_regions": [], "notes": [note], "limits": []}
     mine = [r for r in results if _exposure_check(str(r.get("check_id") or ""), names)]
     not_read = [{"check_id": r.get("check_id"), "resource": r.get("resource") or "",
                  "reason": r.get("message") or ""}
@@ -310,7 +343,8 @@ def surface_coverage(provider: str, results, coverage) -> dict:
             "exposure_read": bool(mine),
             "not_read": not_read[:NOT_READ_CAP], "not_read_total": len(not_read),
             "not_read_truncated": len(not_read) > NOT_READ_CAP,
-            "unscanned_regions": unscanned, "notes": notes}
+            "unscanned_regions": unscanned, "notes": notes,
+            "limits": list(MODEL_LIMITS.get(provider, ()))}
 
 
 def validated_anchors(surface: dict) -> List[dict]:

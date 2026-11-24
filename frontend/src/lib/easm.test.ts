@@ -1,7 +1,11 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, it, expect } from 'vitest'
-import { surfaceCoverage, coverageGaps, emptySurfaceText, EXPOSURE_CHECKS, NOT_MODELLED } from './easm'
+import {
+  surfaceCoverage, coverageGaps, emptySurfaceText, EXPOSURE_CHECKS, NOT_MODELLED, MODEL_LIMITS,
+  computeExternalSurface,
+} from './easm'
+import type { GraphFull } from '../api/types'
 
 // The mirror of aws_easm.surface_coverage (tests/test_easm_coverage.py holds the Python
 // side with the same cases). An empty surface may claim "nothing reachable" only when
@@ -81,5 +85,38 @@ describe('what an empty surface may say', () => {
       'Account 111111111111: 2 exposure read(s) failed.',
       'Not scanned yet: 1 account(s) (333333333333).',
     ])
+  })
+})
+
+describe('one surface for every cloud (feature 2)', () => {
+  const graph = (edge: Record<string, unknown>): GraphFull => ({
+    nodes: [{ id: 'internet', kind: 'InternetSource' }, { id: 'b', kind: 'GcsBucket', name: 'leak' }],
+    edges: [{ source: 'internet', target: 'b', kind: 'EXPOSED_TO', ...edge }],
+  } as unknown as GraphFull)
+
+  it("describes an edge without a basis in the cloud's own terms", () => {
+    expect(computeExternalSurface(graph({}), [], 'aws').assets[0].exposure.basis).toBe('4-gate-reachable')
+    expect(computeExternalSurface(graph({}), [], 'gcp').assets[0].exposure.basis).toBe('config-reachable')
+    expect(computeExternalSurface(graph({}), []).assets[0].exposure.basis).toBe('4-gate-reachable')
+  })
+
+  it("carries the provider's own wording", () => {
+    const a = computeExternalSurface(graph({ via: 'allUsers as roles/storage.objectViewer' }), [], 'gcp').assets[0]
+    expect(a.exposure.via).toBe('allUsers as roles/storage.objectViewer')
+  })
+
+  it("states each cloud's modelling limits, the same as the Python engine", () => {
+    expect(surfaceCoverage('aws', [], {}).limits).toEqual([])
+    for (const [prov, limits] of Object.entries(MODEL_LIMITS)) {
+      expect(surfaceCoverage(prov, [], {}).limits).toEqual(limits)
+      for (const sentence of limits.join(' ').split('. ')) {
+        const tail = sentence.split(' ').slice(-4).join(' ').replace(/\.$/, '')
+        expect(PY.replace(/"\s+"/g, ''), `${prov}: ${tail}`).toContain(tail)
+      }
+    }
+  })
+
+  it('an empty but complete surface still names what is not modelled', () => {
+    expect(emptySurfaceText({ complete: true, limits: ['x'] })).toContain('among what MonitorCloud models')
   })
 })
