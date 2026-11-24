@@ -1,6 +1,10 @@
 {
-  "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
   "provider": "azure",
+  "environment": "public",
+  "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+  "scope_path": [
+    "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55"
+  ],
   "scanned": true,
   "attack_paths": [
     {

@@ -1547,13 +1547,103 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
 
     @app.get("/scopes/{scope_uid}/detections", dependencies=[Depends(scope_gate("auditor"))])
     def scope_detections_list(scope_uid: str, source: Optional[str] = None,
-                              incidents_only: bool = False, limit: int = Query(2000, ge=1)):
-        return service.list_detections(scope_uid, source=source,
+                              incidents_only: bool = False, limit: int = Query(2000, ge=1),
+                              envelope: bool = False):
+        rows = service.list_detections(scope_uid, source=source,
                                        incidents_only=incidents_only, limit=_clamp(limit))
+        # the array, exactly as before; ?envelope=1 is contract v2's object (scope_items)
+        return service.scope_items(scope_uid, rows) if envelope else rows
 
     @app.get("/scopes/{scope_uid}/incidents", dependencies=[Depends(scope_gate("auditor"))])
-    def scope_incidents_list(scope_uid: str, limit: int = Query(200, ge=1)):
-        return service.list_incidents(scope_uid, limit=_clamp(limit))
+    def scope_incidents_list(scope_uid: str, limit: int = Query(200, ge=1),
+                             envelope: bool = False):
+        rows = service.list_incidents(scope_uid, limit=_clamp(limit))
+        return service.scope_items(scope_uid, rows) if envelope else rows
+
+    # ── contract v2: the scope twins of the /accounts routes that answer an array ──
+    # Each answers service.scope_items: the four provider fields, ``scanned`` and
+    # ``items``, where ``items`` is exactly what its /accounts/{account_id} twin answers,
+    # with the same query parameters. The /accounts arrays are unchanged.
+    def _scope_list(scope_uid: str, read):
+        """``read()`` wrapped as contract v2's object. A view whose store this hub does
+        not have is a 503 that says so, never an empty list."""
+        try:
+            return service.scope_items(scope_uid, read())
+        except RuntimeError as e:                   # the view requires a state store
+            raise HTTPException(status_code=503, detail=str(e))
+
+    @app.get("/scopes/{scope_uid}/components", dependencies=[Depends(scope_gate("auditor"))])
+    def scope_components(scope_uid: str, snapshot: Optional[str] = None,
+                         license: Optional[str] = None):
+        return _scope_list(scope_uid, lambda: service.list_sbom_components(
+            scope_uid, snapshot=snapshot, license=license))
+
+    @app.get("/scopes/{scope_uid}/ingest/docs", dependencies=[Depends(scope_gate("auditor"))])
+    def scope_ingest_docs(scope_uid: str, limit: int = Query(200, ge=1)):
+        return _scope_list(scope_uid, lambda: service.list_ingest_docs(scope_uid,
+                                                                       _clamp(limit)))
+
+    @app.get("/scopes/{scope_uid}/issues", dependencies=[Depends(scope_gate("auditor"))])
+    def scope_issues(scope_uid: str, severity: Optional[str] = None,
+                     status: Optional[str] = None):
+        return _scope_list(scope_uid, lambda: service.get_issues(
+            scope_uid, severity=severity, status=status))
+
+    @app.get("/scopes/{scope_uid}/license-findings",
+             dependencies=[Depends(scope_gate("auditor"))])
+    def scope_license_findings(scope_uid: str):
+        return _scope_list(scope_uid, lambda: service.list_license_findings(scope_uid))
+
+    @app.get("/scopes/{scope_uid}/registry/images",
+             dependencies=[Depends(scope_gate("auditor"))])
+    def scope_registry_images(scope_uid: str, repo: Optional[str] = None):
+        return _scope_list(scope_uid, lambda: service.list_registry_images(scope_uid,
+                                                                           repo=repo))
+
+    @app.get("/scopes/{scope_uid}/registry/repos",
+             dependencies=[Depends(scope_gate("auditor"))])
+    def scope_registry_repos(scope_uid: str):
+        return _scope_list(scope_uid, lambda: service.list_registry_repos(scope_uid))
+
+    @app.get("/scopes/{scope_uid}/sast", dependencies=[Depends(scope_gate("auditor"))])
+    def scope_sast(scope_uid: str, min_band: Optional[str] = None,
+                   on_path: Optional[bool] = None, cwe: Optional[str] = None,
+                   tool: Optional[str] = None):
+        return _scope_list(scope_uid, lambda: service.get_sast_findings(
+            scope_uid, min_band=min_band, on_path=on_path, cwe=cwe, tool=tool))
+
+    @app.get("/scopes/{scope_uid}/sbom/snapshots", dependencies=[Depends(scope_gate("auditor"))])
+    def scope_sbom_snapshots(scope_uid: str, subject: Optional[str] = None):
+        return _scope_list(scope_uid, lambda: service.list_sbom_snapshots(scope_uid,
+                                                                          subject=subject))
+
+    @app.get("/scopes/{scope_uid}/sbom/subjects", dependencies=[Depends(scope_gate("auditor"))])
+    def scope_sbom_subjects(scope_uid: str):
+        return _scope_list(scope_uid, lambda: service.list_sbom_subjects(scope_uid))
+
+    @app.get("/scopes/{scope_uid}/trend", dependencies=[Depends(scope_gate("auditor"))])
+    def scope_trend(scope_uid: str):
+        return _scope_list(scope_uid, lambda: service.get_trend(scope_uid))
+
+    @app.get("/scopes/{scope_uid}/vex", dependencies=[Depends(scope_gate("auditor"))])
+    def scope_vex(scope_uid: str):
+        return _scope_list(scope_uid, lambda: service.list_vex_statements(scope_uid))
+
+    @app.get("/scopes/{scope_uid}/vulns", dependencies=[Depends(scope_gate("auditor"))])
+    def scope_vulns(scope_uid: str, min_band: Optional[str] = None, kev: Optional[bool] = None,
+                    on_path: Optional[bool] = None, source: Optional[str] = None,
+                    node: Optional[str] = None, include_suppressed: bool = True,
+                    sort: str = "priority", limit: int = Query(2000, ge=1)):
+        return _scope_list(scope_uid, lambda: service.list_vulns(
+            scope_uid, min_band=min_band, kev=kev, on_path=on_path, source=source,
+            node=node, include_suppressed=include_suppressed, sort=sort,
+            limit=_clamp(limit)))
+
+    @app.get("/scopes/{scope_uid}/workflow/actions",
+             dependencies=[Depends(scope_gate("auditor"))])
+    def scope_workflow_actions(scope_uid: str):
+        _wf_store()
+        return _scope_list(scope_uid, lambda: service.workflow_actions(scope_uid))
 
     @app.post("/scopes/{scope_uid}/detections/refresh",
               dependencies=[Depends(scope_gate("analyst"))])

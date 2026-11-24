@@ -49,7 +49,8 @@ from test_frontend_contract import ACCT, _seeded                         # noqa:
 
 SAMPLE = os.path.join(ROOT, "frontend", "public", "sample")
 VIEWS = ("summary", "catalog", "paths", "graph")
-HEAD = {"scope_uid", "provider", "scanned"}
+#: what every /scopes/{uid} view opens with (contract v2's four fields, then ``scanned``)
+HEAD = {"provider", "environment", "scope_uid", "scope_path", "scanned"}
 #: what contract v2 adds to every v1 /accounts route that answers a JSON object
 CONTRACT_V2 = ("provider", "environment", "scope_uid", "scope_path")
 
@@ -73,7 +74,8 @@ def test_a_scope_no_scan_has_reached_says_so_on_every_view():
         assert body["scope_uid"] == SCOPE
         assert "posture_score" not in body, f"{v}: a number for a scan that never ran"
     assert bodies["catalog"].json()["findings"] == []
-    assert bodies["paths"].json() == {"scope_uid": SCOPE, "provider": "azure",
+    assert bodies["paths"].json() == {"provider": "azure", "environment": "public",
+                                      "scope_uid": SCOPE, "scope_path": [SCOPE],
                                       "scanned": False, "attack_paths": [], "choke_points": []}
     assert bodies["graph"].json()["graph"] is None
 

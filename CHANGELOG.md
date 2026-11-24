@@ -6,6 +6,18 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased — AccuKnox parity
 
+### Added — contract v2's fields on every list, through scope twins
+
+The 17 `/accounts/{id}` routes that answer a JSON array carry no provider fields, and
+wrapping them would break every reader. Each now has a twin under `/scopes/{uid}/` that
+answers `{provider, environment, scope_uid, scope_path, scanned, items}`, where `items`
+is exactly the `/accounts` array, with the same query parameters. Thirteen routes are
+new; `/scopes/{uid}/findings` and `/paths` already answered objects; the existing
+`/scopes/{uid}/detections` and `/incidents` answer the object with `?envelope=1` and the
+array, unchanged, without it. Every `/scopes` view now opens with all four fields. A
+twin whose store the hub lacks answers 503, never an empty list. The `/accounts` arrays
+are unchanged; moving the console onto the twins is a later step.
+
 ### Changed (breaking) — contract v2: AWS output changes on purpose (decision #7)
 
 Shipped on 2026-11-24 by the owner's decision, ahead of the Phase 2 gate's GCP adversarial

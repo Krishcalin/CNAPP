@@ -47,6 +47,10 @@ def estate():
         conn["environment"], uid, F.FakeResourceGraph())
     svc.k8s_transport_factory = lambda api, pem, token: K8.FakeApiServer(K8.builtins())
     svc.secret_writer = lambda scope_id, value: f"secretsmanager://ow/{scope_id}"
+    # the ingest state store, so the contract v2 list twins (vulns, sast, sbom...) are
+    # read by the walk rather than answering 503 for a missing store
+    from store import aws_state
+    svc.state = aws_state.StateStore(svc.registry._be)
     a = client("ws-a")
     sub_conn = a.post("/connections", json=_azure(
         root_scope_native_id="0b1f6471-1bf0-4dda-aec3-999988887777")).json()
