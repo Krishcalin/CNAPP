@@ -3114,6 +3114,42 @@ _PERIM_CHECK = {
 }
 
 
+
+#: The most DNS records one scan stores (attack surface feature 3). Past it the inventory
+#: says it was cut, and a name it does not hold is "not listed", never "not ours".
+DNS_RECORD_CAP = 5000
+
+
+def _dns_record(out: List[Dict], zone: str, rr: Dict) -> None:
+    """One public-zone record the estate points outward with: an alias, a CNAME, or an
+    A / AAAA record and its addresses. Other types (MX, TXT, NS, SOA...) do not point at
+    a host the surface could hold, and are not kept."""
+    rtype = rr.get("Type", "")
+    alias = rr.get("AliasTarget")
+    if alias:
+        targets = [(alias.get("DNSName") or "").rstrip(".").lower()]
+    elif rtype in ("CNAME", "A", "AAAA"):
+        targets = [str(v.get("Value") or "").rstrip(".").lower()
+                   for v in rr.get("ResourceRecords") or [] if v.get("Value")]
+    else:
+        return
+    targets = [t for t in targets if t]
+    # Route53 octal-escapes '*' as '\052' in record names
+    name = rr.get("Name", "").rstrip(".").lower().replace("\\052", "*")
+    if name and targets:
+        out.append({"zone": zone, "name": name, "type": rtype, "alias": bool(alias),
+                    "targets": targets})
+
+
+def _dns_inventory(read: bool, zones: List[str], records: List[Dict],
+                   gaps: List[str]) -> Dict:
+    """The stored DNS inventory: whether every public zone's records were read, the
+    zones, the records (capped and saying so) and what could not be read."""
+    records = sorted(records, key=lambda r: (r["name"], r["type"], r["targets"]))
+    return {"read": bool(read), "zones": sorted(zones),
+            "records": records[:DNS_RECORD_CAP], "records_total": len(records),
+            "records_truncated": len(records) > DNS_RECORD_CAP, "gaps": list(gaps)}
+
 class AWSLiveScanner:
     """Live, read-only AWS security audit scanner."""
 
@@ -3322,6 +3358,13 @@ class AWSLiveScanner:
         # cluster's ARN then names its twin under the neutral id (k8s_kiem.node_id), so
         # the cross-cloud view joins it to a connected cluster's own scan.
         self._eks_cluster_uids: Dict[str, str] = {}
+        # Attack surface feature 3: what the estate points OUTWARD at, stored with the
+        # scan so the hub can show DNS names, addresses and organisation accounts that
+        # lie outside what MonitorCloud scans. None = the section that reads it did not
+        # run; a dict always says whether its read completed.
+        self.dns_inventory: Optional[Dict] = None      # ROUTE53: public-zone records
+        self.elastic_ips: Optional[Dict] = None        # EC2: the account's Elastic IPs
+        self.org_accounts: Optional[Dict] = None       # ORGANIZATIONS: the org's accounts
         self._k8s_get = None                         # older test seam: (cluster_ctx, path) -> dict|None
         self._k8s_request = None                      # seam: (cluster_ctx, path, params) -> k8s_source.Response
         self._ip_to_kube_pod: Dict[tuple, str] = {}   # (vpc_id, pod_ip) -> KubePod node
@@ -3959,6 +4002,10 @@ class AWSLiveScanner:
         try:
             accounts = self._paginate_strict(org, "list_accounts", "Accounts")
         except Exception as e:
+            self.org_accounts = {"read": False, "accounts": [], "gaps": [
+                "organizations:ListAccounts is denied here (normal outside the management "
+                "account)" if self._is_access_denied(e)
+                else f"the organisation's accounts could not be listed ({type(e).__name__})"]}
             self._org_not_evaluated(
                 "ORG-02", "organizations",
                 "organizations:ListAccounts is denied here, which is normal outside the "
@@ -3967,6 +4014,10 @@ class AWSLiveScanner:
                 action="organizations:ListAccounts" if self._is_access_denied(e) else "")
             return
 
+        self.org_accounts = {"read": True, "gaps": [], "accounts": sorted(
+            ({"id": str(a.get("Id") or ""), "name": str(a.get("Name") or ""),
+              "status": str(a.get("Status") or "")} for a in accounts if a.get("Id")),
+            key=lambda a: a["id"])}
         cache: Dict[str, List[str]] = {}
         reach: Dict[str, List[str]] = {}
         for acct in accounts:
@@ -6088,16 +6139,24 @@ class AWSLiveScanner:
 
         # EC2-09 — Unassociated Elastic IPs (cost/hygiene). A VPC EIP with an AllocationId but
         # no AssociationId/InstanceId/NetworkInterfaceId is allocated-but-unattached = billed.
+        if self.elastic_ips is None:
+            self.elastic_ips = {"read": True, "addresses": [], "gaps": []}
         try:
             for addr in ec2.describe_addresses().get("Addresses", []):
+                if addr.get("PublicIp") and addr["PublicIp"] not in self.elastic_ips["addresses"]:
+                    self.elastic_ips["addresses"].append(addr["PublicIp"])
                 if not (addr.get("AssociationId") or addr.get("InstanceId")
                         or addr.get("NetworkInterfaceId")):
                     eip = addr.get("PublicIp") or addr.get("AllocationId") or "unknown"
                     self._add("WARN", "EC2-09", "EC2", eip,
                               f"Unassociated Elastic IP — allocated but unattached, incurring cost | {eip}")
-        except Exception:
-            pass                                     # fail-open (cost/hygiene, not security) — a
-            # throttled/denied describe_addresses must NOT emit a finding or flip CM-8 to FAILED
+        except Exception as e:
+            # fail-open for EC2-09 (cost/hygiene, not security): a throttled/denied
+            # describe_addresses must NOT emit a finding or flip CM-8 to FAILED. The
+            # address list says it is partial, so an address it lacks is not "not ours".
+            self.elastic_ips["read"] = False
+            self.elastic_ips["gaps"].append(
+                f"{self.region}: the Elastic IPs could not be listed ({type(e).__name__})")
 
     # ══════════════════════════════════════════════════════════════════════════
     # CIS AWS Compute Services Benchmark v2.0.0 — EC2 estate hygiene
@@ -8457,12 +8516,17 @@ class AWSLiveScanner:
                 zones.extend(page.get("HostedZones", []))
         except Exception as e:
             self._add("WARN", "R53-06", "ROUTE53", "route53", f"NOT EVALUATED — {e}")
+            self.dns_inventory = _dns_inventory(False, [], [], [
+                f"the hosted zones could not be listed ({type(e).__name__})"])
             return
         public_zones = [z for z in zones if not z.get("Config", {}).get("PrivateZone", False)]
         if not public_zones:
             self._add("INFO", "R53-06", "ROUTE53", "route53", "No public hosted zones")
+            self.dns_inventory = _dns_inventory(True, [], [], [])
             return
         candidates, seen = [], set()
+        dns_records: List[Dict] = []
+        dns_gaps: List[str] = []
         for z in public_zones:
             zid = z["Id"].split("/")[-1]
             zname = z.get("Name", "").rstrip(".")
@@ -8471,6 +8535,7 @@ class AWSLiveScanner:
                     for rr in page.get("ResourceRecordSets", []):
                         rtype = rr.get("Type", "")
                         alias = rr.get("AliasTarget")
+                        _dns_record(dns_records, zname, rr)
                         if alias:
                             if alias.get("HostedZoneId") == zid:
                                 continue                        # intra-zone self-alias
@@ -8489,6 +8554,11 @@ class AWSLiveScanner:
                             candidates.append((fqdn, target, rtype, zname))
             except Exception as e:
                 self._add("WARN", "R53-06", "ROUTE53", zname, f"NOT EVALUATED — could not list records: {e}")
+                dns_gaps.append(f"zone {zname}: its records could not be listed "
+                                f"({type(e).__name__})")
+        self.dns_inventory = _dns_inventory(
+            not dns_gaps, [z.get("Name", "").rstrip(".") for z in public_zones],
+            dns_records, dns_gaps)
         flagged = sum(1 for c in candidates if self._classify_dangling(*c))
         if flagged == 0 and candidates:
             self._add("PASS", "R53-06", "ROUTE53", "route53",

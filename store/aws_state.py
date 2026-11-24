@@ -76,7 +76,10 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 # v45 (AccuKnox parity P2.4): k8s_runner_reports, the latest REDUCED report the in-cluster
 # runner pushed per cluster scope and subject (the cluster, a node, an image digest).
 # Created on every open when absent (K8S_RUNNER_DDL), like the audit tables.
-SCHEMA_VERSION = 46
+# v47 (attack surface feature 4): surface_assets and surface_events (SURFACE_HISTORY_DDL).
+# v48 (attack surface feature 5): outside_observations (OUTSIDE_IN_DDL). Both created on
+# any open that finds them missing.
+SCHEMA_VERSION = 48
 KEY_VERSION = 1
 
 #: Every connector type the hub can route findings to, and the ONE place the list lives.
@@ -1289,6 +1292,65 @@ CREATE TABLE IF NOT EXISTS k8s_runner_reports(
   PRIMARY KEY(scope_uid, kind, subject));
 """
 _DDL += K8S_RUNNER_DDL
+#: v47 (attack surface feature 4, hub/cnapp_surface_history.py): each scope's internet-
+#: facing assets across scans. ``surface_assets`` holds one row per asset ever seen: when it
+#: was first and last seen, its ports and sensitive services, and its state: ``open``,
+#: ``closed`` (a later scan read the gates shut: its surface was complete) or ``not_seen``
+#: (a later scan did not list it, but its surface was incomplete, so whether it closed is
+#: not established). ``surface_events`` is what changed at each scan, for the digest.
+#: ``baseline`` marks rows from a scope's first tracked scan: they are not "new".
+SURFACE_HISTORY_DDL = """
+CREATE TABLE IF NOT EXISTS surface_assets(
+  scope_uid TEXT NOT NULL,
+  asset_id TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT '',
+  label TEXT NOT NULL DEFAULT '',
+  first_seen INTEGER NOT NULL,
+  last_seen INTEGER NOT NULL,
+  ports TEXT NOT NULL DEFAULT '',
+  sensitive TEXT NOT NULL DEFAULT '',
+  state TEXT NOT NULL CHECK(state IN ('open','closed','not_seen')),
+  changed_at INTEGER NOT NULL,
+  baseline INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(scope_uid, asset_id));
+CREATE TABLE IF NOT EXISTS surface_events(
+  scope_uid TEXT NOT NULL,
+  scan_id TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  event TEXT NOT NULL CHECK(event IN ('newly_internet_facing','newly_opened_sensitive_port',
+                                      'no_longer_exposed','not_seen')),
+  asset_id TEXT NOT NULL,
+  label TEXT NOT NULL DEFAULT '',
+  kind TEXT NOT NULL DEFAULT '',
+  detail TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY(scope_uid, scan_id, event, asset_id));
+CREATE INDEX IF NOT EXISTS ix_surface_events_at ON surface_events(scope_uid, at);
+"""
+_DDL += SURFACE_HISTORY_DDL
+#: v48 (attack surface feature 5, hub/cnapp_outside_in.py): what an outside-in scan the
+#: CUSTOMER ran saw (nmap, Nuclei, httpx, or a CSV export), uploaded as a file. The hub
+#: sends no packet. One row per (upload, host, address, port, protocol); ``port`` 0 is an
+#: observation with no port (a Nuclei hit on a URL whose port is not stated is given its
+#: scheme's port instead). It corroborates configuration and never overrides it.
+OUTSIDE_IN_DDL = """
+CREATE TABLE IF NOT EXISTS outside_observations(
+  scope_uid TEXT NOT NULL,
+  doc_id TEXT NOT NULL,
+  tool TEXT NOT NULL,
+  format TEXT NOT NULL CHECK(format IN ('nmap_xml','nuclei_jsonl','httpx_jsonl','csv')),
+  host TEXT NOT NULL DEFAULT '',
+  address TEXT NOT NULL DEFAULT '',
+  port INTEGER NOT NULL DEFAULT 0,
+  proto TEXT NOT NULL DEFAULT '',
+  state TEXT NOT NULL CHECK(state IN ('open','closed','filtered','unknown')),
+  service TEXT NOT NULL DEFAULT '',
+  detail TEXT NOT NULL DEFAULT '',
+  observed_at INTEGER,
+  received_at INTEGER NOT NULL,
+  PRIMARY KEY(scope_uid, doc_id, host, address, port, proto));
+CREATE INDEX IF NOT EXISTS ix_outside_obs_scope ON outside_observations(scope_uid, received_at);
+"""
+_DDL += OUTSIDE_IN_DDL
 #: v39 (AccuKnox parity P0.4, hub/cnapp_visibility.py): visibility groups inside a
 #: workspace. Groups control what a member SEES; their role still controls what they DO.
 #: Kept as its own script, like SSO_DDL, so ``cnapp_backend.migrate`` creates it on any

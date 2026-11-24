@@ -29,5 +29,11 @@
       "Kubernetes exposure is not modelled: the cluster's Services, Ingress and Gateway objects are not read, so no in-cluster entry point from the internet is drawn."
     ],
     "limits": []
+  },
+  "history": {
+    "tracked": false,
+    "tracked_since": null,
+    "recently_closed": [],
+    "recently_not_seen": []
   }
 }

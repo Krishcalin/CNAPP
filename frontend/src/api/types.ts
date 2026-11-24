@@ -121,6 +121,56 @@ export interface SurfaceAsset {
   account?: string
   /** the cloud it belongs to, in the fleet view (feature 2: every cloud is folded in) */
   provider?: string
+  /** when it was first seen internet-facing (feature 4); absent before history began */
+  first_seen?: number
+  /** first seen in the scope's first tracked scan, so "new" says nothing about it */
+  baseline?: boolean
+  /** what the customer's own outside-in scans saw of it (feature 5) */
+  outside_in?: {
+    verdict: 'corroborated' | 'conflict' | 'not_observed' | 'agrees_closed'
+    labels: Record<string, number>
+    tools: string[]
+    last_observed: number | null
+  }
+}
+/** One outside-in observation judged against the surface (engine/cnapp_outside_in). */
+export interface OutsideInRow {
+  host: string
+  address: string
+  port: number
+  proto: string
+  state: string
+  service: string
+  detail: string
+  observed_at: number | null
+  tool: string
+  asset: string | null
+  label: 'corroborated' | 'conflict' | 'not_observed' | 'agrees_closed' | 'unmatched'
+  why: string
+}
+export interface OutsideInView {
+  scope_uid: string
+  scanned: boolean
+  observations: number
+  rows: OutsideInRow[]
+  rows_total: number
+  rows_truncated: boolean
+  counts: Record<string, number>
+  rule: string
+}
+export interface OutsideInUpload {
+  format: 'nmap_xml' | 'nuclei_jsonl' | 'httpx_jsonl' | 'csv'
+  content: string
+  tool?: string
+}
+/** An asset whose exposure changed recently (feature 4). */
+export interface SurfaceChange {
+  asset_id: string
+  label: string
+  kind: string
+  state: 'closed' | 'not_seen'
+  changed_at: number
+  first_seen: number
 }
 export interface ExternalSurfaceCounts {
   total: number
@@ -132,6 +182,27 @@ export interface ExternalSurfaceCounts {
   reaches_admin: number
   by_kind: Record<string, number>
   by_severity: Record<string, number>
+}
+/** One public DNS record target outside what MonitorCloud scans (engine/cnapp_outward). */
+export interface OutsideRecord {
+  account: string
+  zone: string
+  name: string
+  type: string
+  target: string
+  class: 'cloud_not_held' | 'cloud_unmatched' | 'address_not_held' | 'address_not_established' | 'other_host'
+  provider: string
+  why: string
+}
+/** Where the estate points outside what MonitorCloud scans (/org/outside-estate). */
+export interface OutsideEstate {
+  records: OutsideRecord[]
+  records_total: number
+  records_truncated: boolean
+  counts: Record<string, number>
+  org_accounts_not_onboarded: { id: string; name: string; scanned: false; listed_by: string }[]
+  org_listed: boolean
+  coverage: { complete: boolean; gaps: string[]; limits: string[] }
 }
 /** One exposure read the scan could not make or decide (aws_easm.surface_coverage). */
 export interface SurfaceNotRead {
@@ -171,6 +242,13 @@ export interface ExternalSurface {
   assets: SurfaceAsset[]
   counts: ExternalSurfaceCounts
   coverage?: SurfaceCoverage
+  /** the surface's history (feature 4): absent from an older hub */
+  history?: {
+    tracked: boolean
+    tracked_since: number | null
+    recently_closed: SurfaceChange[]
+    recently_not_seen: SurfaceChange[]
+  }
   /** the scope head, when read through /scopes/{uid}/external-surface */
   provider?: string
   scope_uid?: string

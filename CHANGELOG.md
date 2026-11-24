@@ -6,6 +6,56 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased — AccuKnox parity
 
+### Added — import outside-in scan results (attack surface feature 5)
+
+MonitorCloud sends no packet at a customer's estate. A customer who already scans from
+outside can now upload the result: nmap XML, Nuclei or httpx JSON lines, or a CSV export
+from any other tool or EASM vendor (`POST /accounts/{id}/outside-in`).
+
+- Each observation is judged against the configuration-proven surface
+  (`engine/cnapp_outside_in.py`): **corroborated**, **conflict** (seen open where
+  configuration does not open it, or on an asset configuration keeps off the surface),
+  **not_observed**, **agrees_closed** or **unmatched**.
+- An outside scan corroborates configuration and never overrides it: a port seen closed
+  where configuration says open is `not_observed`, never a pass.
+- XML declaring a DOCTYPE or ENTITY is refused; a CSV must name its tool; an upload is
+  kept once and refused past the scope's bound (schema v48, `outside_observations`).
+- The Attack Surface screen shows each asset's verdict and an upload panel with the
+  conflicts and unmatched endpoints.
+
+### Added — surface history and new-exposure alerts (attack surface feature 4)
+
+The hub kept only the latest scan, so "when did this become reachable" and "did it
+actually close" could not be answered. Each scan is now folded into the scope's surface
+history (schema v47, `surface_assets` and `surface_events`, `hub/cnapp_surface_history.py`).
+
+- Events per scan: newly internet-facing, newly opened sensitive port, no longer exposed
+  (verified: the scan's surface was complete), and not seen (the surface was incomplete,
+  so whether it closed is not established, and it is not called closed).
+- A scope's first tracked scan is a baseline, so turning this on does not report the whole
+  estate as new.
+- The drift digest carries the changes (`surface`), and they make it material; the
+  Attack Surface screen shows a "New" badge, each asset's first-seen date, and what
+  closed or went unseen in the last 30 days.
+
+### Added — what the estate points at outside what MonitorCloud scans (attack surface feature 3)
+
+The configuration-only answer to "assets you do not know about". It does not guess; it
+shows where the customer's own records point outward (`GET /org/outside-estate`,
+`engine/cnapp_outward.py`).
+
+- AWS scans now store their public Route 53 records (`dns_inventory`), the account's
+  Elastic IPs (`elastic_ips`) and, in the management account, the organisation's accounts
+  (`org_accounts`). No new read: the same calls R53-06, EC2-09 and ORG-02 already make.
+  The AWS goldens were regenerated for these blocks.
+- Each record target is named for what it is: held by a scanned resource, another name in
+  an own zone, a load balancer / CloudFront / S3 name no scan holds, a cloud service
+  MonitorCloud does not record (not established, never "outside"), an address no scan
+  holds (claimed only when every address list was read whole), or another host. Active
+  organisation accounts not onboarded in the workspace are listed as not scanned.
+- Never "shadow IT": outside means outside what MonitorCloud scans. Azure DNS and Google
+  Cloud DNS are not read yet, and the view says so.
+
 ### Added — one attack surface across AWS, Azure and Google Cloud (attack surface feature 2)
 
 The Attack Surface read AWS accounts only. It now covers every cloud MonitorCloud scans.

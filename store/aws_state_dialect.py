@@ -429,6 +429,49 @@ POSTGRES_DDL: List[str] = [
        facts_json TEXT NOT NULL,
        received_at BIGINT NOT NULL,
        PRIMARY KEY(scope_uid, kind, subject))""",
+    # v47 (attack surface feature 4): surface history. Twin of aws_state.SURFACE_HISTORY_DDL.
+    """CREATE TABLE IF NOT EXISTS surface_assets(
+       scope_uid TEXT NOT NULL,
+       asset_id TEXT NOT NULL,
+       kind TEXT NOT NULL DEFAULT '',
+       label TEXT NOT NULL DEFAULT '',
+       first_seen BIGINT NOT NULL,
+       last_seen BIGINT NOT NULL,
+       ports TEXT NOT NULL DEFAULT '',
+       sensitive TEXT NOT NULL DEFAULT '',
+       state TEXT NOT NULL CHECK(state IN ('open','closed','not_seen')),
+       changed_at BIGINT NOT NULL,
+       baseline INTEGER NOT NULL DEFAULT 0,
+       PRIMARY KEY(scope_uid, asset_id))""",
+    """CREATE TABLE IF NOT EXISTS surface_events(
+       scope_uid TEXT NOT NULL,
+       scan_id TEXT NOT NULL,
+       at BIGINT NOT NULL,
+       event TEXT NOT NULL CHECK(event IN ('newly_internet_facing','newly_opened_sensitive_port',
+                                           'no_longer_exposed','not_seen')),
+       asset_id TEXT NOT NULL,
+       label TEXT NOT NULL DEFAULT '',
+       kind TEXT NOT NULL DEFAULT '',
+       detail TEXT NOT NULL DEFAULT '',
+       PRIMARY KEY(scope_uid, scan_id, event, asset_id))""",
+    "CREATE INDEX IF NOT EXISTS ix_surface_events_at ON surface_events(scope_uid, at)",
+    # v48 (attack surface feature 5): outside-in observations. Twin of aws_state.OUTSIDE_IN_DDL.
+    """CREATE TABLE IF NOT EXISTS outside_observations(
+       scope_uid TEXT NOT NULL,
+       doc_id TEXT NOT NULL,
+       tool TEXT NOT NULL,
+       format TEXT NOT NULL CHECK(format IN ('nmap_xml','nuclei_jsonl','httpx_jsonl','csv')),
+       host TEXT NOT NULL DEFAULT '',
+       address TEXT NOT NULL DEFAULT '',
+       port BIGINT NOT NULL DEFAULT 0,
+       proto TEXT NOT NULL DEFAULT '',
+       state TEXT NOT NULL CHECK(state IN ('open','closed','filtered','unknown')),
+       service TEXT NOT NULL DEFAULT '',
+       detail TEXT NOT NULL DEFAULT '',
+       observed_at BIGINT,
+       received_at BIGINT NOT NULL,
+       PRIMARY KEY(scope_uid, doc_id, host, address, port, proto))""",
+    "CREATE INDEX IF NOT EXISTS ix_outside_obs_scope ON outside_observations(scope_uid, received_at)",
     # ── external-vuln ingest plane — sqlite twins in aws_state._DDL ───────────────
     """CREATE TABLE IF NOT EXISTS ingest_docs(
        doc_id TEXT PRIMARY KEY, account TEXT NOT NULL,
@@ -1258,6 +1301,20 @@ def sqlite_needs_netlog(conn) -> bool:
     """True when the v41 firewall / proxy log coverage table is absent (P7.4)."""
     return conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table' AND name='netlog_coverage'"
+    ).fetchone() is None
+
+
+def sqlite_needs_surface_history(conn) -> bool:
+    """True when the v47 surface history tables are absent (attack surface feature 4)."""
+    return conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='surface_events'"
+    ).fetchone() is None
+
+
+def sqlite_needs_outside_in(conn) -> bool:
+    """True when the v48 outside-in observation table is absent (attack surface feature 5)."""
+    return conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='outside_observations'"
     ).fetchone() is None
 
 

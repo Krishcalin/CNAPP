@@ -388,6 +388,11 @@ def serialize_scanner(sc) -> dict:
         "choke_points": [c.to_dict() for c in sc.choke_points],
         "finding_catalog": sc._build_finding_catalog(),
         **({"api_inventory": apis} if isinstance(apis, dict) else {}),
+        # Attack surface feature 3: what an AWS scan read the estate pointing OUTWARD at
+        # (public DNS records, the account's Elastic IPs, the organisation's accounts).
+        # Each says whether its read completed; absent when its section did not run.
+        **{k: getattr(sc, k) for k in ("dns_inventory", "elastic_ips", "org_accounts")
+           if isinstance(getattr(sc, k, None), dict)},
         # The v1 row is defined once, in cnapp_finding (F7); the provider-neutral v2
         # finding adds provider / scope / location only where a reader asks for it.
         "results": [cnapp_finding.v1_row(r) for r in sc.results],
@@ -1906,8 +1911,26 @@ class PlatformService(AspmService):
         if gd is None:
             return {"assets": [], "counts": aws_easm._empty_counts(), "coverage": cov}
         g = aws_graph.SecurityGraph.from_dict(gd)
-        return {**aws_easm.build_surface(g, p.get("attack_paths") or [], provider),
+        surf = {**aws_easm.build_surface(g, p.get("attack_paths") or [], provider),
                 "coverage": cov}
+        # each asset's first-seen date and what closed recently (feature 4)
+        try:
+            surf = self.surface_history.annotate(account_id, surf, now=self.clock())
+        except Exception:                             # noqa: BLE001
+            pass
+        # what the customer's own outside-in scans saw of each asset (feature 5)
+        try:
+            from engine import cnapp_outside_in as OI
+            rows = self.outside_in.latest(account_id)
+            if rows:
+                j = OI.judge(rows, surf, net_index=p.get("net_index"), graph=gd)
+                for a in surf.get("assets") or []:
+                    if a.get("id") in j["per_asset"]:
+                        a["outside_in"] = j["per_asset"][a["id"]]
+                surf["outside_in"] = {"observations": len(rows), "counts": j["counts"]}
+        except Exception:                             # noqa: BLE001
+            pass
+        return surf
 
     def scope_external_surface(self, scope_uid: str) -> dict:
         """One scope's external surface under the scope head (contract v2's four fields
@@ -1988,6 +2011,33 @@ class PlatformService(AspmService):
                              "incomplete_accounts": incomplete,
                              "unscanned_accounts": sorted(unscanned),
                              "limits": [x for prov in sorted(limits) for x in limits[prov]]}}
+
+    def outside_estate(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
+        """Attack surface feature 3: where the estate points OUTSIDE what MonitorCloud
+        scans (``engine/cnapp_outward``). Every public DNS record the workspace's AWS
+        scans read, joined against what those scans hold, and the organisation's ACTIVE
+        accounts that are not onboarded in this workspace.
+
+        A restricted member's view is computed over the accounts in their groups only,
+        and says so: a record pointing at an account outside their groups reads as
+        outside, rather than the view revealing what a hidden account holds. Onboarding
+        is judged over the whole workspace, so a hidden onboarded account is never
+        listed as not onboarded."""
+        from engine import cnapp_outward
+        payloads = {}
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
+            p = self.results.get_latest(a["account_id"])
+            if p:
+                payloads[a["account_id"]] = p
+        onboarded = [a["account_id"] for a in self.registry.list_accounts(
+            workspace_id=self._scoped_ws(workspace_id))]
+        out = cnapp_outward.view(payloads, onboarded)
+        if visible is not None:
+            out["coverage"]["gaps"].append(
+                "Computed over the accounts in your visibility groups only: a record that "
+                "points at an account outside them reads as outside what is scanned.")
+            out["coverage"]["complete"] = False
+        return out
 
     # ── API inventory and OpenAPI spec posture (parity plan P6.1 / P6.2) ─────────
     def _stored_api_inventory(self, scope_uid: str, payload: Optional[dict]) -> dict:
@@ -7091,6 +7141,80 @@ class PlatformService(AspmService):
         return {"scope_uid": scope_uid, "provider": provider, "state": state,
                 "reason": reason, "formats": list(cnapp_netlog.FORMATS), "feeds": feeds,
                 "address_index": index}
+    # ── outside-in observations (attack surface feature 5) ───────────────────
+    @property
+    def outside_in(self):
+        """The outside-in observations customers uploaded (hub/cnapp_outside_in)."""
+        if getattr(self, "_outside_in", None) is None:
+            from hub import cnapp_outside_in
+            self._outside_in = cnapp_outside_in.OutsideInStore(self.registry._be)
+        return self._outside_in
+
+    #: the tool each structured format comes from; a CSV must name its own
+    _OI_TOOL = {"nmap_xml": "nmap", "nuclei_jsonl": "nuclei", "httpx_jsonl": "httpx"}
+
+    def ingest_outside_in(self, scope_uid: str, *, fmt: str, content: str,
+                          tool: Optional[str] = None) -> dict:
+        """Keep an outside-in scan the customer ran (nmap, Nuclei, httpx or CSV) and
+        judge it against the scope's surface. ValueError (the API's 400) when the file
+        cannot be read; nothing is stored then."""
+        from engine import cnapp_outside_in as OI
+        name = (tool or "").strip() or self._OI_TOOL.get(fmt, "")
+        if not name:
+            raise OI.OutsideInError("a CSV upload must name the tool that produced it")
+        if len(name) > 64:
+            # refused, not cut: a shortened name would misname the evidence
+            raise OI.OutsideInError("the tool name is longer than 64 characters")
+        obs = OI.parse(fmt, content)
+        kept = self.outside_in.record(scope_uid, fmt=fmt, tool=name, observations=obs,
+                                      received_at=self.clock())
+        view = self.outside_in_view(scope_uid)
+        return {"scope_uid": scope_uid, "format": fmt, "tool": name, **kept,
+                "counts": view["counts"]}
+
+    def outside_in_view(self, scope_uid: str) -> dict:
+        """Every endpoint's latest outside-in observation, judged against the scope's
+        configuration-proven surface (engine/cnapp_outside_in.judge)."""
+        from engine import cnapp_outside_in as OI
+        p = self.results.get_latest(scope_uid) or {}
+        rows = self.outside_in.latest(scope_uid)
+        surf = self._plain_surface(scope_uid) or {"assets": []}
+        j = OI.judge(rows, surf, net_index=p.get("net_index"), graph=p.get("graph_full"))
+        return {"scope_uid": scope_uid, "scanned": bool(p), "observations": len(rows),
+                **capped(j["rows"], 2000, "rows"), "counts": j["counts"],
+                "per_asset": j["per_asset"],
+                "rule": ("An outside scan corroborates configuration and never overrides "
+                         "it: a port seen closed where configuration says open is "
+                         "not_observed, never a pass.")}
+
+    def _plain_surface(self, scope_uid: str) -> Optional[dict]:
+        """The scope's surface without the history and outside-in annotations."""
+        p = self.results.get_latest(scope_uid)
+        if not p or p.get("graph_full") is None:
+            return None
+        provider = (cnapp_ref.provider_of_scope(scope_uid)
+                    if cnapp_ref.is_scope_uid(scope_uid) else "aws")
+        return aws_easm.build_surface(aws_graph.SecurityGraph.from_dict(p["graph_full"]),
+                                      p.get("attack_paths") or [], provider)
+
+    # ── surface history (attack surface feature 4) ───────────────────────────
+    @property
+    def surface_history(self):
+        """Each scope's internet-facing assets across scans (hub/cnapp_surface_history)."""
+        if getattr(self, "_surface_history", None) is None:
+            from hub import cnapp_surface_history
+            self._surface_history = cnapp_surface_history.SurfaceHistory(self.registry._be)
+        return self._surface_history
+
+    def record_surface_history(self, scope_uid: str, *, scan_id: str) -> Optional[dict]:
+        """Fold the scope's latest stored scan into its surface history and return what
+        changed. The worker calls it after storing a scan."""
+        surf = self.get_external_surface(scope_uid)
+        if surf is None:
+            return None
+        return self.surface_history.update(scope_uid, scan_id=scan_id, at=self.clock(),
+                                           surface=surf)
+
     # ── the in-cluster runner (AccuKnox parity P2.4, with P5.7) ────────────────
     @property
     def k8s_runner(self):
@@ -7672,7 +7796,17 @@ class PlatformService(AspmService):
             compliance_delta=cc.compliance_delta((prev_payload or {}).get("compliance_scorecard"),
                                                  p.get("compliance_scorecard")),
             extra_newly_on_path=_ingest_digest_items(became_reachable or []),
+            surface_changes=self._surface_changes(account_id, scan_id),
             window_id=cc.digest_window(frequency, scan_id, scan_epoch), hub_base=self.hub_base)
+
+    def _surface_changes(self, scope_uid: str, scan_id: str) -> Optional[dict]:
+        """What this scan changed on the scope's surface (feature 4), for the digest.
+        None when no history is recorded for it."""
+        try:
+            ev = self.surface_history.events(scope_uid, scan_id)
+        except Exception:                             # noqa: BLE001
+            return None
+        return ev if any(ev.values()) else None
 
     def notify_digest(self, account_id: str, drift: dict, *, scan_id: str, scan_epoch: int,
                      prev_payload: Optional[dict] = None, frequency: str = "per_scan",

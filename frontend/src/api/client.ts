@@ -14,7 +14,7 @@ import type {
   CopilotAnswer, BlastRadius, Project, ProjectDetail, ControlRow, OrgAttackPaths, MitreCoverage,
   EdrCoverage, OrgEdrCoverage, RuntimeIncident, IncidentDetail, DataInventory, OrgDataInventory, DataSharing, DataMovement, PolicyRow,
   CiemView, OrgCiemView, CodeRemediationView,
-  Application, ApplicationInput, ScorecardPack, AppFindings, CloudRisk, SbomDocument, CveDetail, PathProofs, ThreatIntelStatus, ExternalSurface, ImageAssurance, ThreatIntelView,
+  Application, ApplicationInput, ScorecardPack, AppFindings, CloudRisk, SbomDocument, CveDetail, PathProofs, ThreatIntelStatus, ExternalSurface, ImageAssurance, ThreatIntelView, OutsideEstate, OutsideInView, OutsideInUpload,
   SensorFleet, RemediationLedger, Remediation, BreakGlass, AdmissionLedger,
   AidrView, OrgAidr, CustomFramework, CustomFrameworkCompliance,
   CorrelationRule, CorrelatedCases,
@@ -1328,6 +1328,32 @@ export const api = {
     }
     if (!SAMPLE) return get<ExternalSurface>(API_BASE + safePath`/accounts/${id}/external-surface`)
     return sampleSurface(id)
+  },
+  // Attack surface feature 5: an outside-in scan the customer ran, uploaded as a file.
+  // Sample mode stores nothing and says so.
+  outsideIn: (id: string): Promise<OutsideInView> =>
+    SAMPLE ? Promise.resolve({
+      scope_uid: id, scanned: true, observations: 0, rows: [], rows_total: 0,
+      rows_truncated: false, counts: {},
+      rule: 'An outside scan corroborates configuration and never overrides it.',
+    })
+      : get<OutsideInView>(API_BASE + safePath`/accounts/${id}/outside-in`),
+  uploadOutsideIn: (id: string, body: OutsideInUpload): Promise<{ doc_id: string; observations: number; counts: Record<string, number> }> =>
+    SAMPLE ? Promise.reject(new Error('Sample mode stores no uploads: connect a hub to import an outside-in scan.'))
+      : post(API_BASE + safePath`/accounts/${id}/outside-in`, body),
+  // Attack surface feature 3. Sample data carries no DNS inventory, and says so rather
+  // than showing an empty list as "nothing points outside".
+  outsideEstate: async (): Promise<OutsideEstate> => {
+    if (!SAMPLE) return get<OutsideEstate>(`${API_BASE}/org/outside-estate`)
+    return {
+      records: [], records_total: 0, records_truncated: false, counts: {},
+      org_accounts_not_onboarded: [], org_listed: false,
+      coverage: {
+        complete: false,
+        gaps: ['The sample data carries no DNS inventory, so where the estate points outside is not shown.'],
+        limits: [],
+      },
+    }
   },
   orgExternalSurface: async (): Promise<ExternalSurface> => {
     if (!SAMPLE) return get<ExternalSurface>(`${API_BASE}/org/external-surface`)

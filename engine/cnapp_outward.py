@@ -1,0 +1,237 @@
+"""What the estate points at outside what MonitorCloud scans (attack surface feature 3).
+
+An outside-in tool guesses which internet assets belong to a company. MonitorCloud does
+not guess: it reads the customer's own records and shows where they point OUTWARD. Each
+public DNS record an AWS scan read (``dns_inventory``) is joined against what every scan
+in the same set holds, and the organisation's account list (``org_accounts``) against
+the accounts that are onboarded.
+
+WHAT A ROW MEANS, AND NO MORE
+------------------------------
+* ``scanned`` / ``own_zone``: the target is held by a scanned resource, or is another
+  name in one of the estate's own public zones. Counted, not listed.
+* ``cloud_not_held``: the target is a hostname of a kind MonitorCloud records exactly (an
+  Elastic Load Balancer's DNS name, a CloudFront domain or alternate domain, an S3 bucket)
+  and no scan in the set holds it. It may be in an account that is not onboarded, or no
+  longer exist (feature 6 / R53-06 decides takeover; this does not).
+* ``cloud_unmatched``: a cloud service hostname of a kind MonitorCloud does not record
+  (API Gateway, Lambda function URLs, Elastic Beanstalk, another cloud's services).
+  Whether a scan holds it is NOT ESTABLISHED, never "outside".
+* ``address_not_held``: an A / AAAA address no scan in the set holds, claimed only when
+  every account's address index and Elastic IP list was read whole; otherwise
+  ``address_not_established``.
+* ``other_host``: any other hostname (a SaaS provider, a host elsewhere).
+
+It never says "shadow IT" or "not yours": a target outside the scanned estate may be
+on-premises, with another provider, or a vendor the customer chose. Pure: no network,
+no cloud call; it reads stored scan payloads only.
+"""
+from __future__ import annotations
+
+import ipaddress
+import re
+from typing import Dict, Iterable, List, Mapping, Optional, Set, Tuple
+
+#: Hostname suffixes of the AWS kinds whose hostnames a scan records exactly.
+_ELB = (".elb.amazonaws.com", ".elb.amazonaws.com.cn")
+_CLOUDFRONT = (".cloudfront.net", ".cloudfront.cn")
+#: <bucket>.s3.amazonaws.com, <bucket>.s3.<region>.amazonaws.com,
+#: <bucket>.s3-website-<region>.amazonaws.com, <bucket>.s3-website.<region>.amazonaws.com
+_S3_HOST = re.compile(r"^(?P<bucket>[a-z0-9][a-z0-9.\-]*?)\.s3([.-][a-z0-9.\-]*)?\.amazonaws\.com(\.cn)?$")
+#: an alias straight at a regional website endpoint (the bucket is the record's name)
+_S3_WEBSITE_ENDPOINT = re.compile(r"^s3-website[.-][a-z0-9\-]+(\.[a-z0-9\-]+)?\.amazonaws\.com(\.cn)?$")
+
+#: Cloud service hostname suffixes whose resources MonitorCloud does not record by
+#: hostname: (suffix, provider, service). A target under one of them is not established.
+CLOUD_SUFFIXES: Tuple[Tuple[str, str, str], ...] = (
+    (".execute-api.amazonaws.com", "aws", "API Gateway"),
+    (".lambda-url.amazonaws.com", "aws", "Lambda function URL"),
+    (".on.aws", "aws", "an AWS service endpoint"),
+    (".elasticbeanstalk.com", "aws", "Elastic Beanstalk"),
+    (".awsapprunner.com", "aws", "App Runner"),
+    (".awsglobalaccelerator.com", "aws", "Global Accelerator"),
+    (".amazonaws.com", "aws", "an AWS service endpoint"),
+    (".amazonaws.com.cn", "aws", "an AWS service endpoint"),
+    (".azurewebsites.net", "azure", "App Service"),
+    (".cloudapp.azure.com", "azure", "a public IP DNS name"),
+    (".azureedge.net", "azure", "Azure CDN"),
+    (".azurefd.net", "azure", "Front Door"),
+    (".trafficmanager.net", "azure", "Traffic Manager"),
+    (".blob.core.windows.net", "azure", "Blob Storage"),
+    (".web.core.windows.net", "azure", "a static website"),
+    (".run.app", "gcp", "Cloud Run"),
+    (".appspot.com", "gcp", "App Engine"),
+    (".cloudfunctions.net", "gcp", "Cloud Functions"),
+    (".storage.googleapis.com", "gcp", "Cloud Storage"),
+)
+
+OUTSIDE = ("cloud_not_held", "cloud_unmatched", "address_not_held",
+           "address_not_established", "other_host")
+ROW_CAP = 1000
+LIMITS = ("Only AWS Route 53 public zones are read. Azure DNS and Google Cloud DNS zones "
+          "are not read yet.",)
+
+
+def _host(v) -> str:
+    return str(v or "").strip().rstrip(".").lower()
+
+
+def _ip(v) -> Optional[str]:
+    try:
+        return str(ipaddress.ip_address(str(v).strip()))
+    except ValueError:
+        return None
+
+
+def _nodes(graph: Optional[Mapping]) -> Iterable[Mapping]:
+    for n in (graph or {}).get("nodes") or ():
+        if isinstance(n, Mapping):
+            yield n
+
+
+def _prop(n: Mapping, key: str):
+    """A node prop from a stored graph, whose props may be nested or flattened."""
+    props = n.get("props")
+    if isinstance(props, Mapping) and key in props:
+        return props[key]
+    return n.get(key)
+
+
+def held(payloads: Mapping[str, Mapping]) -> Dict[str, object]:
+    """What the scans in ``payloads`` hold, by hostname and address.
+
+    ``hosts``: load balancer DNS names, CloudFront domains and alternate domains.
+    ``buckets``: S3 bucket names. ``addresses``: every address in each scan's address
+    index, and its Elastic IPs. ``addresses_complete``: every one of those was read whole.
+    """
+    hosts: Set[str] = set()
+    buckets: Set[str] = set()
+    addresses: Set[str] = set()
+    complete = True
+    for p in payloads.values():
+        for n in _nodes(p.get("graph_full")):
+            kind = n.get("kind")
+            if kind == "LoadBalancer" and _prop(n, "dns"):
+                hosts.add(_host(_prop(n, "dns")))
+            elif kind == "CloudFrontDistribution":
+                if _prop(n, "domain"):
+                    hosts.add(_host(_prop(n, "domain")))
+                for a in str(_prop(n, "aliases") or "").split(","):
+                    if a.strip():
+                        hosts.add(_host(a))
+            elif kind == "S3Bucket":
+                nid = str(n.get("id") or "")
+                name = _prop(n, "name") or (nid.split(":::", 1)[1] if ":::" in nid else "")
+                if name:
+                    buckets.add(_host(name))
+        idx = p.get("net_index")
+        if isinstance(idx, Mapping):
+            for row in idx.get("addresses") or ():
+                ip = _ip(row[0]) if isinstance(row, (list, tuple)) and row else None
+                if ip:
+                    addresses.add(ip)
+            if idx.get("addresses_truncated") or idx.get("gaps"):
+                complete = False
+        else:
+            complete = False
+        eips = p.get("elastic_ips")
+        if isinstance(eips, Mapping):
+            addresses |= {ip for ip in (_ip(a) for a in eips.get("addresses") or ()) if ip}
+            if not eips.get("read"):
+                complete = False
+        else:
+            complete = False
+    return {"hosts": hosts, "buckets": buckets, "addresses": addresses,
+            "addresses_complete": complete}
+
+
+def classify(name: str, target: str, zones: Set[str], h: Mapping) -> Tuple[str, str, str]:
+    """(class, provider, why) for one record target."""
+    ip = _ip(target)
+    if ip is not None:
+        if ip in h["addresses"]:
+            return "scanned", "", "a scanned resource holds this address"
+        if not h["addresses_complete"]:
+            return ("address_not_established", "",
+                    "an address index or Elastic IP list was not read whole, so whether a "
+                    "scanned account holds this address is not established")
+        return "address_not_held", "", "no scanned account holds this address"
+    t = _host(target)
+    if t in h["hosts"]:
+        return "scanned", "aws", "a scanned load balancer or CloudFront distribution holds it"
+    m = _S3_HOST.match(t)
+    bucket = m.group("bucket") if m else (_host(name) if _S3_WEBSITE_ENDPOINT.match(t) else "")
+    if bucket:
+        if bucket in h["buckets"]:
+            return "scanned", "aws", f"a scanned account holds the bucket {bucket}"
+        return ("cloud_not_held", "aws",
+                f"no scanned account holds an S3 bucket named {bucket}")
+    if t.endswith(_ELB):
+        return "cloud_not_held", "aws", "no scanned account holds this load balancer"
+    if t.endswith(_CLOUDFRONT):
+        return "cloud_not_held", "aws", "no scanned account holds this CloudFront distribution"
+    if any(t == z or t.endswith("." + z) for z in zones):
+        return "own_zone", "", "another name in one of the estate's own public zones"
+    for suffix, provider, service in CLOUD_SUFFIXES:
+        if t.endswith(suffix):
+            return ("cloud_unmatched", provider,
+                    f"{service}: MonitorCloud does not record this service's hostnames, "
+                    f"so whether a scanned resource holds it is not established")
+    return "other_host", "", "a host outside the cloud services MonitorCloud reads"
+
+
+def view(payloads: Mapping[str, Mapping], onboarded: Iterable[str]) -> dict:
+    """The outward view over the AWS scans in ``payloads`` (account -> stored payload).
+
+    Lists every record target outside the scanned estate (``OUTSIDE``), with counts for
+    every class, the organisation's ACTIVE accounts that are not onboarded, and what the
+    view could not read."""
+    onboarded = {str(a) for a in onboarded}
+    h = held(payloads)
+    zones: Set[str] = set()
+    for p in payloads.values():
+        inv = p.get("dns_inventory")
+        if isinstance(inv, Mapping):
+            zones |= {_host(z) for z in inv.get("zones") or ()}
+    rows: List[dict] = []
+    counts: Dict[str, int] = {}
+    gaps: List[str] = []
+    org: Dict[str, dict] = {}
+    for acct in sorted(payloads):
+        p = payloads[acct]
+        inv = p.get("dns_inventory")
+        if not isinstance(inv, Mapping):
+            gaps.append(f"Account {acct}: its latest scan read no DNS records (the scan "
+                        f"predates this view, or its Route 53 section did not run).")
+        else:
+            gaps += [f"Account {acct}: {g}." for g in inv.get("gaps") or ()]
+            if inv.get("records_truncated"):
+                gaps.append(f"Account {acct}: only {len(inv.get('records') or [])} of "
+                            f"{inv.get('records_total')} DNS records were stored.")
+            for r in inv.get("records") or ():
+                for target in r.get("targets") or ():
+                    cls, provider, why = classify(r.get("name", ""), target, zones, h)
+                    counts[cls] = counts.get(cls, 0) + 1
+                    if cls in OUTSIDE:
+                        rows.append({"account": acct, "zone": r.get("zone", ""),
+                                     "name": r.get("name", ""), "type": r.get("type", ""),
+                                     "target": target, "class": cls, "provider": provider,
+                                     "why": why})
+        oa = p.get("org_accounts")
+        if isinstance(oa, Mapping) and oa.get("read"):
+            for a in oa.get("accounts") or ():
+                aid = str(a.get("id") or "")
+                if aid and a.get("status") == "ACTIVE" and aid not in onboarded:
+                    org.setdefault(aid, {"id": aid, "name": a.get("name", ""),
+                                         "scanned": False, "listed_by": acct})
+    if not h["addresses_complete"]:
+        gaps.append("An address index or Elastic IP list was not read whole, so an address "
+                    "no scan holds is reported as not established.")
+    order = {c: i for i, c in enumerate(OUTSIDE)}
+    rows.sort(key=lambda r: (order[r["class"]], r["name"], r["target"]))
+    return {"records": rows[:ROW_CAP], "records_total": len(rows),
+            "records_truncated": len(rows) > ROW_CAP, "counts": counts,
+            "org_accounts_not_onboarded": [org[k] for k in sorted(org)],
+            "org_listed": any(isinstance(p.get("org_accounts"), Mapping)
+                              and p["org_accounts"].get("read") for p in payloads.values()),
+            "coverage": {"complete": not gaps, "gaps": gaps, "limits": list(LIMITS)}}

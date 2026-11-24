@@ -337,6 +337,14 @@ class SqliteBackend(Backend):
         if aws_state_dialect.sqlite_needs_k8s_runner(self.raw):
             self.raw.executescript(aws_state.K8S_RUNNER_DDL)
             self.raw.commit()
+        # v47 / v48 (attack surface features 4 and 5): surface history and outside-in
+        # observations. Additive, keyed on the tables' existence.
+        if aws_state_dialect.sqlite_needs_surface_history(self.raw):
+            self.raw.executescript(aws_state.SURFACE_HISTORY_DDL)
+            self.raw.commit()
+        if aws_state_dialect.sqlite_needs_outside_in(self.raw):
+            self.raw.executescript(aws_state.OUTSIDE_IN_DDL)
+            self.raw.commit()
         # v40 (parity plan P6.2): ingested OpenAPI specs. Additive, keyed on the table.
         if aws_state_dialect.sqlite_needs_api_specs(self.raw):
             self.raw.executescript(aws_state.API_SPECS_DDL)

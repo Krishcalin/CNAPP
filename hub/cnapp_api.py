@@ -576,6 +576,12 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
     class WqlReq(BaseModel):
         query: dict                                  # a WQL query object (validated by aws_wql.parse)
 
+    class OutsideInReq(BaseModel):
+        # attack surface feature 5: an outside-in scan the customer ran, as a file
+        format: str = Field(min_length=1)            # nmap_xml | nuclei_jsonl | httpx_jsonl | csv
+        content: str = Field(min_length=1)
+        tool: Optional[str] = None                   # required for csv; named for the others
+
     class DetectionReq(BaseModel):
         events: Union[dict, List[dict]]              # one raw detection or a batch
         source: str = Field(min_length=1)            # guardduty | securityhub | cloudtrail
@@ -947,6 +953,13 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
     def org_external_surface(scope: Scope = Depends(require("auditor"))):
         # fleet EASM: internet-facing assets + validated exploit paths, every account.
         return declared(scope, service.org_external_surface(
+            workspace_id=scope.workspace_id, visible=scope.visibility))
+
+    @app.get("/org/outside-estate")
+    def org_outside_estate(scope: Scope = Depends(require("auditor"))):
+        # attack surface feature 3: DNS names, addresses and organisation accounts the
+        # estate points at outside what MonitorCloud scans (read-only, stored data only)
+        return declared(scope, service.outside_estate(
             workspace_id=scope.workspace_id, visible=scope.visibility))
 
     @app.get("/org/apis")
@@ -2140,6 +2153,22 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
             raise HTTPException(status_code=409, detail=str(e))
 
     # ── CDR-lite: streaming detection ingest + reachability-ranked incidents ────
+    @app.post("/accounts/{account_id}/outside-in",
+              dependencies=[Depends(account_gate("analyst", ingest=True))])
+    def outside_in_ingest(account_id: str, body: OutsideInReq):
+        # A file the customer's own outside-in scan produced. The hub sends no packet:
+        # the observations corroborate the configuration-proven surface, never override it.
+        try:
+            return service.ingest_outside_in(account_id, fmt=body.format,
+                                             content=body.content, tool=body.tool)
+        except ValueError as e:                     # unreadable, wrong format, over a bound
+            raise HTTPException(status_code=400, detail=str(e))
+
+    @app.get("/accounts/{account_id}/outside-in",
+             dependencies=[Depends(account_gate("auditor"))])
+    def outside_in_view(account_id: str):
+        return service.outside_in_view(account_id)
+
     @app.post("/accounts/{account_id}/detections",
               dependencies=[Depends(account_gate("analyst", ingest=True))])
     def detections_ingest(account_id: str, body: DetectionReq):

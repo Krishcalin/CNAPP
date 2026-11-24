@@ -3666,6 +3666,7 @@ def build_drift_digest(*, account: str, scan_id: str, scan_epoch: int, drift: di
                        trend: list, mttr: dict, catalog_by_check: dict, onpath: set,
                        compliance_delta: Optional[list] = None, window_id: str,
                        extra_newly_on_path: Sequence[dict] = (),
+                       surface_changes: Optional[dict] = None,
                        top: int = 10, hub_base: str = "") -> dict:
     """PURE. Assemble the drift digest from already-computed inputs (the classify_and_diff
     drift dict, trend, mttr, the finding catalog, the on-attack-path set). ``counts``
@@ -3675,7 +3676,12 @@ def build_drift_digest(*, account: str, scan_id: str, scan_epoch: int, drift: di
     ``extra_newly_on_path`` carries out-of-band on-attack-path signals that are NOT in
     classify_and_diff's finding lifecycle — the ingest plane's newly-REACHABLE CVEs
     (each ``{check_id, severity, on_attack_path:True}``). They merge into ``newly`` before
-    truncation (so they can surface in ``newly_on_path``) and force ``material_change``."""
+    truncation (so they can surface in ``newly_on_path``) and force ``material_change``.
+
+    ``surface_changes`` is what the scan changed on the internet-facing surface (attack
+    surface feature 4, ``SurfaceHistory.events``). A newly internet-facing asset, a newly
+    opened sensitive port or a verified close forces ``material_change``; an asset merely
+    not seen (an incomplete surface) is listed but does not."""
     cur = trend[-1] if trend else {}
     counts = {
         "new": len(drift.get("new", [])), "resolved": len(drift.get("resolved", [])),
@@ -3690,7 +3696,10 @@ def build_drift_digest(*, account: str, scan_id: str, scan_epoch: int, drift: di
             sev_delta[k] = int(cur.get(k, 0)) - int(prev.get(k, 0))
     material = (any(counts[k] for k in ("new", "resolved", "reopened", "mutated"))
                 or (posture_delta not in (None, 0, 0.0)) or bool(compliance_delta)
-                or bool(extra_newly_on_path))
+                or bool(extra_newly_on_path)
+                or any((surface_changes or {}).get(k) for k in (
+                    "newly_internet_facing", "newly_opened_sensitive_port",
+                    "no_longer_exposed")))
     newly = _digest_findings(drift.get("new", []), catalog_by_check, onpath)
     if extra_newly_on_path:
         extra = [{"check_id": x.get("check_id", ""), "severity": x.get("severity", ""),
@@ -3708,6 +3717,13 @@ def build_drift_digest(*, account: str, scan_id: str, scan_epoch: int, drift: di
         parts.append(f"{counts['reopened']} reopened")
     if posture_delta:
         parts.append(f"posture {'▼' if posture_delta < 0 else '▲'}{abs(posture_delta)}")
+    sc = surface_changes or {}
+    if sc.get("newly_internet_facing"):
+        parts.append(f"+{len(sc['newly_internet_facing'])} internet-facing")
+    if sc.get("newly_opened_sensitive_port"):
+        parts.append(f"{len(sc['newly_opened_sensitive_port'])} newly open sensitive port(s)")
+    if sc.get("no_longer_exposed"):
+        parts.append(f"-{len(sc['no_longer_exposed'])} no longer exposed")
     return {
         "account": account, "scan_id": scan_id, "ts_epoch": int(scan_epoch),
         "ts_iso": _iso(scan_epoch), "window_id": window_id,
@@ -3721,6 +3737,15 @@ def build_drift_digest(*, account: str, scan_id: str, scan_epoch: int, drift: di
         "sla": {"open_over_sla": mttr.get("open_over_sla"), "sla_days": mttr.get("sla_days")},
         "mttr_days_mean": round(mean_s / 86400, 1) if mean_s else None,
         "compliance_delta": compliance_delta,
+        # the internet-facing surface's own changes (feature 4); counts are lossless,
+        # the lists are cut at ``top``
+        **({"surface": {
+            "counts": {k: len(surface_changes.get(k) or []) for k in (
+                "newly_internet_facing", "newly_opened_sensitive_port", "no_longer_exposed",
+                "not_seen")},
+            **{k: list(surface_changes.get(k) or [])[:top] for k in (
+                "newly_internet_facing", "newly_opened_sensitive_port", "no_longer_exposed",
+                "not_seen")}}} if surface_changes else {}),
         "headline": f"Drift · acct {account} · " + " · ".join(parts),
         "link": f"{hub_base.rstrip('/')}/accounts/{account}" if hub_base else "",
     }
