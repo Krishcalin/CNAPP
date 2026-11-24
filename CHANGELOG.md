@@ -6,6 +6,27 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased — AccuKnox parity
 
+### Added — a DNS record that points at a released address (attack surface feature 6, AWS)
+
+A public A or AAAA record can outlive the address it points at. When the account
+releases the address, the cloud provider can give it to someone else, who then
+receives the traffic for that name. The hub keeps one scan per account, so it could
+not tell an address the account used to hold from any other address.
+
+- The hub now remembers the public addresses each account's scans held (schema v50,
+  `held_addresses`): Elastic IPs and the addresses of interfaces attached to an instance
+  or a task. It uses data the scan already stores. No new AWS call, permission or check.
+- An address a later scan no longer holds is marked released only when that scan read
+  every address list whole and skipped no region. Otherwise it is "not seen", and is
+  never called released.
+- The outward view (`/org/outside-estate`) lists a record pointing at such an address
+  first, as `address_released`, with the account that held it and the dates. It does
+  not say the address was taken over: it may now belong to an account that is not
+  onboarded. A restricted member is shown only the history of accounts in their groups.
+- Limits, stated on the view: a release is remembered for 90 days; an address released
+  before an account's first recorded scan is not known; Azure DNS and Google Cloud DNS
+  zones are not read yet.
+
 ### Added — exposure width (attack surface feature 8, first slice)
 
 Only a rule open to the whole internet counted as exposure. An interface with a public

@@ -311,6 +311,10 @@ def _identity_center(g: SecurityGraph, account: str) -> None:
 # the demo has the shape a scan writes. Each record shows one class of the outward view.
 DEV_PUBLIC_IP = "203.0.113.20"       # dev-web's interface (documentation range, RFC 5737)
 PROD_EIP = "203.0.113.30"            # an Elastic IP prod holds
+#: An Elastic IP prod held at an earlier scan and has released (feature 6). The seed
+#: writes that earlier scan's held address into the history by hand, 14 days back.
+PROD_RELEASED_EIP = "203.0.113.40"
+PROD_RELEASED_SEEN = NOW - 14 * 86400
 _DEV_ZONE = "dev.example.com"
 _PROD_ZONE = "example.com"
 _DEV_RECORDS = [
@@ -334,9 +338,12 @@ _PROD_RECORDS = [
         {"Value": "web.dev.example.com"}]},
     # held: prod's Elastic IP
     {"Name": "vpn.example.com.", "Type": "A", "ResourceRecords": [{"Value": PROD_EIP}]},
-    # an address no scanned account holds (a released address, or another provider's)
+    # an address no scanned account holds, and none is known to have held
     {"Name": "legacy.example.com.", "Type": "A", "ResourceRecords": [
         {"Value": "198.51.100.23"}]},
+    # an address prod held at an earlier scan and has released (feature 6)
+    {"Name": "old-vpn.example.com.", "Type": "A", "ResourceRecords": [
+        {"Value": PROD_RELEASED_EIP}]},
     # a host outside the cloud services MonitorCloud reads
     {"Name": "status.example.com.", "Type": "CNAME", "ResourceRecords": [
         {"Value": "acme-demo.statuspage.example.net"}]},
@@ -358,6 +365,14 @@ def _dns_inventory(zone: str, records: list) -> dict:
     for rr in records:
         als._dns_record(kept, zone, rr)
     return als._dns_inventory(True, [zone], kept, [])
+
+
+def seed_released_address(svc, acct: str) -> None:
+    """Feature 6: record that an earlier scan of prod held ``PROD_RELEASED_EIP``. The
+    seeded scan does not hold it, so recording that scan marks it released."""
+    if acct == PROD:
+        svc.surface_history.update_addresses(
+            PROD, at=PROD_RELEASED_SEEN, addresses=[PROD_RELEASED_EIP], complete=True)
 
 
 def _outward(acct: str, g: SecurityGraph) -> dict:
@@ -542,6 +557,7 @@ def main() -> int:
         svc.results.put(acct, {**_payload(acct, g), **_outward(acct, g),
                                **svc.scope_fields(acct)})
         # surface history (feature 4): this seed is the account's baseline
+        seed_released_address(svc, acct)
         svc.record_surface_history(acct, scan_id=f"demo-{acct}")
         print(f"seeded account {acct}: {len(_catalog(acct))} findings, "
               f"{len(_payload(acct, g)['attack_paths'])} attack path(s)")

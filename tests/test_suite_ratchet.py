@@ -484,6 +484,7 @@ FLOORS = {
     "test_registry_sbom.py": 5,
     "test_registry_scan.py": 10,
     "test_registry_sidescan.py": 6,
+    "test_released_addresses.py": 10,
     "test_remediate.py": 14,
     "test_remediation_cli_verbs.py": 10,
     "test_remediation_parity.py": 8,

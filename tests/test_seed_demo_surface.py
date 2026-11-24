@@ -45,6 +45,7 @@ def _hub(m):
         reg.upsert_account(acct, now_epoch=m.NOW)
         reg.set_onboarding_status(acct, "active", m.NOW)
         svc.results.put(acct, {**m._payload(acct, g), **m._outward(acct, g)})
+        m.seed_released_address(svc, acct)
         svc.record_surface_history(acct, scan_id=f"demo-{acct}")
     return svc
 
@@ -53,6 +54,7 @@ def test_the_outward_view_shows_one_record_of_each_class():
     m = _seed()
     v = _hub(m).outside_estate()
     assert {r["class"]: r["name"] for r in v["records"]} == {
+        "address_released": "old-vpn.example.com",
         "cloud_not_held": "beta.dev.example.com",
         "cloud_unmatched": "api.dev.example.com",
         "address_not_held": "legacy.example.com",
@@ -60,6 +62,9 @@ def test_the_outward_view_shows_one_record_of_each_class():
     assert v["counts"]["scanned"] == 3 and v["counts"]["own_zone"] == 1
     assert [a["id"] for a in v["org_accounts_not_onboarded"]] == ["999999999999"]
     assert v["coverage"]["complete"] is True
+    released = v["records"][0]
+    assert released["last_held_by"] == m.PROD
+    assert released["last_held_at"] == m.PROD_RELEASED_SEEN and released["released_at"] == m.NOW
 
 
 def test_the_records_have_the_shape_the_scanner_writes():

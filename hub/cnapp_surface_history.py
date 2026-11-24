@@ -20,15 +20,24 @@ and no "newly" events, so turning the feature on does not report the whole estat
 Between scans (feature 9), ``record_kev`` keeps a row in ``kev_exposure_events`` (schema
 v49): a resource the latest scan proved reachable from the internet carries a CVE that
 has just joined the known-exploited list, found by a signature refresh.
+
+Feature 6 keeps the public addresses each scope's scans held (``held_addresses``, schema
+v50), because the hub stores one scan per scope and could not otherwise say an address
+was held BEFORE. ``update_addresses`` marks an address a scan no longer holds
+``released`` only when that scan read every address list whole; otherwise ``not_seen``.
+The outward view (``engine/cnapp_outward``) joins DNS records against the released ones.
 """
 from __future__ import annotations
 
-from typing import Dict, List, Mapping, Optional
+from typing import Dict, Iterable, List, Mapping, Optional
 
 #: how many events one scan may record per kind; past it the digest says it was cut
 EVENT_CAP = 500
 #: how long a closed or not-seen asset stays on the surface's "recently changed" list
 RECENT_SECONDS = 30 * 86400
+#: how long a released address is remembered. Past it the row is dropped, and a record
+#: still pointing at the address reads "no scanned account holds it" (still listed).
+ADDRESS_RETENTION_SECONDS = 90 * 86400
 
 
 def _sensitive(asset: Mapping) -> List[str]:
@@ -163,6 +172,62 @@ class SurfaceHistory:
         return [{"asset_id": r["node_id"], "label": str(r["node_id"]).split("/")[-1],
                  "kind": r["node_kind"], "cves": r["cves"], "at": int(r["at"])}
                 for r in rows]
+
+    def update_addresses(self, scope_uid: str, *, at: int, addresses: Iterable[str],
+                         complete: bool) -> dict:
+        """Fold the public addresses one scan holds into ``held_addresses``.
+
+        An address held before and absent now is ``released`` when ``complete`` (the
+        scan read every address list whole and skipped no region), else ``not_seen``.
+        A released row older than ``ADDRESS_RETENTION_SECONDS`` is dropped."""
+        now_held = {str(a) for a in addresses}
+        before = {r["address"]: dict(r) for r in self._be.query_all(
+            "SELECT address, first_seen, last_seen, state FROM held_addresses "
+            "WHERE scope_uid=?", (scope_uid,))}
+        gone_state = "released" if complete else "not_seen"
+        counts = {"held": len(now_held), "new": 0, "released": 0, "not_seen": 0}
+        with self._be.transaction():
+            # first the addresses that went, so the bulk "still held" stamp below leaves
+            # their last_seen at the last scan that really held them
+            for addr, prev in sorted(before.items()):
+                if addr in now_held or prev["state"] in (gone_state, "released"):
+                    continue
+                counts[gone_state] += 1
+                self._be.execute(
+                    "UPDATE held_addresses SET state=?, changed_at=? WHERE scope_uid=? "
+                    "AND address=?", (gone_state, int(at), scope_uid, addr))
+            self._be.execute("UPDATE held_addresses SET last_seen=? WHERE scope_uid=? "
+                             "AND state='held'", (int(at), scope_uid))
+            # then the addresses that are new, or held again after being gone
+            for addr in sorted(now_held):
+                prev = before.get(addr)
+                if prev is not None and prev["state"] == "held":
+                    continue
+                counts["new"] += prev is None
+                self._be.upsert(
+                    "held_addresses",
+                    ["scope_uid", "address", "first_seen", "last_seen", "state", "changed_at"],
+                    ["scope_uid", "address"], ["last_seen", "state", "changed_at"],
+                    [scope_uid, addr, int(at), int(at), "held", int(at)])
+            self._be.execute(
+                "DELETE FROM held_addresses WHERE scope_uid=? AND state='released' "
+                "AND changed_at<?", (scope_uid, int(at) - ADDRESS_RETENTION_SECONDS))
+        return counts
+
+    def released_addresses(self, scope_uids: Iterable[str]) -> Dict[str, dict]:
+        """address -> ``{account, last_seen, released_at}`` for every address one of
+        ``scope_uids`` held at an earlier scan and released. When several scopes
+        released the same address, the one that held it last."""
+        out: Dict[str, dict] = {}
+        for uid in sorted({str(u) for u in scope_uids}):
+            for r in self._be.query_all(
+                    "SELECT address, last_seen, changed_at FROM held_addresses WHERE "
+                    "scope_uid=? AND state='released'", (uid,)):
+                cur = out.get(r["address"])
+                if cur is None or int(r["last_seen"]) > cur["last_seen"]:
+                    out[r["address"]] = {"account": uid, "last_seen": int(r["last_seen"]),
+                                         "released_at": int(r["changed_at"])}
+        return out
 
     def annotate(self, scope_uid: str, surface: dict, *, now: Optional[int] = None) -> dict:
         """The surface with each asset's ``first_seen`` / ``baseline`` and a ``history``

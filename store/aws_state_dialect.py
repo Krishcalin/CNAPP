@@ -483,6 +483,17 @@ POSTGRES_DDL: List[str] = [
        cves TEXT NOT NULL DEFAULT '',
        PRIMARY KEY(scope_uid, refresh_id, node_id))""",
     "CREATE INDEX IF NOT EXISTS ix_kev_exposure_at ON kev_exposure_events(scope_uid, at)",
+    # v50 (attack surface feature 6): the public addresses each scope's scans held.
+    # Twin of aws_state.HELD_ADDRESSES_DDL.
+    """CREATE TABLE IF NOT EXISTS held_addresses(
+       scope_uid TEXT NOT NULL,
+       address TEXT NOT NULL,
+       first_seen BIGINT NOT NULL,
+       last_seen BIGINT NOT NULL,
+       state TEXT NOT NULL DEFAULT 'held',
+       changed_at BIGINT NOT NULL,
+       PRIMARY KEY(scope_uid, address))""",
+    "CREATE INDEX IF NOT EXISTS ix_held_addresses_state ON held_addresses(scope_uid, state)",
     # ── external-vuln ingest plane — sqlite twins in aws_state._DDL ───────────────
     """CREATE TABLE IF NOT EXISTS ingest_docs(
        doc_id TEXT PRIMARY KEY, account TEXT NOT NULL,
@@ -1333,6 +1344,13 @@ def sqlite_needs_kev_exposure(conn) -> bool:
     """True when the v49 KEV exposure event table is absent (attack surface feature 9)."""
     return conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table' AND name='kev_exposure_events'"
+    ).fetchone() is None
+
+
+def sqlite_needs_held_addresses(conn) -> bool:
+    """True when the v50 held-address table is absent (attack surface feature 6)."""
+    return conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='held_addresses'"
     ).fetchone() is None
 
 

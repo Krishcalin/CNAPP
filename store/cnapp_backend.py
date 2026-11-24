@@ -349,6 +349,10 @@ class SqliteBackend(Backend):
         if aws_state_dialect.sqlite_needs_kev_exposure(self.raw):
             self.raw.executescript(aws_state.KEV_EXPOSURE_DDL)
             self.raw.commit()
+        # v50 (attack surface feature 6): held addresses. Additive, keyed on the table.
+        if aws_state_dialect.sqlite_needs_held_addresses(self.raw):
+            self.raw.executescript(aws_state.HELD_ADDRESSES_DDL)
+            self.raw.commit()
         # v40 (parity plan P6.2): ingested OpenAPI specs. Additive, keyed on the table.
         if aws_state_dialect.sqlite_needs_api_specs(self.raw):
             self.raw.executescript(aws_state.API_SPECS_DDL)

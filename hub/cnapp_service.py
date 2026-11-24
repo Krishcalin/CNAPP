@@ -2121,14 +2121,18 @@ class PlatformService(AspmService):
         is judged over the whole workspace, so a hidden onboarded account is never
         listed as not onboarded."""
         from engine import cnapp_outward
-        payloads = {}
+        payloads, seen = {}, []
         for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
+            seen.append(a["account_id"])
             p = self.results.get_latest(a["account_id"])
             if p:
                 payloads[a["account_id"]] = p
         onboarded = [a["account_id"] for a in self.registry.list_accounts(
             workspace_id=self._scoped_ws(workspace_id))]
-        out = cnapp_outward.view(payloads, onboarded)
+        # feature 6: the addresses these accounts held at an earlier scan and released.
+        # Only the visible accounts' history is read, so a hidden account's is not shown.
+        out = cnapp_outward.view(payloads, onboarded,
+                                 self.surface_history.released_addresses(seen))
         if visible is not None:
             out["coverage"]["gaps"].append(
                 "Computed over the accounts in your visibility groups only: a record that "
@@ -7389,9 +7393,22 @@ class PlatformService(AspmService):
             self._surface_history = cnapp_surface_history.SurfaceHistory(self.registry._be)
         return self._surface_history
 
+    def record_address_history(self, scope_uid: str) -> Optional[dict]:
+        """Fold the public addresses the scope's latest AWS scan holds into the
+        held-address history (attack surface feature 6). None for a scope with no
+        stored scan or of another provider."""
+        from engine import cnapp_outward
+        p = self.results.get_latest(scope_uid)
+        if not p or cnapp_ref.provider_of_scope(scope_uid) != "aws":
+            return None
+        addresses, whole = cnapp_outward.public_addresses(p)
+        return self.surface_history.update_addresses(
+            scope_uid, at=self.clock(), addresses=addresses, complete=whole)
+
     def record_surface_history(self, scope_uid: str, *, scan_id: str) -> Optional[dict]:
         """Fold the scope's latest stored scan into its surface history and return what
         changed. The worker calls it after storing a scan."""
+        self.record_address_history(scope_uid)
         surf = self.get_external_surface(scope_uid)
         if surf is None:
             return None

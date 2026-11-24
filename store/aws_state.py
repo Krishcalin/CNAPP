@@ -80,7 +80,8 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 # v48 (attack surface feature 5): outside_observations (OUTSIDE_IN_DDL). Both created on
 # any open that finds them missing.
 # v49 (attack surface feature 9): kev_exposure_events (KEV_EXPOSURE_DDL), likewise.
-SCHEMA_VERSION = 49
+# v50 (attack surface feature 6): held_addresses (HELD_ADDRESSES_DDL), likewise.
+SCHEMA_VERSION = 50
 KEY_VERSION = 1
 
 #: Every connector type the hub can route findings to, and the ONE place the list lives.
@@ -1368,6 +1369,22 @@ CREATE TABLE IF NOT EXISTS kev_exposure_events(
 CREATE INDEX IF NOT EXISTS ix_kev_exposure_at ON kev_exposure_events(scope_uid, at);
 """
 _DDL += KEV_EXPOSURE_DDL
+#: v50 (attack surface feature 6, hub/cnapp_surface_history.py): the public addresses each
+#: scope's scans held. ``state`` is ``held`` (the latest scan holds it), ``released`` (a
+#: scan that read every address list whole no longer holds it) or ``not_seen`` (absent
+#: from a scan that did not read them whole: whether it was released is not established).
+HELD_ADDRESSES_DDL = """
+CREATE TABLE IF NOT EXISTS held_addresses(
+  scope_uid TEXT NOT NULL,
+  address TEXT NOT NULL,
+  first_seen INTEGER NOT NULL,
+  last_seen INTEGER NOT NULL,
+  state TEXT NOT NULL DEFAULT 'held',
+  changed_at INTEGER NOT NULL,
+  PRIMARY KEY(scope_uid, address));
+CREATE INDEX IF NOT EXISTS ix_held_addresses_state ON held_addresses(scope_uid, state);
+"""
+_DDL += HELD_ADDRESSES_DDL
 #: v39 (AccuKnox parity P0.4, hub/cnapp_visibility.py): visibility groups inside a
 #: workspace. Groups control what a member SEES; their role still controls what they DO.
 #: Kept as its own script, like SSO_DDL, so ``cnapp_backend.migrate`` creates it on any

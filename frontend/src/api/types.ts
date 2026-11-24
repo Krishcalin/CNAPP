@@ -254,9 +254,14 @@ export interface OutsideRecord {
   name: string
   type: string
   target: string
-  class: 'cloud_not_held' | 'cloud_unmatched' | 'address_not_held' | 'address_not_established' | 'other_host'
+  class: 'address_released' | 'cloud_not_held' | 'cloud_unmatched' | 'address_not_held' | 'address_not_established' | 'other_host'
   provider: string
   why: string
+  /** address_released only (feature 6): the account that held the address, the last
+   *  scan that saw it held, and the scan that found it gone (epoch seconds). */
+  last_held_by?: string
+  last_held_at?: number | null
+  released_at?: number | null
 }
 /** Where the estate points outside what MonitorCloud scans (/org/outside-estate). */
 export interface OutsideEstate {
