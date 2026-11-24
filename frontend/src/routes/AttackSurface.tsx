@@ -499,7 +499,9 @@ function HistoryNote({ h }: { h?: ExternalSurface['history'] }) {
 }
 
 // ── where the estate points outside what MonitorCloud scans (feature 3) ──────────
+const day = (epoch: number) => new Date(epoch * 1000).toISOString().split('T')[0]
 const OUTSIDE_LABEL: Record<OutsideRecord['class'], string> = {
+  address_released: 'Addresses a scanned account held and released',
   cloud_not_held: 'Cloud names no scanned account holds',
   cloud_unmatched: 'Cloud service names MonitorCloud does not record (not established)',
   address_not_held: 'Addresses no scanned account holds',
@@ -524,6 +526,13 @@ function OutsideGroup({ cls, rows, org }: { cls: OutsideRecord['class']; rows: O
             <span className="font-mono break-all">{r.target}</span>
             {org && <span className="text-ink3"> · account {r.account}</span>}
             <span className="block text-ink3">{r.why}</span>
+            {r.class === 'address_released' && (
+              <span className="block text-ink3">
+                {r.last_held_at != null ? `Last seen held by a scan on ${day(r.last_held_at)}` : 'When it was last held is not recorded'}
+                {r.released_at != null ? `; found released by the scan on ${day(r.released_at)}.` : '.'}
+                {' '}Remove the record, or point it at an address you hold.
+              </span>
+            )}
           </li>
         ))}
       </ul>

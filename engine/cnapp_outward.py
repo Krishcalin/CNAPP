@@ -20,6 +20,10 @@ WHAT A ROW MEANS, AND NO MORE
 * ``address_not_held``: an A / AAAA address no scan in the set holds, claimed only when
   every account's address index and Elastic IP list was read whole; otherwise
   ``address_not_established``.
+* ``address_released`` (feature 6): an ``address_not_held`` address that a scanned account
+  HELD at an earlier scan (the hub's ``held_addresses`` history). The record still points
+  at it; whoever the cloud provider next gives the address to receives the traffic. It
+  does not say the address was taken: it may now belong to an account not onboarded.
 * ``other_host``: any other hostname (a SaaS provider, a host elsewhere).
 
 It never says "shadow IT" or "not yours": a target outside the scanned estate may be
@@ -65,11 +69,18 @@ CLOUD_SUFFIXES: Tuple[Tuple[str, str, str], ...] = (
     (".storage.googleapis.com", "gcp", "Cloud Storage"),
 )
 
-OUTSIDE = ("cloud_not_held", "cloud_unmatched", "address_not_held",
+OUTSIDE = ("address_released", "cloud_not_held", "cloud_unmatched", "address_not_held",
            "address_not_established", "other_host")
 ROW_CAP = 1000
 LIMITS = ("Only AWS Route 53 public zones are read. Azure DNS and Google Cloud DNS zones "
           "are not read yet.",)
+#: Said when the view was given the held-address history (feature 6).
+RELEASED_LIMITS = (
+    "A released address is known only from the scans MonitorCloud has kept a record of: "
+    "an address released before an account's first recorded scan, or more than 90 days "
+    "ago, reads as an address no scanned account holds.",
+    "The address history covers Elastic IPs and the addresses of interfaces attached to "
+    "an instance or a task. Another interface's address is not recorded.",)
 
 
 def _host(v) -> str:
@@ -95,6 +106,28 @@ def _prop(n: Mapping, key: str):
     if isinstance(props, Mapping) and key in props:
         return props[key]
     return n.get(key)
+
+
+def public_addresses(payload: Mapping) -> Tuple[Set[str], bool]:
+    """(the public addresses one stored scan holds, whether that list is whole).
+
+    Whole means the address index was stored untruncated with no region unread, the
+    Elastic IP list was read, and the scan skipped no region. Only then may an address
+    the scan lacks be called released (feature 6). A private, shared or reserved
+    address is left out: nobody outside can be given it."""
+    out: Set[str] = set()
+    idx, eips = payload.get("net_index"), payload.get("elastic_ips")
+    whole = (isinstance(idx, Mapping) and not idx.get("addresses_truncated")
+             and not idx.get("gaps") and isinstance(eips, Mapping) and bool(eips.get("read"))
+             and not (payload.get("coverage") or {}).get("unscanned_regions"))
+    raw = [row[0] for row in ((idx.get("addresses") or ()) if isinstance(idx, Mapping) else ())
+           if isinstance(row, (list, tuple)) and row]
+    raw += list((eips.get("addresses") or ()) if isinstance(eips, Mapping) else ())
+    for a in raw:
+        ip = _ip(a)
+        if ip and ipaddress.ip_address(ip).is_global:
+            out.add(ip)
+    return out, whole
 
 
 def held(payloads: Mapping[str, Mapping]) -> Dict[str, object]:
@@ -252,12 +285,15 @@ def classify(name: str, target: str, zones: Set[str], h: Mapping) -> Tuple[str, 
     return "other_host", "", "a host outside the cloud services MonitorCloud reads"
 
 
-def view(payloads: Mapping[str, Mapping], onboarded: Iterable[str]) -> dict:
+def view(payloads: Mapping[str, Mapping], onboarded: Iterable[str],
+         released: Optional[Mapping[str, Mapping]] = None) -> dict:
     """The outward view over the AWS scans in ``payloads`` (account -> stored payload).
 
     Lists every record target outside the scanned estate (``OUTSIDE``), with counts for
     every class, the organisation's ACTIVE accounts that are not onboarded, and what the
-    view could not read."""
+    view could not read. ``released`` is the hub's history of addresses a scanned
+    account held and released (address -> ``{account, last_seen, released_at}``); None
+    when the caller keeps no history, and then no row is classed ``address_released``."""
     onboarded = {str(a) for a in onboarded}
     h = held(payloads)
     zones: Set[str] = set()
@@ -283,12 +319,24 @@ def view(payloads: Mapping[str, Mapping], onboarded: Iterable[str]) -> dict:
             for r in inv.get("records") or ():
                 for target in r.get("targets") or ():
                     cls, provider, why = classify(r.get("name", ""), target, zones, h)
+                    was = (released or {}).get(_ip(target) or "") \
+                        if cls == "address_not_held" else None
+                    if was:
+                        cls = "address_released"
+                        why = (f"account {was.get('account')} held this address at an "
+                               f"earlier scan and no scanned account holds it now. Whoever "
+                               f"the cloud provider gives it to next receives the traffic "
+                               f"for this name")
                     counts[cls] = counts.get(cls, 0) + 1
                     if cls in OUTSIDE:
                         rows.append({"account": acct, "zone": r.get("zone", ""),
                                      "name": r.get("name", ""), "type": r.get("type", ""),
                                      "target": target, "class": cls, "provider": provider,
-                                     "why": why})
+                                     "why": why,
+                                     **({"last_held_by": str(was.get("account") or ""),
+                                         "last_held_at": was.get("last_seen"),
+                                         "released_at": was.get("released_at")}
+                                        if was else {})})
         oa = p.get("org_accounts")
         if isinstance(oa, Mapping) and oa.get("read"):
             for a in oa.get("accounts") or ():
@@ -306,4 +354,6 @@ def view(payloads: Mapping[str, Mapping], onboarded: Iterable[str]) -> dict:
             "org_accounts_not_onboarded": [org[k] for k in sorted(org)],
             "org_listed": any(isinstance(p.get("org_accounts"), Mapping)
                               and p["org_accounts"].get("read") for p in payloads.values()),
-            "coverage": {"complete": not gaps, "gaps": gaps, "limits": list(LIMITS)}}
+            "coverage": {"complete": not gaps, "gaps": gaps,
+                         "limits": list(LIMITS) + (list(RELEASED_LIMITS)
+                                                   if released is not None else [])}}
