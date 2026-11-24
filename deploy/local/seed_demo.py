@@ -14,6 +14,12 @@ graph, and, in prod, the crown data a dev foothold can reach across an assume-ro
 (so the Cross-account Paths band appears). It then ingests a CodeQL SARIF so the Findings
 "Code" tab and the SAST view fill. Idempotent: re-running upserts the same two accounts.
 
+Contract v2: the two accounts also carry what a scan now records by default, made by the
+scanner's own code over the documents AWS would return: each role's federation trusts
+(prod has a GitHub Actions deploy role pinned to one repository) and, in prod, IAM
+Identity Center's groups and assignments. No connected Azure directory holds the demo
+group's id, so the cross-cloud view lists it as an open boundary, not a path.
+
 DEV ONLY. The data is synthetic; nothing here calls AWS. Delete it by dropping the two
 demo account ids from Cloud Accounts, or by recreating the overwatch-pgdata volume.
 """
@@ -184,7 +190,113 @@ def _prod_graph() -> SecurityGraph:
     # app role is admitted by this prod role's trust policy, dead-ending into the role.
     g.add_node(dev_role, "IAMPrincipalRef", account=DEV, external=True)
     g.add_edge(dev_role, role, "CAN_ASSUME", has_condition=False, external=True)
+    # A CI deploy role GitHub Actions may assume, pinned to one repository's main branch:
+    # the cross-cloud view lists it as a pinned CI subject (it starts no internet path).
+    g.add_node(GITHUB_ROLE, "IAMRole", name="github-deploy", account=PROD)
+    # The role IAM Identity Center provisions for the DataAccess permission set, which
+    # the demo Identity Center group is assigned in this account.
+    g.add_node(SSO_ROLE, "IAMRole", name=SSO_ROLE.rsplit("/", 1)[1], account=PROD)
+    g.add_edge(SSO_ROLE, bucket, "CAN_READ_DATA", conditioned=False)
     return g
+
+
+# ── contract v2's AWS facts, made by the scanner's own code ─────────────────────────
+# A real scan records each role's OIDC trusts (federated_trusts) and reads IAM Identity
+# Center. The demo graphs are built by hand, so these run the scanner's own parser and
+# collector over the documents and answers AWS would return, rather than writing the
+# props by hand: the demo cannot drift from what a scan writes.
+GITHUB_ROLE = f"arn:aws:iam::{PROD}:role/github-deploy"
+SSO_ROLE = (f"arn:aws:iam::{PROD}:role/aws-reserved/sso.amazonaws.com/"
+            f"AWSReservedSSO_DataAccess_5f3c9a1e7b2d4c60")
+_GITHUB = "token.actions.githubusercontent.com"
+#: each demo role's trust policy (AssumeRolePolicyDocument), as IAM returns it
+_TRUSTS = {
+    f"arn:aws:iam::{DEV}:role/app": {
+        "Version": "2012-10-17",
+        "Statement": [{"Effect": "Allow", "Principal": {"Service": "ec2.amazonaws.com"},
+                       "Action": "sts:AssumeRole"}]},
+    f"arn:aws:iam::{PROD}:role/data-reader": {
+        "Version": "2012-10-17",
+        "Statement": [{"Effect": "Allow",
+                       "Principal": {"AWS": f"arn:aws:iam::{DEV}:role/app"},
+                       "Action": "sts:AssumeRole"}]},
+    GITHUB_ROLE: {
+        "Version": "2012-10-17",
+        "Statement": [{"Effect": "Allow",
+                       "Principal": {"Federated":
+                                     f"arn:aws:iam::{PROD}:oidc-provider/{_GITHUB}"},
+                       "Action": "sts:AssumeRoleWithWebIdentity",
+                       "Condition": {"StringEquals": {
+                           f"{_GITHUB}:aud": "sts.amazonaws.com",
+                           f"{_GITHUB}:sub": "repo:acme/payments-api:ref:refs/heads/main"}}}]},
+    SSO_ROLE: {
+        "Version": "2012-10-17",
+        "Statement": [{"Effect": "Allow",
+                       "Principal": {"Federated": f"arn:aws:iam::{PROD}:saml-provider/"
+                                                  f"AWSSSO_4b7e1d9c2a6f3e80_DO_NOT_DELETE"},
+                       "Action": ["sts:AssumeRoleWithSAML", "sts:TagSession"],
+                       "Condition": {"StringEquals": {
+                           "SAML:aud": "https://signin.aws.amazon.com/saml"}}}]},
+}
+
+
+def _federation_facts(g: SecurityGraph) -> None:
+    """Each role's ``federated_trusts``, from its trust policy, as the scanner records
+    it (aws_live_scanner.parse_trust_policy, then cnapp_stitch.aws_trust_facts)."""
+    from engine import aws_live_scanner as als, cnapp_stitch
+    for n in g.nodes("IAMRole"):
+        doc = _TRUSTS.get(n["id"])
+        if doc is not None:
+            g.add_node(n["id"], "IAMRole", federated_trusts=cnapp_stitch.aws_trust_facts(
+                als.parse_trust_policy(doc)))
+
+
+#: what Identity Center answers in the prod account (the demo's management account)
+_IC_INSTANCE = {"InstanceArn": "arn:aws:sso:::instance/ssoins-72236a1f9c3e4d58",
+                "IdentityStoreId": "d-9067c4a1b2"}
+_IC_PERMISSION_SET = "arn:aws:sso:::permissionSet/ssoins-72236a1f9c3e4d58/ps-3a9f1c7e5b2d8a40"
+_IC_GROUPS = [
+    # provisioned from an identity provider: it carries the provider's object id. No
+    # connected directory holds this id, so the cross-cloud view lists it as an open
+    # boundary (who is in the group is not established), never as a path.
+    {"GroupId": "94a8b4c8-2071-70f3-9e1d-3c5a7b9d1e2f", "DisplayName": "platform-admins",
+     "ExternalIds": [{"Issuer": "https://scim.aws.com/demo",
+                      "Id": "3f6e2a91-8c4d-4b7a-9e15-6d2c8f0b4a73"}]},
+    # created in Identity Center itself: no external id, so no cross-cloud trust
+    {"GroupId": "e4c8d4b8-6011-70a2-5b3c-8d9e1f2a3b4c", "DisplayName": "local-auditors"},
+]
+
+
+class _DemoSso:
+    """sso-admin's answers for the demo instance: one permission set, DataAccess,
+    provisioned into prod and assigned to the platform-admins group."""
+    def list_permission_sets(self, **_):
+        return {"PermissionSets": [_IC_PERMISSION_SET]}
+
+    def describe_permission_set(self, **_):
+        return {"PermissionSet": {"Name": "DataAccess"}}
+
+    def list_accounts_for_provisioned_permission_set(self, **_):
+        return {"AccountIds": [PROD]}
+
+    def list_account_assignments(self, **_):
+        return {"AccountAssignments": [{"PrincipalType": "GROUP",
+                                        "PrincipalId": _IC_GROUPS[0]["GroupId"]}]}
+
+
+class _DemoIdentityStore:
+    def list_groups(self, **_):
+        return {"Groups": _IC_GROUPS}
+
+
+def _identity_center(g: SecurityGraph, account: str) -> None:
+    """Identity Center's groups and assignments on ``g``, written by the scanner's own
+    collector over the demo answers above."""
+    from engine import aws_live_scanner as als
+    sc = als.AWSLiveScanner(region="us-east-1", sections=["IDENTITYCENTER"])
+    sc.account, sc.graph = account, g
+    sc._client = lambda service, region=None: {"identitystore": _DemoIdentityStore()}[service]
+    sc._collect_identity_center(_DemoSso(), [_IC_INSTANCE])
 
 
 def _paths(g: SecurityGraph) -> list:
@@ -318,11 +430,17 @@ def main() -> int:
     reg = svc.registry
 
     graphs = {DEV: _dev_graph(), PROD: _prod_graph()}
+    # contract v2: what a scan now records by default (federation facts on every role,
+    # Identity Center in the management account)
+    for g in graphs.values():
+        _federation_facts(g)
+    _identity_center(graphs[PROD], PROD)
     for acct, g in graphs.items():
         reg.upsert_account(acct, now_epoch=NOW, role_arn=f"arn:aws:iam::{acct}:role/CnappScannerRole",
                            external_id_ref="demo")
         reg.set_onboarding_status(acct, "active", NOW)
-        svc.results.put(acct, _payload(acct, g))
+        # stored with the provider fields, as the worker stores a real scan
+        svc.results.put(acct, {**_payload(acct, g), **svc.scope_fields(acct)})
         print(f"seeded account {acct}: {len(_catalog(acct))} findings, "
               f"{len(_payload(acct, g)['attack_paths'])} attack path(s)")
 
