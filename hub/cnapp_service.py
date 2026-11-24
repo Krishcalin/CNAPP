@@ -121,19 +121,21 @@ class ScanSpec:
     #: (GCP). The worker attaches it for non-AWS scopes; the AWS engine takes its own.
     vuln_bundle: Optional[Any] = None
     #: AWS only: record each role's OIDC federation trusts on the graph, for the
-    #: cross-cloud view. The worker sets it when the hub was started with
-    #: CNAPP_AWS_FEDERATION_FACTS; off, an AWS scan's stored output is byte-identical.
-    federation_facts: bool = False
-    #: AWS only: read Identity Center's groups and assignments onto the graph. The worker
-    #: sets it when the hub was started with CNAPP_AWS_IDENTITY_CENTER; off by default,
-    #: because it makes read calls the deployed scanner role may not grant yet.
-    identity_center: bool = False
+    #: cross-cloud view. On since contract v2 (decision #7); the worker turns it off when
+    #: the hub was started with CNAPP_AWS_FEDERATION_FACTS=0.
+    federation_facts: bool = True
+    #: AWS only: read Identity Center's groups and assignments onto the graph. On since
+    #: contract v2; the worker turns it off when the hub was started with
+    #: CNAPP_AWS_IDENTITY_CENTER=0. A scanner role deployed from a template older than the
+    #: three explicit grants records the refusal as a gap, never as no assignments.
+    identity_center: bool = True
 
 
 DEFAULT_SPEC = ScanSpec()
 #: The version of what ``PlatformService.estate`` computes. Bumped when a view reads more
 #: than it did, so a materialised estate from the older view is recomputed, not served.
-ESTATE_VIEW = 4
+#: 5: contract v2, the cross-cloud view joins EKS-built nodes to a connected cluster's.
+ESTATE_VIEW = 5
 DEFAULT_WORKSPACE = "ws-default"      # the tenant every pre-multitenancy account is bound to
 #: The workspace of something no workspace owns. Not a valid workspace id (it holds a
 #: space), so it selects nothing; used where None would mean "every workspace".
@@ -480,8 +482,8 @@ class PlatformService(AspmService):
                  azure_assertion: Optional[Callable[[], str]] = None,
                  gcp_assertion: Optional[Callable[[str], Callable[[], str]]] = None,
                  k8s_transport_factory: Optional[Callable] = None,
-                 aws_federation_facts: bool = False,
-                 aws_identity_center: bool = False,
+                 aws_federation_facts: bool = True,
+                 aws_identity_center: bool = True,
                  estate_store=None,
                  policies: Optional[List[dict]] = None,
                  registry_connectors: Optional[List[dict]] = None,
@@ -643,13 +645,14 @@ class PlatformService(AspmService):
         # projected as scopes by list_scopes(); None = the feature is not enabled here,
         # and the routes 501.
         self.scopes = scopes
-        #: Opt-in (CNAPP_AWS_FEDERATION_FACTS): AWS scans record each role's OIDC
-        #: federation trusts on the graph, so the cross-cloud view can match a role to an
-        #: Azure, Google Cloud or Kubernetes identity. Off until contract v2.
+        #: AWS scans record each role's OIDC federation trusts on the graph, so the
+        #: cross-cloud view can match a role to an Azure, Google Cloud or Kubernetes
+        #: identity. On since contract v2; CNAPP_AWS_FEDERATION_FACTS=0 turns it off.
         self.aws_federation_facts = bool(aws_federation_facts)
-        #: Opt-in (CNAPP_AWS_IDENTITY_CENTER): AWS scans read Identity Center's groups and
-        #: account assignments, so the cross-cloud view can follow an identity-provider
-        #: group into AWS. It needs three read permissions on the scanner role.
+        #: AWS scans read Identity Center's groups and account assignments, so the
+        #: cross-cloud view can follow an identity-provider group into AWS. On since
+        #: contract v2; CNAPP_AWS_IDENTITY_CENTER=0 turns it off. It needs three read
+        #: permissions on the scanner role, which both templates grant.
         self.aws_identity_center = bool(aws_identity_center)
         # (plugin, connection, scope_uid) -> the session plugin.scan needs. Defaults to the
         # plugin's own open_session with this hub's secret reader; tests inject a fake.
@@ -1130,6 +1133,33 @@ class PlatformService(AspmService):
             return None
         conn = self.scopes.get_connection(None, s["connection_id"])
         return {**s, "status": conn["status"] if conn else None}
+
+    def scope_fields(self, scope_uid: str) -> dict:
+        """Contract v2's four provider fields for one scope, from the hub's own records
+        (docs/MULTICLOUD_ROADMAP.md, decision #7). Every v1 /accounts route that answers
+        a JSON object carries them (``cnapp_api``), and so does each stored scan payload.
+
+        * ``provider``: the cloud the scope uid names.
+        * ``environment``: an AWS account's partition (its role ARN's, else its regions');
+          another cloud's connection environment. None when the hub holds no record.
+        * ``scope_path``: the scope and its ancestors as the hub knows them, root first.
+          The hub stores no AWS organization tree, so an AWS account's path is itself;
+          nothing is inferred from what a scan read."""
+        provider = (cnapp_ref.provider_of_scope(scope_uid)
+                    if cnapp_ref.is_scope_uid(scope_uid) else "aws")
+        environment, path = None, [scope_uid]
+        if provider == "aws":
+            acct = self.registry.get_account(scope_uid)
+            if acct:
+                environment = self._account_partition(acct)
+        elif self.scopes is not None:
+            s = self.scopes.get_scope(scope_uid)
+            if s is not None:
+                conn = self.scopes.get_connection(None, s["connection_id"])
+                environment = conn.get("environment") if conn else None
+                path = list(reversed(self.scopes.ancestors(scope_uid))) or [scope_uid]
+        return {"provider": provider, "environment": environment,
+                "scope_uid": scope_uid, "scope_path": path}
 
     def scope_in_scope(self, scope_uid: str, *, workspace_id: Optional[str] = None,
                        is_superadmin: bool = False) -> bool:
@@ -2586,7 +2616,8 @@ class PlatformService(AspmService):
         holds, which are not established, never clean."""
         empty = {"workload_identity_edges": [], "federation_edges": [],
                  "shared_subjects": [], "shared_groups": [], "open_boundaries": [],
-                 "paths": [], "choke_points": [], "managed_clusters": [], "nodes": {}}
+                 "paths": [], "choke_points": [], "managed_clusters": [],
+                 "eks_aliases": [], "nodes": {}}
         if self.scopes is None:
             return {"scopes": [], "accounts": [], **empty,
                     "note": "this hub has no scope store"}
@@ -2605,6 +2636,7 @@ class PlatformService(AspmService):
         from engine import cnapp_stitch
         wi, fed, subjects, boundaries, paths, chokes, groups = [], [], [], [], [], [], []
         clusters: List[dict] = []
+        aliases: List[dict] = []
         truncated, complete, blind, unassessed = [], True, [], []
         ic = {"read": False, "instances": 0, "gaps": []}
         nodes: Dict[str, dict] = {}
@@ -2625,6 +2657,7 @@ class PlatformService(AspmService):
             subjects += res.subjects
             groups += res.groups
             clusters += res.clusters or []
+            aliases += res.aliases or []
             boundaries += [b.to_dict() for b in res.boundaries]
             paths += res.paths
             chokes += res.chokes
@@ -2655,14 +2688,18 @@ class PlatformService(AspmService):
             **capped([c.to_dict() for c in chokes], 20, "choke_points"),
             # connected clusters named as the cloud-managed cluster they are (GKE today)
             **capped(clusters, 200, "managed_clusters"),
+            # EKS-built nodes joined to the same object in a connected cluster's own scan
+            # (contract v2, cnapp_stitch.merge_aliases)
+            **capped(aliases, 200, "eks_aliases"),
             "nodes": nodes,
             # An AWS account scanned without its federation facts is only partly
             # assessed here: the trusts IAMPE-23 flags are stitched, but a role that
             # trusts a tenant, a project or a cluster is not read at all. That is "not
             # established", so the view is not complete and names the accounts.
-            # Identity Center is opt-in, and many estates do not use it, so "not read"
-            # is stated but does not by itself make the view incomplete. A read that was
-            # started and could not finish does: part of an answer is not an answer.
+            # Identity Center is read by default (contract v2) but many estates do not use
+            # it, and only the management or delegated-administrator account holds it, so
+            # "not read" is stated but does not by itself make the view incomplete. A read
+            # that was started and could not finish does: part of an answer is not one.
             "coverage": {"complete": (complete and not blind and not unassessed
                                       and not ic["gaps"]),
                          "incomplete_scopes": blind,
@@ -2671,8 +2708,9 @@ class PlatformService(AspmService):
                              **ic, "note": "" if ic["read"] else (
                                  "no connected AWS account's scan read IAM Identity "
                                  "Center, so no identity-provider group is followed into "
-                                 "AWS (set CNAPP_AWS_IDENTITY_CENTER=1 and rescan the "
-                                 "management or delegated-administrator account)")},
+                                 "AWS (connect and scan the management or "
+                                 "delegated-administrator account; the read is on unless "
+                                 "the hub sets CNAPP_AWS_IDENTITY_CENTER=0)")},
                          **capped(truncated, 20, "truncated")},
             "note": "",
         }

@@ -170,6 +170,43 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
                   description="Hosted multi-account CNAPP control plane",
                   openapi_url=None, docs_url=None, redoc_url=None)
 
+    @app.middleware("http")
+    async def _contract_v2_scope_fields(request: Request, call_next):
+        """Contract v2 (docs/MULTICLOUD_ROADMAP.md, decision #7): every v1
+        ``/accounts/{account_id}`` GET that answers a JSON OBJECT carries ``provider``,
+        ``environment``, ``scope_uid`` and ``scope_path`` (``service.scope_fields``).
+
+        Applied here, after the route ran, so one rule covers every route and none can
+        forget it. Only a 200 JSON object is touched: an error, a JSON array, and a
+        standard document (SARIF, CycloneDX, a report file) keep their exact shape. A
+        route that already answers one of the four names keeps its own value
+        (``tests/test_contract_v2.py`` holds that no route does so with another meaning)."""
+        response = await call_next(request)
+        route = request.scope.get("route")
+        account_id = (request.scope.get("path_params") or {}).get("account_id")
+        fields_of = getattr(service, "scope_fields", None)
+        if (request.method != "GET" or response.status_code != 200 or not account_id
+                or not str(getattr(route, "path", "")).startswith("/accounts/{account_id}")
+                or not callable(fields_of)
+                or (response.headers.get("content-type") or "").split(";")[0].strip()
+                != "application/json"):
+            return response
+        import json as _json
+        body = b"".join([chunk async for chunk in response.body_iterator])
+        try:
+            payload = _json.loads(body)
+        except ValueError:
+            payload = None
+        if isinstance(payload, dict):
+            # the store read runs off the event loop, as every sync route does
+            from starlette.concurrency import run_in_threadpool
+            payload = {**(await run_in_threadpool(fields_of, account_id)), **payload}
+            body = _json.dumps(payload, ensure_ascii=False, allow_nan=False, indent=None,
+                               separators=(",", ":")).encode("utf-8")
+        headers = {k: v for k, v in response.headers.items() if k.lower() != "content-length"}
+        return Response(content=body, status_code=response.status_code, headers=headers,
+                        media_type="application/json")
+
     # The effective principal dependency: the injected hook (may carry its own sub-deps)
     # or the legacy-role shim. Registered AS a dependency so FastAPI resolves it per-request.
     def _default_principal(role: str = Depends(current_role)):

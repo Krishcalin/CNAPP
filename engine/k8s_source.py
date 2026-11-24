@@ -217,6 +217,18 @@ def cluster_scope_uid(uid: str) -> str:
     return cnapp_ref.scope_uid("kubernetes", "cluster", uid)
 
 
+def node_id(uid: str, kind: str, ns: Optional[str], name: str) -> str:
+    """A Kubernetes object's graph node id, ``k8s:{cluster_uid}:{ns|_}:{Kind}:{name}``
+    (docs/MULTICLOUD_ROADMAP.md §4.3). The cluster scan (``k8s_kiem``) names its nodes
+    with it, and the EKS path names the twins of its ARN-keyed nodes with it."""
+    return f"k8s:{uid}:{ns or '_'}:{kind}:{name}"
+
+
+def admin_node_id(uid: str) -> str:
+    """The cluster's admin terminal node id."""
+    return f"ow:k8s:cluster-admin:{uid}"
+
+
 def from_get(get: Callable[[str], Optional[dict]]) -> Transport:
     """A transport over an older ``get(path) -> dict | None`` seam, which cannot tell a
     refusal from a failure and does not page: ``None`` is not available, never denied, and

@@ -398,6 +398,12 @@ def federation_facts_enabled(raw) -> bool:
     return str(raw or "").strip().lower() not in ("0", "false", "no", "off")
 
 
+def identity_center_enabled(raw) -> bool:
+    """Whether the hub's AWS scans read IAM Identity Center's groups and assignments. On
+    unless CNAPP_AWS_IDENTITY_CENTER says off, as federation facts are (contract v2)."""
+    return federation_facts_enabled(raw)
+
+
 def build_service():
     """Construct the PlatformService from env. Multi-tenant + metered; fail-closed auth
     is applied at the API layer, not here."""
@@ -480,20 +486,20 @@ def build_service():
         threatintel_refresher=_threatintel_refresher(),
         # AWS scans record each role's OIDC federation trusts on the graph, so the
         # cross-cloud view matches a role to an Azure, Google Cloud or Kubernetes identity
-        # exactly. ON by default on the hub (owner's delegation, 2026-11-17): without it
-        # the view can only call itself incomplete. It is one additive prop on role nodes
-        # and changes no finding, score or report; the scanner's own default stays off, so
-        # every CLI output is byte-identical. CNAPP_AWS_FEDERATION_FACTS=0 turns it off.
+        # exactly. ON by default (the hub since the owner's delegation of 2026-11-17, the
+        # scanner and CLI since contract v2): without it the view can only call itself
+        # incomplete. It is one additive prop on role nodes and changes no finding, score
+        # or report. CNAPP_AWS_FEDERATION_FACTS=0 turns it off.
         aws_federation_facts=federation_facts_enabled(
             os.environ.get("CNAPP_AWS_FEDERATION_FACTS")),
-        # Opt-in: AWS scans read IAM Identity Center's groups and account assignments (in
-        # the management or delegated-administrator account), so the cross-cloud view can
-        # follow an Entra group into the roles Identity Center provisions for it. Off
-        # unless set: it adds nodes to the stored AWS graph (contract v2), and a scanner
+        # AWS scans read IAM Identity Center's groups and account assignments (in the
+        # management or delegated-administrator account), so the cross-cloud view can
+        # follow an Entra group into the roles Identity Center provisions for it. ON since
+        # contract v2 (decision #7); CNAPP_AWS_IDENTITY_CENTER=0 turns it off. A scanner
         # role deployed from an older template lacks the three explicit grants
-        # (SecurityAudit carries them; the template names them too).
-        aws_identity_center=os.environ.get("CNAPP_AWS_IDENTITY_CENTER", "").strip().lower()
-        in ("1", "true", "yes", "on"),
+        # (SecurityAudit carries them); the scan records that refusal as a gap.
+        aws_identity_center=identity_center_enabled(
+            os.environ.get("CNAPP_AWS_IDENTITY_CENTER")),
         workspaces=cnapp_workspace.WorkspaceStore(be),
         metering=cnapp_metering.MeteringStore(be),
         connectors=cnapp_connectors.ConnectorStore(be),

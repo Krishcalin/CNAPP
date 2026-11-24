@@ -6,9 +6,9 @@ by the same hand. These run the REAL graph builders (the AWS identity graph, the
 access graph, the Google Cloud access graph over the GA-gate estates) and check that each
 states what the stitcher needs, in the shape it reads, and then stitch them.
 
-Also pinned: the AWS facts are OPT-IN. Without ``--federation-facts`` an AWS graph carries
-no ``federated_trusts`` prop at all, which is what keeps tests/test_aws_golden_parity.py
-byte-identical until contract v2 (docs/MULTICLOUD_ROADMAP.md, decision #7).
+Also pinned: the AWS facts are ON by default since contract v2 (docs/MULTICLOUD_ROADMAP.md,
+decision #7), and with ``--no-federation-facts`` an AWS graph carries no
+``federated_trusts`` prop at all.
 """
 import json
 import os
@@ -73,12 +73,13 @@ def test_without_the_flag_an_aws_graph_carries_no_federation_facts():
     assert "federated_trusts" not in json.dumps(g.to_dict())
 
 
-def test_the_flag_defaults_to_off_everywhere_it_is_carried():
-    """The scanner, the plugin contract and the hub's scan spec: three places, one default."""
+def test_the_flag_defaults_to_on_everywhere_it_is_carried():
+    """The scanner, the plugin contract and the hub's scan spec: three places, one default,
+    ON since contract v2 (decision #7)."""
     from hub import cnapp_service
-    assert make_scanner().federation_facts is False
-    assert ScanRequest(scope_uid="x").federation_facts is False
-    assert cnapp_service.ScanSpec().federation_facts is False
+    assert make_scanner().federation_facts is True
+    assert ScanRequest(scope_uid="x").federation_facts is True
+    assert cnapp_service.ScanSpec().federation_facts is True
 
 
 def test_with_the_flag_each_role_states_its_oidc_trusts_and_a_plain_role_states_none():
@@ -106,27 +107,20 @@ def test_the_plugin_passes_the_flag_to_the_scanner(monkeypatch):
         def run(self):
             pass
     monkeypatch.setattr(aws_plugin.als, "AWSLiveScanner", _Scanner)
-    aws_plugin.PROVIDER.scan(object(), ScanRequest(scope_uid=ACCT, federation_facts=True))
-    assert seen["federation_facts"] is True
-    aws_plugin.PROVIDER.scan(object(), ScanRequest(scope_uid=ACCT))
+    aws_plugin.PROVIDER.scan(object(), ScanRequest(scope_uid=ACCT, federation_facts=False))
     assert seen["federation_facts"] is False
+    aws_plugin.PROVIDER.scan(object(), ScanRequest(scope_uid=ACCT))
+    assert seen["federation_facts"] is True
 
 
-def test_the_worker_switches_the_flag_on_only_where_the_hub_opted_in():
-    import dataclasses
-    from hub import cnapp_service
+def test_the_worker_switches_the_flag_off_only_where_the_hub_says_off():
+    from hub import cnapp_service, cnapp_worker
 
-    def spec_for(opted_in):
-        spec = cnapp_service.ScanSpec()
-        svc = type("Svc", (), {"aws_federation_facts": opted_in})()
-        if getattr(svc, "aws_federation_facts", False) and not spec.federation_facts:
-            spec = dataclasses.replace(spec, federation_facts=True)
-        return spec
+    def spec_for(hub_on):
+        svc = type("Svc", (), {"aws_federation_facts": hub_on})()
+        return cnapp_worker._collection_switches(svc, cnapp_service.ScanSpec())
     assert spec_for(False).federation_facts is False
     assert spec_for(True).federation_facts is True
-    src = open(os.path.join(os.path.dirname(HERE), "hub", "cnapp_worker.py"),
-               encoding="utf-8").read()
-    assert 'getattr(svc, "aws_federation_facts", False) and not spec.federation_facts' in src
 
 
 # ── Azure: the tenant and the app registrations' credentials ─────────────────
@@ -254,13 +248,14 @@ def test_the_hub_records_the_facts_unless_it_is_told_not_to():
         assert cnapp_server.federation_facts_enabled(raw) is False, raw
 
 
-def test_a_service_built_directly_keeps_the_flag_off():
-    """Only the deployed hub (hub/cnapp_server.build_service) turns it on: a service a
-    test or a tool constructs asks for it explicitly."""
+def test_a_service_built_directly_has_the_flag_on():
+    """Since contract v2 a service a test or a tool constructs records the facts too, as
+    the deployed hub (hub/cnapp_server.build_service) does unless told off."""
     import inspect
     from hub import cnapp_service
     sig = inspect.signature(cnapp_service.PlatformService.__init__)
-    assert sig.parameters["aws_federation_facts"].default is False
+    assert sig.parameters["aws_federation_facts"].default is True
+    assert sig.parameters["aws_identity_center"].default is True
 
 
 # ── cross-cloud slice 2: the shared identity provider ────────────────────────
@@ -315,8 +310,9 @@ def test_without_the_flag_identity_center_is_read_as_it_always_was():
     sc, calls = _ic_scanner(flag=False)
     assert not sc.graph.nodes("IdentityCenterGroup")
     assert not ({"list_groups", "list_accounts", "list_assignments"} & set(calls))
-    assert make_scanner().identity_center is False
-    assert ScanRequest(scope_uid="x").identity_center is False
+    # on by default since contract v2; the flag above is the off switch
+    assert make_scanner().identity_center is True
+    assert ScanRequest(scope_uid="x").identity_center is True
 
 
 def test_with_the_flag_each_group_states_its_external_ids_and_assignments():

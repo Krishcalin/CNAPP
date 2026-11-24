@@ -52,8 +52,8 @@ from typing import Dict, List, Optional, Set, Tuple
 from engine import aws_deepplane, cnapp_correlate as C, cnapp_estate
 from engine import k8s_core as K
 from engine.aws_graph import SecurityGraph
-from engine.k8s_source import (ISSUER_READ, ClusterInfo, Collection, Issuer, as_issuer,
-                               cluster_scope_uid)
+from engine.k8s_source import (ISSUER_READ, ClusterInfo, Collection, Issuer, admin_node_id,
+                               as_issuer, cluster_scope_uid, node_id)
 
 Row = Tuple[str, str, str]            # (status, resource, message)
 
@@ -111,11 +111,11 @@ _SUBJECT_KIND = {"ServiceAccount": "KubeServiceAccount", "User": "KubeUser",
 
 
 def _obj_id(uid: str, kind: str, ns: Optional[str], name: str) -> str:
-    return f"k8s:{uid}:{ns or '_'}:{kind}:{name}"
+    return node_id(uid, kind, ns, name)
 
 
 def _admin_id(uid: str) -> str:
-    return f"ow:k8s:cluster-admin:{uid}"
+    return admin_node_id(uid)
 
 
 @dataclass

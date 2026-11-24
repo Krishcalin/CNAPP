@@ -50,6 +50,8 @@ from test_frontend_contract import ACCT, _seeded                         # noqa:
 SAMPLE = os.path.join(ROOT, "frontend", "public", "sample")
 VIEWS = ("summary", "catalog", "paths", "graph")
 HEAD = {"scope_uid", "provider", "scanned"}
+#: what contract v2 adds to every v1 /accounts route that answers a JSON object
+CONTRACT_V2 = ("provider", "environment", "scope_uid", "scope_path")
 
 
 def _fixture(name):
@@ -121,6 +123,10 @@ def test_an_aws_account_reads_the_same_through_both_routes():
         assert body["scanned"] is True and body["provider"] == "aws" and body["scope_uid"] == ACCT
         account = c.get(account_route).json()
         if view == "summary":
+            # contract v2: the v1 route also says which scope it describes
+            assert {k: account.pop(k) for k in CONTRACT_V2} == {
+                "provider": "aws", "environment": "aws", "scope_uid": ACCT,
+                "scope_path": [ACCT]}
             assert {k: v for k, v in body.items() if k not in HEAD} == account
         else:
             assert [{k: v for k, v in e.items() if k not in ("provider", "scope_uid")}
@@ -134,9 +140,12 @@ def test_the_account_summary_route_is_byte_for_byte_what_it_was():
     in order, are the contract the console and the AWS fixtures were built against.
 
     ``posture_coverage`` is the one addition, appended so no existing key moves (R-37):
-    without it the console was handed a None grade and no reason for it."""
+    without it the console was handed a None grade and no reason for it.
+
+    Contract v2 (decision #7) puts its four provider fields first; the rest keep their
+    order."""
     c, _ = _seeded()
-    assert list(c.get(f"/accounts/{ACCT}/summary").json()) == [
+    assert list(c.get(f"/accounts/{ACCT}/summary").json()) == [*CONTRACT_V2,
         "account", "region", "posture_score", "posture_grade", "summary", "severity_counts",
         "compliance_scorecard", "graph", "attack_paths", "attack_paths_total",
         "attack_paths_truncated", "choke_points", "choke_points_total",
