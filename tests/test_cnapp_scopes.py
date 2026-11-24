@@ -304,7 +304,9 @@ def test_api_findings_are_v2_and_say_whether_the_scope_was_scanned():
     assert f["check_id"] == "S3-01" and f["status"] == "FAIL"
     a.post("/connections", json=_azure())
     never = a.get(f"/scopes/{AZ_UID}/findings").json()
-    assert never == {"scope_uid": AZ_UID, "provider": "azure", "scanned": False,
+    # contract v2: the head carries the scope's environment and path too
+    assert never == {"provider": "azure", "environment": "public", "scope_uid": AZ_UID,
+                     "scope_path": [AZ_UID], "scanned": False,
                      "findings": []}, "an unscanned scope must not read as clean"
 
 
