@@ -26,6 +26,7 @@ from __future__ import annotations
 
 from typing import Dict, List, Optional
 
+from engine import cnapp_kinds
 from engine.aws_exposure import SENSITIVE_PORTS
 
 # Internet-origin edge kinds that make up the external attack surface. EXPOSED_TO
@@ -142,6 +143,124 @@ def _asset_severity(worst_path_sev: str, has_paths: bool, sensitive: bool,
     return "LOW"
 
 
+def _kubernetes(props: dict) -> Optional[dict]:
+    """What the load balancer's controller tags say it fronts (feature 12), or None when
+    the scan drew no such fact. ``read: False`` is "the tags could not be read", which is
+    never "not Kubernetes"."""
+    if props.get("k8s_tags_read") is False:
+        return {"read": False, "cluster": None, "service": None, "ingress": None,
+                "controller": None}
+    if not any(props.get(k) for k in ("k8s_cluster", "k8s_service", "k8s_ingress")):
+        return None
+    return {"read": True, "cluster": props.get("k8s_cluster"),
+            "service": props.get("k8s_service"), "ingress": props.get("k8s_ingress"),
+            "controller": props.get("k8s_controller")}
+
+
+#: The edge a front reaches the workloads behind it by.
+_FRONT_EDGE = "TARGETS"
+#: How far behind a front the "why exposed" chain follows, and how many hops it lists.
+WHY_DEPTH = 4
+WHY_HOPS_CAP = 12
+
+
+def _why(g, nid: str) -> dict:
+    """What sits behind an internet-facing asset, hop by hop (feature 7): each
+    ``TARGETS`` edge the graph holds from it, breadth first. Every hop is an edge a scan
+    drew; nothing is inferred. Capped, and says so."""
+    hops: List[dict] = []
+    seen = {nid}
+    frontier = [nid]
+    for _ in range(WHY_DEPTH):
+        nxt: List[str] = []
+        for src in frontier:
+            for e in sorted(g.out_edges(src, {_FRONT_EDGE}), key=lambda x: x["dst"]):
+                dst = e["dst"]
+                if dst in seen:
+                    continue
+                seen.add(dst)
+                nxt.append(dst)
+                hops.append({"from": src, "id": dst,
+                             "kind": (g.node(dst) or {}).get("kind") or "Unknown",
+                             "label": _label(g, dst)})
+        frontier = nxt
+        if not frontier:
+            break
+    return {"hops": hops[:WHY_HOPS_CAP], "hops_total": len(hops),
+            "hops_truncated": len(hops) > WHY_HOPS_CAP}
+
+
+#: The ranking factors (feature 11): key -> (group, label). "attractive" is what an
+#: attacker gains at the asset; "discoverable" is how easily it is found. Each is a fact
+#: a scan read. They ORDER the list within a severity; they never hide an asset, change
+#: its severity, or add up to a score.
+FACTORS: Dict[str, tuple] = {
+    "sensitive_port": ("attractive", "Admin or sensitive port open"),
+    "no_edge_auth": ("attractive", "No authentication at the edge"),
+    "login_surface": ("attractive", "Login surface"),
+    "reaches_crown": ("attractive", "A validated path reaches crown-jewel data"),
+    "reaches_admin": ("attractive", "A validated path reaches admin"),
+    "ai_endpoint": ("attractive", "AI endpoint"),
+    "public_dns_name": ("discoverable", "Has a public DNS name"),
+}
+
+
+def _factor(key: str, evidence: str) -> dict:
+    group, label = FACTORS[key]
+    return {"factor": key, "group": group, "label": label, "evidence": evidence}
+
+
+def _factors(kind: str, props: dict, sensitive: List[str], mine: List[dict]) -> List[dict]:
+    out: List[dict] = []
+    if sensitive:
+        out.append(_factor("sensitive_port", ", ".join(sensitive)))
+    if props.get("authless") is True:
+        out.append(_factor("no_edge_auth",
+                           f"auth posture: {props.get('auth_posture') or 'unauthenticated'}"))
+    elif kind == "LoadBalancer" and props.get("auth_posture") == "authenticated":
+        out.append(_factor("login_surface", "the listener authenticates users "
+                                            "(authenticate-oidc or authenticate-cognito)"))
+    if any(p.get("terminal_kind") == "data" for p in mine):
+        out.append(_factor("reaches_crown", "attack path to a data store"))
+    if any(p.get("terminal_kind") == "admin" for p in mine):
+        out.append(_factor("reaches_admin", "attack path to an admin capability"))
+    if cnapp_kinds.kind_info(kind).node_class == "AI":
+        out.append(_factor("ai_endpoint", kind))
+    return out
+
+
+def rank(assets: List[dict]) -> List[dict]:
+    """Worst first: severity, then how many ranking factors the asset carries, then its
+    highest path score, then id (deterministic)."""
+    return sorted(assets, key=lambda a: (-_SEV_RANK.get(a.get("severity", ""), 0),
+                                         -len(a.get("factors") or ()),
+                                         -int(a.get("max_path_score") or 0),
+                                         str(a.get("id", ""))))
+
+
+def add_dns_names(surface: dict, names: Dict[str, List[str]], *, read: bool) -> dict:
+    """Put on each asset the public DNS names that point at it (feature 7) and, where it
+    has one, the ``public_dns_name`` factor (feature 11); then re-rank. ``read`` is
+    whether every DNS inventory behind ``names`` was read whole: when it was not, an
+    asset with no name listed has ``dns_names_read: False``, never "no DNS name"."""
+    for a in surface.get("assets") or []:
+        mine = sorted(names.get(a.get("id")) or [])
+        a["dns_names"] = mine[:DNS_NAMES_CAP]
+        a["dns_names_total"] = len(mine)
+        a["dns_names_read"] = bool(read)
+        fs = [f for f in a.get("factors") or [] if f.get("factor") != "public_dns_name"]
+        if mine:
+            fs.append(_factor("public_dns_name", mine[0] if len(mine) == 1
+                              else f"{mine[0]} and {len(mine) - 1} more"))
+        a["factors"] = fs
+    surface["assets"] = rank(surface.get("assets") or [])
+    return surface
+
+
+#: How many DNS names one asset lists; ``dns_names_total`` is the true count.
+DNS_NAMES_CAP = 20
+
+
 def _asset(g, e: dict, paths: List[dict], provider: str = "aws") -> dict:
     nid = e["dst"]
     nd = g.node(nid) or {}
@@ -198,6 +317,12 @@ def _asset(g, e: dict, paths: List[dict], provider: str = "aws") -> dict:
         },
         "max_path_score": max_score,
         "severity": _asset_severity(worst_sev, bool(mine), bool(sensitive), e["kind"]),
+        # what a Kubernetes controller's tags say this load balancer fronts (feature 12)
+        "kubernetes": _kubernetes(props),
+        # what sits behind it, hop by hop (feature 7)
+        "why": _why(g, nid),
+        # the facts it is ordered by within its severity (feature 11)
+        "factors": _factors(nd.get("kind") or "", props, sensitive, mine),
     }
 
 
@@ -232,7 +357,8 @@ def build_surface(g, paths: Optional[List[dict]] = None, provider: str = "aws") 
     ``AttackPath.to_dict()`` already stored on the scan. Returns
     ``{"assets": [...], "counts": {...}}``, assets ranked worst-first (severity,
     then max path score, then id — deterministic). An account with no internet node
-    returns an empty, well-formed surface. ``provider`` names the cloud the graph came
+    returns an empty, well-formed surface. Within a severity, assets are ordered by how
+    many ranking factors they carry (``FACTORS``). ``provider`` names the cloud the graph came
     from, so an edge without a basis of its own is described in that cloud's terms."""
     if g is None or g.node("internet") is None:
         return {"assets": [], "counts": _empty_counts()}
@@ -253,9 +379,7 @@ def build_surface(g, paths: Optional[List[dict]] = None, provider: str = "aws") 
                     _SEV_RANK[a["severity"]] > _SEV_RANK[cur["severity"]]:
                 by_id[a["id"]] = a
 
-    merged = sorted(
-        by_id.values(),
-        key=lambda a: (-_SEV_RANK[a["severity"]], -a["max_path_score"], a["id"]))
+    merged = rank(list(by_id.values()))
     return {"assets": merged, "counts": _counts(merged)}
 
 

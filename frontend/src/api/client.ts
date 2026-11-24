@@ -26,7 +26,7 @@ import { deriveCrosswalk, edgeSources } from '../lib/crosswalk'
 import type { CrossCloudView } from '../lib/crosscloud'
 import { partitionOfRegion } from '../lib/awsPartition'
 import { computeBlastRadius, cmpId } from '../lib/blast'
-import { computeExternalSurface, surfaceCounts, surfaceCoverage, MODEL_LIMITS } from '../lib/easm'
+import { computeExternalSurface, surfaceCounts, surfaceCoverage, rankAssets, MODEL_LIMITS } from '../lib/easm'
 import { computeImageAssurance, DEFAULT_POLICY as IMAGE_GATE_DEFAULT } from '../lib/imageassurance'
 import { computeThreatIntel } from '../lib/threatintel'
 import { agenticAnswer } from '../lib/copilotAgent'
@@ -1365,8 +1365,9 @@ export const api = {
       ...scopes.map(async (u) => [u, providerOf(u) ?? '', await api.externalSurface(u)] as const),
     ])
     const scanned = per.filter(([, , s]) => s.scanned !== false)
-    const assets = scanned.flatMap(([a, p, s]) => s.assets.map((x) => ({ ...x, account: a, provider: p })))
-      .sort((a, b) => b.max_path_score - a.max_path_score)
+    // the hub's order (aws_easm.rank): severity, ranking factors, path score, id
+    const assets = rankAssets(
+      scanned.flatMap(([a, p, s]) => s.assets.map((x) => ({ ...x, account: a, provider: p }))))
     const incomplete = scanned.filter(([, , s]) => !s.coverage?.complete).map(([a, p, s]) => ({
       account: a, provider: p, exposure_read: Boolean(s.coverage?.exposure_read),
       not_read_total: s.coverage?.not_read_total ?? 0,

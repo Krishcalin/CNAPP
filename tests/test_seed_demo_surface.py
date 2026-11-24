@@ -90,3 +90,19 @@ def test_each_seed_is_the_accounts_baseline():
     surf = svc.get_external_surface(m.DEV)
     assert surf["assets"] and all(a["baseline"] is True and a["first_seen"] == m.NOW
                                   for a in surf["assets"])
+
+
+def test_the_demo_assets_carry_their_owner_names_and_chain():
+    m = _seed()
+    svc = _hub(m)
+    surf = svc.get_external_surface(m.DEV, own_ctx=svc.surface_ownership_ctx())
+    by = {a["id"]: a for a in surf["assets"]}
+    eni = by[f"arn:aws:ec2:us-east-1:{m.DEV}:network-interface/eni-1"]
+    # www.example.com (prod's zone) points at web.dev.example.com, which points at dev-web
+    assert eni["dns_names"] == ["web.dev.example.com", "www.example.com"]
+    assert eni["ownership"]["ou_path"] == ["Root", "Workloads", "Dev"]
+    assert eni["ownership"]["account_name"] == "dev"
+    api = by["apigw/demo-public-api"]
+    assert [h["label"] for h in api["why"]["hops"]] == ["dev-web"]
+    assert "no_edge_auth" in [f["factor"] for f in api["factors"]]
+    assert surf["ownership"]["dns_read"] is True and surf["ownership"]["tags_read"] is False

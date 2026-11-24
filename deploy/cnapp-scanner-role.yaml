@@ -534,6 +534,7 @@ Resources:
                   - elasticloadbalancing:DescribeLoadBalancerPolicies
                   - elasticloadbalancing:DescribeLoadBalancers
                   - elasticloadbalancing:DescribeRules
+                  - elasticloadbalancing:DescribeTags
                   - elasticloadbalancing:DescribeTargetGroups
                   - elasticloadbalancing:DescribeTargetHealth
                   - route53:GetDNSSEC

@@ -858,12 +858,15 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
     def graph(account_id: str):
         return service.get_graph(account_id)
 
-    @app.get("/accounts/{account_id}/external-surface",
-             dependencies=[Depends(account_gate("auditor"))])
-    def external_surface(account_id: str):
+    @app.get("/accounts/{account_id}/external-surface")
+    def external_surface(account_id: str, scope: Scope = Depends(account_gate("auditor"))):
         # EASM: internet-facing assets + validated exploit paths (read-only). No scan
         # for the account -> 404; a scan with no internet surface -> empty inventory.
-        r = service.get_external_surface(account_id)
+        # Each asset's ownership and DNS names (feature 7) are joined over the caller's
+        # workspace and, for a restricted member, the accounts in their groups only.
+        r = service.get_external_surface(
+            account_id, own_ctx=service.surface_ownership_ctx(
+                workspace_id=scope.workspace_id, visible=scope.visibility))
         if r is None:
             raise HTTPException(status_code=404, detail="no scan results for account")
         return r

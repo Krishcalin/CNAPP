@@ -185,6 +185,12 @@ class VulnDbRefresher:
         pin = pinned if spec else own
         return pin, own, ("; ".join(problems) or None)
 
+    def last_applied(self) -> set:
+        """The logical feeds the most recent refresh actually replaced (a feed whose
+        fetch failed or came back empty is not in it). Empty before any refresh."""
+        with self._lock:
+            return set(getattr(self, "_last_applied", ()) or ())
+
     # -- the seam the service consumes: vuln_bundle=refresher.bundle_callable --------
     def bundle_callable(self) -> Optional[dict]:
         with self._lock:
@@ -255,6 +261,7 @@ class VulnDbRefresher:
             _pick("osv"), _pick("epss"), _pick("kev"), cur.get("exploits", []),
             nvd=_pick("nvd"), cwe=_pick("cwe"))
         self._current = merged
+        self._last_applied = set(applied)
         data = json.dumps(merged, sort_keys=True, separators=(",", ":"),
                           ensure_ascii=True).encode("utf-8")
         self._feed_sha256 = hashlib.sha256(data).hexdigest()

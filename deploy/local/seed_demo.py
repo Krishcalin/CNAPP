@@ -343,10 +343,12 @@ _PROD_RECORDS = [
 ]
 #: the organisation as prod (the management account) lists it
 _ORG_ACCOUNTS = [
-    {"id": DEV, "name": "dev", "status": "ACTIVE"},
-    {"id": PROD, "name": "prod", "status": "ACTIVE"},
-    {"id": "999999999999", "name": "sandbox", "status": "ACTIVE"},
-    {"id": "888888888888", "name": "retired", "status": "SUSPENDED"},
+    {"id": DEV, "name": "dev", "status": "ACTIVE", "ou_path": ["Root", "Workloads", "Dev"]},
+    {"id": PROD, "name": "prod", "status": "ACTIVE", "ou_path": ["Root"]},
+    {"id": "999999999999", "name": "sandbox", "status": "ACTIVE",
+     "ou_path": ["Root", "Sandbox"]},
+    {"id": "888888888888", "name": "retired", "status": "SUSPENDED",
+     "ou_path": ["Root", "Suspended"]},
 ]
 
 
@@ -370,7 +372,8 @@ def _outward(acct: str, g: SecurityGraph) -> dict:
             "elastic_ips": {"read": True, "addresses": [PROD_EIP], "gaps": []},
             "net_index": {"addresses": [], "addresses_total": 0, "addresses_truncated": False,
                           "gaps": []},
-            "org_accounts": {"read": True, "gaps": [], "accounts": list(_ORG_ACCOUNTS)}}
+            "org_accounts": {"read": True, "gaps": [], "ou_read": True,
+                             "accounts": list(_ORG_ACCOUNTS)}}
 
 
 #: An outside scan the customer ran against dev-web, as nmap's XML. 443 is what

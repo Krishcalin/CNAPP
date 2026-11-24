@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { describe, it, expect } from 'vitest'
 import {
   surfaceCoverage, coverageGaps, emptySurfaceText, EXPOSURE_CHECKS, NOT_MODELLED, MODEL_LIMITS,
-  computeExternalSurface,
+  computeExternalSurface, rankAssets, FACTORS, WHY_HOPS_CAP,
 } from './easm'
 import type { GraphFull } from '../api/types'
 
@@ -118,5 +118,73 @@ describe('one surface for every cloud (feature 2)', () => {
 
   it('an empty but complete surface still names what is not modelled', () => {
     expect(emptySurfaceText({ complete: true, limits: ['x'] })).toContain('among what MonitorCloud models')
+  })
+})
+
+// Features 7, 11 and 12: the mirror of aws_easm._kubernetes / _why / _factors / rank
+// (tests/test_surface_quick_wins.py holds the Python side with the same cases).
+describe('why exposed, ranking factors and Kubernetes (features 7, 11, 12)', () => {
+  const g = (nodes: object[], edges: object[]) => ({
+    nodes: [{ id: 'internet', kind: 'InternetSource' }, ...nodes], edges,
+  }) as unknown as GraphFull
+  const exposed = (target: string, ports = 'tcp/443') =>
+    ({ source: 'internet', target, kind: 'EXPOSED_TO', ports })
+
+  it('names the same factors, with the same labels, as the Python engine', () => {
+    for (const [key, [group, label]] of Object.entries(FACTORS)) {
+      expect(PY).toContain(`"${key}": ("${group}", "${label}")`)
+    }
+    expect(PY).toContain(`WHY_HOPS_CAP = ${WHY_HOPS_CAP}`)
+  })
+
+  it('lists the facts an asset is ordered by', () => {
+    const s = computeExternalSurface(g([
+      { id: 'eni-ssh', kind: 'NetworkInterface' },
+      { id: 'apigw/open', kind: 'ApiGateway', authless: true, auth_posture: 'unauthenticated' },
+      { id: 'lb/login', kind: 'LoadBalancer', auth_posture: 'authenticated', authless: false },
+      { id: 'agent-1', kind: 'BedrockAgent' },
+    ], [exposed('eni-ssh', 'tcp/22'), exposed('apigw/open'), exposed('lb/login'), exposed('agent-1')]), [])
+    const by = Object.fromEntries(s.assets.map((a) => [a.id, a.factors!.map((f) => f.factor)]))
+    expect(by).toEqual({
+      'eni-ssh': ['sensitive_port'], 'apigw/open': ['no_edge_auth'],
+      'lb/login': ['login_surface'], 'agent-1': ['ai_endpoint'],
+    })
+  })
+
+  it('orders by factors within a severity, never across one, and hides nothing', () => {
+    const s = computeExternalSurface(g([
+      { id: 'a-plain', kind: 'NetworkInterface' }, { id: 'z-ai', kind: 'BedrockAgent' },
+      { id: 'm-ssh', kind: 'NetworkInterface' },
+    ], [exposed('a-plain'), exposed('z-ai'), exposed('m-ssh', 'tcp/22')]), [])
+    expect(s.assets.map((a) => [a.id, a.severity])).toEqual(
+      [['m-ssh', 'HIGH'], ['z-ai', 'MEDIUM'], ['a-plain', 'MEDIUM']])
+    expect(s.counts.total).toBe(3)
+    expect(rankAssets(s.assets).map((a) => a.id)).toEqual(s.assets.map((a) => a.id))
+  })
+
+  it('follows TARGETS edges for the chain behind a front', () => {
+    const s = computeExternalSurface(g([
+      { id: 'lb/1', kind: 'LoadBalancer', name: 'shop' }, { id: 'i-1', kind: 'EC2Instance', name: 'web' },
+    ], [exposed('lb/1'), { source: 'lb/1', target: 'i-1', kind: 'TARGETS' }]), [])
+    expect(s.assets[0].why).toEqual({
+      hops: [{ from: 'lb/1', id: 'i-1', kind: 'EC2Instance', label: 'web' }],
+      hops_total: 1, hops_truncated: false,
+    })
+  })
+
+  it('reads controller tags, and unread tags are never "not Kubernetes"', () => {
+    const s = computeExternalSurface(g([
+      { id: 'lb/k', kind: 'LoadBalancer', k8s_cluster: 'prod-eks', k8s_service: 'shop/checkout',
+        k8s_controller: 'aws-load-balancer-controller' },
+      { id: 'lb/u', kind: 'LoadBalancer', k8s_tags_read: false },
+      { id: 'lb/n', kind: 'LoadBalancer' },
+    ], [exposed('lb/k'), exposed('lb/u'), exposed('lb/n')]), [])
+    const by = Object.fromEntries(s.assets.map((a) => [a.id, a.kubernetes]))
+    expect(by['lb/k']).toEqual({
+      read: true, cluster: 'prod-eks', service: 'shop/checkout', ingress: null,
+      controller: 'aws-load-balancer-controller',
+    })
+    expect(by['lb/u']?.read).toBe(false)
+    expect(by['lb/n']).toBeNull()
   })
 })

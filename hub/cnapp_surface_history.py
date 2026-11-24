@@ -16,6 +16,10 @@ rows (``surface_assets``, schema v47) and records what changed (``surface_events
 
 A scope's FIRST tracked scan is a baseline: its assets are recorded with ``baseline`` set
 and no "newly" events, so turning the feature on does not report the whole estate as new.
+
+Between scans (feature 9), ``record_kev`` keeps a row in ``kev_exposure_events`` (schema
+v49): a resource the latest scan proved reachable from the internet carries a CVE that
+has just joined the known-exploited list, found by a signature refresh.
 """
 from __future__ import annotations
 
@@ -130,6 +134,36 @@ class SurfaceHistory:
                  "detail": r["detail"]})
         return out
 
+    def record_kev(self, scope_uid: str, *, refresh_id: str, at: int,
+                   items: List[Mapping]) -> int:
+        """Keep one row per resource for a signature refresh;
+        ``items`` are ``{node_id, node_kind, cve}``. Returns how many were kept."""
+        by_node: Dict[str, dict] = {}
+        for it in items:
+            row = by_node.setdefault(str(it["node_id"]), {"kind": it.get("node_kind") or "",
+                                                          "cves": set()})
+            row["cves"].add(str(it["cve"]))
+        kept = sorted(by_node.items())[:EVENT_CAP]
+        with self._be.transaction():
+            for node, row in kept:
+                self._be.upsert(
+                    "kev_exposure_events",
+                    ["scope_uid", "refresh_id", "at", "node_id", "node_kind", "cves"],
+                    ["scope_uid", "refresh_id", "node_id"],
+                    ["at", "node_kind", "cves"],
+                    [scope_uid, refresh_id, int(at), node, row["kind"],
+                     ", ".join(sorted(row["cves"]))])
+        return len(kept)
+
+    def recent_kev(self, scope_uid: str, since: Optional[int]) -> List[dict]:
+        """The KEV exposure rows at or after ``since``, newest first."""
+        rows = self._be.query_all(
+            "SELECT at, node_id, node_kind, cves FROM kev_exposure_events WHERE "
+            "scope_uid=? AND at>=? ORDER BY at DESC, node_id", (scope_uid, int(since or 0)))
+        return [{"asset_id": r["node_id"], "label": str(r["node_id"]).split("/")[-1],
+                 "kind": r["node_kind"], "cves": r["cves"], "at": int(r["at"])}
+                for r in rows]
+
     def annotate(self, scope_uid: str, surface: dict, *, now: Optional[int] = None) -> dict:
         """The surface with each asset's ``first_seen`` / ``baseline`` and a ``history``
         block: when tracking began, and the assets closed or not seen recently."""
@@ -151,5 +185,7 @@ class SurfaceHistory:
             "tracked_since": min((int(r["first_seen"]) for r in rows.values()), default=None),
             "recently_closed": [c for c in changed if c["state"] == "closed"],
             "recently_not_seen": [c for c in changed if c["state"] == "not_seen"],
+            # resources whose CVE joined the known-exploited list between scans (feature 9)
+            "recently_kev_exposed": self.recent_kev(scope_uid, since),
         }
         return surface

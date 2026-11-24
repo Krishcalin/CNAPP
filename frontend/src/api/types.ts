@@ -132,6 +132,48 @@ export interface SurfaceAsset {
     tools: string[]
     last_observed: number | null
   }
+  /** what a Kubernetes controller's tags say this load balancer fronts (feature 12);
+   *  null when the tags name no Kubernetes object, read: false when they were not read */
+  kubernetes?: {
+    read: boolean
+    cluster: string | null
+    service: string | null
+    ingress: string | null
+    controller: string | null
+  } | null
+  /** what sits behind it, hop by hop, from the graph's own edges (feature 7) */
+  why?: {
+    hops: { from: string; id: string; kind: string; label: string }[]
+    hops_total: number
+    hops_truncated: boolean
+  }
+  /** the facts it is ordered by within its severity (feature 11) */
+  factors?: { factor: string; group: string; label: string; evidence: string }[]
+  /** public DNS names that point at it (feature 7); absent when the hub did not join them */
+  dns_names?: string[]
+  dns_names_total?: number
+  /** false: a DNS inventory was not read whole, so "no name" is not established */
+  dns_names_read?: boolean
+  /** who owns it (feature 7): every field read from a scan or the application registry */
+  ownership?: {
+    account: string
+    account_name: string | null
+    ou_path: string[] | null
+    ou_read: boolean
+    ou_why: string
+    application: { id: string; name: string; owner: string } | null
+    application_rule: string | null
+    application_basis: string
+    application_candidates: string[]
+  }
+}
+/** A resource whose CVE joined the known-exploited list between scans (feature 9). */
+export interface KevExposure {
+  asset_id: string
+  label: string
+  kind: string
+  cves: string
+  at: number
 }
 /** One outside-in observation judged against the surface (engine/cnapp_outside_in). */
 export interface OutsideInRow {
@@ -248,6 +290,16 @@ export interface ExternalSurface {
     tracked_since: number | null
     recently_closed: SurfaceChange[]
     recently_not_seen: SurfaceChange[]
+    /** absent from a hub older than feature 9 */
+    recently_kev_exposed?: KevExposure[]
+  }
+  /** what the ownership blocks could and could not read (feature 7) */
+  ownership?: {
+    tags_read: boolean
+    tags_note: string
+    dns_read: boolean
+    dns_partial: boolean
+    org_read: boolean
   }
   /** the scope head, when read through /scopes/{uid}/external-surface */
   provider?: string

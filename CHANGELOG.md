@@ -6,6 +6,31 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased — AccuKnox parity
 
+### Added — attack surface quick wins (features 7, 9, 11 and 12)
+
+- **The Kubernetes service behind a load balancer (12).** The scan reads the tags of
+  each internet-facing load balancer and, where a Kubernetes controller wrote them,
+  records the cluster and the service or ingress it fronts (`k8s_*` props, shown on the
+  asset). Tags that could not be read are marked not read, never "not Kubernetes". New
+  read: `elasticloadbalancing:DescribeTags`, in both scanner-role templates. It labels
+  only what the controllers tag; NodePorts and other ingress controllers are not covered.
+- **Who owns an asset and why it is exposed (7).** Each AWS surface asset carries the
+  public DNS names that point at it (followed through other names in the zones read),
+  the workloads behind it, hop by hop, and an ownership block: account name, the
+  organisation path of unit names (read by the management account's scan with reads it
+  already had), and the application that claims it. Resource tags are not read, and
+  the surface says so.
+- **Ranking you can explain (11).** Each asset lists the facts it is ordered by: a
+  sensitive port, no authentication at the edge, a login surface, a path to crown data
+  or admin, an AI endpoint, a public DNS name. They order assets within a severity
+  only. Nothing is hidden and there is no score.
+- **A new known-exploited CVE between scans (9).** After a signature refresh the hub
+  compares the KEV list it held before with the new one and flags every stored
+  vulnerability whose CVE just joined it on a resource the latest scan proved
+  internet-reachable. Hits are kept (schema v49, `kev_exposure_events`), shown on the
+  Attack Surface screen and sent through the digest connectors. A refresh that brought
+  no KEV list, or a first KEV list, is reported as not compared, never as nothing new.
+
 ### Added — import outside-in scan results (attack surface feature 5)
 
 MonitorCloud sends no packet at a customer's estate. A customer who already scans from

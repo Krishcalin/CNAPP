@@ -472,6 +472,17 @@ POSTGRES_DDL: List[str] = [
        received_at BIGINT NOT NULL,
        PRIMARY KEY(scope_uid, doc_id, host, address, port, proto))""",
     "CREATE INDEX IF NOT EXISTS ix_outside_obs_scope ON outside_observations(scope_uid, received_at)",
+    # v49 (attack surface feature 9): a CVE that joined KEV between scans, on an
+    # internet-reachable resource. Twin of aws_state.KEV_EXPOSURE_DDL.
+    """CREATE TABLE IF NOT EXISTS kev_exposure_events(
+       scope_uid TEXT NOT NULL,
+       refresh_id TEXT NOT NULL,
+       at BIGINT NOT NULL,
+       node_id TEXT NOT NULL,
+       node_kind TEXT NOT NULL DEFAULT '',
+       cves TEXT NOT NULL DEFAULT '',
+       PRIMARY KEY(scope_uid, refresh_id, node_id))""",
+    "CREATE INDEX IF NOT EXISTS ix_kev_exposure_at ON kev_exposure_events(scope_uid, at)",
     # ── external-vuln ingest plane — sqlite twins in aws_state._DDL ───────────────
     """CREATE TABLE IF NOT EXISTS ingest_docs(
        doc_id TEXT PRIMARY KEY, account TEXT NOT NULL,
@@ -1315,6 +1326,13 @@ def sqlite_needs_outside_in(conn) -> bool:
     """True when the v48 outside-in observation table is absent (attack surface feature 5)."""
     return conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table' AND name='outside_observations'"
+    ).fetchone() is None
+
+
+def sqlite_needs_kev_exposure(conn) -> bool:
+    """True when the v49 KEV exposure event table is absent (attack surface feature 9)."""
+    return conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='kev_exposure_events'"
     ).fetchone() is None
 
 

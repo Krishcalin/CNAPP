@@ -164,7 +164,91 @@ function basisOf(edgeKind: string, provider: string): string {
   return BASIS_DEFAULT[edgeKind] || edgeKind
 }
 
-function buildAsset(edge: GEdge, node: GNode | undefined, paths: AttackPath[], provider = 'aws'): SurfaceAsset {
+// ── features 7, 11 and 12 (mirror of aws_easm._kubernetes / _why / _factors / rank) ──
+function kubernetesOf(props: Record<string, unknown>): SurfaceAsset['kubernetes'] {
+  if (props.k8s_tags_read === false) {
+    return { read: false, cluster: null, service: null, ingress: null, controller: null }
+  }
+  if (!props.k8s_cluster && !props.k8s_service && !props.k8s_ingress) return null
+  return {
+    read: true, cluster: (props.k8s_cluster as string) ?? null,
+    service: (props.k8s_service as string) ?? null,
+    ingress: (props.k8s_ingress as string) ?? null,
+    controller: (props.k8s_controller as string) ?? null,
+  }
+}
+
+const FRONT_EDGE = 'TARGETS'
+const WHY_DEPTH = 4
+export const WHY_HOPS_CAP = 12
+
+interface GraphIndex { byId: Map<string, GNode>; fronts: Map<string, string[]> }
+
+function whyOf(nid: string, ix: GraphIndex): NonNullable<SurfaceAsset['why']> {
+  const hops: NonNullable<SurfaceAsset['why']>['hops'] = []
+  const seen = new Set([nid])
+  let frontier = [nid]
+  for (let d = 0; d < WHY_DEPTH && frontier.length; d++) {
+    const next: string[] = []
+    for (const src of frontier) {
+      for (const dst of [...(ix.fronts.get(src) ?? [])].sort()) {
+        if (seen.has(dst)) continue
+        seen.add(dst)
+        next.push(dst)
+        const n = ix.byId.get(dst) as Record<string, unknown> | undefined
+        hops.push({ from: src, id: dst, kind: (n?.kind as string) || 'Unknown', label: (n?.name as string) || seg(dst) })
+      }
+    }
+    frontier = next
+  }
+  const shown = hops.length > WHY_HOPS_CAP ? hops.filter((_, i) => i < WHY_HOPS_CAP) : hops
+  return { hops: shown, hops_total: hops.length, hops_truncated: hops.length > WHY_HOPS_CAP }
+}
+
+// The ranking factors: key -> [group, label]. They order assets within a severity only.
+export const FACTORS: Record<string, [string, string]> = {
+  sensitive_port: ['attractive', 'Admin or sensitive port open'],
+  no_edge_auth: ['attractive', 'No authentication at the edge'],
+  login_surface: ['attractive', 'Login surface'],
+  reaches_crown: ['attractive', 'A validated path reaches crown-jewel data'],
+  reaches_admin: ['attractive', 'A validated path reaches admin'],
+  ai_endpoint: ['attractive', 'AI endpoint'],
+  public_dns_name: ['discoverable', 'Has a public DNS name'],
+}
+// Mirror of the cnapp_kinds registry's "AI" node class.
+const AI_KINDS = new Set([
+  'AIResource', 'AgentCoreGateway', 'AgentCoreRuntime', 'AzureAIServicesAccount',
+  'AzureMLWorkspace', 'AzureSearchService', 'BedrockAgent', 'SageMakerDomain',
+  'SageMakerNotebook', 'VertexAiEndpoint', 'VertexWorkbenchInstance',
+])
+const factor = (key: string, evidence: string) =>
+  ({ factor: key, group: FACTORS[key][0], label: FACTORS[key][1], evidence })
+
+function factorsOf(kind: string, props: Record<string, unknown>, sensitive: string[], mine: AttackPath[]) {
+  const out: NonNullable<SurfaceAsset['factors']> = []
+  if (sensitive.length) out.push(factor('sensitive_port', sensitive.join(', ')))
+  if (props.authless === true) {
+    out.push(factor('no_edge_auth', `auth posture: ${(props.auth_posture as string) || 'unauthenticated'}`))
+  } else if (kind === 'LoadBalancer' && props.auth_posture === 'authenticated') {
+    out.push(factor('login_surface', 'the listener authenticates users (authenticate-oidc or authenticate-cognito)'))
+  }
+  if (mine.some((p) => p.terminal_kind === 'data')) out.push(factor('reaches_crown', 'attack path to a data store'))
+  if (mine.some((p) => p.terminal_kind === 'admin')) out.push(factor('reaches_admin', 'attack path to an admin capability'))
+  if (AI_KINDS.has(kind)) out.push(factor('ai_endpoint', kind))
+  return out
+}
+
+/** Worst first: severity, then how many factors, then top path score, then id. */
+export function rankAssets<T extends SurfaceAsset>(assets: T[]): T[] {
+  return [...assets].sort((a, b) =>
+    ((SEV_RANK[b.severity] ?? 0) - (SEV_RANK[a.severity] ?? 0))
+    || ((b.factors?.length ?? 0) - (a.factors?.length ?? 0))
+    || (b.max_path_score - a.max_path_score)
+    || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+}
+
+function buildAsset(edge: GEdge, node: GNode | undefined, paths: AttackPath[], provider = 'aws',
+                    ix?: GraphIndex): SurfaceAsset {
   const nid = edge.target
   const n = (node ?? { id: nid, kind: 'Unknown' }) as GNode
   const conditioned = Boolean((edge as Record<string, unknown>).conditioned
@@ -210,6 +294,9 @@ function buildAsset(edge: GEdge, node: GNode | undefined, paths: AttackPath[], p
     },
     max_path_score: maxScore,
     severity: assetSeverity(worst, mine.length > 0, sensitive.length > 0, edge.kind),
+    kubernetes: kubernetesOf(props),
+    why: whyOf(nid, ix ?? { byId: new Map(), fronts: new Map() }),
+    factors: factorsOf(n.kind || '', props, sensitive, mine),
   }
 }
 
@@ -241,12 +328,17 @@ export function computeExternalSurface(graph: GraphFull | null, paths: AttackPat
   }
   const byId = new Map<string, GNode>()
   for (const n of graph.nodes) byId.set(n.id, n)
+  const fronts = new Map<string, string[]>()
+  for (const e of graph.edges) {
+    if (e.kind === FRONT_EDGE) fronts.set(e.source, [...(fronts.get(e.source) ?? []), e.target])
+  }
+  const ix: GraphIndex = { byId, fronts }
 
   const picked = new Map<string, SurfaceAsset>()
   for (const kind of SURFACE_EDGES) {
     for (const e of graph.edges) {
       if (e.source !== 'internet' || e.kind !== kind) continue
-      const a = buildAsset(e, byId.get(e.target), paths, provider)
+      const a = buildAsset(e, byId.get(e.target), paths, provider, ix)
       const cur = picked.get(a.id)
       if (!cur) picked.set(a.id, a)
       else if (a.validated_exploit_path && !cur.validated_exploit_path) picked.set(a.id, a)
@@ -254,10 +346,7 @@ export function computeExternalSurface(graph: GraphFull | null, paths: AttackPat
         && SEV_RANK[a.severity] > SEV_RANK[cur.severity]) picked.set(a.id, a)
     }
   }
-  const assets = [...picked.values()].sort((a, b) =>
-    (SEV_RANK[b.severity] - SEV_RANK[a.severity])
-    || (b.max_path_score - a.max_path_score)
-    || a.id.localeCompare(b.id))
+  const assets = rankAssets([...picked.values()])
   return { assets, counts: counts(assets) }
 }
 

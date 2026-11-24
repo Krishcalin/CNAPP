@@ -8,40 +8,6 @@
   "scanned": true,
   "assets": [
     {
-      "id": "/subscriptions/00000000-0000-0007-0000-00000000001b/resourcegroups/rg/providers/microsoft.storage/storageaccounts/st7053/blobservices/default/containers/data-7x53",
-      "kind": "AzureBlobContainer",
-      "label": "data-7x53",
-      "region": null,
-      "exposure": {
-        "edge_kind": "EXPOSED_TO",
-        "basis": "config-reachable",
-        "via": null,
-        "family": null,
-        "ports": null,
-        "ip_kind": null,
-        "stable": false,
-        "authoritative": false,
-        "scheme": null,
-        "auth_posture": null,
-        "sensitive_services": []
-      },
-      "reachability": "unconditional",
-      "validated_exploit_path": true,
-      "paths": {
-        "count": 1,
-        "max_score": 100,
-        "worst_severity": "CRITICAL",
-        "reaches_admin": false,
-        "reaches_crown": true,
-        "kev": false,
-        "active_threat": false
-      },
-      "max_path_score": 100,
-      "severity": "CRITICAL",
-      "first_seen": 1700000000,
-      "baseline": true
-    },
-    {
       "id": "/subscriptions/00000000-0000-0007-0000-000000000005/resourcegroups/rg/providers/microsoft.network/networkinterfaces/nic-7x9",
       "kind": "AzureNetworkInterface",
       "label": "nic-7x9",
@@ -74,6 +40,26 @@
       },
       "max_path_score": 80,
       "severity": "CRITICAL",
+      "kubernetes": null,
+      "why": {
+        "hops": [],
+        "hops_total": 0,
+        "hops_truncated": false
+      },
+      "factors": [
+        {
+          "factor": "sensitive_port",
+          "group": "attractive",
+          "label": "Admin or sensitive port open",
+          "evidence": "SSH"
+        },
+        {
+          "factor": "reaches_admin",
+          "group": "attractive",
+          "label": "A validated path reaches admin",
+          "evidence": "attack path to an admin capability"
+        }
+      ],
       "first_seen": 1700000000,
       "baseline": true
     },
@@ -110,6 +96,26 @@
       },
       "max_path_score": 80,
       "severity": "CRITICAL",
+      "kubernetes": null,
+      "why": {
+        "hops": [],
+        "hops_total": 0,
+        "hops_truncated": false
+      },
+      "factors": [
+        {
+          "factor": "sensitive_port",
+          "group": "attractive",
+          "label": "Admin or sensitive port open",
+          "evidence": "SSH"
+        },
+        {
+          "factor": "reaches_admin",
+          "group": "attractive",
+          "label": "A validated path reaches admin",
+          "evidence": "attack path to an admin capability"
+        }
+      ],
       "first_seen": 1700000000,
       "baseline": true
     },
@@ -146,6 +152,74 @@
       },
       "max_path_score": 80,
       "severity": "CRITICAL",
+      "kubernetes": null,
+      "why": {
+        "hops": [],
+        "hops_total": 0,
+        "hops_truncated": false
+      },
+      "factors": [
+        {
+          "factor": "sensitive_port",
+          "group": "attractive",
+          "label": "Admin or sensitive port open",
+          "evidence": "SSH"
+        },
+        {
+          "factor": "reaches_admin",
+          "group": "attractive",
+          "label": "A validated path reaches admin",
+          "evidence": "attack path to an admin capability"
+        }
+      ],
+      "first_seen": 1700000000,
+      "baseline": true
+    },
+    {
+      "id": "/subscriptions/00000000-0000-0007-0000-00000000001b/resourcegroups/rg/providers/microsoft.storage/storageaccounts/st7053/blobservices/default/containers/data-7x53",
+      "kind": "AzureBlobContainer",
+      "label": "data-7x53",
+      "region": null,
+      "exposure": {
+        "edge_kind": "EXPOSED_TO",
+        "basis": "config-reachable",
+        "via": null,
+        "family": null,
+        "ports": null,
+        "ip_kind": null,
+        "stable": false,
+        "authoritative": false,
+        "scheme": null,
+        "auth_posture": null,
+        "sensitive_services": []
+      },
+      "reachability": "unconditional",
+      "validated_exploit_path": true,
+      "paths": {
+        "count": 1,
+        "max_score": 100,
+        "worst_severity": "CRITICAL",
+        "reaches_admin": false,
+        "reaches_crown": true,
+        "kev": false,
+        "active_threat": false
+      },
+      "max_path_score": 100,
+      "severity": "CRITICAL",
+      "kubernetes": null,
+      "why": {
+        "hops": [],
+        "hops_total": 0,
+        "hops_truncated": false
+      },
+      "factors": [
+        {
+          "factor": "reaches_crown",
+          "group": "attractive",
+          "label": "A validated path reaches crown-jewel data",
+          "evidence": "attack path to a data store"
+        }
+      ],
       "first_seen": 1700000000,
       "baseline": true
     },
@@ -182,6 +256,20 @@
       },
       "max_path_score": 0,
       "severity": "HIGH",
+      "kubernetes": null,
+      "why": {
+        "hops": [],
+        "hops_total": 0,
+        "hops_truncated": false
+      },
+      "factors": [
+        {
+          "factor": "sensitive_port",
+          "group": "attractive",
+          "label": "Admin or sensitive port open",
+          "evidence": "SSH"
+        }
+      ],
       "first_seen": 1700000000,
       "baseline": true
     },
@@ -218,6 +306,20 @@
       },
       "max_path_score": 0,
       "severity": "HIGH",
+      "kubernetes": null,
+      "why": {
+        "hops": [],
+        "hops_total": 0,
+        "hops_truncated": false
+      },
+      "factors": [
+        {
+          "factor": "sensitive_port",
+          "group": "attractive",
+          "label": "Admin or sensitive port open",
+          "evidence": "SSH"
+        }
+      ],
       "first_seen": 1700000000,
       "baseline": true
     },
@@ -254,6 +356,20 @@
       },
       "max_path_score": 0,
       "severity": "HIGH",
+      "kubernetes": null,
+      "why": {
+        "hops": [],
+        "hops_total": 0,
+        "hops_truncated": false
+      },
+      "factors": [
+        {
+          "factor": "sensitive_port",
+          "group": "attractive",
+          "label": "Admin or sensitive port open",
+          "evidence": "SSH"
+        }
+      ],
       "first_seen": 1700000000,
       "baseline": true
     },
@@ -290,6 +406,20 @@
       },
       "max_path_score": 0,
       "severity": "HIGH",
+      "kubernetes": null,
+      "why": {
+        "hops": [],
+        "hops_total": 0,
+        "hops_truncated": false
+      },
+      "factors": [
+        {
+          "factor": "sensitive_port",
+          "group": "attractive",
+          "label": "Admin or sensitive port open",
+          "evidence": "SSH"
+        }
+      ],
       "first_seen": 1700000000,
       "baseline": true
     },
@@ -326,6 +456,20 @@
       },
       "max_path_score": 0,
       "severity": "HIGH",
+      "kubernetes": null,
+      "why": {
+        "hops": [],
+        "hops_total": 0,
+        "hops_truncated": false
+      },
+      "factors": [
+        {
+          "factor": "sensitive_port",
+          "group": "attractive",
+          "label": "Admin or sensitive port open",
+          "evidence": "SSH"
+        }
+      ],
       "first_seen": 1700000000,
       "baseline": true
     },
@@ -362,6 +506,20 @@
       },
       "max_path_score": 0,
       "severity": "HIGH",
+      "kubernetes": null,
+      "why": {
+        "hops": [],
+        "hops_total": 0,
+        "hops_truncated": false
+      },
+      "factors": [
+        {
+          "factor": "sensitive_port",
+          "group": "attractive",
+          "label": "Admin or sensitive port open",
+          "evidence": "SSH"
+        }
+      ],
       "first_seen": 1700000000,
       "baseline": true
     },
@@ -398,6 +556,20 @@
       },
       "max_path_score": 0,
       "severity": "HIGH",
+      "kubernetes": null,
+      "why": {
+        "hops": [],
+        "hops_total": 0,
+        "hops_truncated": false
+      },
+      "factors": [
+        {
+          "factor": "sensitive_port",
+          "group": "attractive",
+          "label": "Admin or sensitive port open",
+          "evidence": "SSH"
+        }
+      ],
       "first_seen": 1700000000,
       "baseline": true
     },
@@ -434,6 +606,20 @@
       },
       "max_path_score": 0,
       "severity": "HIGH",
+      "kubernetes": null,
+      "why": {
+        "hops": [],
+        "hops_total": 0,
+        "hops_truncated": false
+      },
+      "factors": [
+        {
+          "factor": "sensitive_port",
+          "group": "attractive",
+          "label": "Admin or sensitive port open",
+          "evidence": "SSH"
+        }
+      ],
       "first_seen": 1700000000,
       "baseline": true
     },
@@ -470,6 +656,20 @@
       },
       "max_path_score": 0,
       "severity": "HIGH",
+      "kubernetes": null,
+      "why": {
+        "hops": [],
+        "hops_total": 0,
+        "hops_truncated": false
+      },
+      "factors": [
+        {
+          "factor": "sensitive_port",
+          "group": "attractive",
+          "label": "Admin or sensitive port open",
+          "evidence": "SSH"
+        }
+      ],
       "first_seen": 1700000000,
       "baseline": true
     },
@@ -504,6 +704,13 @@
       },
       "max_path_score": 0,
       "severity": "MEDIUM",
+      "kubernetes": null,
+      "why": {
+        "hops": [],
+        "hops_total": 0,
+        "hops_truncated": false
+      },
+      "factors": [],
       "first_seen": 1700000000,
       "baseline": true
     }
@@ -517,8 +724,8 @@
     "reaches_crown": 1,
     "reaches_admin": 3,
     "by_kind": {
-      "AzureBlobContainer": 2,
-      "AzureNetworkInterface": 12
+      "AzureNetworkInterface": 12,
+      "AzureBlobContainer": 2
     },
     "by_severity": {
       "CRITICAL": 4,
@@ -542,6 +749,7 @@
     "tracked": true,
     "tracked_since": 1700000000,
     "recently_closed": [],
-    "recently_not_seen": []
+    "recently_not_seen": [],
+    "recently_kev_exposed": []
   }
 }

@@ -145,6 +145,78 @@ def held(payloads: Mapping[str, Mapping]) -> Dict[str, object]:
             "addresses_complete": complete}
 
 
+#: How many own-zone names one record is followed through before the walk stops.
+CHAIN_DEPTH = 8
+
+
+def names_pointing_at(payloads: Mapping[str, Mapping]) -> Dict[str, object]:
+    """Which public DNS names point at which scanned resource (attack surface feature 7).
+
+    ``names``: {account: {graph node id: [record name, ...]}}. A record is followed to
+    the node that holds its target: a load balancer's DNS name, a CloudFront domain or
+    alternate domain, an S3 bucket, or an address in a scan's address index. A target
+    that is another name in the same set of records is followed through it, up to
+    ``CHAIN_DEPTH`` names. ``read``: every scan's DNS inventory was read whole, so a
+    node with no name here has none in the zones read; when False that is not known.
+    """
+    hosts: Dict[str, Tuple[str, str]] = {}
+    buckets: Dict[str, Tuple[str, str]] = {}
+    addrs: Dict[str, List[Tuple[str, str]]] = {}
+    records: Dict[str, List[str]] = {}
+    read = True
+    for acct in sorted(payloads):
+        p = payloads[acct]
+        for n in _nodes(p.get("graph_full")):
+            kind, nid = n.get("kind"), str(n.get("id") or "")
+            if kind == "LoadBalancer" and _prop(n, "dns"):
+                hosts.setdefault(_host(_prop(n, "dns")), (acct, nid))
+            elif kind == "CloudFrontDistribution":
+                for h in [_prop(n, "domain")] + str(_prop(n, "aliases") or "").split(","):
+                    if _host(h):
+                        hosts.setdefault(_host(h), (acct, nid))
+            elif kind == "S3Bucket":
+                name = _prop(n, "name") or (nid.split(":::", 1)[1] if ":::" in nid else "")
+                if name:
+                    buckets.setdefault(_host(name), (acct, nid))
+        idx = p.get("net_index")
+        for row in (idx.get("addresses") or ()) if isinstance(idx, Mapping) else ():
+            ip = _ip(row[0]) if isinstance(row, (list, tuple)) and len(row) == 2 else None
+            if ip:
+                addrs.setdefault(ip, []).extend(
+                    (acct, str(i)) for cands in row[1] or () for i in (cands or ()))
+        inv = p.get("dns_inventory")
+        if not isinstance(inv, Mapping) or not inv.get("read") or inv.get("gaps") \
+                or inv.get("records_truncated"):
+            read = False
+        for r in (inv.get("records") or ()) if isinstance(inv, Mapping) else ():
+            records.setdefault(_host(r.get("name")), []).extend(
+                str(t) for t in r.get("targets") or ())
+
+    def holders(name: str, target: str, depth: int, seen: Set[str]) -> List[Tuple[str, str]]:
+        ip = _ip(target)
+        if ip is not None:
+            return list(addrs.get(ip, ()))
+        t = _host(target)
+        if t in hosts:
+            return [hosts[t]]
+        m = _S3_HOST.match(t)
+        bucket = m.group("bucket") if m else (_host(name) if _S3_WEBSITE_ENDPOINT.match(t) else "")
+        if bucket:
+            return [buckets[bucket]] if bucket in buckets else []
+        if t in records and t not in seen and depth < CHAIN_DEPTH:
+            seen = seen | {t}
+            return [h for nxt in records[t] for h in holders(t, nxt, depth + 1, seen)]
+        return []
+
+    names: Dict[str, Dict[str, Set[str]]] = {}
+    for name in sorted(records):
+        for target in records[name]:
+            for acct, nid in holders(name, target, 0, {name}):
+                names.setdefault(acct, {}).setdefault(nid, set()).add(name)
+    return {"names": {a: {n: sorted(v) for n, v in by.items()} for a, by in names.items()},
+            "read": read}
+
+
 def classify(name: str, target: str, zones: Set[str], h: Mapping) -> Tuple[str, str, str]:
     """(class, provider, why) for one record target."""
     ip = _ip(target)

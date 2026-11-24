@@ -3150,6 +3150,49 @@ def _dns_inventory(read: bool, zones: List[str], records: List[Dict],
             "records": records[:DNS_RECORD_CAP], "records_total": len(records),
             "records_truncated": len(records) > DNS_RECORD_CAP, "gaps": list(gaps)}
 
+
+#: The tags a Kubernetes controller writes on a load balancer it creates (attack surface
+#: feature 12). Read from the controllers' own source: the AWS Load Balancer Controller
+#: (pkg/deploy/tracking/provider.go) and the in-tree service controller
+#: (cloud-provider-aws pkg/providers/v1: aws.go, tags.go).
+K8S_LBC_CLUSTER_TAG = "elbv2.k8s.aws/cluster"
+K8S_LBC_CLUSTER_TAG_LEGACY = "ingress.k8s.aws/cluster"
+K8S_LBC_SERVICE_TAG = "service.k8s.aws/stack"
+K8S_LBC_INGRESS_TAG = "ingress.k8s.aws/stack"
+K8S_INTREE_SERVICE_TAG = "kubernetes.io/service-name"
+K8S_INTREE_CLUSTER_PREFIX = "kubernetes.io/cluster/"
+#: How many load balancers one DescribeTags call names (the classic API's stated maximum).
+LB_TAG_BATCH = 20
+
+
+def _k8s_lb_facts(tags: Dict[str, str]) -> Dict[str, str]:
+    """What a load balancer's tags say about the Kubernetes object it fronts, as node
+    props: ``k8s_cluster``, ``k8s_service`` or ``k8s_ingress``, and ``k8s_controller``.
+    Each value is the tag's own text, never parsed. Empty when no controller tag is
+    present, which says only that the tags name no Kubernetes object."""
+    out: Dict[str, str] = {}
+    cluster = tags.get(K8S_LBC_CLUSTER_TAG) or tags.get(K8S_LBC_CLUSTER_TAG_LEGACY)
+    service = tags.get(K8S_LBC_SERVICE_TAG)
+    ingress = tags.get(K8S_LBC_INGRESS_TAG)
+    if cluster or service or ingress:
+        out["k8s_controller"] = "aws-load-balancer-controller"
+    else:
+        service = tags.get(K8S_INTREE_SERVICE_TAG)
+        owned = sorted(k[len(K8S_INTREE_CLUSTER_PREFIX):] for k in tags
+                       if k.startswith(K8S_INTREE_CLUSTER_PREFIX)
+                       and k[len(K8S_INTREE_CLUSTER_PREFIX):])
+        cluster = ",".join(owned)
+        if service or cluster:
+            out["k8s_controller"] = "in-tree"
+    if cluster:
+        out["k8s_cluster"] = str(cluster)
+    if service:
+        out["k8s_service"] = str(service)
+    if ingress:
+        out["k8s_ingress"] = str(ingress)
+    return out
+
+
 class AWSLiveScanner:
     """Live, read-only AWS security audit scanner."""
 
@@ -3996,6 +4039,46 @@ class AWSLiveScanner:
                       "Root credentials are centrally managed and privileged root "
                       "sessions are available")
 
+    #: The most organizational units one walk reads. Past it the walk says it stopped.
+    ORG_OU_CAP = 2000
+
+    def _org_ou_paths(self, org) -> tuple:
+        """({account id: [root name, OU name, ...]}, gap) from a top-down walk of the
+        organisation: ListRoots, then ListOrganizationalUnitsForParent and
+        ListAccountsForParent under each parent. ``gap`` is None when the whole tree was
+        read; otherwise why it was not, and the paths found so far are still returned.
+        An account the walk did not reach has no path, which is never "in the root"."""
+        paths: Dict[str, List[str]] = {}
+        try:
+            roots = self._paginate_strict(org, "list_roots", "Roots")
+        except Exception as e:                                  # noqa: BLE001
+            return paths, f"the organisation's roots could not be listed ({type(e).__name__})"
+        if not roots:
+            return paths, "the organisation listed no root"
+        todo = [(str(r.get("Id") or ""), [str(r.get("Name") or r.get("Id") or "")])
+                for r in roots if r.get("Id")]
+        seen = 0
+        while todo:
+            pid, path = todo.pop()
+            seen += 1
+            if seen > self.ORG_OU_CAP:
+                return paths, (f"the walk stopped after {self.ORG_OU_CAP} organizational "
+                               f"units")
+            try:
+                for a in self._paginate_strict(org, "list_accounts_for_parent", "Accounts",
+                                               ParentId=pid):
+                    if a.get("Id"):
+                        paths[str(a["Id"])] = list(path)
+                for ou in self._paginate_strict(org, "list_organizational_units_for_parent",
+                                                "OrganizationalUnits", ParentId=pid):
+                    if ou.get("Id"):
+                        todo.append((str(ou["Id"]),
+                                     path + [str(ou.get("Name") or ou["Id"])]))
+            except Exception as e:                              # noqa: BLE001
+                return paths, (f"the organizational units under {pid} could not be listed "
+                               f"({type(e).__name__})")
+        return paths, None
+
     def _org_guardrails(self, org) -> None:
         """ORG-02 / 2.1.2 — every account inherits something other than FullAWSAccess."""
         self._log("ORG-02: authorization guardrails")
@@ -4018,6 +4101,14 @@ class AWSLiveScanner:
             ({"id": str(a.get("Id") or ""), "name": str(a.get("Name") or ""),
               "status": str(a.get("Status") or "")} for a in accounts if a.get("Id")),
             key=lambda a: a["id"])}
+        # where each account sits in the organisation (attack surface feature 7)
+        ou_paths, ou_gap = self._org_ou_paths(org)
+        self.org_accounts["ou_read"] = ou_gap is None
+        if ou_gap is not None:
+            self.org_accounts["ou_gap"] = ou_gap
+        for a in self.org_accounts["accounts"]:
+            if a["id"] in ou_paths:
+                a["ou_path"] = ou_paths[a["id"]]
         cache: Dict[str, List[str]] = {}
         reach: Dict[str, List[str]] = {}
         for acct in accounts:
@@ -19111,6 +19202,7 @@ class AWSLiveScanner:
                       f"NOT EVALUATED — Could not enumerate ALB/NLB in {self.region}: {e}")
             return False
         found = False
+        drawn: List[tuple] = []                       # (arn, node) of each front drawn
         for lb in lbs:
             typ = lb.get("Type", "application")
             if typ == "gateway":                                # GWLB is not an app front
@@ -19167,6 +19259,7 @@ class AWSLiveScanner:
                        ports=",".join(str(p) for p in sorted(open_ports)), conditioned=cond)
             if dns:
                 lb_dns[dns.lower()] = node
+            drawn.append((arn, node))
             resolved = self._l7_resolve_target_groups(
                 g, elb, arn, node, ip_to_instance, exposed_instances, open_tg_arns)
             found = True
@@ -19183,7 +19276,36 @@ class AWSLiveScanner:
                 self._add("INFO", "EXPOSURE-03", "EXPOSURE", name,
                           f"Internet-facing {label} {name} ({dns}) has no resolvable "
                           f"in-rotation backend — internet entry, no mapped workload | {name}")
+        self._l7_k8s_tags(g, elb, drawn, "ResourceArns", "ResourceArn")
         return found
+
+    @staticmethod
+    def _l7_k8s_tags(g, elb, drawn: List[tuple], arg: str, key: str) -> None:
+        """Label each internet-facing load balancer with the Kubernetes service or ingress
+        its controller tags name (attack surface feature 12). ``drawn`` is (the id
+        DescribeTags takes, the graph node). Props only: no node or edge is added.
+
+        A batch whose tags could not be read marks its nodes ``k8s_tags_read=False``: an
+        unread tag set is never "not Kubernetes" (rule 2)."""
+        for i in range(0, len(drawn), LB_TAG_BATCH):
+            batch = drawn[i:i + LB_TAG_BATCH]
+            by_id = dict(batch)
+            try:
+                descs = list(elb.describe_tags(**{arg: [b[0] for b in batch]})
+                             .get("TagDescriptions") or [])
+            except Exception:                                   # noqa: BLE001
+                for _id, node in batch:
+                    g.add_node(node, "LoadBalancer", k8s_tags_read=False)
+                continue
+            for d in descs:
+                node = by_id.get(d.get(key))
+                if not node:
+                    continue
+                tags = {str(t.get("Key")): str(t.get("Value") or "")
+                        for t in d.get("Tags") or [] if t.get("Key")}
+                facts = _k8s_lb_facts(tags)
+                if facts:
+                    g.add_node(node, "LoadBalancer", **facts)
 
     def _l7_resolve_target_groups(self, g, elb, arn, node, ip_to_instance,
                                   exposed_instances, open_tg_arns=None) -> List[str]:
@@ -19274,6 +19396,7 @@ class AWSLiveScanner:
                       f"NOT EVALUATED — Could not enumerate Classic ELBs in {self.region}: {e}")
             return False
         found = False
+        drawn: List[tuple] = []                       # (name, node) of each front drawn
         for lb in clbs:
             if lb.get("Scheme") != "internet-facing":
                 continue
@@ -19295,6 +19418,7 @@ class AWSLiveScanner:
                        ports=",".join(str(p) for p in sorted(open_ports)))
             if dns:
                 lb_dns[dns.lower()] = node
+            drawn.append((name, node))
             resolved: List[str] = []
             for inst in lb.get("Instances", []):
                 iid = inst.get("InstanceId")
@@ -19317,6 +19441,7 @@ class AWSLiveScanner:
                 self._add("INFO", "EXPOSURE-03", "EXPOSURE", name,
                           f"Internet-facing Classic ELB {name} ({dns}) has no registered "
                           f"instances | {name}")
+        self._l7_k8s_tags(g, elb, drawn, "LoadBalancerNames", "LoadBalancerName")
         return found
 
     def _l7_cloudfront(self, g, internet, lb_dns) -> bool:
