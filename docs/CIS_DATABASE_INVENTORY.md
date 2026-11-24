@@ -44,12 +44,12 @@ which is the distinction that whole document exists to keep.
 | `RDS-02` | CRITICAL | yes | A directly internet-facing database attack surface enabling brute force and DB-engine exploitation, leading to full data exfiltration if authentication is… |
 | `RDS-03` | MEDIUM | yes | Without retention, a destructive event or corruption is unrecoverable; without Multi-AZ, an availability-zone failure takes the database offline until it is… |
 | `RDS-04` | MEDIUM | yes | Irreversible data and availability loss from a single delete call, compounded by lingering exposure to already-patched DB-engine CVEs. |
-| `RDS-05` | LOW | runs, no FAIL | Database-level activity is unrecorded and lost when the instance is replaced, so a compromise cannot be scoped to what was actually queried or read. |
+| `RDS-05` | LOW | yes | Database-level activity is unrecorded and lost when the instance is replaced, so a compromise cannot be scoped to what was actually queried or read. |
 | `RDS-06` | CRITICAL | yes | Complete database contents disclosed to any AWS customer worldwide -- an immediate, authentication-free data breach. |
 | `RDS-08` | MEDIUM | yes | A larger blast radius from credential leakage -- a single exposed static DB password grants durable, poorly-audited access to the database. |
 | `RDS-11` | HIGH | yes | Plaintext database contents exposed if the snapshot is shared, copied, or leaked -- a data breach and an encryption-at-rest compliance failure. |
 | `RDS-12` | HIGH | yes | Exploitation of unpatched, publicly-known database-engine vulnerabilities leading to data compromise or takeover, plus forced and expensive extended-support… |
-| `RDS-13` | LOW | runs, no FAIL | Continuous cost for an unused instance that nonetheless holds live data, accepts connections, and accumulates unpatched vulnerabilities with no one… |
+| `RDS-13` | LOW | yes | Continuous cost for an unused instance that nonetheless holds live data, accepts connections, and accumulates unpatched vulnerabilities with no one… |
 | `RDS-14` | HIGH | yes | Any client configured without TLS connects in cleartext, exposing credentials and every row it reads to anything with a position on the network. |
 
 
@@ -59,9 +59,9 @@ which is the distinction that whole document exists to keep.
 
 | Check | Severity | Proven to FAIL | What it asserts |
 |---|---|---|---|
-| `DDB-01` | LOW | runs, no FAIL | Sensitive records (PII, cardholder, PHI) sit behind a key you cannot audit, rotate, or revoke, weakening PCI-DSS 3.4 / HIPAA / SOC2 CC6.1… |
+| `DDB-01` | LOW | yes | Sensitive records (PII, cardholder, PHI) sit behind a key you cannot audit, rotate, or revoke, weakening PCI-DSS 3.4 / HIPAA / SOC2 CC6.1… |
 | `DDB-02` | HIGH | yes | A single malicious or accidental write/delete event causes permanent, unrecoverable loss of production data with no rollback window, breaching PCI-DSS… |
-| `DDB-03` | LOW | runs, no FAIL | A provisioned table without auto scaling throttles under a demand spike, turning a traffic flood into an application outage rather than a cost event. |
+| `DDB-03` | LOW | yes | A provisioned table without auto scaling throttles under a demand spike, turning a traffic flood into an application outage rather than a cost event. |
 | `DDB-04` | MEDIUM | yes | One accidental or malicious API call can wipe an entire production table irreversibly, causing outage and permanent data loss (mapped to PCI-DSS 12.10.1 /… |
 | `DDB-05` | CRITICAL | yes | This is a direct data-exposure path: an unauthorized external or public principal can read, tamper with, or destroy the table's contents, causing a data… |
 | `DDB-06` | MEDIUM | yes | Anything assuming this identity can read and write every row of every DynamoDB table in the account, including tables created later. |
