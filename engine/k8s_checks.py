@@ -32,7 +32,7 @@ from engine import aws_checkdef as D
 from engine import aws_perm_ledger, cnapp_stig_map, k8s_cis, k8s_kiem, k8s_unused
 from engine import cnapp_finding
 from engine import k8s_core as C
-from engine import k8s_adapters, k8s_runner_checks
+from engine import k8s_adapters, k8s_kubearmor, k8s_runner_checks
 from engine.k8s_source import RESOURCES, ClusterInfo, Collection
 from engine.k8s_source import resource as k8s_source_resource
 
@@ -591,6 +591,9 @@ class K8sScan:
     #: what the scan says it could not cover (the identity graph's ranked paths, when
     #: their search was cut short); the hub stores it with the scan
     caveats: Tuple[str, ...] = ()
+    #: audit-mode KubeArmor policies proposed against the proven paths
+    #: (engine/k8s_kubearmor.py). MonitorCloud applies none of them.
+    runtime_policies: Tuple[dict, ...] = ()
 
     def _build_finding_catalog(self) -> List[dict]:
         seen: Dict[str, dict] = {}
@@ -1088,4 +1091,6 @@ def evaluate(col: Collection, cluster: ClusterInfo, *, issuer=None,
     return K8sScan(account=cluster_scope_uid(cluster.uid), region=cluster.distro,
                    results=results, _coverage=cov, cluster=cluster, collection=col,
                    graph=ctx.kiem.graph, attack_paths=tuple(ctx.kiem.paths),
-                   choke_points=tuple(ctx.kiem.chokes), caveats=tuple(caveats))
+                   choke_points=tuple(ctx.kiem.chokes), caveats=tuple(caveats),
+                   runtime_policies=tuple(k8s_kubearmor.propose(
+                       ctx.kiem.graph, ctx.kiem.paths, col.get("pods") or [])))

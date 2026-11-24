@@ -20,6 +20,7 @@ import re
 
 import pytest
 
+import _os_caps as OSC
 from engine import cnapp_scan_runner as R
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -199,6 +200,7 @@ def test_the_opengrep_rules_are_overwatchs_own():
         assert r["languages"], r["id"]
 
 
+@OSC.POSIX_SCAN_RUNNER
 def test_the_runner_never_points_opengrep_at_a_registry():
     ctx = R.RunContext(target="/src", image=None, image_archive=None, work="/w",
                        rules_dir="/opt/overwatch/rules")

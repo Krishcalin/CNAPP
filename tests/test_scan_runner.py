@@ -36,6 +36,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine import cnapp_scan_runner as R  # noqa: E402
+import _os_caps as OSC  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FX = os.path.join(ROOT, "tests", "fixtures", "scan_runner")
@@ -103,9 +104,12 @@ def _fixture(name, target):
     for ph, val in (("@@GH@@", GH), ("@@AKID@@", AKID), ("@@AKSECRET@@", AKSECRET),
                     ("@@STRIPE@@", STRIPE)):
         text = text.replace(ph, val)
-    # the fixtures were captured with the tree mounted at /src
-    return text.replace("/src/", target + "/").replace('"/src"', json.dumps(target)) \
-        .replace('"src/', '"' + target.lstrip("/") + "/")
+    # the fixtures were captured with the tree mounted at /src. Every replacement lands
+    # inside a JSON string, so the path goes in JSON-escaped: a Windows temp path's
+    # backslashes pasted raw made each report invalid JSON and every engine a gap.
+    esc = json.dumps(target)[1:-1]
+    return text.replace("/src/", esc + "/").replace('"/src"', json.dumps(target)) \
+        .replace('"src/', '"' + esc.lstrip("/") + "/")
 
 
 FIXTURE_FOR = {
@@ -704,6 +708,7 @@ def test_entropy_matches_what_gitleaks_reported(value, reported):
     assert abs(R.gitleaks_entropy(value) - reported) < 1e-4
 
 
+@OSC.POSIX_SCAN_RUNNER
 def test_every_redacted_gitleaks_finding_is_recovered_from_the_real_report(repo):
     report = json.loads(_fixture("gitleaks.json", repo))
     known = R.KnownSecrets()
@@ -908,6 +913,7 @@ def test_reconcile_one_secret_one_finding():
 
 
 # ── SARIF / CycloneDX normalisation ──────────────────────────────────────────
+@OSC.POSIX_SCAN_RUNNER
 def test_opengrep_is_renamed_reprefixed_and_stripped():
     raw = json.loads(_fixture("opengrep.sarif", "/src"))
     doc = R.normalise_sarif(raw, tool="opengrep", root="/src", strip_rule_prefix=True,
@@ -927,6 +933,7 @@ def test_opengrep_is_renamed_reprefixed_and_stripped():
     assert sql["level"] == "error" and R.severity_counts(doc)["HIGH"] >= 1
 
 
+@OSC.POSIX_SCAN_RUNNER
 def test_code_flows_survive_as_locations_only():
     raw = {"version": "2.1.0", "runs": [{"tool": {"driver": {"name": "x"}}, "results": [{
         "ruleId": "r", "message": {"text": "m"},
@@ -944,6 +951,7 @@ def test_code_flows_survive_as_locations_only():
     assert aws_reachability.is_dataflow_reachable(res) is True
 
 
+@OSC.POSIX_SCAN_RUNNER
 def test_trivy_and_checkov_paths_are_made_relative(tmp_path):
     root = str(tmp_path / "src")
     os.makedirs(os.path.join(root, "k8s"))
@@ -994,6 +1002,7 @@ def _spec(name):
     return next(e for e in R.ENGINES if e.name == name)
 
 
+@OSC.POSIX_SCAN_RUNNER
 def test_engine_command_lines_carry_the_safety_flags():
     gl = R.engine_argv(_spec("gitleaks"), _ctx(), "/w/o")
     assert "--redact" in gl and gl[gl.index("--config") + 1] == "/r/gitleaks/overwatch.toml"
@@ -1114,6 +1123,7 @@ CI_ENV = {
 }
 
 
+@OSC.POSIX_SCAN_RUNNER
 def test_every_ci_setting_reads_its_environment_variable():
     env = {k: f"v-{k.lower()}" for k in CI_ENV}
     env.update(OW_FAIL_ON="high", OW_OFFLINE="true", OW_OPENGREP_RULES="/a:/b")

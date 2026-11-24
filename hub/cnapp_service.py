@@ -376,6 +376,10 @@ def serialize_scanner(sc) -> dict:
         # only the subscriptions its identity can read). Present only when there is one,
         # so a scan without caveats (every AWS scan) serialises exactly as before.
         **({"caveats": list(sc.caveats)} if getattr(sc, "caveats", None) else {}),
+        # audit-mode runtime policies a cluster scan proposes against its proven paths
+        # (engine/k8s_kubearmor.py); absent otherwise, so an AWS scan is unchanged
+        **({"runtime_policies": list(sc.runtime_policies)}
+           if getattr(sc, "runtime_policies", None) else {}),
         "permission_ledger": (sc._perm_ledger.to_dict()
                               if getattr(sc, "_perm_ledger", None) else None),
         "attack_paths": [p.to_dict() for p in sc.attack_paths],
@@ -1218,7 +1222,9 @@ class PlatformService(AspmService):
         return {**self._scope_head(scope_uid, p),
                 "attack_paths": list((p or {}).get("attack_paths", [])),
                 "choke_points": list((p or {}).get("choke_points", [])),
-                **({"caveats": list(p["caveats"])} if (p or {}).get("caveats") else {})}
+                **({"caveats": list(p["caveats"])} if (p or {}).get("caveats") else {}),
+                **({"runtime_policies": list(p["runtime_policies"])}
+                   if (p or {}).get("runtime_policies") else {})}
 
     def scope_graph(self, scope_uid: str) -> dict:
         p = self.results.get_latest(scope_uid)

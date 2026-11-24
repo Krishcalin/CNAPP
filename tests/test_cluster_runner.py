@@ -45,6 +45,7 @@ sys.path.insert(0, HERE)
 from engine import cnapp_cluster_runner as R                            # noqa: E402
 from engine import k8s_node_cis as N, k8s_probe, k8s_runner              # noqa: E402
 from engine.k8s_source import Response                                  # noqa: E402
+import _os_caps as OSC                                                  # noqa: E402
 
 UID = "6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b"
 SCOPE = f"k8s.cluster.{UID}"
@@ -80,7 +81,7 @@ def _write(root, path, data, mode=0o644):
 def _link(root, path, target):
     full = os.path.join(root, path.lstrip("/"))
     os.makedirs(os.path.dirname(full), exist_ok=True)
-    os.symlink(target, full)
+    OSC.symlink(target, full)
 
 
 @pytest.fixture

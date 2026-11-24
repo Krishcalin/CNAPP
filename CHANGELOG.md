@@ -6,6 +6,63 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased — AccuKnox parity
 
+### Added — audit-mode KubeArmor policies from proven attack paths (P3.6, first slice)
+
+A Kubernetes scan now proposes, for each pod that enters a proven path to cluster-admin,
+one `KubeArmorPolicy` that watches reads of that pod's service-account token
+(`engine/k8s_kubearmor.py`, `K8sScan.runtime_policies`, returned by
+`GET /scopes/{uid}/paths` as `runtime_policies`).
+
+- **Audit only.** `action: Audit` is written at the policy, the section and the rule,
+  because KubeArmor's specification says a missing action means Block. The policy blocks
+  nothing and does not cut the path; it shows which processes read the token, which an
+  operator needs before allowing only the real reader.
+- **MonitorCloud applies nothing.** The customer reviews and applies the document. The
+  read-only rule (D11) is unchanged; an enforcement plane is still decision D17.
+- **Checked against KubeArmor's own schema.** Its CRD is vendored under
+  `tests/fixtures/kubearmor/` (Apache-2.0, with its source commit and hash) and every
+  proposal is validated against it.
+- **The selector is honest.** It is the pod's labels less the four that controllers set
+  per revision or instance, and each proposal lists every pod it matches today. A pod
+  with no usable label gets no policy and a reason. The pod node now records its labels.
+- **Not covered yet:** paths that leave the cluster through a workload identity (IRSA,
+  Azure workload identity) read a different token, which this slice does not watch.
+  The console does not show the proposals yet.
+
+### Decided — D27 yes, D29 no (the owner, 2026-11-23)
+
+- **D27:** a signed runner image will be published under the MonitorCloud name and the
+  CI wrappers listed in their channels, once a release owner, a signing key, the
+  redistribution review and a publisher identity exist. Nothing is published yet. The
+  wrappers keep taking the image as an input pinned by digest, before and after.
+- **D29:** no shared SCM app. Each workspace keeps registering its own.
+
+### Changed — the check-firing measurement says which quiet checks are meant to be quiet
+
+`docs/CHECK_FIRING.md` counted 58 checks as "run but never driven to a failure", which
+read as 58 missing tests. Each was read: all 58 report WARN, INFO or PASS by design (cost
+hygiene, flow-log observations, recommendations, inventory, and one "assessed clean"
+record). `scripts/check_firing.py` now declares them in `ADVISORY` with the reason, and
+the doc reads 545 proven failing, 58 advisory by design, 0 gaps, 0 never observed. The
+declaration is checked against the recorded run: a declared check that reaches FAIL, or
+an undeclared check that never fails, fails the build.
+
+### Fixed
+
+- **A model archive with overlapping zip entries scanned clean on older Pythons.** The
+  scanner relied on `zipfile` to notice the overlap, which it does only from 3.12.2,
+  3.11.8 and 3.10.14 (CVE-2024-0450). It now reads the overlap from the central
+  directory itself, reports OW-MDL-16 and marks the member's content not established.
+- **CLAUDE.md quoted 536 checks proven failing; the measurement says 545.** A test now
+  holds the quoted numbers equal to `docs/CHECK_FIRING.md`.
+- **The suite runs clean on Windows.** It had 30 failures and 23 errors there, all from
+  the host. Fixed: JSON-escaped paths in the scan-runner fixtures, and short ids for
+  test parameters that are raw bytes (Windows caps an environment variable at 32,767
+  characters). Skipped, with the reason, only where Windows cannot do what the test
+  needs: creating a symbolic link without administrator rights or Developer Mode, a
+  FIFO, the scan runner's POSIX paths (it runs only in its Linux image), and a JSON
+  document deeper than the interpreter's decoder reads (`tests/_os_caps.py`).
+
 ### Changed — the product is now MonitorCloud
 
 OverWatch is renamed MonitorCloud, with a new logo.

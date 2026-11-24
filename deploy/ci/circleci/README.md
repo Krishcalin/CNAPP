@@ -54,4 +54,5 @@ the CircleCI API. The test suite models parameter substitution and runs the comm
 `bash -eo pipefail`, which is CircleCI's default shell. Not observed: how empty and boolean
 parameters render inside `environment:`.
 
-Publishing the orb under a namespace is the owner's call (decision D27).
+Publishing the orb under a MonitorCloud namespace is approved (decision D27) and waits
+on that namespace.

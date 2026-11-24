@@ -2403,6 +2403,30 @@ def _dispatch_member(data: bytes, declared: int, fn: str, fs: FileScan, member: 
         fs.gap(where, str(e))
 
 
+def _zip_overlapping(infos, start_dir: Optional[int]) -> set:
+    """The members whose data runs into the next entry, read off the central directory.
+
+    zipfile reports overlapping entries only from Python 3.12.2 / 3.11.8 / 3.10.14
+    (CVE-2024-0450). On an older interpreter it reads on in silence, so the bomb shape
+    went unreported and the scan came back complete: a false clean that depended on
+    the host's patch level. This check needs no interpreter support. A member's data
+    starts after a local header of at least 30 bytes plus its name and runs for its
+    compressed size; if that end passes the next member's header (or, for the last one,
+    the central directory), the two overlap. Only the parts every local header must
+    hold are counted, so an archive that merely carries extra fields is never flagged."""
+    spans = sorted(infos, key=lambda i: i.header_offset)
+    out = set()
+    for i, info in enumerate(spans):
+        nxt = spans[i + 1].header_offset if i + 1 < len(spans) else start_dir
+        if nxt is None:
+            continue
+        end = info.header_offset + 30 + len(info.orig_filename.encode("utf-8", "replace")) \
+            + info.compress_size
+        if end > nxt:
+            out.add(id(info))
+    return out
+
+
 def _scan_zip(blob: Blob, fs: FileScan, member: str, depth: int, name: str = "") -> None:
     budget = blob.budget
     lim = budget.limits
@@ -2450,6 +2474,7 @@ def _scan_zip(blob: Blob, fs: FileScan, member: str, depth: int, name: str = "")
     if kind in ("pytorch-zip",):
         fs.executes = True
     scanned, code = 0, 0
+    overlapping = _zip_overlapping(infos, zf.start_dir)
     with zf:
         for info in infos:
             fs.members += 1
@@ -2497,11 +2522,17 @@ def _scan_zip(blob: Blob, fs: FileScan, member: str, depth: int, name: str = "")
                     continue
                 except Exception as e:               # noqa: BLE001 - a gap, never clean
                     err = e
-            if err is not None and "overlap" in str(err).lower() or any(
-                    "overlap" in str(w.message).lower() for w in caught):
+            if id(info) in overlapping or err is not None and "overlap" in str(err).lower() \
+                    or any("overlap" in str(w.message).lower() for w in caught):
                 fs.add("OW-MDL-16", f"zip member {clean_text(fn, 120)} overlaps another "
                                     f"entry (the overlapping-entry bomb shape)", member,
                        clean_text(fn, 120))
+                if err is None and not caught:
+                    # An interpreter without the CVE-2024-0450 check read it in silence;
+                    # one with it refuses the member. Either way its bytes are shared
+                    # with another entry, so what it holds is not established.
+                    fs.gap(where, "member overlaps another entry; read as declared, "
+                                  "its content not established")
             if err is not None:
                 fs.gap(where, f"member not readable ({type(err).__name__})")
                 continue

@@ -39,9 +39,15 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import _model_fixtures as F  # noqa: E402
+import _os_caps as OSC  # noqa: E402
 from engine import cnapp_modelscan as MS  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _short_id(v):
+    """A parameter id that names a payload by its length, never by its bytes."""
+    return f"{len(v)}B" if isinstance(v, (bytes, bytearray)) else None
 
 
 def scan(data, name="", **kw):
@@ -173,7 +179,9 @@ def _benign_streams():
     yield 5, _p.dumps(_p.PickleBuffer(b"oob"), protocol=5, buffer_callback=buf.append)
 
 
-@pytest.mark.parametrize("proto,data", list(_benign_streams()))
+# Short ids: pytest puts the current test id in an environment variable, and a raw
+# pickle of 3,000 list items is longer than the 32,767 characters Windows allows one.
+@pytest.mark.parametrize("proto,data", list(_benign_streams()), ids=_short_id)
 def test_the_walk_matches_genops(proto, data):
     """Same opcodes, same end offset, and the stream parses to its STOP."""
     budget = MS.Budget()
@@ -470,7 +478,7 @@ def test_a_big_endian_gguf_is_parsed():
     ("version", F.gguf(version=99)),
     ("offset", F.gguf(tensors=[("t", [4], 0, 1 << 50)])),
     ("name", F.gguf(tensors=[("n" * 100, [4], 0, 0)])),
-])
+], ids=_short_id)
 def test_gguf_malformed_headers_are_findings(label, data):
     fs = scan(data, "m.gguf")
     assert "OW-MDL-14" in rules(fs), (label, fs.issues, fs.gaps)
@@ -999,7 +1007,7 @@ def test_r8_lz4_is_a_stated_gap():
 
 def test_r9_a_fifo_is_never_opened(tmp_path):
     p = tmp_path / "trap.pkl"
-    os.mkfifo(p)
+    OSC.mkfifo(p)
     res = MS.scan_tree(str(tmp_path))
     (fs,) = res.files
     assert not fs.complete and "regular file" in fs.gaps[0]
@@ -1053,6 +1061,43 @@ def test_r15_overlapping_zip_entries_are_a_bomb_finding_whichever_way_zipfile_re
     struct.pack_into("<I", data, cd + 20, csize + 64)
     fs = scan(bytes(data), "m.pt")
     assert "OW-MDL-16" in rules(fs) and not fs.complete, (fs.issues, fs.gaps)
+
+
+def _overlap_names(data: bytes):
+    zf = zipfile.ZipFile(io.BytesIO(data))
+    infos = zf.infolist()
+    hit = MS._zip_overlapping(infos, zf.start_dir)
+    return {i.filename for i in infos if id(i) in hit}
+
+
+def test_r15_the_overlap_is_found_from_the_directory_whatever_the_interpreter():
+    """zipfile reports overlapping entries only from 3.12.2 / 3.11.8 / 3.10.14
+    (CVE-2024-0450). On 3.12.1 the archive above scanned complete with no OW-MDL-16: a
+    false clean set by the host's patch level. The scanner now reads the overlap off the
+    central directory itself; this holds on an interpreter whose zipfile would also have
+    caught it, so the check is exercised everywhere."""
+    data = bytearray(F.torch_zip(F.torch_data_pkl(malicious=True)))
+    assert _overlap_names(bytes(data)) == set()
+    cd = data.index(b"PK\x01\x02")
+    csize = struct.unpack_from("<I", data, cd + 20)[0]
+    struct.pack_into("<I", data, cd + 20, csize + 64)
+    assert _overlap_names(bytes(data)) == {"archive/data.pkl"}
+
+
+def test_r15_an_ordinary_archive_with_extra_fields_is_never_an_overlap():
+    """The check counts only the 30 fixed bytes and the name of each local header, so a
+    member whose local header also carries extra fields (zip64, timestamps) cannot be
+    pushed over the line by them."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for i in range(5):
+            zi = zipfile.ZipInfo(f"m/{i}.bin")
+            zi.extra = struct.pack("<HH", 0x5455, 5) + b"\x01" + struct.pack("<I", 0)
+            z.writestr(zi, os.urandom(300) * (i + 1))
+        z.writestr("m/empty.txt", b"")
+    assert _overlap_names(buf.getvalue()) == set()
+    fs = scan(buf.getvalue(), "a.zip")
+    assert "OW-MDL-16" not in rules(fs)
 
 
 def test_r15_the_warning_form_is_a_finding_and_the_member_is_still_read(monkeypatch):
@@ -1208,15 +1253,15 @@ def test_r21_a_link_inside_the_tree_is_scanned_and_one_out_of_it_is_a_gap(tmp_pa
     outside = tmp_path / "outside.pkl"
     outside.write_bytes(F.evil_system())
     (tree / "blobs" / "abc123").write_bytes(F.evil_system())
-    os.symlink("../blobs/abc123", tree / "snap" / "pytorch_model.bin")
+    OSC.symlink("../blobs/abc123", tree / "snap" / "pytorch_model.bin")
     res = MS.scan_tree(str(tree))
     by = {f.name: f for f in res.files}
     assert by["snap/pytorch_model.bin"].verdict == "MALICIOUS"
     assert res.complete
 
-    os.symlink(str(outside), tree / "snap" / "out.pkl")
-    os.symlink("nowhere", tree / "snap" / "dangling.pt")
-    os.symlink(str(tmp_path), tree / "up")
+    OSC.symlink(str(outside), tree / "snap" / "out.pkl")
+    OSC.symlink("nowhere", tree / "snap" / "dangling.pt")
+    OSC.symlink(str(tmp_path), tree / "up")
     res = MS.scan_tree(str(tree))
     assert "snap/out.pkl" not in {f.name for f in res.files}
     assert not any(f.name.startswith("up/") for f in res.files)
@@ -1230,7 +1275,7 @@ def test_r21_a_sibling_directory_sharing_the_roots_prefix_is_outside(tmp_path):
     (tmp_path / "tree").mkdir()
     (tmp_path / "tree-other").mkdir()
     (tmp_path / "tree-other" / "x.pkl").write_bytes(F.evil_system())
-    os.symlink(str(tmp_path / "tree-other" / "x.pkl"), tmp_path / "tree" / "x.pkl")
+    OSC.symlink(str(tmp_path / "tree-other" / "x.pkl"), tmp_path / "tree" / "x.pkl")
     res = MS.scan_tree(str(tmp_path / "tree"))
     assert not res.files and res.gaps
 
@@ -1342,8 +1387,8 @@ def test_r27_tree_gaps_are_bounded_and_an_unnamed_link_out_is_noted(tmp_path):
     outside = tmp_path / "outside"
     outside.write_bytes(F.evil_system())
     for i in range(230):
-        os.symlink(str(outside), tree / f"m{i:03}.pkl")
-    os.symlink(str(outside), tree / "weights")
+        OSC.symlink(str(outside), tree / f"m{i:03}.pkl")
+    OSC.symlink(str(outside), tree / "weights")
     res = MS.scan_tree(str(tree))
     assert not res.files and not res.complete
     assert len(res.gaps) == 201 and res.gaps[-1].startswith("30 more")

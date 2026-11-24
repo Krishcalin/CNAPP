@@ -853,7 +853,7 @@ token header or the session cookie, and this record stays in the status table un
 owner decides.
 ---
 
-## D27 · Publish the runner image and the CI wrappers under a MonitorCloud name? — **OPEN: THE OWNER'S CALL (EVERY WRAPPER TAKES THE CUSTOMER'S OWN IMAGE MEANWHILE)**
+## D27 · Publish the runner image and the CI wrappers under a MonitorCloud name? — **TAKEN (2026-11-23): YES, OPTIONS (b) AND (c); NOTHING IS PUBLISHED UNTIL ITS PRECONDITIONS ARE MET**
 
 **The ask.** Slice P1.2 of `docs/ACCUKNOX_PARITY_PLAN.md` wraps the overwatch-scan runner
 for nine CI platforms (`deploy/ci/`, `.github/actions/overwatch-scan`). Most of them have a
@@ -913,6 +913,34 @@ build step:
 * (b) once a release owner and a signing key exist, and the redistribution review in
   `docs/SCAN_RUNNER_LICENSES.md` has been redone for public distribution;
 * (c) per channel, on customer demand.
+
+### The decision (the owner, 2026-11-23)
+
+**Yes: options (b) and (c).** MonitorCloud will publish one signed runner image under the
+MonitorCloud name, with a release process that rebuilds it when an engine ships a fix,
+and will list the CI wrappers in their channels under a MonitorCloud publisher.
+
+**What the decision does not change.** The first publication waits for the preconditions
+this entry already names, because each one is a duty the decision accepts, not a detail:
+
+* **a release owner** who signs the image, rebuilds it on an engine fix and answers for
+  what it contains;
+* **a signing key** (cosign) held by that owner. Keyless verification is D30, still open;
+* **the redistribution review** in `docs/SCAN_RUNNER_LICENSES.md`, redone for public
+  distribution: the image carries Opengrep (LGPL-2.1), Gitleaks (MIT), and Trivy, Syft
+  and Checkov (Apache-2.0), with the notice and source-offer duties that brings;
+* **a publisher identity** for each channel listed (a Marketplace publisher, an orb
+  namespace, a GitHub organisation listing).
+
+None of these exists in this repository, so none is assumed. The registry, the image's
+public name and the publisher accounts are the owner's to name when they exist.
+
+**The wrappers do not change, now or after publication.** Option (b) keeps the image a
+required input with no default, pinned by digest: a digest exists only once an image is
+published, and a wrapper that defaulted to a tag would follow whatever the tag later
+pointed at. A customer who prefers the published image passes its digest; one who builds
+their own (`deploy/scan-runner/build.sh`, offline too) keeps doing so.
+`tests/test_decisions.py` (`test_d27_*`) and `tests/test_ci_wrappers.py` hold both.
 
 ## D28 · Host CIS benchmarks from a snapshot: what a disk image may claim, and which editions to map — **TAKEN (AL2); UBUNTU AND RHEL DEFERRED**
 
@@ -975,7 +1003,7 @@ material, the parser semantics, the golden images) and `tests/test_cis_al2.py` (
 counts: 162 / 94 / 31).
 ---
 
-## D29 · Publish a MonitorCloud GitHub App (and GitLab / Bitbucket apps) under a MonitorCloud name? — **OPEN: THE OWNER'S CALL (EACH WORKSPACE REGISTERS ITS OWN APP MEANWHILE)**
+## D29 · Publish a MonitorCloud GitHub App (and GitLab / Bitbucket apps) under a MonitorCloud name? — **TAKEN (2026-11-23): NO; EACH WORKSPACE REGISTERS ITS OWN APP**
 
 **The ask.** Slice P1.5 of `docs/ACCUKNOX_PARITY_PLAN.md` is a native SCM integration: a
 GitHub App, and GitLab and Bitbucket equivalents, that start a scan when a pull request
@@ -1026,6 +1054,16 @@ consequences:
 
 **Recommendation:** (a). (b) only if customers ask for one-click installation strongly
 enough to justify running a relay, and never as the default for an air-gapped hub.
+
+### The decision (the owner, 2026-11-23)
+
+**No: option (a).** MonitorCloud publishes no shared SCM app. Each workspace keeps
+registering its own private GitHub App, and its own GitLab and Bitbucket tokens, as
+described above. The reasons are the ones this entry records: one public app is one
+private key and webhook secret for every customer, a self-hosted hub cannot hold that key
+without a MonitorCloud-run relay, and a relay is egress the zero-telemetry charter does
+not allow (D12, `NETWORK.md`). Reopening this needs a key-custody owner and a D12-style
+egress decision first. `tests/test_decisions.py` (`test_d29_*`) holds it.
 ---
 
 ## D30 · Keyless (Sigstore / Fulcio) build attestations: verify them in the hub, or configured keys only? — **OPEN**

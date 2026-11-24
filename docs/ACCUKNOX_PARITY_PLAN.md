@@ -735,9 +735,9 @@ never ticketed twice.
 | P5.2 AIBOM | D3b |
 | Shipping the AGPL `dissect` readers | D25 (stdlib readers shipped meanwhile) |
 | P10.1 IDE extension; unattended `overwatchctl` in local-auth hubs | D26: the hub mints no API token |
-| Publishing the runner image and the CI wrappers under a MonitorCloud name | D27 (every wrapper takes the operator's own image meanwhile) |
+| Publishing the runner image and the CI wrappers under a MonitorCloud name | D27, taken 2026-11-23 (yes): waits on a release owner, a signing key, the redistribution review and a publisher identity; every wrapper takes the operator's own image by digest meanwhile and after |
 | Verifying keyless (Sigstore / Fulcio) build attestations for P1.8 | D30 (configured keys only meanwhile; a keyless bundle is recorded and stated UNVERIFIED) |
-| Publishing a MonitorCloud GitHub App, or GitLab / Bitbucket apps | D29 (each workspace registers its own app or token meanwhile) |
+| Publishing a MonitorCloud GitHub App, or GitLab / Bitbucket apps | **Declined**: D29, taken 2026-11-23 (no). Each workspace registers its own app or token |
 
 **Sequenced elsewhere.** P8 (Oracle, then Alibaba International) follows
 `docs/MULTICLOUD_ROADMAP.md`, whose order this plan does not change: it starts when that
