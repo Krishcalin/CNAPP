@@ -101,6 +101,7 @@ from engine import aws_sagemaker
 from engine import aws_modelartifact
 from engine import aws_nitro
 from engine import aws_perimeter
+from engine import aws_expiry        # R53-07 / IAM-16, declared via aws_checkdef
 from engine import aws_checkdef
 from engine import aws_cis_compute
 from engine import aws_cis_al2
@@ -3467,6 +3468,9 @@ class AWSLiveScanner:
         # scanner already performs. Populated only as those sections run, so a
         # --sections subset produces a CBOM scoped to what was actually looked at.
         self._crypto_material = {"kms": [], "acm": [], "tls": []}
+        # attack surface feature 10: certificate ARN (or IAM certificate id) -> expiry
+        # epoch, from the ACM and IAM sections, joined to internet-facing fronts
+        self._cert_expiry: Dict[str, int] = {}
         # D3 sibling: GuardDuty AI Protection findings, collected in THREAT (where
         # the detector is) and assessed in AI_THREAT (after DATA, where the crown
         # edges exist). All three types ship at severity Low, so THREAT's own
@@ -4731,6 +4735,38 @@ class AWSLiveScanner:
             else:
                 self._add("PASS", "IAM-15", "IAM", "AWSCloudShellFullAccess",
                           "No principal holds AWSCloudShellFullAccess")
+
+        self._check_iam_server_certificates(iam)
+
+    def _check_iam_server_certificates(self, iam) -> None:
+        """IAM-16 — a TLS certificate stored in IAM that has expired or is about to.
+        IAM never renews a certificate, so one still attached to a load balancer or a
+        CloudFront distribution breaks TLS for its clients on the day it lapses. Reads
+        the certificate's record (its stated expiry), not what an endpoint serves."""
+        self._log("IAM-16: IAM server certificate expiry")
+        try:
+            certs = self._paginate_strict(iam, "list_server_certificates",
+                                          "ServerCertificateMetadataList")
+        except Exception as e:
+            self._add("WARN", "IAM-16", "IAM", "server-certificates", f"NOT EVALUATED — {e}")
+            return
+        if not certs:
+            self._add("INFO", "IAM-16", "IAM", "server-certificates",
+                      "No IAM server certificates")
+            return
+        for c in certs:
+            name = c.get("ServerCertificateName") or c.get("Arn") or "unknown"
+            when = c.get("Expiration")
+            days = self._days_left(when)
+            status, msg = aws_expiry.certificate_verdict(days)
+            self._add(status, "IAM-16", "IAM", name, f"{msg} | {name}")
+            if days is None:
+                continue
+            if when.tzinfo is None:
+                when = when.replace(tzinfo=timezone.utc)
+            for key in (c.get("Arn"), c.get("ServerCertificateId")):
+                if key:
+                    self._cert_expiry[str(key)] = int(when.timestamp())
 
     def _emit_credential_exposures(self):
         """CREDEXP-00..03 — leaked credentials the operator supplied, joined to identity.
@@ -8503,6 +8539,9 @@ class AWSLiveScanner:
                 self._add("INFO", "R53-03", "ROUTE53", "domains",
                           "No Route 53 registered domains "
                           "(may be registered elsewhere)")
+                self._add("INFO", "R53-07", "ROUTE53", "domains",
+                          "No Route 53 registered domains "
+                          "(may be registered elsewhere)")
             for dom in domains:
                 dname  = dom["DomainName"]
                 detail = r53d.get_domain_detail(DomainName=dname)
@@ -8522,10 +8561,13 @@ class AWSLiveScanner:
                 else:
                     self._add("WARN", "R53-03", "ROUTE53", dname,
                               f"Auto-renew=OFF | {dname}")
+                self._domain_expiry(dname, detail.get("ExpirationDate"), bool(auto_renew))
         except aws_partition.ServiceNotOffered as e:
-            self._not_offered(e, ("R53-03",), "ROUTE53", "domains")
+            self._not_offered(e, ("R53-03", "R53-07"), "ROUTE53", "domains")
         except Exception as e:
             self._add("WARN", "R53-03", "ROUTE53", "domains",
+                      f"NOT EVALUATED — Route 53 Domains — {e}")
+            self._add("WARN", "R53-07", "ROUTE53", "domains",
                       f"NOT EVALUATED — Route 53 Domains — {e}")
 
         # R53-04 — Health checks
@@ -8593,6 +8635,38 @@ class AWSLiveScanner:
 
         # R53-06 — dangling DNS records / subdomain takeover
         self._check_dangling_dns()
+
+    def _stamp_cert_expiry(self, g) -> None:
+        """Put on each internet-facing front the earliest expiry among the certificates
+        it serves (``cert_not_after``), from the ACM and IAM records this scan read
+        (attack surface feature 10). A certificate this scan did not read (its section
+        did not run, or it lives in another region) marks the front
+        ``cert_expiry_read=False`` instead of being taken as not expiring."""
+        for kind in ("LoadBalancer", "CloudFrontDistribution"):
+            for n in g.nodes(kind):
+                ids = [c for c in str((n.get("props") or {}).get("cert_ids") or "").split(",") if c]
+                if not ids:
+                    continue
+                known = [self._cert_expiry[c] for c in ids if c in self._cert_expiry]
+                g.add_node(n["id"], kind, cert_expiry_read=len(known) == len(ids),
+                           **({"cert_not_after": min(known)} if known else {}))
+
+    @staticmethod
+    def _days_left(when) -> Optional[int]:
+        """Whole days from now until ``when`` (a datetime the API returned), or None
+        when the record states no date."""
+        if not isinstance(when, datetime):
+            return None
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=timezone.utc)
+        return (when - datetime.now(timezone.utc)).days
+
+    def _domain_expiry(self, dname: str, expires, auto_renew: bool) -> None:
+        """R53-07 — a registered domain that has lapsed, or is about to with automatic
+        renewal off. A lapsed domain can be registered by anyone, who then receives its
+        mail and can serve its names. Reads the registration record only."""
+        status, msg = aws_expiry.domain_verdict(self._days_left(expires), auto_renew)
+        self._add(status, "R53-07", "ROUTE53", dname, f"{msg} | {dname}")
 
     def _check_dangling_dns(self) -> None:
         """R53-06 — dangling DNS records / subdomain-takeover risk. S3-website and
@@ -12856,6 +12930,8 @@ class AWSLiveScanner:
             if not_after:
                 if getattr(not_after, "tzinfo", None) is None:
                     not_after = not_after.replace(tzinfo=timezone.utc)
+                if arn:
+                    self._cert_expiry[arn] = int(not_after.timestamp())
                 days_left = (not_after - now).days
                 if days_left < 0:
                     self._add("FAIL", "ACM-01", "ACM", domain,
@@ -19251,8 +19327,11 @@ class AWSLiveScanner:
             # exactly like an authenticated API Gateway; one that only forwards is an open door
             # to its targets. NLBs carry no L7 auth action → posture stays None (unchanged).
             alb_posture = aws_apisec.alb_auth_posture(open_listeners) if typ == "application" else None
+            cert_ids = sorted({str(c.get("CertificateArn")) for ls in open_listeners
+                               for c in ls.get("Certificates") or [] if c.get("CertificateArn")})
             g.add_node(node, "LoadBalancer", name=name, dns=dns,
                        scheme="internet-facing", lb_type=typ,
+                       cert_ids=(",".join(cert_ids) or None),
                        **(aws_apisec.node_props(alb_posture) if alb_posture else {}))
             cond = bool(alb_posture and aws_apisec.internet_edge_conditioned(alb_posture))
             g.add_edge(internet, node, "EXPOSED_TO", basis="l7-elbv2",
@@ -19475,8 +19554,12 @@ class AWSLiveScanner:
             domain = d.get("DomainName", "")
             aliases = (d.get("Aliases") or {}).get("Items", [])
             node = f"cf/{did}"
+            vc = d.get("ViewerCertificate") or {}
+            cert_ids = sorted({str(v) for v in (vc.get("ACMCertificateArn"),
+                                                vc.get("IAMCertificateId")) if v})
             g.add_node(node, "CloudFrontDistribution", name=did, domain=domain,
-                       aliases=(",".join(aliases) or None), waf=(d.get("WebACLId") or None))
+                       aliases=(",".join(aliases) or None), waf=(d.get("WebACLId") or None),
+                       cert_ids=(",".join(cert_ids) or None))
             g.add_edge(internet, node, "EXPOSED_TO", basis="l7-cloudfront")
             found = True
             compute_backed, unresolved = False, False
@@ -22742,7 +22825,9 @@ class AWSLiveScanner:
         # is a proven toxic combination — EASM-01. The surface itself (every exposed
         # asset, validated or not) is recomputed on demand by the hub service for the
         # External Attack Surface screen; this pass exists to fire the finding.
-        self.external_surface = aws_easm.build_surface(g, [p.to_dict() for p in paths])
+        self._stamp_cert_expiry(g)
+        self.external_surface = aws_easm.build_surface(
+            g, [p.to_dict() for p in paths], now=int(time.time()))
         for a in aws_easm.validated_anchors(self.external_surface):
             pz = a["paths"]
             terminal = ("admin takeover" if pz["reaches_admin"]

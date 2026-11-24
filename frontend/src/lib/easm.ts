@@ -213,6 +213,7 @@ export const FACTORS: Record<string, [string, string]> = {
   reaches_crown: ['attractive', 'A validated path reaches crown-jewel data'],
   reaches_admin: ['attractive', 'A validated path reaches admin'],
   ai_endpoint: ['attractive', 'AI endpoint'],
+  certificate_expiring: ['attractive', 'Serves a certificate that expires soon'],
   public_dns_name: ['discoverable', 'Has a public DNS name'],
 }
 // Mirror of the cnapp_kinds registry's "AI" node class.
@@ -224,8 +225,20 @@ const AI_KINDS = new Set([
 const factor = (key: string, evidence: string) =>
   ({ factor: key, group: FACTORS[key][0], label: FACTORS[key][1], evidence })
 
-function factorsOf(kind: string, props: Record<string, unknown>, sensitive: string[], mine: AttackPath[]) {
+// A certificate this close to its expiry, or past it (mirror of aws_easm.CERT_SOON_SECONDS).
+const CERT_SOON_SECONDS = 30 * 86400
+
+function factorsOf(kind: string, props: Record<string, unknown>, sensitive: string[], mine: AttackPath[],
+                   now?: number) {
   const out: NonNullable<SurfaceAsset['factors']> = []
+  const notAfter = props.cert_not_after
+  if (now !== undefined && typeof notAfter === 'number' && notAfter - now <= CERT_SOON_SECONDS) {
+    const days = Math.floor((notAfter - now) / 86400)
+    out.push(factor('certificate_expiring',
+      (days < 0 ? `the certificate record expired ${Math.abs(days)} day(s) ago`
+        : `the certificate record expires in ${days} day(s)`)
+      + '; read from the record, not from what the endpoint serves'))
+  }
   if (sensitive.length) out.push(factor('sensitive_port', sensitive.join(', ')))
   if (props.authless === true) {
     out.push(factor('no_edge_auth', `auth posture: ${(props.auth_posture as string) || 'unauthenticated'}`))
@@ -248,7 +261,7 @@ export function rankAssets<T extends SurfaceAsset>(assets: T[]): T[] {
 }
 
 function buildAsset(edge: GEdge, node: GNode | undefined, paths: AttackPath[], provider = 'aws',
-                    ix?: GraphIndex): SurfaceAsset {
+                    ix?: GraphIndex, now?: number): SurfaceAsset {
   const nid = edge.target
   const n = (node ?? { id: nid, kind: 'Unknown' }) as GNode
   const conditioned = Boolean((edge as Record<string, unknown>).conditioned
@@ -296,7 +309,10 @@ function buildAsset(edge: GEdge, node: GNode | undefined, paths: AttackPath[], p
     severity: assetSeverity(worst, mine.length > 0, sensitive.length > 0, edge.kind),
     kubernetes: kubernetesOf(props),
     why: whyOf(nid, ix ?? { byId: new Map(), fronts: new Map() }),
-    factors: factorsOf(n.kind || '', props, sensitive, mine),
+    factors: factorsOf(n.kind || '', props, sensitive, mine, now),
+    certificate: props.cert_ids
+      ? { not_after: (props.cert_not_after as number) ?? null, read: props.cert_expiry_read !== false }
+      : null,
   }
 }
 
@@ -322,7 +338,8 @@ function counts(assets: SurfaceAsset[]): ExternalSurface['counts'] {
   return c
 }
 
-export function computeExternalSurface(graph: GraphFull | null, paths: AttackPath[], provider = 'aws'): ExternalSurface {
+export function computeExternalSurface(graph: GraphFull | null, paths: AttackPath[], provider = 'aws',
+                                       now?: number): ExternalSurface {
   if (!graph || !graph.nodes.some((n) => n.id === 'internet')) {
     return { assets: [], counts: counts([]) }
   }
@@ -338,7 +355,7 @@ export function computeExternalSurface(graph: GraphFull | null, paths: AttackPat
   for (const kind of SURFACE_EDGES) {
     for (const e of graph.edges) {
       if (e.source !== 'internet' || e.kind !== kind) continue
-      const a = buildAsset(e, byId.get(e.target), paths, provider, ix)
+      const a = buildAsset(e, byId.get(e.target), paths, provider, ix, now)
       const cur = picked.get(a.id)
       if (!cur) picked.set(a.id, a)
       else if (a.validated_exploit_path && !cur.validated_exploit_path) picked.set(a.id, a)

@@ -15063,10 +15063,10 @@
  },
  "permission_ledger": null,
  "posture_coverage": {
-  "caveat": "9 of 146 checks were not evaluated (94% coverage). Had they all failed the score would be 0.0, so this posture is a ceiling rather than a measurement. Grade is provisional. Largest gaps: IAM-04 (the IAM credential report could not be read), IAM-06 (the IAM credential report could not be read), IDENTITY-01 (the IAM credential report could not be read).",
-  "checks_evaluated": 137,
+  "caveat": "9 of 148 checks were not evaluated (94% coverage). Had they all failed the score would be 0.0, so this posture is a ceiling rather than a measurement. Grade is provisional. Largest gaps: IAM-04 (the IAM credential report could not be read), IAM-06 (the IAM credential report could not be read), IDENTITY-01 (the IAM credential report could not be read).",
+  "checks_evaluated": 139,
   "checks_not_evaluated": 9,
-  "coverage_pct": 93.8,
+  "coverage_pct": 93.9,
   "posture_grade": "F",
   "posture_grade_provisional": true,
   "posture_grade_withheld": false,
@@ -15306,6 +15306,16 @@
    "section": "IAM",
    "severity": "",
    "status": "PASS"
+  },
+  {
+   "check_id": "IAM-16",
+   "compliance": {},
+   "message": "No IAM server certificates",
+   "remediation_cmd": "",
+   "resource": "server-certificates",
+   "section": "IAM",
+   "severity": "",
+   "status": "INFO"
   },
   {
    "check_id": "S3-01",
@@ -15995,6 +16005,16 @@
   },
   {
    "check_id": "R53-03",
+   "compliance": {},
+   "message": "No Route 53 registered domains (may be registered elsewhere)",
+   "remediation_cmd": "",
+   "resource": "domains",
+   "section": "ROUTE53",
+   "severity": "",
+   "status": "INFO"
+  },
+  {
+   "check_id": "R53-07",
    "compliance": {},
    "message": "No Route 53 registered domains (may be registered elsewhere)",
    "remediation_cmd": "",
@@ -16915,7 +16935,7 @@
  ],
  "summary": {
   "FAIL": 51,
-  "INFO": 69,
+  "INFO": 71,
   "PASS": 15,
   "WARN": 13
  }

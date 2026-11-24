@@ -440,6 +440,7 @@ Resources:
                   - iam:ListPolicies
                   - iam:ListRolePolicies
                   - iam:ListSAMLProviders
+                  - iam:ListServerCertificates
                   - iam:ListUserPolicies
                   - iam:ListVirtualMFADevices
                   - organizations:DescribeOrganization

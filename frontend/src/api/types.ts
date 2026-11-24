@@ -147,6 +147,9 @@ export interface SurfaceAsset {
     hops_total: number
     hops_truncated: boolean
   }
+  /** the earliest expiry (epoch seconds) among the certificates a front serves (feature
+   *  10); null when it names none; read: false when a named one was not read by the scan */
+  certificate?: { not_after: number | null; read: boolean } | null
   /** the facts it is ordered by within its severity (feature 11) */
   factors?: { factor: string; group: string; label: string; evidence: string }[]
   /** public DNS names that point at it (feature 7); absent when the hub did not join them */

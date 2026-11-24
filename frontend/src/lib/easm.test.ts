@@ -162,6 +162,26 @@ describe('why exposed, ranking factors and Kubernetes (features 7, 11, 12)', () 
     expect(rankAssets(s.assets).map((a) => a.id)).toEqual(s.assets.map((a) => a.id))
   })
 
+  it('draws the certificate factor only against a clock, and says it read the record', () => {
+    const now = 1_800_000_000
+    const graph = g([
+      { id: 'lb/a', kind: 'LoadBalancer', cert_ids: 'arn:soon', cert_not_after: now + 7 * 86400, cert_expiry_read: true },
+      { id: 'cf/c', kind: 'CloudFrontDistribution', cert_ids: 'X', cert_not_after: now - 10 * 86400 },
+      { id: 'lb/b', kind: 'LoadBalancer', cert_ids: 'arn:x', cert_expiry_read: false },
+      { id: 'lb/d', kind: 'LoadBalancer' },
+    ], [exposed('lb/a'), exposed('cf/c'), exposed('lb/b'), exposed('lb/d')])
+    const by = Object.fromEntries(computeExternalSurface(graph, [], 'aws', now).assets.map((a) => [a.id, a]))
+    const ev = (id: string) => by[id].factors!.filter((f) => f.factor === 'certificate_expiring').map((f) => f.evidence)
+    expect(ev('lb/a')[0]).toContain('expires in 7 day(s)')
+    expect(ev('lb/a')[0]).toContain('not from what the endpoint serves')
+    expect(ev('cf/c')[0]).toContain('expired 10 day(s) ago')
+    expect(ev('lb/b')).toEqual([])
+    expect(by['lb/b'].certificate).toEqual({ not_after: null, read: false })
+    expect(by['lb/d'].certificate).toBeNull()
+    const plain = computeExternalSurface(graph, []).assets
+    expect(plain.some((a) => a.factors!.some((f) => f.factor === 'certificate_expiring'))).toBe(false)
+  })
+
   it('follows TARGETS edges for the chain behind a front', () => {
     const s = computeExternalSurface(g([
       { id: 'lb/1', kind: 'LoadBalancer', name: 'shop' }, { id: 'i-1', kind: 'EC2Instance', name: 'web' },

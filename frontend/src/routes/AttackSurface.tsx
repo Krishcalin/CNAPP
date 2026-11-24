@@ -195,6 +195,15 @@ function AssetFacts({ a }: { a: SurfaceAsset }) {
       ) : a.dns_names_read === false ? (
         <div className="text-xs text-ink3">DNS names not established: a DNS inventory was not read whole.</div>
       ) : null}
+      {a.certificate && (a.certificate.not_after
+        ? (
+          <div className="text-xs text-ink2">
+            Certificate record expiry: {new Date(a.certificate.not_after * 1000).toISOString().split('T')[0]}
+            {a.certificate.read ? '' : ' (another certificate it serves was not read)'}
+          </div>
+        ) : (
+          <div className="text-xs text-ink3">Its certificate's expiry was not read by this scan.</div>
+        ))}
       {why && why.hops.length > 0 && (
         <div className="text-xs text-ink2 break-words">
           Leads to: {why.hops.map((h) => `${h.label} (${nodeMeta(h.kind).label})`).join(', ')}

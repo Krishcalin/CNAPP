@@ -355,6 +355,7 @@ data "aws_iam_policy_document" "service_reads" {
       "iam:ListPolicies",
       "iam:ListRolePolicies",
       "iam:ListSAMLProviders",
+      "iam:ListServerCertificates",
       "iam:ListUserPolicies",
       "iam:ListVirtualMFADevices",
       "organizations:DescribeOrganization",
