@@ -5245,6 +5245,7 @@ from engine import aws_extsvc7
 from engine import aws_mcp           # noqa: E402,F401  (imported for its registrations)
 from engine import aws_apisec        # noqa: E402,F401  (APIGW-06/07/08, parity plan P6.1)
 from engine import aws_expiry        # noqa: E402,F401  (R53-07 / IAM-16, attack surface feature 10)
+from engine import aws_exposure      # noqa: E402,F401  (EXPOSURE-04, attack surface feature 8)
 
 aws_checkdef.merge_detail(FINDING_DETAIL)
 

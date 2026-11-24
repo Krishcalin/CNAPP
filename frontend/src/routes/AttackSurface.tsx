@@ -404,6 +404,45 @@ function CoverageNote({ cov }: { cov?: SurfaceCoverage }) {
   )
 }
 
+// ── a public range short of the whole internet (feature 8) ─────────────────────
+function LimitedExposureNote({ le }: { le?: ExternalSurface['limited_exposure'] }) {
+  if (!le || le.items.length === 0) return null
+  return (
+    <Card className="p-4 mb-4">
+      <div className="font-bold text-ink text-sm">Limited exposure</div>
+      <p className="text-xs text-ink2 mt-0.5">
+        These interfaces have a public address, an internet route and a security group that admits a
+        public range which is not the whole internet. They are not counted as internet-facing above.
+        The network ACL is {le.nacl}.
+      </p>
+      <details className="mt-2">
+        <summary className="text-xs font-semibold text-accent cursor-pointer">
+          {le.items_total} interface(s), {le.wide} with a wide range
+        </summary>
+        <ul className="mt-2 space-y-1.5">
+          {le.items.map((it) => (
+            <li key={`${it.region}:${it.id}`} className="text-xs text-ink2 min-w-0">
+              <span className="font-mono font-semibold text-ink">{it.resource}</span>
+              <span className="text-ink3"> · {it.region}{it.sg_ids.length ? ` · ${it.sg_ids.join(', ')}` : ''}</span>
+              <span className="block break-words">
+                {it.ranges.map((r) => (
+                  <span key={`${r.cidr}:${r.ports}`} className="mr-2 font-mono"
+                        style={r.width === 'wide' ? { color: 'var(--high)' } : undefined}>
+                    {r.cidr} [{r.ports}] {r.width}
+                  </span>
+                ))}
+              </span>
+            </li>
+          ))}
+        </ul>
+        {le.items_truncated && (
+          <div className="mt-1 text-xs text-ink3">The list is cut at {le.items.length} of {le.items_total}.</div>
+        )}
+      </details>
+    </Card>
+  )
+}
+
 // ── what changed recently (feature 4) ──────────────────────────────────────────
 function HistoryNote({ h }: { h?: ExternalSurface['history'] }) {
   const kev = h?.recently_kev_exposed ?? []
@@ -664,6 +703,7 @@ export function AttackSurface() {
 
       <CoverageNote cov={data.coverage} />
       <HistoryNote h={data.history} />
+      <LimitedExposureNote le={data.limited_exposure} />
       {!org && <OutsideInPanel scope={scope} />}
       {(org || providerOf(scope) === 'aws') && <OutsideEstateSection scope={scope} org={org} />}
 

@@ -17,7 +17,7 @@ carries neither - so a check that never fails never renders what the catalogue
 advertises for it.
 
 
-**605 registered checks.** 547 are proven to FAIL in the suite; 58 are advisory by design and report only WARN/INFO/PASS; 0 run but have never been driven to a failure; 0 were never observed at all.
+**606 registered checks.** 548 are proven to FAIL in the suite; 58 are advisory by design and report only WARN/INFO/PASS; 0 run but have never been driven to a failure; 0 were never observed at all.
 
 
 ## Never observed

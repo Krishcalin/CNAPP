@@ -267,7 +267,7 @@ half; `tests/test_nist_universe_widening.py`).
 
 ### Detailed finding reports (`aws_finding_detail.py`, v2.19.0)
 
-Every scan emits, for each of the 605 checks, a full write-up — the
+Every scan emits, for each of the 606 checks, a full write-up — the
 **risk** (what it is / how it's exploited / why it matters), the **business impact**,
 and **step-by-step remediation** with real AWS CLI — not just a one-line command.
 
@@ -333,7 +333,7 @@ diff_findings(current, baseline_results) -> {new, resolved}
 
 - **CHECK_MAP**: Dict mapping 103 section names -> bound check methods
 - **103 sections**: ORGANIZATIONS, IAM, S3, VPC, LOGGING, CLOUDWATCH, KMS, EC2, AMI, ECR, BACKUP, RDS, GLACIER, SNS, SQS, CLOUDFRONT, ROUTE53, BEDROCK, BEDROCK_AGENTS, AGENTCORE, LAMBDA, EKS, ECS, SECRETS, WAF, ELASTICACHE, OPENSEARCH, DYNAMODB, STEPFUNCTIONS, APIGATEWAY, ELB, EBS, REDSHIFT, EFS, ACM, SAGEMAKER, COGNITO, APIGATEWAYV2, IAMPRIVESC, EXPOSURE, COGNITO_IDENTITY, SIDESCAN, WINVULN, AMAZONLINUX, VULN, THREAT, DATA, DATA_MOVEMENT, AI_THREAT, AI_LOGGING, SHADOW_AI, VECTORSTORE, IOT, EMR, CODEBUILD, DOCDB, NEPTUNE, MEMORYDB, TIMESTREAM, IMAGEBUILDER, TRANSFER, NETWORKFIREWALL, LIGHTSAIL, PRIVATECA, QUICKSIGHT, IDENTITYCENTER, GLUE, S3TABLES, VPCLATTICE, CODEARTIFACT, DIRECTORYSERVICE, PROMETHEUS, XRAY, LAKEFORMATION, WORKSPACESWEB, STORAGEGATEWAY, PAYMENTCRYPTO, MANAGEDBLOCKCHAIN, WORKMAIL, SITEWISE, IOTMANAGEDINT, MAILMANAGER, CODEGURUPROFILER, VERIFIEDPERMISSIONS, CLOUDHSM, CLOUDWAN, MANAGEDGRAFANA, AURORADSQL, FLEETWISE, CLOUDFORMATION, FIREWALLMANAGER, ECRPUBLIC, MULTIPARTYAPPROVAL, WICKR, MEDIAPACKAGE, APPRUNNER, BATCH, BEANSTALK, DRS, WORKSPACES, APPSTREAM, NHI, CORRELATE
-- **Three lockstep maps** (a check_id lands in all three when actionable): `CHECK_SEVERITY` (605 entries), `COMPLIANCE_MAP` (605), `REMEDIATION_MAP` (605). All three maps now hold the same 605 keys, so every check carries a compliance mapping, a one-line remediation and a full `aws_finding_detail.FINDING_DETAIL` write-up. "Actionable" is NOT the same as "proven to fail": `docs/CHECK_FIRING.md` records that the suite drives 547 of them to a FAIL, 58 are advisory by design (they report only WARN/INFO/PASS; `scripts/check_firing.py` declares each with its reason), 0 others never fail, and 0 are never observed at all — measured by recording `_add` across a real run, because it cannot be read off the source. COMPLIANCE_MAP NIST values stay inside a FROZEN 39-control universe (`compliance/crosswalk.json`), asserted by `tests/test_compliance_crosswalk.py`
+- **Three lockstep maps** (a check_id lands in all three when actionable): `CHECK_SEVERITY` (606 entries), `COMPLIANCE_MAP` (606), `REMEDIATION_MAP` (606). All three maps now hold the same 606 keys, so every check carries a compliance mapping, a one-line remediation and a full `aws_finding_detail.FINDING_DETAIL` write-up. "Actionable" is NOT the same as "proven to fail": `docs/CHECK_FIRING.md` records that the suite drives 548 of them to a FAIL, 58 are advisory by design (they report only WARN/INFO/PASS; `scripts/check_firing.py` declares each with its reason), 0 others never fail, and 0 are never observed at all — measured by recording `_add` across a real run, because it cannot be read off the source. COMPLIANCE_MAP NIST values stay inside a FROZEN 39-control universe (`compliance/crosswalk.json`), asserted by `tests/test_compliance_crosswalk.py`
 - **Risk scoring**: Score = 100 - (CRIT×15 + HIGH×5 + MED×2 + LOW×0.5), Grade A-F
 
 ### CIS AWS Foundations Benchmark v7.0.0
