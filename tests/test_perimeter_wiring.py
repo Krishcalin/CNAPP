@@ -177,7 +177,7 @@ def test_denied_endpoints_alone_still_allow_the_org_evidence_to_stand():
 def test_the_summary_is_emitted_once_even_when_everything_is_denied():
     s = _run(deny_list=True)
     info = _ids(s, "PERIM-00", "INFO")
-    assert len(info) == 1 and "not clean" in info[0].message
+    assert len(info) == 1 and "not known to be clean" in info[0].message
 
 
 def test_the_summary_says_presence_not_effect():

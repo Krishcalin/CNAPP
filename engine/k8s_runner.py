@@ -104,7 +104,7 @@ def _list(v, what: str, cap: int) -> list:
         raise RunnerBatchError(f"{what} must be a list")
     if len(v) > cap:
         raise RunnerBatchError(f"{what} holds {len(v)} entries; at most {cap} per batch "
-                               f"(cut it, and declare the total)")
+                               f"(send fewer, and state the total)")
     return v
 
 

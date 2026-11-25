@@ -1,7 +1,7 @@
 """Coverage-close Batch 1 · Phase A — cost/hygiene findings (EBS-05 orphaned volumes,
 EC2-09 unassociated EIPs, ELB-08 LB with no healthy backends, RDS-13 idle DB). All emit
 WARN (=> severity LOW, ZERO posture-score impact — the score counts FAIL only), tagged
-NIST CM-8 (already in the frozen 39-control universe). Read-only, fail-open, offline mocks."""
+NIST CM-8 (already in the frozen 42-control universe). Read-only, fail-open, offline mocks."""
 import os
 import sys
 from unittest.mock import MagicMock

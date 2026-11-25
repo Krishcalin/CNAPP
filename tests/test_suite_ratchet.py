@@ -292,6 +292,7 @@ FLOORS = {
     "test_forensics_api.py": 4,
     "test_framework_citation.py": 11,
     "test_frontend_contract.py": 7,
+    "test_fstring_placeholders.py": 2,
     "test_gcp_ai.py": 20,
     "test_gcp_cdr.py": 13,
     "test_gcp_checks.py": 12,

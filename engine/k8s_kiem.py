@@ -280,9 +280,9 @@ def _issuer_note(iss: Optional[Issuer]) -> str:
     if iss is not None and iss.state == ISSUER_READ:
         return ""
     why = iss.reason if iss is not None else "was not read"
-    return (f". The cluster's OpenID issuer {why}, so a federated credential naming this "
-            f"exact subject is joined as a CONDITIONED path: whether its issuer is this "
-            f"cluster's is not established")
+    return (f". The cluster's OpenID issuer {why}. A federated credential that names this "
+            f"exact subject is drawn as a CONDITIONED path, one that holds only if a "
+            f"condition is true: it is not established that its issuer is this cluster")
 
 
 def analyze(col: Collection, cluster: ClusterInfo, issuer=None) -> KiemAnalysis:

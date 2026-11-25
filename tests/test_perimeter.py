@@ -223,7 +223,7 @@ def test_an_empty_estate_is_unmet_not_unreadable():
 def test_no_readable_layer_at_all_is_unreadable_not_unmet():
     e = P.assess_estate({})
     assert e["unreadable"] == 3 and e["unmet"] == 0
-    assert "not clean" in e["statement"]
+    assert "not known to be clean" in e["statement"]
 
 
 def test_unreadable_is_counted_apart_from_unmet():
