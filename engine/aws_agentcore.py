@@ -332,7 +332,7 @@ def gateway_authorization(gateway: Optional[dict],
     if targets is None:
         return dict(base, verdict=GW_UNKNOWN,
                     reason=(f"inbound {inbound} makes no authorization decision, and the "
-                            f"gateway's targets could not be enumerated — whether the "
+                            f"gateway's targets could not be listed. Whether the "
                             f"caller's identity reaches them is unknown, not benign"))
 
     # Summaries where details were needed: every target lacks the credential field
@@ -343,8 +343,8 @@ def gateway_authorization(gateway: Optional[dict],
     if not targets_are_graded(targets):
         return dict(base, verdict=GW_UNKNOWN,
                     reason=(f"inbound {inbound} makes no authorization decision, and the "
-                            f"targets carry no credential configuration to grade — "
-                            f"whether the caller's identity reaches them is unknown, not "
+                            f"targets have no credential configuration to grade. "
+                            f"Whether the caller's identity reaches them is unknown, not "
                             f"benign and not proven open"))
 
     if carries_caller and not gateway_own:
@@ -358,13 +358,13 @@ def gateway_authorization(gateway: Optional[dict],
             "an interceptor" if interceptors else "") if x)
         return dict(base, verdict=GW_COMPENSATED,
                     reason=(f"inbound {inbound} makes no authorization decision, but "
-                            f"{which} sits in front of the targets — confirm it covers "
+                            f"{which} sits in front of the targets. Confirm it covers "
                             f"every target"))
     return dict(base, verdict=GW_OPEN,
                 reason=(f"inbound {inbound} makes no authorization decision and the "
                         f"targets use the gateway's own credentials"
                         f"{' (' + ', '.join(sorted(set(gateway_own))) + ')' if gateway_own else ''}"
-                        f", whose permissions bound what any caller can exercise"))
+                        f". Their permissions set the limit of what any caller can do"))
 
 
 def gateway_debug_errors(gateway: Optional[dict]) -> bool:

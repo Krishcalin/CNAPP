@@ -12913,7 +12913,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "ATTACK PATH: Internet -> exposed EC2 i-1 -> instance-profile role app-role -> privilege escalation to admin. An attacker reaching this host inherits a role that can become account administrator. | i-1",
+     "message": "ATTACK PATH: Internet -> exposed EC2 i-1 -> instance-profile role app-role -> privilege escalation to admin. An attacker who reaches this host gets a role that can become account administrator. | i-1",
      "resource": "i-1",
      "status": "FAIL"
     }
@@ -12948,7 +12948,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "VALIDATED EXTERNAL EXPLOIT PATH: internet-facing NetworkInterface eni-1 (4-gate-reachable) anchors 1 config-validated path(s) reaching admin takeover (top score 80). Every hop is proven by effective configuration, not assumed. | eni-1",
+     "message": "VALIDATED EXTERNAL EXPLOIT PATH: internet-facing NetworkInterface eni-1 (4-gate-reachable) is the start of 1 config-validated path(s) that reach admin takeover (top score 80). Every step is proven by the effective configuration, not assumed. | eni-1",
      "resource": "eni-1",
      "status": "FAIL"
     }
@@ -12984,7 +12984,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "Root MFA is NOT enabled \u2014 CRITICAL",
+     "message": "Root MFA is NOT enabled. This is CRITICAL",
      "resource": "root",
      "status": "FAIL"
     }
@@ -13018,7 +13018,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "Attach an administrator policy \u2014 Can attach AdministratorAccess to a user/group/role it controls [scope: account-wide] | role app-role",
+     "message": "Attach an administrator policy: Can attach AdministratorAccess to a user/group/role it controls [scope: account-wide] | role app-role",
      "resource": "role:app-role",
      "status": "FAIL"
     }
@@ -13053,7 +13053,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "Full administrative access \u2014 Principal is allowed Action '*' on all resources (effective administrator) [scope: account-wide] | user alice",
+     "message": "Full administrative access: Principal is allowed Action '*' on all resources (effective administrator) [scope: account-wide] | user alice",
      "resource": "user:alice",
      "status": "FAIL"
     }
@@ -13159,7 +13159,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "Model invocation logging NOT configured \u2014 no audit trail for LLM calls",
+     "message": "Model invocation logging NOT configured. There is no audit record of LLM calls.",
      "resource": "bedrock",
      "status": "FAIL"
     }
@@ -13194,7 +13194,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "No Bedrock Guardrails \u2014 prompt injection, PII, and content risks unmitigated",
+     "message": "No Bedrock Guardrails. Prompt injection, PII and content risks are not reduced.",
      "resource": "bedrock",
      "status": "FAIL"
     }
@@ -13231,17 +13231,17 @@
    "distinct": 3,
    "evidence": [
     {
-     "message": "CHOKE POINT: fixing NetworkInterface eni-1 severs 1/1 attack path(s) (1 CRITICAL/HIGH); removes EVERY known path to 1 target(s). Revoke the public ingress feeding this interface (aws ec2 revoke-security-group-ingress ...). | eni-1",
+     "message": "CHOKE POINT: fixing NetworkInterface eni-1 cuts 1/1 attack path(s) (1 CRITICAL/HIGH). It removes EVERY known path to 1 target(s). Revoke the public ingress feeding this interface (aws ec2 revoke-security-group-ingress ...). | eni-1",
      "resource": "eni-1",
      "status": "FAIL"
     },
     {
-     "message": "CHOKE POINT: fixing IAMRole app-role severs 1/1 attack path(s) (1 CRITICAL/HIGH); removes EVERY known path to 1 target(s). Scope this role to least privilege / apply a permissions boundary (aws iam put-role-permissions-boundary ...). | app-role",
+     "message": "CHOKE POINT: fixing IAMRole app-role cuts 1/1 attack path(s) (1 CRITICAL/HIGH). It removes EVERY known path to 1 target(s). Scope this role to least privilege / apply a permissions boundary (aws iam put-role-permissions-boundary ...). | app-role",
      "resource": "app-role",
      "status": "FAIL"
     },
     {
-     "message": "CHOKE POINT: fixing InstanceProfile app severs 1/1 attack path(s) (1 CRITICAL/HIGH); removes EVERY known path to 1 target(s). Detach or re-scope this instance profile so the workload no longer inherits the privileged role. | app",
+     "message": "CHOKE POINT: fixing InstanceProfile app cuts 1/1 attack path(s) (1 CRITICAL/HIGH). It removes EVERY known path to 1 target(s). Detach or re-scope this instance profile so the workload no longer inherits the privileged role. | app",
      "resource": "app",
      "status": "FAIL"
     }
@@ -13277,7 +13277,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "No multi-region CloudTrail delivering to CloudWatch Logs \u2014 CIS \u00a75 metric-filter alarms cannot exist",
+     "message": "No multi-region CloudTrail trail delivers to CloudWatch Logs. So the CIS \u00a75 metric-filter alarms cannot exist",
      "resource": "cloudwatch",
      "status": "FAIL"
     }
@@ -13385,7 +13385,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "SSRF-to-credential exposure: public IP 52.0.0.1 + IMDSv1 (HttpTokens=optional) + attached IAM role \u2014 an SSRF on this host can read its role credentials | i-1 (web)",
+     "message": "SSRF can expose credentials: public IP 52.0.0.1, IMDSv1 (HttpTokens=optional) and an attached IAM role. An SSRF on this host can read its role credentials | i-1 (web)",
      "resource": "i-1",
      "status": "FAIL"
     }
@@ -13420,7 +13420,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "Internet-reachable sensitive port(s) SSH(tcp/22) over ipv4 [tcp/22] (public IP: auto) | i-1",
+     "message": "Sensitive port(s) SSH(tcp/22) can be reached from the internet over ipv4 [tcp/22] (public IP: auto) | i-1",
      "resource": "i-1",
      "status": "FAIL"
     }
@@ -13604,7 +13604,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "Running EC2 not SSM-managed \u2014 cannot be patch-audited or centrally patched | i-1",
+     "message": "Running EC2 instance is not managed by SSM. Its patches cannot be checked, and it cannot be patched centrally | i-1",
      "resource": "i-1",
      "status": "FAIL"
     }
@@ -13676,7 +13676,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "No SECURITY alternate contact is registered on this account. It is the address AWS uses to report abuse originating from the account, exposed credentials it has detected, and security bulletins that need action. Without it those notices go to the root email \u2014 typically an individual's mailbox, and often one nobody is monitoring",
+     "message": "No SECURITY alternate contact is registered on this account. It is the address AWS uses to report abuse that comes from the account, exposed credentials it has detected, and security bulletins that need action. Without it, those notices go to the root email. That is typically one person's mailbox, and often nobody is monitoring it",
      "resource": "security-contact",
      "status": "FAIL"
     }
@@ -13749,7 +13749,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "ECR registry has no image-signing configuration \u2014 images are unsigned (no cryptographic provenance / supply-chain integrity)",
+     "message": "ECR registry has no image-signing configuration. Images are not signed, so there is no cryptographic proof of where an image came from or that it was not changed",
      "resource": "registry",
      "status": "FAIL"
     }
@@ -13784,7 +13784,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "user alice is granted DynamoDB item-level actions (*) on EVERY table in the account with no dynamodb:LeadingKeys or dynamodb:Attributes condition narrowing it. Anything that assumes this identity can read and write every row of every table, including tables created after the grant was written",
+     "message": "user alice is granted DynamoDB item-level actions (*) on EVERY table in the account. No dynamodb:LeadingKeys or dynamodb:Attributes condition limits it. Anything that assumes this identity can read and write every row of every table. This includes tables created after the grant was written",
      "resource": "alice",
      "status": "FAIL"
     }
@@ -13818,7 +13818,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "Instance i-1 (web) is attached to default security group sg-open. The default group is whatever every unconfigured resource lands in, so a rule opened for one workload is inherited by all of them and its intent is recorded nowhere | i-1",
+     "message": "Instance i-1 (web) is attached to default security group sg-open. Every resource that has no group chosen for it is put in the default group. So a rule opened for one workload also applies to all of them, and the reason for the rule is not recorded anywhere | i-1",
      "resource": "i-1",
      "status": "FAIL"
     }
@@ -13850,7 +13850,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "Firewall Manager has no notification channel configured, so nothing is sent when a policy finds a non-compliant account or when Firewall Manager itself cannot act. Its whole value is noticing across accounts you are not looking at, which requires somebody being told | notifications",
+     "message": "Firewall Manager has no notification channel configured, so nothing is sent when a policy finds a non-compliant account or when Firewall Manager itself cannot act. Its whole value is to notice problems in accounts that you are not looking at. That needs somebody being told | notifications",
      "resource": "notifications",
      "status": "FAIL"
     }
@@ -13990,7 +13990,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "The 'can only trusted identities reach my resources and use my networks?' perimeter has no RCP/VPCEndpointPolicy policy carrying aws:principalorgid \u2014 No RCP/VPCEndpointPolicy policy read carries any of the condition keys AWS names for 'can only trusted identities reach my resources and use my networks?' (aws:principalorgid). RCPs apply to resources in the organization and are evaluated in addition to resource-based policies, not instead of them; a VPC endpoint policy only evaluates on same-Region calls; a cross-Region request does not traverse the endpoint, so an endpoint policy alone is not a Region-wide claim | only-trusted-identities",
+     "message": "The 'can only trusted identities reach my resources and use my networks?' perimeter has no RCP/VPCEndpointPolicy policy with aws:principalorgid. No RCP/VPCEndpointPolicy policy that was read has any of the condition keys that AWS names for 'can only trusted identities reach my resources and use my networks?' (aws:principalorgid). RCPs apply to resources in the organization. AWS checks them in addition to resource-based policies, not instead of them. A VPC endpoint policy is checked only on calls in the same Region. A cross-Region request does not go through the endpoint. So an endpoint policy alone does not cover the whole Region | only-trusted-identities",
      "resource": "only-trusted-identities",
      "status": "FAIL"
     }
@@ -14024,7 +14024,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "The 'can my principals and networks reach only trusted resources?' perimeter has no SCP/VPCEndpointPolicy policy carrying aws:resourceorgid \u2014 No SCP/VPCEndpointPolicy policy read carries any of the condition keys AWS names for 'can my principals and networks reach only trusted resources?' (aws:resourceorgid). SCPs do not apply to the management account, to service-linked roles, or to AWS service principals \u2014 a perimeter resting on SCPs has those holes by design; a VPC endpoint policy only evaluates on same-Region calls; a cross-Region request does not traverse the endpoint, so an endpoint policy alone is not a Region-wide claim | only-trusted-resources",
+     "message": "The 'can my principals and networks reach only trusted resources?' perimeter has no SCP/VPCEndpointPolicy policy with aws:resourceorgid. No SCP/VPCEndpointPolicy policy that was read has any of the condition keys that AWS names for 'can my principals and networks reach only trusted resources?' (aws:resourceorgid). SCPs do not apply to the management account, to service-linked roles, or to AWS service principals. A perimeter that depends on SCPs has these gaps by design. A VPC endpoint policy is checked only on calls in the same Region. A cross-Region request does not go through the endpoint. So an endpoint policy alone does not cover the whole Region | only-trusted-resources",
      "resource": "only-trusted-resources",
      "status": "FAIL"
     }
@@ -14058,7 +14058,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "The 'can requests reach my resources only from expected networks?' perimeter has no SCP/RCP policy carrying aws:sourceip or aws:sourcevpc \u2014 No SCP/RCP policy read carries any of the condition keys AWS names for 'can requests reach my resources only from expected networks?' (aws:sourceip, aws:sourcevpc). SCPs do not apply to the management account, to service-linked roles, or to AWS service principals \u2014 a perimeter resting on SCPs has those holes by design; RCPs apply to resources in the organization and are evaluated in addition to resource-based policies, not instead of them | only-expected-networks",
+     "message": "The 'can requests reach my resources only from expected networks?' perimeter has no SCP/RCP policy with aws:sourceip or aws:sourcevpc. No SCP/RCP policy that was read has any of the condition keys that AWS names for 'can requests reach my resources only from expected networks?' (aws:sourceip, aws:sourcevpc). SCPs do not apply to the management account, to service-linked roles, or to AWS service principals. A perimeter that depends on SCPs has these gaps by design. RCPs apply to resources in the organization. AWS checks them in addition to resource-based policies, not instead of them | only-expected-networks",
      "resource": "only-expected-networks",
      "status": "FAIL"
     }
@@ -14093,12 +14093,12 @@
    "distinct": 2,
    "evidence": [
     {
-     "message": "No Route 53 Resolver DNS Firewall associations \u2014 DNS exfiltration protection absent",
+     "message": "No Route 53 Resolver DNS Firewall associations. There is no DNS Firewall protection against data being sent out through DNS.",
      "resource": "dns-firewall",
      "status": "WARN"
     },
     {
-     "message": "Route 53 Resolver query logging NOT configured \u2014 DNS activity blind spot",
+     "message": "Route 53 Resolver query logging NOT configured. DNS activity is not recorded, so you cannot see it.",
      "resource": "resolver-logging",
      "status": "FAIL"
     }
@@ -14204,7 +14204,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "Versioning not enabled \u2014 no rollback from object overwrite/ransomware | golden-public-data",
+     "message": "Versioning not enabled. Objects cannot be restored after an overwrite or ransomware | golden-public-data",
      "resource": "golden-public-data",
      "status": "FAIL"
     }
@@ -14240,7 +14240,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "user alice is granted Timestream data actions (*) across every database and table with no condition narrowing them. Timestream holds operational and monitoring time series, which is exactly the data an intruder reads to learn what is watched and how often",
+     "message": "user alice is granted Timestream data actions (*) across every database and table. No condition limits them. Timestream holds operational and monitoring time series. An intruder reads exactly this data to learn what is watched and how often",
      "resource": "alice",
      "status": "FAIL"
     }
@@ -14309,7 +14309,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "The account's primary contact record is missing FullName, AddressLine1, City, PostalCode, CountryCode, PhoneNumber. AWS uses it to reach an owner about suspected compromise, service disruption and account recovery, and an incomplete record fails exactly when it is needed. Note that only completeness is checked here \u2014 whether the details are still CURRENT is not readable from any API",
+     "message": "The account's primary contact record is missing FullName, AddressLine1, City, PostalCode, CountryCode, PhoneNumber. AWS uses it to contact an owner about suspected compromise, service disruption and account recovery. An incomplete record fails at the time it is needed. Note that only completeness is checked here. Whether the details are still CURRENT is not readable from any API",
      "resource": "primary-contact",
      "status": "FAIL"
     }
@@ -14341,7 +14341,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "No Bedrock VPC endpoints \u2014 traffic uses public internet; consider PrivateLink for data isolation",
+     "message": "No Bedrock VPC endpoints. Traffic uses the public internet. Consider PrivateLink to isolate the data.",
      "resource": "bedrock",
      "status": "WARN"
     }
@@ -14375,7 +14375,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "Public IP 52.0.0.1 on i-1 (web) \u2014 verify if intentional",
+     "message": "Public IP 52.0.0.1 on i-1 (web). Check that this is intended",
      "resource": "i-1",
      "status": "WARN"
     }
@@ -14411,7 +14411,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "The organisation has no tag policy. Tag policies are the only mechanism that makes tagging enforceable rather than aspirational, and every downstream control that selects resources by tag \u2014 cost allocation, backup selection, environment-scoped SCPs \u2014 silently under-selects when tags drift",
+     "message": "The organisation has no tag policy. Only a tag policy can make tagging a rule that is enforced, not only a goal. Every control that selects resources by tag (cost allocation, backup selection, environment-scoped SCPs) misses some resources without any warning when tags change or go missing",
      "resource": "organizations",
      "status": "FAIL"
     }
@@ -14444,7 +14444,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "Instance i-1 (web) has been running for 228 days, past the 180-day mark. A host that is never replaced accumulates every change ever made to it by hand, and is rebuilt from a current image only if somebody remembers to | i-1",
+     "message": "Instance i-1 (web) has been running for 228 days. This is more than the 180-day limit. A host that is never replaced keeps every change ever made to it by hand. It is rebuilt from a current image only if somebody remembers to do it | i-1",
      "resource": "i-1",
      "status": "FAIL"
     }
@@ -14477,7 +14477,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "Instance i-1 (web) has detailed monitoring disabled \u2014 metrics are published every 5 minutes rather than every minute. Alarms built on 5-minute averages cannot see a short burst at all | i-1",
+     "message": "Instance i-1 (web) has detailed monitoring disabled. Metrics are published every 5 minutes, not every minute. Alarms that use 5-minute averages cannot see a short burst of activity at all | i-1",
      "resource": "i-1",
      "status": "FAIL"
     }
@@ -14510,7 +14510,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "IAM-04 NOT EVALUATED \u2014 credential report unavailable: console-user MFA could not be evaluated (retry the scan)",
+     "message": "IAM-04 NOT EVALUATED \u2014 the credential report is not available, so console-user MFA could not be evaluated (run the scan again)",
      "resource": "all-users",
      "status": "WARN"
     }
@@ -14543,7 +14543,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "IAM-07 NOT EVALUATED \u2014 credential report unavailable: the IAM-07/08 root and unused-credential audit could not be evaluated (retry the scan)",
+     "message": "IAM-07 NOT EVALUATED \u2014 the credential report is not available, so the IAM-07/08 check of root use and unused credentials could not be evaluated (run the scan again)",
      "resource": "root",
      "status": "WARN"
     }
@@ -14578,7 +14578,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "No role, user or group has the AWSSupportAccess policy, so raising a support case requires an administrator. During an incident that is precisely the wrong constraint: the people triaging are the people who most need a case open, and granting them administrator to get one is how an incident becomes two",
+     "message": "No role, user or group has the AWSSupportAccess policy. So only an administrator can raise a support case. During an incident this is a problem. The people handling the incident are the people who most need to open a case. Giving them administrator access to open one turns one incident into two",
      "resource": "AWSSupportAccess",
      "status": "FAIL"
     }
@@ -14612,7 +14612,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "IAM-14 NOT EVALUATED \u2014 credential report unavailable: whether human sign-in is federated could not be evaluated (retry the scan)",
+     "message": "IAM-14 NOT EVALUATED \u2014 the credential report is not available, so whether human sign-in is federated could not be evaluated (run the scan again)",
      "resource": "console-users",
      "status": "WARN"
     }
@@ -14645,7 +14645,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "No owner, team, contact or maintainer tag. An unowned machine identity is the one nobody revokes when the system it served is decommissioned. [classified machine, confidence configured] | arn:aws:iam::123456789012:role/app-role",
+     "message": "No owner, team, contact or maintainer tag. Nobody revokes a machine identity that has no owner when the system it served is taken out of service. [classified machine, confidence configured] | arn:aws:iam::123456789012:role/app-role",
      "resource": "app-role",
      "status": "FAIL"
     }
@@ -14678,7 +14678,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "No Route 53 health checks \u2014 failover routing may not function",
+     "message": "No Route 53 health checks. Failover routing may not work.",
      "resource": "health-checks",
      "status": "WARN"
     }
@@ -14714,7 +14714,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "Bucket golden-public-data has no MFA Delete, and cannot have it: versioning is not enabled, and MFA Delete is a versioning property. Without versioning a delete is final, so the control this recommendation asks for has no foundation to sit on \u2014 enable versioning first",
+     "message": "Bucket golden-public-data has no MFA Delete, and cannot have it. Versioning is not enabled, and MFA Delete is a versioning property. Without versioning, a delete is final, and the control this recommendation asks for cannot be set. To fix this, enable versioning first",
      "resource": "golden-public-data",
      "status": "FAIL"
     }
@@ -14747,7 +14747,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "Security group sg-open (open-ssh) is internet-exposed on a sensitive port AND allows unrestricted egress (all protocols to 0.0.0.0/0) \u2014 a compromised host can exfiltrate freely; restrict egress to the required destinations | sg/sg-open",
+     "message": "Security group sg-open (open-ssh) is internet-exposed on a sensitive port AND allows unrestricted egress (all protocols to 0.0.0.0/0). A compromised host can exfiltrate data with no limit. Restrict egress to the required destinations | sg/sg-open",
      "resource": "sg-open (open-ssh)",
      "status": "WARN"
     }
@@ -14782,7 +14782,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "1 VPC(s) have no Bedrock interface endpoint (vpc-1) \u2014 any Bedrock traffic from them leaves via NAT or an internet gateway, where no VPC endpoint policy can bound which models are reachable. Not applicable if the VPC does not use Bedrock | vpc",
+     "message": "1 VPC(s) have no Bedrock interface endpoint (vpc-1). Any Bedrock traffic from them leaves through NAT or an internet gateway, where no VPC endpoint policy can bound which models are reachable. Not applicable if the VPC does not use Bedrock | vpc",
      "resource": "vpc",
      "status": "WARN"
     }
@@ -14853,7 +14853,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "VPC vpc-1 has a path to the internet and no VPC endpoints, so every call its workloads make to S3, DynamoDB, KMS, Secrets Manager or any other AWS service leaves through the gateway and traverses the public network to reach an AWS endpoint. An interface or gateway endpoint keeps that traffic on the AWS network and \u2014 the part that is a security control rather than a routing one \u2014 lets an endpoint policy restrict which resources can be reached at all",
+     "message": "VPC vpc-1 has a path to the internet and no VPC endpoints. So every call its workloads make to S3, DynamoDB, KMS, Secrets Manager or any other AWS service leaves through the gateway. It crosses the public network to reach an AWS endpoint. An interface or gateway endpoint keeps that traffic on the AWS network. It also lets an endpoint policy restrict which resources can be reached at all. That second part is a security control, not only a routing one",
      "resource": "vpc-1",
      "status": "FAIL"
     }
@@ -15098,7 +15098,7 @@
     "PCI-DSS": "12.5.1",
     "SOC2": "CC2.2"
    },
-   "message": "The account's primary contact record is missing FullName, AddressLine1, City, PostalCode, CountryCode, PhoneNumber. AWS uses it to reach an owner about suspected compromise, service disruption and account recovery, and an incomplete record fails exactly when it is needed. Note that only completeness is checked here \u2014 whether the details are still CURRENT is not readable from any API",
+   "message": "The account's primary contact record is missing FullName, AddressLine1, City, PostalCode, CountryCode, PhoneNumber. AWS uses it to contact an owner about suspected compromise, service disruption and account recovery. An incomplete record fails at the time it is needed. Note that only completeness is checked here. Whether the details are still CURRENT is not readable from any API",
    "remediation_cmd": "Fill in the account's primary contact record: aws account put-contact-information --contact-information '{\"FullName\":\"<NAME>\",\"AddressLine1\":\"<ADDRESS>\",\"City\":\"<CITY>\",\"PostalCode\":\"<POSTCODE>\",\"CountryCode\":\"<CC>\",\"PhoneNumber\":\"<PHONE>\"}' . Read it back with aws account get-contact-information",
    "resource": "primary-contact",
    "section": "ORGANIZATIONS",
@@ -15114,7 +15114,7 @@
     "PCI-DSS": "12.10.1",
     "SOC2": "CC7.3"
    },
-   "message": "No SECURITY alternate contact is registered on this account. It is the address AWS uses to report abuse originating from the account, exposed credentials it has detected, and security bulletins that need action. Without it those notices go to the root email \u2014 typically an individual's mailbox, and often one nobody is monitoring",
+   "message": "No SECURITY alternate contact is registered on this account. It is the address AWS uses to report abuse that comes from the account, exposed credentials it has detected, and security bulletins that need action. Without it, those notices go to the root email. That is typically one person's mailbox, and often nobody is monitoring it",
    "remediation_cmd": "Register a security contact that someone monitors. A team distribution list is better than one person: aws account put-alternate-contact --alternate-contact-type SECURITY --email-address <TEAM_EMAIL> --name <TEAM_NAME> --title 'Security Team' --phone-number <PHONE> . Verify with aws account get-alternate-contact --alternate-contact-type SECURITY",
    "resource": "security-contact",
    "section": "ORGANIZATIONS",
@@ -15129,7 +15129,7 @@
     "PCI-DSS": "7.2.1",
     "SOC2": "CC6.3"
    },
-   "message": "The 'can only trusted identities reach my resources and use my networks?' perimeter has no RCP/VPCEndpointPolicy policy carrying aws:principalorgid \u2014 No RCP/VPCEndpointPolicy policy read carries any of the condition keys AWS names for 'can only trusted identities reach my resources and use my networks?' (aws:principalorgid). RCPs apply to resources in the organization and are evaluated in addition to resource-based policies, not instead of them; a VPC endpoint policy only evaluates on same-Region calls; a cross-Region request does not traverse the endpoint, so an endpoint policy alone is not a Region-wide claim | only-trusted-identities",
+   "message": "The 'can only trusted identities reach my resources and use my networks?' perimeter has no RCP/VPCEndpointPolicy policy with aws:principalorgid. No RCP/VPCEndpointPolicy policy that was read has any of the condition keys that AWS names for 'can only trusted identities reach my resources and use my networks?' (aws:principalorgid). RCPs apply to resources in the organization. AWS checks them in addition to resource-based policies, not instead of them. A VPC endpoint policy is checked only on calls in the same Region. A cross-Region request does not go through the endpoint. So an endpoint policy alone does not cover the whole Region | only-trusted-identities",
    "remediation_cmd": "Attach a Resource Control Policy (RCP) at the organization root requiring aws:PrincipalOrgID, which is how AWS describes implementing the trusted-identities perimeter. An SCP cannot do this, because an SCP limits what YOUR principals may do, not who may reach your resources. Exempt AWS service principals with aws:PrincipalIsAWSService (you cannot write NotPrincipal against a service principal) and constrain service-on-your-behalf access with aws:SourceOrgID. Start from the AWS data-perimeter policy examples repo rather than writing the policy from nothing",
    "resource": "only-trusted-identities",
    "section": "IAM",
@@ -15144,7 +15144,7 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.6"
    },
-   "message": "The 'can my principals and networks reach only trusted resources?' perimeter has no SCP/VPCEndpointPolicy policy carrying aws:resourceorgid \u2014 No SCP/VPCEndpointPolicy policy read carries any of the condition keys AWS names for 'can my principals and networks reach only trusted resources?' (aws:resourceorgid). SCPs do not apply to the management account, to service-linked roles, or to AWS service principals \u2014 a perimeter resting on SCPs has those holes by design; a VPC endpoint policy only evaluates on same-Region calls; a cross-Region request does not traverse the endpoint, so an endpoint policy alone is not a Region-wide claim | only-trusted-resources",
+   "message": "The 'can my principals and networks reach only trusted resources?' perimeter has no SCP/VPCEndpointPolicy policy with aws:resourceorgid. No SCP/VPCEndpointPolicy policy that was read has any of the condition keys that AWS names for 'can my principals and networks reach only trusted resources?' (aws:resourceorgid). SCPs do not apply to the management account, to service-linked roles, or to AWS service principals. A perimeter that depends on SCPs has these gaps by design. A VPC endpoint policy is checked only on calls in the same Region. A cross-Region request does not go through the endpoint. So an endpoint policy alone does not cover the whole Region | only-trusted-resources",
    "remediation_cmd": "Attach a Service Control Policy requiring aws:ResourceOrgID so your principals can reach only resources your organization owns, and pair it with VPC endpoint policies for the paths SCPs do not cover (SCPs do not apply to service-linked roles or AWS service principals). Where a real external resource is needed (Amazon Linux repos, public SSM parameters), exempt the specific ACTIONS with NotAction in the SCP and allow the specific RESOURCES in the endpoint policy, rather than opening a broad aws:ViaAWSService exception",
    "resource": "only-trusted-resources",
    "section": "IAM",
@@ -15159,7 +15159,7 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.6"
    },
-   "message": "The 'can requests reach my resources only from expected networks?' perimeter has no SCP/RCP policy carrying aws:sourceip or aws:sourcevpc \u2014 No SCP/RCP policy read carries any of the condition keys AWS names for 'can requests reach my resources only from expected networks?' (aws:sourceip, aws:sourcevpc). SCPs do not apply to the management account, to service-linked roles, or to AWS service principals \u2014 a perimeter resting on SCPs has those holes by design; RCPs apply to resources in the organization and are evaluated in addition to resource-based policies, not instead of them | only-expected-networks",
+   "message": "The 'can requests reach my resources only from expected networks?' perimeter has no SCP/RCP policy with aws:sourceip or aws:sourcevpc. No SCP/RCP policy that was read has any of the condition keys that AWS names for 'can requests reach my resources only from expected networks?' (aws:sourceip, aws:sourcevpc). SCPs do not apply to the management account, to service-linked roles, or to AWS service principals. A perimeter that depends on SCPs has these gaps by design. RCPs apply to resources in the organization. AWS checks them in addition to resource-based policies, not instead of them | only-expected-networks",
    "remediation_cmd": "Constrain where requests may originate: aws:SourceIp / aws:SourceVpc in an SCP for your own principals, and the same in an RCP for access to your resources (only an RCP reaches AWS service principals, since SCPs do not apply to them). Exempt AWS acting on your behalf with aws:ViaAWSService, which covers forward access sessions. Note that Lambda and SageMaker can run in AWS-owned networks. Enforce VPC configuration for those separately rather than assuming the network condition covers them",
    "resource": "only-expected-networks",
    "section": "IAM",
@@ -15169,7 +15169,7 @@
   {
    "check_id": "PERIM-00",
    "compliance": {},
-   "message": "0 of 3 AWS data-perimeter objectives have a policy of the type AWS names for them carrying the primary condition key; 3 have none. This reads the PRESENCE and SHAPE of the policies, not their effect: establishing that a perimeter holds requires evaluating authorization for every principal, resource and path, which no configuration read can do. VPC endpoint policies are per-Region and were read for us-east-1 only. | data-perimeter",
+   "message": "0 of 3 AWS data-perimeter objectives have a policy of the type that AWS names for them, with the primary condition key. 3 have none. This reads the PRESENCE and SHAPE of the policies, not their effect. To show that a perimeter holds, you must evaluate authorization for every principal, resource and path. No configuration read can do that. VPC endpoint policies are per-Region and were read for us-east-1 only. | data-perimeter",
    "remediation_cmd": "",
    "resource": "data-perimeter",
    "section": "IAM",
@@ -15185,7 +15185,7 @@
     "PCI-DSS": "8.3.1",
     "SOC2": "CC6.1"
    },
-   "message": "Root MFA is NOT enabled \u2014 CRITICAL",
+   "message": "Root MFA is NOT enabled. This is CRITICAL",
    "remediation_cmd": "Enable virtual MFA for root: aws iam create-virtual-mfa-device --virtual-mfa-device-name root-mfa && aws iam enable-mfa-device --user-name root --serial-number <MFA_ARN> --authentication-code1 <CODE1> --authentication-code2 <CODE2>",
    "resource": "root",
    "section": "IAM",
@@ -15211,7 +15211,7 @@
     "PCI-DSS": "8.3.1",
     "SOC2": "CC6.1"
    },
-   "message": "IAM-04 NOT EVALUATED \u2014 credential report unavailable: console-user MFA could not be evaluated (retry the scan)",
+   "message": "IAM-04 NOT EVALUATED \u2014 the credential report is not available, so console-user MFA could not be evaluated (run the scan again)",
    "remediation_cmd": "",
    "resource": "all-users",
    "section": "IAM",
@@ -15241,7 +15241,7 @@
     "NIST": "AC-6(5)",
     "SOC2": "CC6.1"
    },
-   "message": "IAM-07 NOT EVALUATED \u2014 credential report unavailable: the IAM-07/08 root and unused-credential audit could not be evaluated (retry the scan)",
+   "message": "IAM-07 NOT EVALUATED \u2014 the credential report is not available, so the IAM-07/08 check of root use and unused credentials could not be evaluated (run the scan again)",
    "remediation_cmd": "",
    "resource": "root",
    "section": "IAM",
@@ -15267,7 +15267,7 @@
   {
    "check_id": "IAM-11",
    "compliance": {},
-   "message": "NOT EVALUATED \u2014 root has no MFA device at all; IAM-01 reports that, and it is the more serious finding",
+   "message": "NOT EVALUATED \u2014 root has no MFA device at all. IAM-01 reports that, and it is the more serious finding",
    "remediation_cmd": "",
    "resource": "root",
    "section": "IAM",
@@ -15283,7 +15283,7 @@
     "PCI-DSS": "12.10.1",
     "SOC2": "CC7.3"
    },
-   "message": "No role, user or group has the AWSSupportAccess policy, so raising a support case requires an administrator. During an incident that is precisely the wrong constraint: the people triaging are the people who most need a case open, and granting them administrator to get one is how an incident becomes two",
+   "message": "No role, user or group has the AWSSupportAccess policy. So only an administrator can raise a support case. During an incident this is a problem. The people handling the incident are the people who most need to open a case. Giving them administrator access to open one turns one incident into two",
    "remediation_cmd": "Create a role that can open support cases and nothing else: aws iam create-role --role-name AWSSupportRole --assume-role-policy-document file://trust.json ; aws iam attach-role-policy --role-name AWSSupportRole --policy-arn arn:aws:iam::aws:policy/AWSSupportAccess . Verify with aws iam list-entities-for-policy --policy-arn arn:aws:iam::aws:policy/AWSSupportAccess",
    "resource": "AWSSupportAccess",
    "section": "IAM",
@@ -15299,7 +15299,7 @@
     "PCI-DSS": "8.2.1",
     "SOC2": "CC6.1"
    },
-   "message": "IAM-14 NOT EVALUATED \u2014 credential report unavailable: whether human sign-in is federated could not be evaluated (retry the scan)",
+   "message": "IAM-14 NOT EVALUATED \u2014 the credential report is not available, so whether human sign-in is federated could not be evaluated (run the scan again)",
    "remediation_cmd": "",
    "resource": "console-users",
    "section": "IAM",
@@ -15428,7 +15428,7 @@
     "PCI-DSS": "10.5.3",
     "SOC2": "A1.2"
    },
-   "message": "Versioning not enabled \u2014 no rollback from object overwrite/ransomware | golden-public-data",
+   "message": "Versioning not enabled. Objects cannot be restored after an overwrite or ransomware | golden-public-data",
    "remediation_cmd": "Enable versioning for rollback protection against overwrite/ransomware: aws s3api put-bucket-versioning --bucket <BUCKET> --versioning-configuration Status=Enabled",
    "resource": "golden-public-data",
    "section": "S3",
@@ -15444,7 +15444,7 @@
     "PCI-DSS": "10.3.2",
     "SOC2": "CC6.1"
    },
-   "message": "Bucket golden-public-data has no MFA Delete, and cannot have it: versioning is not enabled, and MFA Delete is a versioning property. Without versioning a delete is final, so the control this recommendation asks for has no foundation to sit on \u2014 enable versioning first",
+   "message": "Bucket golden-public-data has no MFA Delete, and cannot have it. Versioning is not enabled, and MFA Delete is a versioning property. Without versioning, a delete is final, and the control this recommendation asks for cannot be set. To fix this, enable versioning first",
    "remediation_cmd": "Enable versioning and MFA Delete together. MFA Delete requires root credentials and an MFA code, so this cannot be done with a role: aws s3api put-bucket-versioning --bucket <BUCKET> --versioning-configuration Status=Enabled,MFADelete=Enabled --mfa '<MFA_SERIAL> <CODE>' . Verify with aws s3api get-bucket-versioning --bucket <BUCKET>",
    "resource": "golden-public-data",
    "section": "S3",
@@ -15528,7 +15528,7 @@
   {
    "check_id": "VPC-07",
    "compliance": {},
-   "message": "No VPC peering routes exist, so there is nothing to scope",
+   "message": "No VPC peering routes exist, so there is nothing to check",
    "remediation_cmd": "",
    "resource": "route-tables",
    "section": "VPC",
@@ -15544,7 +15544,7 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.6"
    },
-   "message": "VPC vpc-1 has a path to the internet and no VPC endpoints, so every call its workloads make to S3, DynamoDB, KMS, Secrets Manager or any other AWS service leaves through the gateway and traverses the public network to reach an AWS endpoint. An interface or gateway endpoint keeps that traffic on the AWS network and \u2014 the part that is a security control rather than a routing one \u2014 lets an endpoint policy restrict which resources can be reached at all",
+   "message": "VPC vpc-1 has a path to the internet and no VPC endpoints. So every call its workloads make to S3, DynamoDB, KMS, Secrets Manager or any other AWS service leaves through the gateway. It crosses the public network to reach an AWS endpoint. An interface or gateway endpoint keeps that traffic on the AWS network. It also lets an endpoint policy restrict which resources can be reached at all. That second part is a security control, not only a routing one",
    "remediation_cmd": "Create endpoints for the services the VPC actually uses. Gateway endpoints are free: aws ec2 create-vpc-endpoint --vpc-id <VPC_ID> --service-name com.amazonaws.<REGION>.s3 --route-table-ids <RTB_ID> . Interface endpoints cover the rest: aws ec2 create-vpc-endpoint --vpc-id <VPC_ID> --vpc-endpoint-type Interface --service-name com.amazonaws.<REGION>.kms --subnet-ids <SUBNETS> --security-group-ids <SG>",
    "resource": "vpc-1",
    "section": "VPC",
@@ -15623,7 +15623,7 @@
     "PCI-DSS": "10.4.1",
     "SOC2": "CC7.2"
    },
-   "message": "No multi-region CloudTrail delivering to CloudWatch Logs \u2014 CIS \u00a75 metric-filter alarms cannot exist",
+   "message": "No multi-region CloudTrail trail delivers to CloudWatch Logs. So the CIS \u00a75 metric-filter alarms cannot exist",
    "remediation_cmd": "Connect a multi-region trail to CloudWatch Logs so CIS section-4 metric filters can exist: aws cloudtrail update-trail --name <TRAIL> --is-multi-region-trail --cloud-watch-logs-log-group-arn <LOG_GROUP_ARN> --cloud-watch-logs-role-arn <ROLE_ARN> ; aws cloudtrail start-logging --name <TRAIL>",
    "resource": "cloudwatch",
    "section": "CLOUDWATCH",
@@ -15665,7 +15665,7 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.6"
    },
-   "message": "SSRF-to-credential exposure: public IP 52.0.0.1 + IMDSv1 (HttpTokens=optional) + attached IAM role \u2014 an SSRF on this host can read its role credentials | i-1 (web)",
+   "message": "SSRF can expose credentials: public IP 52.0.0.1, IMDSv1 (HttpTokens=optional) and an attached IAM role. An SSRF on this host can read its role credentials | i-1 (web)",
    "remediation_cmd": "Enforce IMDSv2 AND remove the public exposure (SSRF->credential path): aws ec2 modify-instance-metadata-options --instance-id <INSTANCE_ID> --http-tokens required --http-endpoint enabled ; then place the instance behind a load balancer / remove the public IP",
    "resource": "i-1",
    "section": "EC2",
@@ -15680,7 +15680,7 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.6"
    },
-   "message": "Public IP 52.0.0.1 on i-1 (web) \u2014 verify if intentional",
+   "message": "Public IP 52.0.0.1 on i-1 (web). Check that this is intended",
    "remediation_cmd": "",
    "resource": "i-1",
    "section": "EC2",
@@ -15695,7 +15695,7 @@
     "PCI-DSS": "6.3.3",
     "SOC2": "CC7.1"
    },
-   "message": "Running EC2 not SSM-managed \u2014 cannot be patch-audited or centrally patched | i-1",
+   "message": "Running EC2 instance is not managed by SSM. Its patches cannot be checked, and it cannot be patched centrally | i-1",
    "remediation_cmd": "Attach the SSM core policy to the instance role and confirm the agent registers: aws iam attach-role-policy --role-name <INSTANCE_ROLE> --policy-arn arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore ; aws ssm describe-instance-information",
    "resource": "i-1",
    "section": "EC2",
@@ -15731,7 +15731,7 @@
     "PCI-DSS": "6.3.3",
     "SOC2": "CC7.1"
    },
-   "message": "Instance i-1 (web) has been running for 228 days, past the 180-day mark. A host that is never replaced accumulates every change ever made to it by hand, and is rebuilt from a current image only if somebody remembers to | i-1",
+   "message": "Instance i-1 (web) has been running for 228 days. This is more than the 180-day limit. A host that is never replaced keeps every change ever made to it by hand. It is rebuilt from a current image only if somebody remembers to do it | i-1",
    "remediation_cmd": "Replace the host instead of patching it more. Build a current AMI, change the launch template to use it, and replace the instance. Run aws ec2 describe-instances --instance-ids <ID> --query 'Reservations[0].Instances[0].[ImageId,LaunchTime]' to see what it was built from. Then terminate it when its replacement is in service",
    "resource": "i-1",
    "section": "EC2",
@@ -15747,7 +15747,7 @@
     "PCI-DSS": "10.4.1",
     "SOC2": "CC7.2"
    },
-   "message": "Instance i-1 (web) has detailed monitoring disabled \u2014 metrics are published every 5 minutes rather than every minute. Alarms built on 5-minute averages cannot see a short burst at all | i-1",
+   "message": "Instance i-1 (web) has detailed monitoring disabled. Metrics are published every 5 minutes, not every minute. Alarms that use 5-minute averages cannot see a short burst of activity at all | i-1",
    "remediation_cmd": "Turn on detailed monitoring so metrics are published every minute: aws ec2 monitor-instances --instance-ids <ID>, then confirm with aws ec2 describe-instances --instance-ids <ID> --query 'Reservations[0].Instances[0].Monitoring'",
    "resource": "i-1",
    "section": "EC2",
@@ -15763,7 +15763,7 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.6"
    },
-   "message": "Instance i-1 (web) is attached to default security group sg-open. The default group is whatever every unconfigured resource lands in, so a rule opened for one workload is inherited by all of them and its intent is recorded nowhere | i-1",
+   "message": "Instance i-1 (web) is attached to default security group sg-open. Every resource that has no group chosen for it is put in the default group. So a rule opened for one workload also applies to all of them, and the reason for the rule is not recorded anywhere | i-1",
    "remediation_cmd": "Move the instance to a security group made for this workload and detach the default group: aws ec2 modify-instance-attribute --instance-id <ID> --groups <PURPOSE_BUILT_SG>. Keep the default group but leave it empty. VPC-04 covers keeping it without rules",
    "resource": "i-1",
    "section": "EC2",
@@ -15783,7 +15783,7 @@
   {
    "check_id": "EC2-18",
    "compliance": {},
-   "message": "All 1 running instance(s) carry an IAM instance profile",
+   "message": "All 1 running instance(s) have an IAM instance profile",
    "remediation_cmd": "",
    "resource": "ec2",
    "section": "EC2",
@@ -15809,7 +15809,7 @@
     "PCI-DSS": "12.5.1",
     "SOC2": "CC6.1"
    },
-   "message": "The organisation has no tag policy. Tag policies are the only mechanism that makes tagging enforceable rather than aspirational, and every downstream control that selects resources by tag \u2014 cost allocation, backup selection, environment-scoped SCPs \u2014 silently under-selects when tags drift",
+   "message": "The organisation has no tag policy. Only a tag policy can make tagging a rule that is enforced, not only a goal. Every control that selects resources by tag (cost allocation, backup selection, environment-scoped SCPs) misses some resources without any warning when tags change or go missing",
    "remediation_cmd": "Enable the TAG_POLICY type and create one: aws organizations enable-policy-type --root-id <ROOT_ID> --policy-type TAG_POLICY, then aws organizations create-policy --type TAG_POLICY --name org-tags --content file://tag-policy.json and attach it with aws organizations attach-policy --policy-id <ID> --target-id <ROOT_OR_OU>",
    "resource": "organizations",
    "section": "EC2",
@@ -15853,7 +15853,7 @@
     "PCI-DSS": "6.3.2",
     "SOC2": "CC7.1"
    },
-   "message": "ECR registry has no image-signing configuration \u2014 images are unsigned (no cryptographic provenance / supply-chain integrity)",
+   "message": "ECR registry has no image-signing configuration. Images are not signed, so there is no cryptographic proof of where an image came from or that it was not changed",
    "remediation_cmd": "Configure registry image signing with an AWS Signer profile: aws ecr put-signing-configuration --signing-configuration 'rules=[{signingProfileArn=<SIGNER_PROFILE_ARN>,repositoryFilters=[{filter=*,filterType=WILDCARD}]}]'",
    "resource": "registry",
    "section": "ECR",
@@ -16040,7 +16040,7 @@
     "PCI-DSS": "4.1",
     "SOC2": "CC7.2"
    },
-   "message": "No Route 53 health checks \u2014 failover routing may not function",
+   "message": "No Route 53 health checks. Failover routing may not work.",
    "remediation_cmd": "",
    "resource": "health-checks",
    "section": "ROUTE53",
@@ -16055,7 +16055,7 @@
     "PCI-DSS": "10.2",
     "SOC2": "CC7.2"
    },
-   "message": "No Route 53 Resolver DNS Firewall associations \u2014 DNS exfiltration protection absent",
+   "message": "No Route 53 Resolver DNS Firewall associations. There is no DNS Firewall protection against data being sent out through DNS.",
    "remediation_cmd": "",
    "resource": "dns-firewall",
    "section": "ROUTE53",
@@ -16070,7 +16070,7 @@
     "PCI-DSS": "10.2",
     "SOC2": "CC7.2"
    },
-   "message": "Route 53 Resolver query logging NOT configured \u2014 DNS activity blind spot",
+   "message": "Route 53 Resolver query logging NOT configured. DNS activity is not recorded, so you cannot see it.",
    "remediation_cmd": "Two controls under one id. For DNS Firewall, create a rule group with a domain list of known-bad and unwanted domains and associate it with the VPC: aws route53resolver create-firewall-rule-group --name <NAME>, add rules against a firewall domain list, then aws route53resolver associate-firewall-rule-group --firewall-rule-group-id <ID> --vpc-id <VPC> --priority 100 --name <NAME>. For Resolver query logging: aws route53resolver create-resolver-query-log-config --name <NAME> --destination-arn <S3_OR_LOGS_ARN> then aws route53resolver associate-resolver-query-log-config --resolver-query-log-config-id <ID> --resource-id <VPC>",
    "resource": "resolver-logging",
    "section": "ROUTE53",
@@ -16090,7 +16090,7 @@
   {
    "check_id": "AISPM-00",
    "compliance": {},
-   "message": "AI coverage is REGIONAL and this scan examined us-east-1 only (BEDROCK, BEDROCK_AGENTS, SAGEMAKER, AGENTCORE, VECTORSTORE). No other enabled region was returned by describe_regions \u2014 either this account is single-region or the region list could not be read, and those two cases are not distinguishable here | aispm",
+   "message": "AI coverage is REGIONAL. This scan examined us-east-1 only (BEDROCK, BEDROCK_AGENTS, SAGEMAKER, AGENTCORE, VECTORSTORE). No other enabled region was returned by describe_regions. Either this account is single-region, or the region list could not be read. Those two cases are not distinguishable here | aispm",
    "remediation_cmd": "",
    "resource": "aispm",
    "section": "DATA",
@@ -16105,7 +16105,7 @@
     "PCI-DSS": "10.2",
     "SOC2": "CC7.2"
    },
-   "message": "Model invocation logging NOT configured \u2014 no audit trail for LLM calls",
+   "message": "Model invocation logging NOT configured. There is no audit record of LLM calls.",
    "remediation_cmd": "Turn on model invocation logging so LLM calls leave an audit trail: aws bedrock put-model-invocation-logging-configuration --logging-config '{\"cloudWatchConfig\":{\"logGroupName\":\"/aws/bedrock/modelinvocations\",\"roleArn\":\"<LOGGING_ROLE_ARN>\"},\"textDataDeliveryEnabled\":true}'",
    "resource": "bedrock",
    "section": "BEDROCK",
@@ -16120,7 +16120,7 @@
     "PCI-DSS": "6.4.1",
     "SOC2": "CC6.8"
    },
-   "message": "No Bedrock Guardrails \u2014 prompt injection, PII, and content risks unmitigated",
+   "message": "No Bedrock Guardrails. Prompt injection, PII and content risks are not reduced.",
    "remediation_cmd": "Create a guardrail and attach it to every model invocation path: aws bedrock create-guardrail --name prod-guardrail --blocked-input-messaging 'Blocked' --blocked-outputs-messaging 'Blocked' --content-policy-config '{\"filtersConfig\":[{\"type\":\"PROMPT_ATTACK\",\"inputStrength\":\"HIGH\",\"outputStrength\":\"NONE\"}]}'",
    "resource": "bedrock",
    "section": "BEDROCK",
@@ -16145,7 +16145,7 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.6"
    },
-   "message": "No Bedrock VPC endpoints \u2014 traffic uses public internet; consider PrivateLink for data isolation",
+   "message": "No Bedrock VPC endpoints. Traffic uses the public internet. Consider PrivateLink to isolate the data.",
    "remediation_cmd": "",
    "resource": "bedrock",
    "section": "BEDROCK",
@@ -16301,7 +16301,7 @@
     "PCI-DSS": "7.2.1",
     "SOC2": "CC6.3"
    },
-   "message": "user alice is granted DynamoDB item-level actions (*) on EVERY table in the account with no dynamodb:LeadingKeys or dynamodb:Attributes condition narrowing it. Anything that assumes this identity can read and write every row of every table, including tables created after the grant was written",
+   "message": "user alice is granted DynamoDB item-level actions (*) on EVERY table in the account. No dynamodb:LeadingKeys or dynamodb:Attributes condition limits it. Anything that assumes this identity can read and write every row of every table. This includes tables created after the grant was written",
    "remediation_cmd": "Limit the grant to the tables the identity really uses. Where rows belong to different tenants or users, add a fine-grained condition: aws iam put-role-policy --role-name <ROLE> --policy-name ddb-scoped --policy-document file://scoped.json , with Resource set to the specific table ARNs and a Condition of ForAllValues:StringEquals on dynamodb:LeadingKeys. Confirm what the identity holds today with aws iam list-attached-role-policies --role-name <ROLE>",
    "resource": "alice",
    "section": "DYNAMODB",
@@ -16503,7 +16503,7 @@
     "PCI-DSS": "7.1.1",
     "SOC2": "CC6.3"
    },
-   "message": "Full administrative access \u2014 Principal is allowed Action '*' on all resources (effective administrator) [scope: account-wide] | user alice",
+   "message": "Full administrative access: Principal is allowed Action '*' on all resources (effective administrator) [scope: account-wide] | user alice",
    "remediation_cmd": "Remove the wildcard '*' grant and replace with least-privilege policies; as an immediate protection, limit the principal with a permissions boundary: aws iam put-user-permissions-boundary --user-name <USER> --permissions-boundary <BOUNDARY_ARN>",
    "resource": "user:alice",
    "section": "IAMPRIVESC",
@@ -16518,7 +16518,7 @@
     "PCI-DSS": "7.1.1",
     "SOC2": "CC6.3"
    },
-   "message": "Attach an administrator policy \u2014 Can attach AdministratorAccess to a user/group/role it controls [scope: account-wide] | role app-role",
+   "message": "Attach an administrator policy: Can attach AdministratorAccess to a user/group/role it controls [scope: account-wide] | role app-role",
    "remediation_cmd": "Remove iam:Attach*Policy from the principal and apply a permissions boundary: aws iam put-user-permissions-boundary --user-name <USER> --permissions-boundary <BOUNDARY_ARN>",
    "resource": "role:app-role",
    "section": "IAMPRIVESC",
@@ -16533,7 +16533,7 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.6"
    },
-   "message": "Internet-reachable sensitive port(s) SSH(tcp/22) over ipv4 [tcp/22] (public IP: auto) | i-1",
+   "message": "Sensitive port(s) SSH(tcp/22) can be reached from the internet over ipv4 [tcp/22] (public IP: auto) | i-1",
    "remediation_cmd": "Restrict the security group ingress from 0.0.0.0/0 to known source ranges: aws ec2 revoke-security-group-ingress --group-id <SG_ID> --protocol tcp --port <PORT> --cidr 0.0.0.0/0  (then re-add a scoped CIDR)",
    "resource": "i-1",
    "section": "EXPOSURE",
@@ -16543,7 +16543,7 @@
   {
    "check_id": "EXPOSURE-04",
    "compliance": {},
-   "message": "No interface with a public address admits a wide public range across 1 interface(s) judged",
+   "message": "No interface with a public address allows a wide public range across 1 interface(s) checked",
    "remediation_cmd": "",
    "resource": "public-interfaces",
    "section": "EXPOSURE",
@@ -16558,7 +16558,7 @@
     "PCI-DSS": "1.3.4",
     "SOC2": "CC6.6"
    },
-   "message": "Security group sg-open (open-ssh) is internet-exposed on a sensitive port AND allows unrestricted egress (all protocols to 0.0.0.0/0) \u2014 a compromised host can exfiltrate freely; restrict egress to the required destinations | sg/sg-open",
+   "message": "Security group sg-open (open-ssh) is internet-exposed on a sensitive port AND allows unrestricted egress (all protocols to 0.0.0.0/0). A compromised host can exfiltrate data with no limit. Restrict egress to the required destinations | sg/sg-open",
    "remediation_cmd": "",
    "resource": "sg-open (open-ssh)",
    "section": "EXPOSURE",
@@ -16573,7 +16573,7 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.6"
    },
-   "message": "ATTACK PATH: Internet -> exposed EC2 i-1 -> instance-profile role app-role -> privilege escalation to admin. An attacker reaching this host inherits a role that can become account administrator. | i-1",
+   "message": "ATTACK PATH: Internet -> exposed EC2 i-1 -> instance-profile role app-role -> privilege escalation to admin. An attacker who reaches this host gets a role that can become account administrator. | i-1",
    "remediation_cmd": "Break the path at the exposure or the privilege: remove the public ingress (aws ec2 revoke-security-group-ingress ...) AND scope the instance-profile role to least privilege / apply a permissions boundary: aws iam put-role-permissions-boundary --role-name <ROLE> --permissions-boundary <BOUNDARY_ARN>",
    "resource": "i-1",
    "section": "EXPOSURE",
@@ -16593,7 +16593,7 @@
   {
    "check_id": "AL2-00",
    "compliance": {},
-   "message": "i-1 was NOT assessed against the Amazon Linux benchmark: it is not registered with AWS Systems Manager, so no inventory exists to read. This is not a pass \u2014 nothing about its packages or services is known",
+   "message": "i-1 was NOT assessed against the Amazon Linux benchmark. It is not registered with AWS Systems Manager, so no inventory exists to read. This is not a pass. Nothing about its packages or services is known",
    "remediation_cmd": "",
    "resource": "i-1",
    "section": "AMAZONLINUX",
@@ -16603,7 +16603,7 @@
   {
    "check_id": "VULN-01",
    "compliance": {},
-   "message": "Amazon Inspector disabled in us-east-1 (ec2/ecr/lambda not ENABLED) \u2014 no vulnerability signal",
+   "message": "Amazon Inspector is disabled in us-east-1 (ec2/ecr/lambda not ENABLED). There is no vulnerability data",
    "remediation_cmd": "",
    "resource": "inspector2",
    "section": "VULN",
@@ -16613,7 +16613,7 @@
   {
    "check_id": "THREAT-01",
    "compliance": {},
-   "message": "GuardDuty not enabled in us-east-1 \u2014 no live threat signal",
+   "message": "GuardDuty is not enabled in us-east-1. There is no live threat data",
    "remediation_cmd": "",
    "resource": "guardduty",
    "section": "THREAT",
@@ -16623,7 +16623,7 @@
   {
    "check_id": "DATA-01",
    "compliance": {},
-   "message": "Macie not active (status=None) in us-east-1 \u2014 no crown-jewel signal",
+   "message": "Macie is not active (status=None) in us-east-1. There is no data on which buckets are most sensitive",
    "remediation_cmd": "",
    "resource": "macie",
    "section": "DATA",
@@ -16643,7 +16643,7 @@
   {
    "check_id": "DATAFLOW-01",
    "compliance": {},
-   "message": "no configured data-movement (S3 replication / Firehose / RDS export / DynamoDB streams) found in this region",
+   "message": "No configured data movement (S3 replication / Firehose / RDS export / DynamoDB streams) found in this region",
    "remediation_cmd": "",
    "resource": "data-movement",
    "section": "DATA_MOVEMENT",
@@ -16678,7 +16678,7 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.6"
    },
-   "message": "1 VPC(s) have no Bedrock interface endpoint (vpc-1) \u2014 any Bedrock traffic from them leaves via NAT or an internet gateway, where no VPC endpoint policy can bound which models are reachable. Not applicable if the VPC does not use Bedrock | vpc",
+   "message": "1 VPC(s) have no Bedrock interface endpoint (vpc-1). Any Bedrock traffic from them leaves through NAT or an internet gateway, where no VPC endpoint policy can bound which models are reachable. Not applicable if the VPC does not use Bedrock | vpc",
    "remediation_cmd": "",
    "resource": "vpc",
    "section": "SHADOW_AI",
@@ -16744,7 +16744,7 @@
     "PCI-DSS": "7.2.1",
     "SOC2": "CC6.3"
    },
-   "message": "user alice is granted Timestream data actions (*) across every database and table with no condition narrowing them. Timestream holds operational and monitoring time series, which is exactly the data an intruder reads to learn what is watched and how often",
+   "message": "user alice is granted Timestream data actions (*) across every database and table. No condition limits them. Timestream holds operational and monitoring time series. An intruder reads exactly this data to learn what is watched and how often",
    "remediation_cmd": "Limit the grant to the databases and tables the identity really queries: aws iam put-role-policy --role-name <ROLE> --policy-name timestream-scoped --policy-document file://scoped.json , with Resource set to the specific table ARNs rather than '*'. Review what is held today with aws iam list-attached-role-policies --role-name <ROLE>",
    "resource": "alice",
    "section": "TIMESTREAM",
@@ -16789,7 +16789,7 @@
     "PCI-DSS": "10.2.1",
     "SOC2": "CC7.2"
    },
-   "message": "Firewall Manager has no notification channel configured, so nothing is sent when a policy finds a non-compliant account or when Firewall Manager itself cannot act. Its whole value is noticing across accounts you are not looking at, which requires somebody being told | notifications",
+   "message": "Firewall Manager has no notification channel configured, so nothing is sent when a policy finds a non-compliant account or when Firewall Manager itself cannot act. Its whole value is to notice problems in accounts that you are not looking at. That needs somebody being told | notifications",
    "remediation_cmd": "Configure a notification channel so Firewall Manager findings reach someone: aws fms put-notification-channel --sns-topic-arn <TOPIC_ARN> --sns-role-name <ROLE_NAME>. Subscribe a real destination to the topic. Do not leave it unsubscribed",
    "resource": "notifications",
    "section": "FIREWALLMANAGER",
@@ -16819,7 +16819,7 @@
   {
    "check_id": "BATCH-02",
    "compliance": {},
-   "message": "No IAM role in this account is assumable by the Batch service",
+   "message": "No IAM role in this account can be assumed by the Batch service",
    "remediation_cmd": "",
    "resource": "batch",
    "section": "BATCH",
@@ -16844,7 +16844,7 @@
     "PCI-DSS": "12.5.1",
     "SOC2": "CC1.3"
    },
-   "message": "No owner, team, contact or maintainer tag. An unowned machine identity is the one nobody revokes when the system it served is decommissioned. [classified machine, confidence configured] | arn:aws:iam::123456789012:role/app-role",
+   "message": "No owner, team, contact or maintainer tag. Nobody revokes a machine identity that has no owner when the system it served is taken out of service. [classified machine, confidence configured] | arn:aws:iam::123456789012:role/app-role",
    "remediation_cmd": "Tag the identity so somebody is accountable for it: aws iam tag-role --role-name <ROLE> --tags Key=Owner,Value=<team-or-email>. If nobody can be found to own it, that is the more useful finding. An identity with no owner and no known consumer is a candidate for removal",
    "resource": "app-role",
    "section": "NHI",
@@ -16854,7 +16854,7 @@
   {
    "check_id": "NHI-00",
    "compliance": {},
-   "message": "1 of 2 principals could not be classified from configuration. That is a limit of what AWS records, not a clean result: an unclassified identity may well be a machine. | iam",
+   "message": "1 of 2 principals could not be classified from configuration. That is a limit of what AWS records, not a clean result. An unclassified identity may well be a machine. | iam",
    "remediation_cmd": "",
    "resource": "account",
    "section": "NHI",
@@ -16869,7 +16869,7 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.6"
    },
-   "message": "VALIDATED EXTERNAL EXPLOIT PATH: internet-facing NetworkInterface eni-1 (4-gate-reachable) anchors 1 config-validated path(s) reaching admin takeover (top score 80). Every hop is proven by effective configuration, not assumed. | eni-1",
+   "message": "VALIDATED EXTERNAL EXPLOIT PATH: internet-facing NetworkInterface eni-1 (4-gate-reachable) is the start of 1 config-validated path(s) that reach admin takeover (top score 80). Every step is proven by the effective configuration, not assumed. | eni-1",
    "remediation_cmd": "Reduce the external attack surface at this asset: remove the internet entry point (aws ec2 revoke-security-group-ingress --group-id <SG> --protocol tcp --port <PORT> --cidr 0.0.0.0/0, or set the load balancer scheme to internal / require API authorization), then break the chain's privilege or exploit step with a permissions boundary (aws iam put-role-permissions-boundary --role-name <ROLE> --permissions-boundary <BOUNDARY_ARN>). Either change breaks the path.",
    "resource": "eni-1",
    "section": "CORRELATE",
@@ -16879,7 +16879,7 @@
   {
    "check_id": "PATHS-01",
    "compliance": {},
-   "message": "1 attack path(s) ranked (1 CRITICAL, 0 conditioned); top score 80: internet -> eni-1 -> arn:aws:ec2:us-east-1:123456789012:instance/i-1 -> arn:aws:iam::123456789012:instance-profile/app -> arn:aws:iam::123456789012:role/app-role -> capability:admin:123456789012",
+   "message": "1 attack path(s) ranked (1 CRITICAL, 0 conditioned). Top score 80: internet -> eni-1 -> arn:aws:ec2:us-east-1:123456789012:instance/i-1 -> arn:aws:iam::123456789012:instance-profile/app -> arn:aws:iam::123456789012:role/app-role -> capability:admin:123456789012",
    "remediation_cmd": "",
    "resource": "summary",
    "section": "CORRELATE",
@@ -16894,7 +16894,7 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.6"
    },
-   "message": "CHOKE POINT: fixing NetworkInterface eni-1 severs 1/1 attack path(s) (1 CRITICAL/HIGH); removes EVERY known path to 1 target(s). Revoke the public ingress feeding this interface (aws ec2 revoke-security-group-ingress ...). | eni-1",
+   "message": "CHOKE POINT: fixing NetworkInterface eni-1 cuts 1/1 attack path(s) (1 CRITICAL/HIGH). It removes EVERY known path to 1 target(s). Revoke the public ingress feeding this interface (aws ec2 revoke-security-group-ingress ...). | eni-1",
    "remediation_cmd": "Remediate this single node to cut multiple attack paths at once: for an over-privileged role, aws iam put-role-permissions-boundary --role-name <ROLE> --permissions-boundary <BOUNDARY_ARN>; for an exposed host, patch the exploitable CVE or aws ec2 revoke-security-group-ingress ...; see the finding for the node kind and the count of paths/most sensitive data stores it cuts.",
    "resource": "eni-1",
    "section": "CORRELATE",
@@ -16909,7 +16909,7 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.6"
    },
-   "message": "CHOKE POINT: fixing IAMRole app-role severs 1/1 attack path(s) (1 CRITICAL/HIGH); removes EVERY known path to 1 target(s). Scope this role to least privilege / apply a permissions boundary (aws iam put-role-permissions-boundary ...). | app-role",
+   "message": "CHOKE POINT: fixing IAMRole app-role cuts 1/1 attack path(s) (1 CRITICAL/HIGH). It removes EVERY known path to 1 target(s). Scope this role to least privilege / apply a permissions boundary (aws iam put-role-permissions-boundary ...). | app-role",
    "remediation_cmd": "Remediate this single node to cut multiple attack paths at once: for an over-privileged role, aws iam put-role-permissions-boundary --role-name <ROLE> --permissions-boundary <BOUNDARY_ARN>; for an exposed host, patch the exploitable CVE or aws ec2 revoke-security-group-ingress ...; see the finding for the node kind and the count of paths/most sensitive data stores it cuts.",
    "resource": "app-role",
    "section": "CORRELATE",
@@ -16924,7 +16924,7 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.6"
    },
-   "message": "CHOKE POINT: fixing InstanceProfile app severs 1/1 attack path(s) (1 CRITICAL/HIGH); removes EVERY known path to 1 target(s). Detach or re-scope this instance profile so the workload no longer inherits the privileged role. | app",
+   "message": "CHOKE POINT: fixing InstanceProfile app cuts 1/1 attack path(s) (1 CRITICAL/HIGH). It removes EVERY known path to 1 target(s). Detach or re-scope this instance profile so the workload no longer inherits the privileged role. | app",
    "remediation_cmd": "Remediate this single node to cut multiple attack paths at once: for an over-privileged role, aws iam put-role-permissions-boundary --role-name <ROLE> --permissions-boundary <BOUNDARY_ARN>; for an exposed host, patch the exploitable CVE or aws ec2 revoke-security-group-ingress ...; see the finding for the node kind and the count of paths/most sensitive data stores it cuts.",
    "resource": "app",
    "section": "CORRELATE",
@@ -16934,7 +16934,7 @@
   {
    "check_id": "SEGREC-00",
    "compliance": {},
-   "message": "1 of 1 attack path(s) cross at least one network hop and are candidates for a segmentation change; the highest-value single cut leaves 1 path(s) with no remaining route. A segmentation cut is a RECOMMENDATION derived from the paths in this scan, not an applied change and not a prediction: it says these paths have no remaining route in this graph once the hop is removed. Paths whose every hop is an identity relationship are reported separately, because no network control severs them | segmentation",
+   "message": "1 of 1 attack path(s) cross at least one network hop and are candidates for a segmentation change. The highest-value single cut leaves 1 path(s) with no remaining route. A segmentation cut is a RECOMMENDATION based on the paths in this scan. It is not an applied change and not a prediction. It says that these paths have no remaining route in this graph once the hop is removed. Paths whose every hop is an identity relationship are reported separately, because no network control cuts them | segmentation",
    "remediation_cmd": "",
    "resource": "segmentation",
    "section": "CORRELATE",

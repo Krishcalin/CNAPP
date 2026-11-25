@@ -145,7 +145,7 @@ _SQLSERVER_PREFIX = "sqlserver-"
 _ORACLE_PREFIX = "oracle-"
 _ORACLE_REASON = (
     "Oracle configures transport security through the option group and sqlnet "
-    "settings rather than a DB parameter, so a parameter-group read cannot decide it")
+    "settings, not a DB parameter. So a parameter-group read cannot decide it")
 
 
 def tls_parameter_for(engine: Optional[str]) -> Optional[Tuple[str, Tuple[str, ...]]]:
@@ -282,8 +282,8 @@ def tls_enforcement(engine: Optional[str],
                             f"| {group_name}")
     else:
         out["statement"] = (
-            f"TLS NOT ENFORCED in transit — {name}={value} in parameter group "
+            f"TLS NOT ENFORCED in transit. {name}={value} in parameter group "
             f"{group_name or '(unnamed)'}. The database accepts unencrypted client "
-            f"connections, so one application configured without TLS sends credentials "
-            f"and rows in cleartext")
+            f"connections. So one application configured without TLS sends credentials "
+            f"and rows without encryption")
     return out

@@ -122,8 +122,8 @@ def iot_policy_risk(policy_name: str, document) -> dict:
         "wildcard": bool(hits),
         "statements": len(stmts),
         "statement": (
-            f"IoT policy {policy_name} allows every action (iot:*) on every resource (*) "
-            f"— it attaches to certificates, so every device carrying one holds this"
+            f"IoT policy {policy_name} allows every action (iot:*) on every resource (*). "
+            f"The policy attaches to certificates, so every device carrying one has this access"
             if hits else ""),
     }
 
@@ -137,8 +137,8 @@ def iot_logging_posture(v2_logging: Optional[dict]) -> dict:
         "known": known,
         "disabled": raw is True,
         "default_level": d.get("defaultLogLevel") or "",
-        "statement": ("IoT logging is disabled account-wide (disableAllLogs=true) — no "
-                      "record exists of what any device did"
+        "statement": ("IoT logging is turned off for the whole account (disableAllLogs=true). "
+                      "So no record exists of what any device did"
                       if raw is True else ""),
     }
 
@@ -153,8 +153,8 @@ def iot_ca_posture(ca: Optional[dict]) -> dict:
         "known": bool(status),
         "auto_register": status == AUTO_REGISTER_ON,
         "statement": (
-            f"IoT CA certificate {d.get('certificateId')} has auto-registration ENABLED "
-            f"— any device certificate this CA signs joins the fleet without review"
+            f"IoT CA certificate {d.get('certificateId')} has auto-registration ENABLED. "
+            f"Any device certificate that this CA signs joins the device fleet without review"
             if status == AUTO_REGISTER_ON else ""),
     }
 
@@ -169,8 +169,8 @@ def emr_block_public_access(cfg: Optional[dict]) -> dict:
         "known": isinstance(raw, bool),
         "blocked": raw is True,
         "exceptions": len(_l(d.get("PermittedPublicSecurityGroupRuleRanges"))),
-        "statement": ("EMR block-public-access is OFF for this account — nothing stops a "
-                      "cluster being launched with a security group open to the internet"
+        "statement": ("EMR block-public-access is OFF for this account, so nothing stops a "
+                      "cluster from being launched with a security group open to the internet"
                       if raw is False else ""),
     }
 
@@ -189,9 +189,9 @@ def emr_cluster_posture(cluster: Optional[dict]) -> dict:
         "has_security_configuration": bool(sec),
         "kerberos": bool(_d(d.get("KerberosAttributes"))),
         "statement": (
-            f"EMR cluster {d.get('Id')} has no named security configuration — the "
-            f"at-rest/in-transit encryption and authentication settings a security "
-            f"configuration carries are simply not applied to it"
+            f"EMR cluster {d.get('Id')} has no named security configuration. So the "
+            f"encryption settings (at rest and in transit) and authentication settings that a "
+            f"security configuration holds are not applied to it"
             if not sec else ""),
     }
 
@@ -215,13 +215,13 @@ def codebuild_posture(project: Optional[dict]) -> dict:
         "artifact_encryption_disabled": enc_off is True,
         "has_vpc": bool(_d(d.get("vpcConfig")).get("vpcId")),
         "statement": (
-            f"CodeBuild project {d.get('name')} is PUBLIC_READ — its build logs and "
-            f"artifacts are readable by anyone, and build logs routinely contain "
+            f"CodeBuild project {d.get('name')} is PUBLIC_READ. Its build logs and "
+            f"artifacts are readable by anyone. Build logs often contain "
             f"credentials, internal hostnames and dependency URLs"
             if vis == PUBLIC_READ else ""),
         "artifact_statement": (
             f"CodeBuild project {d.get('name')} has artifact encryption explicitly "
-            f"DISABLED — this is an opt-out, not a default"
+            f"DISABLED. Someone chose to turn it off. It is not a default"
             if enc_off is True else ""),
     }
 
@@ -253,7 +253,7 @@ def docdb_snapshot_exposure(snapshot_id: str,
         "shared_accounts": tuple(sorted(set(shared_accounts))),
         "statement": (
             f"DocumentDB cluster snapshot {snapshot_id} is shared with ALL AWS accounts "
-            f"(restore attribute contains 'all') — any AWS account can restore it and "
+            f"(restore attribute contains 'all'). Any AWS account can restore it and "
             f"read every record it holds"
             if public else ""),
         "shared_statement": (
@@ -279,13 +279,13 @@ def docdb_cluster_posture(cluster: Optional[dict]) -> dict:
         "deletion_protection_known": isinstance(dp, bool),
         "deletion_protection": dp is True,
         "statement": (
-            f"DocumentDB cluster {d.get('DBClusterIdentifier')} is not encrypted at rest "
-            f"— DocumentDB storage encryption can only be set at creation, so this "
-            f"cannot be switched on in place"
+            f"DocumentDB cluster {d.get('DBClusterIdentifier')} is not encrypted at rest. "
+            f"DocumentDB storage encryption can only be set at creation. It "
+            f"cannot be turned on for the existing cluster"
             if enc is False else ""),
         "audit_statement": (
             f"DocumentDB cluster {d.get('DBClusterIdentifier')} does not export audit "
-            f"logs — there is no record of who connected or what they queried"
+            f"logs. There is no record of who connected or what they queried"
             if "audit" not in [x.lower() for x in logs] else ""),
     }
 
@@ -307,8 +307,8 @@ def imagebuilder_policy_exposure(resource_arn: str, policy) -> dict:
         "public": bool(wide),
         "statement": (
             f"Image Builder resource {resource_arn} has a resource policy granting a "
-            f"wildcard principal — the image and everything baked into it (packages, "
-            f"configuration, any embedded secret) is shared beyond your account"
+            f"wildcard principal. The image and everything baked into it (packages, "
+            f"configuration, any embedded secret) is shared outside your account"
             if wide else ""),
     }
 
@@ -331,18 +331,18 @@ def transfer_posture(server: Optional[dict]) -> dict:
         "logging": bool(logging_role),
         "security_policy": d.get("SecurityPolicyName") or "",
         "statement": (
-            f"Transfer Family server {d.get('ServerId')} accepts plain FTP — credentials "
-            f"and file contents cross the network unencrypted. FTPS or SFTP carry the "
-            f"same workflow over an encrypted channel"
+            f"Transfer Family server {d.get('ServerId')} accepts plain FTP. Credentials "
+            f"and file contents are sent over the network unencrypted. FTPS or SFTP do the "
+            f"same work over an encrypted connection"
             if cleartext else ""),
         "logging_statement": (
-            f"Transfer Family server {d.get('ServerId')} has no logging role — there is "
-            f"no record of who connected or which files moved"
+            f"Transfer Family server {d.get('ServerId')} has no logging role. There is "
+            f"no record of who connected or which files were moved"
             if not logging_role else ""),
         "endpoint_statement": (
             f"Transfer Family server {d.get('ServerId')} uses a PUBLIC endpoint, so it is "
-            f"internet-reachable. That is the intended mode for many servers and is "
-            f"reported as context rather than as a defect — pair it with the identity "
-            f"provider and security policy when judging it"
+            f"reachable from the internet. That is the intended mode for many servers. It is "
+            f"reported as context rather than as a defect. Judge it together with the identity "
+            f"provider and security policy"
             if etype == PUBLIC else ""),
     }

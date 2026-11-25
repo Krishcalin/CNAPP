@@ -449,7 +449,7 @@ def test_wks07_a_weak_radius_protocol_fails_and_refuses_to_oversell_the_fix():
                                          "AuthenticationProtocol": "PAP"}}])
     s._check_workspaces()
     r = _renders(s, "WKS-07", "HIGH", contains="PAP")
-    assert "not the same as strong" in r.message, (
+    assert "does not mean it is strong" in r.message, (
         "the message must not imply MS-CHAPv2 is strong; it is the least bad of four")
 
 
@@ -458,7 +458,7 @@ def test_wks08_users_as_local_administrators_fails():
         "UserEnabledAsLocalAdministrator": True})])
     s._check_workspaces()
     r = _renders(s, "WKS-08", "MEDIUM", contains="corp")
-    assert "benchmark never asks" in r.message
+    assert "benchmark does not ask" in r.message
 
 
 def test_wks09_direct_internet_access_fails():
@@ -541,7 +541,7 @@ def test_aps05_imdsv1_still_answering_fails():
     s = _aps(fleets=[_fleet(DisableIMDSV1=False)])
     s._check_appstream()
     r = _renders(s, "APS-05", "HIGH", contains="apps")
-    assert "benchmark never asks" in r.message
+    assert "benchmark does not ask" in r.message
 
 
 def test_aps06_a_stale_image_fails():

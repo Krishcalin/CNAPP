@@ -846,7 +846,7 @@
           "ruleIndex": 0,
           "level": "note",
           "message": {
-            "text": "The account's primary contact record is missing FullName, AddressLine1, City, PostalCode, CountryCode, PhoneNumber. AWS uses it to reach an owner about suspected compromise, service disruption and account recovery, and an incomplete record fails exactly when it is needed. Note that only completeness is checked here \u2014 whether the details are still CURRENT is not readable from any API [resource: primary-contact]"
+            "text": "The account's primary contact record is missing FullName, AddressLine1, City, PostalCode, CountryCode, PhoneNumber. AWS uses it to contact an owner about suspected compromise, service disruption and account recovery. An incomplete record fails at the time it is needed. Note that only completeness is checked here. Whether the details are still CURRENT is not readable from any API [resource: primary-contact]"
           },
           "locations": [
             {
@@ -889,7 +889,7 @@
           "ruleIndex": 1,
           "level": "warning",
           "message": {
-            "text": "No SECURITY alternate contact is registered on this account. It is the address AWS uses to report abuse originating from the account, exposed credentials it has detected, and security bulletins that need action. Without it those notices go to the root email \u2014 typically an individual's mailbox, and often one nobody is monitoring [resource: security-contact]"
+            "text": "No SECURITY alternate contact is registered on this account. It is the address AWS uses to report abuse that comes from the account, exposed credentials it has detected, and security bulletins that need action. Without it, those notices go to the root email. That is typically one person's mailbox, and often nobody is monitoring it [resource: security-contact]"
           },
           "locations": [
             {
@@ -932,7 +932,7 @@
           "ruleIndex": 2,
           "level": "warning",
           "message": {
-            "text": "The 'can only trusted identities reach my resources and use my networks?' perimeter has no RCP/VPCEndpointPolicy policy carrying aws:principalorgid \u2014 No RCP/VPCEndpointPolicy policy read carries any of the condition keys AWS names for 'can only trusted identities reach my resources and use my networks?' (aws:principalorgid). RCPs apply to resources in the organization and are evaluated in addition to resource-based policies, not instead of them; a VPC endpoint policy only evaluates on same-Region calls; a cross-Region request does not traverse the endpoint, so an endpoint policy alone is not a Region-wide claim | only-trusted-identities [resource: only-trusted-identities]"
+            "text": "The 'can only trusted identities reach my resources and use my networks?' perimeter has no RCP/VPCEndpointPolicy policy with aws:principalorgid. No RCP/VPCEndpointPolicy policy that was read has any of the condition keys that AWS names for 'can only trusted identities reach my resources and use my networks?' (aws:principalorgid). RCPs apply to resources in the organization. AWS checks them in addition to resource-based policies, not instead of them. A VPC endpoint policy is checked only on calls in the same Region. A cross-Region request does not go through the endpoint. So an endpoint policy alone does not cover the whole Region | only-trusted-identities [resource: only-trusted-identities]"
           },
           "locations": [
             {
@@ -974,7 +974,7 @@
           "ruleIndex": 3,
           "level": "warning",
           "message": {
-            "text": "The 'can my principals and networks reach only trusted resources?' perimeter has no SCP/VPCEndpointPolicy policy carrying aws:resourceorgid \u2014 No SCP/VPCEndpointPolicy policy read carries any of the condition keys AWS names for 'can my principals and networks reach only trusted resources?' (aws:resourceorgid). SCPs do not apply to the management account, to service-linked roles, or to AWS service principals \u2014 a perimeter resting on SCPs has those holes by design; a VPC endpoint policy only evaluates on same-Region calls; a cross-Region request does not traverse the endpoint, so an endpoint policy alone is not a Region-wide claim | only-trusted-resources [resource: only-trusted-resources]"
+            "text": "The 'can my principals and networks reach only trusted resources?' perimeter has no SCP/VPCEndpointPolicy policy with aws:resourceorgid. No SCP/VPCEndpointPolicy policy that was read has any of the condition keys that AWS names for 'can my principals and networks reach only trusted resources?' (aws:resourceorgid). SCPs do not apply to the management account, to service-linked roles, or to AWS service principals. A perimeter that depends on SCPs has these gaps by design. A VPC endpoint policy is checked only on calls in the same Region. A cross-Region request does not go through the endpoint. So an endpoint policy alone does not cover the whole Region | only-trusted-resources [resource: only-trusted-resources]"
           },
           "locations": [
             {
@@ -1016,7 +1016,7 @@
           "ruleIndex": 4,
           "level": "warning",
           "message": {
-            "text": "The 'can requests reach my resources only from expected networks?' perimeter has no SCP/RCP policy carrying aws:sourceip or aws:sourcevpc \u2014 No SCP/RCP policy read carries any of the condition keys AWS names for 'can requests reach my resources only from expected networks?' (aws:sourceip, aws:sourcevpc). SCPs do not apply to the management account, to service-linked roles, or to AWS service principals \u2014 a perimeter resting on SCPs has those holes by design; RCPs apply to resources in the organization and are evaluated in addition to resource-based policies, not instead of them | only-expected-networks [resource: only-expected-networks]"
+            "text": "The 'can requests reach my resources only from expected networks?' perimeter has no SCP/RCP policy with aws:sourceip or aws:sourcevpc. No SCP/RCP policy that was read has any of the condition keys that AWS names for 'can requests reach my resources only from expected networks?' (aws:sourceip, aws:sourcevpc). SCPs do not apply to the management account, to service-linked roles, or to AWS service principals. A perimeter that depends on SCPs has these gaps by design. RCPs apply to resources in the organization. AWS checks them in addition to resource-based policies, not instead of them | only-expected-networks [resource: only-expected-networks]"
           },
           "locations": [
             {
@@ -1058,7 +1058,7 @@
           "ruleIndex": 5,
           "level": "error",
           "message": {
-            "text": "Root MFA is NOT enabled \u2014 CRITICAL [resource: root]"
+            "text": "Root MFA is NOT enabled. This is CRITICAL [resource: root]"
           },
           "locations": [
             {
@@ -1101,7 +1101,7 @@
           "ruleIndex": 6,
           "level": "note",
           "message": {
-            "text": "IAM-04 NOT EVALUATED \u2014 credential report unavailable: console-user MFA could not be evaluated (retry the scan) [resource: all-users]"
+            "text": "IAM-04 NOT EVALUATED \u2014 the credential report is not available, so console-user MFA could not be evaluated (run the scan again) [resource: all-users]"
           },
           "locations": [
             {
@@ -1187,7 +1187,7 @@
           "ruleIndex": 8,
           "level": "note",
           "message": {
-            "text": "IAM-07 NOT EVALUATED \u2014 credential report unavailable: the IAM-07/08 root and unused-credential audit could not be evaluated (retry the scan) [resource: root]"
+            "text": "IAM-07 NOT EVALUATED \u2014 the credential report is not available, so the IAM-07/08 check of root use and unused credentials could not be evaluated (run the scan again) [resource: root]"
           },
           "locations": [
             {
@@ -1228,7 +1228,7 @@
           "ruleIndex": 9,
           "level": "note",
           "message": {
-            "text": "No role, user or group has the AWSSupportAccess policy, so raising a support case requires an administrator. During an incident that is precisely the wrong constraint: the people triaging are the people who most need a case open, and granting them administrator to get one is how an incident becomes two [resource: AWSSupportAccess]"
+            "text": "No role, user or group has the AWSSupportAccess policy. So only an administrator can raise a support case. During an incident this is a problem. The people handling the incident are the people who most need to open a case. Giving them administrator access to open one turns one incident into two [resource: AWSSupportAccess]"
           },
           "locations": [
             {
@@ -1271,7 +1271,7 @@
           "ruleIndex": 10,
           "level": "note",
           "message": {
-            "text": "IAM-14 NOT EVALUATED \u2014 credential report unavailable: whether human sign-in is federated could not be evaluated (retry the scan) [resource: console-users]"
+            "text": "IAM-14 NOT EVALUATED \u2014 the credential report is not available, so whether human sign-in is federated could not be evaluated (run the scan again) [resource: console-users]"
           },
           "locations": [
             {
@@ -1314,7 +1314,7 @@
           "ruleIndex": 11,
           "level": "note",
           "message": {
-            "text": "S3-01 NOT EVALUATED \u2014 s3:GetAccountPublicAccessBlock failed ('PublicAccessBlockConfiguration'). Not assessed, not clean [resource: account]"
+            "text": "S3-01 NOT EVALUATED \u2014 s3:GetAccountPublicAccessBlock failed ('PublicAccessBlockConfiguration'). It was not checked, so it is not known to be clean [resource: account]"
           },
           "locations": [
             {
@@ -1528,7 +1528,7 @@
           "ruleIndex": 16,
           "level": "error",
           "message": {
-            "text": "No multi-region CloudTrail delivering to CloudWatch Logs \u2014 CIS \u00a75 metric-filter alarms cannot exist [resource: cloudwatch]"
+            "text": "No multi-region CloudTrail trail delivers to CloudWatch Logs. So the CIS \u00a75 metric-filter alarms cannot exist [resource: cloudwatch]"
           },
           "locations": [
             {
@@ -1571,7 +1571,7 @@
           "ruleIndex": 17,
           "level": "note",
           "message": {
-            "text": "The organisation has no tag policy. Tag policies are the only mechanism that makes tagging enforceable rather than aspirational, and every downstream control that selects resources by tag \u2014 cost allocation, backup selection, environment-scoped SCPs \u2014 silently under-selects when tags drift [resource: organizations]"
+            "text": "The organisation has no tag policy. Only a tag policy can make tagging a rule that is enforced, not only a goal. Every control that selects resources by tag (cost allocation, backup selection, environment-scoped SCPs) misses some resources without any warning when tags change or go missing [resource: organizations]"
           },
           "locations": [
             {
@@ -1614,7 +1614,7 @@
           "ruleIndex": 18,
           "level": "warning",
           "message": {
-            "text": "ECR registry has no image-signing configuration \u2014 images are unsigned (no cryptographic provenance / supply-chain integrity) [resource: registry]"
+            "text": "ECR registry has no image-signing configuration. Images are not signed, so there is no cryptographic proof of where an image came from or that it was not changed [resource: registry]"
           },
           "locations": [
             {
@@ -1741,7 +1741,7 @@
           "ruleIndex": 20,
           "level": "note",
           "message": {
-            "text": "No Route 53 health checks \u2014 failover routing may not function [resource: health-checks]"
+            "text": "No Route 53 health checks. Failover routing may not work. [resource: health-checks]"
           },
           "locations": [
             {
@@ -1783,7 +1783,7 @@
           "ruleIndex": 21,
           "level": "note",
           "message": {
-            "text": "No Route 53 Resolver DNS Firewall associations \u2014 DNS exfiltration protection absent [resource: dns-firewall]"
+            "text": "No Route 53 Resolver DNS Firewall associations. There is no DNS Firewall protection against data being sent out through DNS. [resource: dns-firewall]"
           },
           "locations": [
             {
@@ -1825,7 +1825,7 @@
           "ruleIndex": 21,
           "level": "warning",
           "message": {
-            "text": "Route 53 Resolver query logging NOT configured \u2014 DNS activity blind spot [resource: resolver-logging]"
+            "text": "Route 53 Resolver query logging NOT configured. DNS activity is not recorded, so you cannot see it. [resource: resolver-logging]"
           },
           "locations": [
             {
@@ -1867,7 +1867,7 @@
           "ruleIndex": 22,
           "level": "error",
           "message": {
-            "text": "Model invocation logging NOT configured \u2014 no audit trail for LLM calls [resource: bedrock]"
+            "text": "Model invocation logging NOT configured. There is no audit record of LLM calls. [resource: bedrock]"
           },
           "locations": [
             {
@@ -1909,7 +1909,7 @@
           "ruleIndex": 23,
           "level": "error",
           "message": {
-            "text": "No Bedrock Guardrails \u2014 prompt injection, PII, and content risks unmitigated [resource: bedrock]"
+            "text": "No Bedrock Guardrails. Prompt injection, PII and content risks are not reduced. [resource: bedrock]"
           },
           "locations": [
             {
@@ -1951,7 +1951,7 @@
           "ruleIndex": 24,
           "level": "note",
           "message": {
-            "text": "No Bedrock VPC endpoints \u2014 traffic uses public internet; consider PrivateLink for data isolation [resource: bedrock]"
+            "text": "No Bedrock VPC endpoints. Traffic uses the public internet. Consider PrivateLink to isolate the data. [resource: bedrock]"
           },
           "locations": [
             {
@@ -2120,7 +2120,7 @@
           "ruleIndex": 27,
           "level": "warning",
           "message": {
-            "text": "Firewall Manager has no notification channel configured, so nothing is sent when a policy finds a non-compliant account or when Firewall Manager itself cannot act. Its whole value is noticing across accounts you are not looking at, which requires somebody being told | notifications [resource: notifications]"
+            "text": "Firewall Manager has no notification channel configured, so nothing is sent when a policy finds a non-compliant account or when Firewall Manager itself cannot act. Its whole value is to notice problems in accounts that you are not looking at. That needs somebody being told | notifications [resource: notifications]"
           },
           "locations": [
             {

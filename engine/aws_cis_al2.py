@@ -63,11 +63,11 @@ PROHIBITED_PACKAGES: Dict[str, Tuple[str, str]] = {
     "tftp": ("2.3.5", "a TFTP client"),
     "ftp": ("2.3.1", "an FTP client, which authenticates in cleartext"),
     "vsftpd": ("2.2.7", "an FTP daemon"),
-    "ypserv": ("2.2.10", "a NIS server, a protocol that distributes password hashes "
-                         "over the network with no transport security"),
+    "ypserv": ("2.2.10", "a NIS server. NIS sends password hashes over the network "
+                         "with no transport security"),
     "ypbind": ("2.3.3", "a NIS client"),
-    "openldap-clients": ("2.3.2", "an LDAP client, which the benchmark treats as "
-                                  "unnecessary attack surface on a server"),
+    "openldap-clients": ("2.3.2", "an LDAP client. The benchmark treats it as unneeded "
+                                  "software that an attacker can target on a server"),
     # ── network daemons: each is a listening service and a patching obligation ───
     "dhcp": ("2.2.3", "a DHCP server"),
     "bind": ("2.2.4", "a DNS server"),
@@ -76,20 +76,20 @@ PROHIBITED_PACKAGES: Dict[str, Tuple[str, str]] = {
     "dovecot": ("2.2.8", "an IMAP/POP3 server"),
     "nfs-utils": ("2.2.9", "an NFS server"),
     "cups": ("2.2.11", "a print server"),
-    "rpcbind": ("2.2.12", "the RPC port mapper, which enumerates RPC services to "
+    "rpcbind": ("2.2.12", "the RPC port mapper, which lists RPC services to "
                           "anything that can reach it"),
     "rsync": ("2.2.13", "an rsync daemon"),
-    "net-snmp": ("2.2.14", "an SNMP agent, historically deployed with a default "
-                           "community string"),
-    "squid": ("2.2.17", "a web proxy, which can be abused as an open relay"),
+    "net-snmp": ("2.2.14", "an SNMP agent. In the past it was often installed with a "
+                           "default community string"),
+    "squid": ("2.2.17", "a web proxy, which an attacker can misuse as an open relay"),
     "httpd": ("2.2.18", "a web server"),
-    "xinetd": ("2.2.19", "a super-server that launches other network daemons"),
-    "autofs": ("2.2.1", "an automounter, which mounts removable and remote media on "
-                        "access"),
+    "xinetd": ("2.2.19", "a super-server that starts other network daemons"),
+    "autofs": ("2.2.1", "an automounter, which mounts removable and remote media when "
+                        "they are accessed"),
     "avahi": ("2.2.2", "an mDNS responder, which advertises the host on the local "
                        "network"),
-    "bluez": ("3.1.3", "the Bluetooth stack, which is attack surface with no purpose "
-                       "on a server"),
+    "bluez": ("3.1.3", "the Bluetooth stack. An attacker can target it, and it has no "
+                       "purpose on a server"),
     "xorg-x11-server-common": ("2.2.20", "an X11 server"),
     "mcstrans": ("1.4.1.7", "the SELinux MCS translation daemon, which the benchmark "
                             "treats as unnecessary"),
@@ -97,20 +97,20 @@ PROHIBITED_PACKAGES: Dict[str, Tuple[str, str]] = {
 
 #: package -> (recommendation, what breaks without it).
 REQUIRED_PACKAGES: Dict[str, Tuple[str, str]] = {
-    "audit": ("6.2.1.1", "auditd, without which the host produces no kernel audit "
-                         "trail at all — the record every other detective control on "
-                         "the host assumes exists"),
-    "rsyslog": ("6.1.2.1", "rsyslog, without which logs are not forwarded off the "
+    "audit": ("6.2.1.1", "auditd. Without it, the host produces no kernel audit "
+                         "trail at all. Every other detective control on the host "
+                         "assumes this record exists"),
+    "rsyslog": ("6.1.2.1", "rsyslog. Without it, logs are not forwarded off the "
                            "host and are lost with it"),
-    "aide": ("6.3.1", "AIDE, the filesystem integrity baseline; without it a changed "
+    "aide": ("6.3.1", "AIDE, the filesystem integrity baseline. Without it, a changed "
                       "system binary leaves no trace"),
-    "sudo": ("5.3.1", "sudo, without which privilege elevation is shared root "
-                      "passwords and is unattributable"),
-    "chrony": ("2.1.1", "a time daemon; without synchronised time, log correlation "
-                        "across hosts and against CloudTrail is unreliable"),
-    "libselinux": ("1.4.1.1", "the SELinux userspace, without which SELinux cannot be "
+    "sudo": ("5.3.1", "sudo. Without it, privilege elevation uses shared root "
+                      "passwords and cannot be traced to a person"),
+    "chrony": ("2.1.1", "a time daemon. Without synchronised time, logs cannot be "
+                        "reliably matched across hosts and against CloudTrail"),
+    "libselinux": ("1.4.1.1", "the SELinux userspace. Without it, SELinux cannot be "
                               "enforcing"),
-    "firewalld": ("4.1.1", "a host firewall, without which the security group is the "
+    "firewalld": ("4.1.1", "a host firewall. Without it, the security group is the "
                            "only network control the instance has"),
     "libpwquality": ("5.4.1.2", "the password-quality library PAM uses to enforce "
                                 "complexity"),
@@ -179,10 +179,10 @@ def prohibited_packages(instance_id: str,
             "package": pkg, "recommendation": rec, "version": ver,
             "statement": (
                 f"{instance_id} has {pkg}"
-                f"{' ' + ver if ver else ''} installed — {what}. It is attack surface "
-                f"the host carries whether or not anything uses it: it must be patched, "
-                f"it can be started by anything that reaches root, and on a server the "
-                f"benchmark's position is that it should not be present at all"),
+                f"{' ' + ver if ver else ''} installed. This package is {what}. It adds "
+                f"to what an attacker can target, whether or not anything uses it. It "
+                f"must be patched. Anything that gets root can start it. The benchmark "
+                f"says it should not be present on a server at all"),
         })
     return out
 
@@ -205,9 +205,9 @@ def missing_required_packages(instance_id: str,
         out.append({
             "package": pkg, "recommendation": rec,
             "statement": (
-                f"{instance_id} does not have {pkg} installed — {why}. The control the "
-                f"benchmark asks for is not weakened here, it is absent: there is "
-                f"nothing to misconfigure and nothing to review"),
+                f"{instance_id} does not have {pkg} installed. This package is {why}. "
+                f"The control the benchmark asks for is not only weak here. It is absent. "
+                f"There is nothing to misconfigure and nothing to review"),
         })
     return out
 
@@ -236,9 +236,9 @@ def prohibited_units(instance_id: str,
         out.append({
             "unit": name, "recommendation": rec, "status": status or start,
             "statement": (
-                f"{instance_id} is running {name} — {what}. Unlike an installed package "
-                f"this is a live listening service: it is reachable now by anything the "
-                f"security group admits, and it does not wait for somebody to start it"),
+                f"{instance_id} is running {name}. This is {what}. Unlike an installed "
+                f"package, this is a live listening service. Anything the security group "
+                f"allows can reach it now. It does not wait for somebody to start it"),
         })
     return out
 
@@ -256,20 +256,20 @@ def assessability(instance_id: str, *, ssm_managed: bool,
     looked at" has already given the operator the wrong answer."""
     if not ssm_managed:
         return {"assessed": False, "statement": (
-            f"{instance_id} was NOT assessed against the Amazon Linux benchmark: it is "
+            f"{instance_id} was NOT assessed against the Amazon Linux benchmark. It is "
             f"not registered with AWS Systems Manager, so no inventory exists to read. "
-            f"This is not a pass — nothing about its packages or services is known")}
+            f"This is not a pass. Nothing about its packages or services is known")}
     if app_entries is None:
         return {"assessed": False, "statement": (
-            f"{instance_id} was NOT assessed: it is SSM-managed but has no "
-            f"{APPLICATION_TYPE} inventory, which is collected only where an inventory "
-            f"association has been set up. Nothing about its installed packages is "
-            f"known")}
+            f"{instance_id} was NOT assessed. It is SSM-managed but has no "
+            f"{APPLICATION_TYPE} inventory. That inventory is collected only where an "
+            f"inventory association has been set up. Nothing about its installed "
+            f"packages is known")}
     note = ""
     if svc_entries is None:
-        note = (f" Service state was not assessed: this instance reports no "
-                f"{SERVICE_TYPE} inventory, so the enabled-service controls could not "
-                f"be decided and only the package controls were")
+        note = (f" Service state was not assessed. This instance reports no "
+                f"{SERVICE_TYPE} inventory. So the enabled-service controls could not "
+                f"be decided, and only the package controls were decided")
     return {"assessed": True, "statement": (
         f"{instance_id} assessed from SSM inventory: {len(app_entries)} package(s) "
         f"read.{note}")}

@@ -124,14 +124,14 @@ def central_root_access(features: Optional[Sequence[str]],
     if "RootCredentialsManagement" not in have:
         return _fail(
             "Root credentials are still present in every member account. Each one is a "
-            "standing credential that no SCP can restrict, that MFA and password policy "
-            "are configured per-account, and that nothing in the organisation can "
-            "inventory or rotate centrally. Centralizing removes the credential rather "
-            "than guarding it", missing=missing)
+            "standing credential that no SCP can restrict. Its MFA and password policy "
+            "are set in each account separately. Nothing in the organisation can list "
+            "or rotate it centrally. Central management removes the credential instead "
+            "of protecting it", missing=missing)
     return _fail(
-        "Root credentials are centrally managed but privileged root sessions are not "
-        "enabled, so the supported path for the few actions that still require root is "
-        "unavailable and operators will be tempted to restore a root password to do them",
+        "Root credentials are centrally managed, but privileged root sessions are not "
+        "enabled. So there is no supported way to do the few actions that still require "
+        "root. Operators will then want to restore a root password to do them",
         missing=missing)
 
 
@@ -158,9 +158,9 @@ def authorization_guardrails(account_policies: Optional[Mapping[str, Sequence[st
         return _ok()
     return _fail(
         f"{len(bare)} account(s) inherit no authorization policy other than the default "
-        f"FullAWSAccess, so nothing in the organisation constrains what any principal in "
-        f"them may do. This is the state that reads as governed from a console — a policy "
-        f"IS attached — while restricting nothing at all",
+        f"FullAWSAccess. So nothing in the organisation limits what any principal in "
+        f"them may do. In the console these accounts look governed, because a policy "
+        f"IS attached. But that policy restricts nothing at all",
         accounts=bare)
 
 
@@ -179,17 +179,17 @@ def management_account_workloads(is_management: Optional[bool],
         return _unknown("the organisation could not be read, so which account is the "
                         "management account is unknown")
     if not is_management:
-        return _unknown("this is a member account; whether the management account runs "
+        return _unknown("this is a member account. Whether the management account runs "
                         "workloads can only be decided by scanning it")
     counts = {k: int(v) for k, v in (workloads or {}).items() if v}
     if not counts:
         return _ok()
     detail = ", ".join(f"{n} {k}" for k, n in sorted(counts.items()))
     return _fail(
-        f"The management account is running workloads ({detail}). It is the one account "
-        f"whose compromise is the compromise of the whole organisation: it can create and "
+        f"The management account is running workloads ({detail}). An attacker who takes "
+        f"over this one account takes over the whole organisation. This account can create and "
         f"detach policies for every member, and no service-control policy applies to it. "
-        f"Every workload here is an additional way to reach that",
+        f"Every workload here is one more way to reach this account",
         workloads=counts)
 
 
@@ -214,10 +214,10 @@ def accounts_outside_an_ou(root_accounts: Optional[Sequence[str]],
     if not stray:
         return _ok()
     return _fail(
-        f"{len(stray)} account(s) sit directly under the organisation root rather than in "
-        f"an organizational unit, so no OU-scoped service-control policy reaches them and "
-        f"every guardrail meant for their tier has to be attached individually — which is "
-        f"the step that gets missed when an account is added in a hurry"
+        f"{len(stray)} account(s) sit directly under the organisation root, not in "
+        f"an organizational unit. So no service-control policy attached to an OU reaches "
+        f"them. Every restriction meant for their tier has to be attached to each account "
+        f"separately. This step is often missed when an account is added quickly"
         + (f". The organisation has {ou_count} OU(s)" if ou_count is not None else ""),
         accounts=stray)
 
@@ -238,10 +238,10 @@ def delegated_policy_admin(delegated: Optional[Sequence[Mapping]],
         return _ok()
     n = len(delegated or [])
     return _fail(
-        "No Organizations resource policy delegates policy administration, so creating, "
+        "No Organizations resource policy delegates policy administration. So creating, "
         "attaching or detaching a service-control policy can only be done from the "
-        "management account. That forces routine governance work to be done while signed "
-        "in to the account with the largest blast radius in the organisation"
+        "management account. Routine governance work must then be done while signed in "
+        "to the account from which an attacker can reach the most in the organisation"
         + (f". {n} account(s) are delegated administrators for other services" if n
            else ""),
         delegated_count=n)
@@ -268,9 +268,9 @@ def delegated_service_admins(trusted_services: Optional[Sequence[str]],
     shown = ", ".join(missing[:6]) + (" …" if len(missing) > 6 else "")
     return _fail(
         f"{len(missing)} service(s) with organisation-wide trusted access have no "
-        f"delegated administrator ({shown}), so administering each one means signing in "
-        f"to the management account. Delegation moves that day-to-day work into an "
-        f"account that a service-control policy can actually constrain",
+        f"delegated administrator ({shown}). So to administer each one, people must sign "
+        f"in to the management account. Delegation moves that daily work into an "
+        f"account that a service-control policy can actually limit",
         services=missing)
 
 
@@ -295,9 +295,9 @@ def contact_details(contact: Optional[Mapping]) -> dict:
         return _ok()
     return _fail(
         f"The account's primary contact record is missing {', '.join(missing)}. AWS uses "
-        f"it to reach an owner about suspected compromise, service disruption and account "
-        f"recovery, and an incomplete record fails exactly when it is needed. Note that "
-        f"only completeness is checked here — whether the details are still CURRENT is "
+        f"it to contact an owner about suspected compromise, service disruption and "
+        f"account recovery. An incomplete record fails at the time it is needed. Note that "
+        f"only completeness is checked here. Whether the details are still CURRENT is "
         f"not readable from any API",
         missing=missing)
 
@@ -314,10 +314,10 @@ def security_contact(contact: Optional[Mapping], readable: bool = True) -> dict:
         return _ok()
     return _fail(
         "No SECURITY alternate contact is registered on this account. It is the address "
-        "AWS uses to report abuse originating from the account, exposed credentials it "
-        "has detected, and security bulletins that need action. Without it those notices "
-        "go to the root email — typically an individual's mailbox, and often one nobody "
-        "is monitoring")
+        "AWS uses to report abuse that comes from the account, exposed credentials it "
+        "has detected, and security bulletins that need action. Without it, those notices "
+        "go to the root email. That is typically one person's mailbox, and often nobody "
+        "is monitoring it")
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -339,11 +339,11 @@ def root_mfa_is_virtual(root_serial: Optional[str], mfa_enabled: bool = True) ->
     if not ROOT_MFA_VIRTUAL_ARN.match(str(root_serial)):
         return _ok()
     return _fail(
-        "The root user's MFA is a virtual device — an authenticator app whose seed lives "
-        "on a phone. That phone is itself protected by a password and a cloud backup, so "
-        "the second factor can be phished, restored onto an attacker's device, or lost "
-        "with the handset. A hardware key cannot be copied and cannot be handed over by "
-        "somebody who has been talked into it")
+        "The root user's MFA is a virtual device. It is an authenticator app whose seed is "
+        "stored on a phone. That phone is itself protected by a password and a cloud "
+        "backup. So the second factor can be stolen by phishing, restored onto an "
+        "attacker's device, or lost with the phone. A hardware key cannot be copied. A "
+        "person who has been tricked by an attacker cannot hand it over")
 
 
 def user_attached_policies(user: str,
@@ -363,10 +363,10 @@ def user_attached_policies(user: str,
         return _ok()
     shown = ", ".join(names[:5]) + (" …" if len(names) > 5 else "")
     return _fail(
-        f"IAM user {user} holds {len(names)} policy/policies directly rather than through "
-        f"a group ({shown}). Direct grants do not appear in a group-membership review, "
-        f"are not removed when the user is taken out of a group, and drift apart from the "
-        f"peers the user is supposed to match",
+        f"IAM user {user} holds {len(names)} policy/policies directly, not through "
+        f"a group ({shown}). Direct grants do not appear in a group-membership review. "
+        f"They are not removed when the user is taken out of a group. Over time they "
+        f"become different from the access of the users this user is supposed to match",
         policies=names)
 
 
@@ -386,10 +386,10 @@ def support_role(entities: Optional[Mapping]) -> dict:
     if n:
         return _ok()
     return _fail(
-        f"No role, user or group has the {_SUPPORT_POLICY} policy, so raising a support "
-        f"case requires an administrator. During an incident that is precisely the wrong "
-        f"constraint: the people triaging are the people who most need a case open, and "
-        f"granting them administrator to get one is how an incident becomes two")
+        f"No role, user or group has the {_SUPPORT_POLICY} policy. So only an "
+        f"administrator can raise a support case. During an incident this is a problem. "
+        f"The people handling the incident are the people who most need to open a case. "
+        f"Giving them administrator access to open one turns one incident into two")
 
 
 def federated_human_access(console_users: Optional[Sequence[str]],
@@ -402,22 +402,22 @@ def federated_human_access(console_users: Optional[Sequence[str]],
     nothing and breaks a running integration. The recommendation is about people."""
     if console_users is None:
         return _unknown("the credential report could not be read, so console users could "
-                        "not be enumerated")
+                        "not be listed")
     users = sorted(console_users)
     if not users:
         return _ok()
     srcs = sorted(identity_sources or [])
     shown = ", ".join(users[:5]) + (" …" if len(users) > 5 else "")
-    where = (f"An identity source is already configured ({', '.join(srcs)}), so these "
+    where = (f"An identity source is already configured ({', '.join(srcs)}). These "
              f"users are a parallel path around it"
              if srcs else
              "No IAM Identity Center instance, SAML provider or OIDC provider is "
-             "configured, so every one of these is a local credential with its own "
+             "configured. So each of these is a local credential with its own "
              "password, its own MFA state and its own lifecycle")
     return _fail(
         f"{len(users)} IAM user(s) can sign in to the console with a password ({shown}). "
-        f"{where}. A person leaving the company is removed from the directory and keeps "
-        f"working here until somebody remembers this account exists",
+        f"{where}. A person who leaves the company is removed from the directory, but "
+        f"keeps access here until somebody remembers this account exists",
         users=users, sources=srcs)
 
 
@@ -439,10 +439,10 @@ def cloudshell_access(entities: Optional[Mapping]) -> dict:
     shown = ", ".join(names[:6]) + (" …" if len(names) > 6 else "")
     return _fail(
         f"{_CLOUDSHELL_POLICY} is attached to {len(names)} principal(s) ({shown}). The "
-        f"policy carries CloudShell's file upload and download actions, which together "
-        f"are a two-way transfer channel between an operator's workstation and this "
-        f"account — one that leaves no VPC flow log, crosses no endpoint policy, and is "
-        f"attributed only in CloudTrail",
+        f"policy includes CloudShell's file upload and download actions. Together they "
+        f"let files move in both directions between an operator's workstation and this "
+        f"account. This path leaves no VPC flow log, goes through no endpoint policy, and is "
+        f"recorded only in CloudTrail",
         principals=names)
 
 
@@ -461,11 +461,11 @@ def instance_without_role(instance: Mapping) -> dict:
         return _ok()
     iid = instance.get("InstanceId", "?")
     return _fail(
-        f"Instance {iid} has no IAM instance profile. If it calls any AWS API it is doing "
-        f"so with a long-lived access key that had to be put on the host somehow and has "
-        f"to be rotated by hand — and a key on an instance survives the instance, in the "
-        f"AMI and in every snapshot taken of it. An instance role issues credentials that "
-        f"rotate automatically and cannot leave the instance")
+        f"Instance {iid} has no IAM instance profile. If it calls any AWS API, it uses "
+        f"a long-lived access key. Someone had to put that key on the host, and it must "
+        f"be rotated by hand. A key on an instance also remains after the instance is "
+        f"gone, in the AMI and in every snapshot taken of it. An instance role issues "
+        f"credentials that rotate automatically and cannot leave the instance")
 
 
 def bucket_mfa_delete(bucket: str, versioning: Optional[Mapping]) -> dict:
@@ -483,17 +483,17 @@ def bucket_mfa_delete(bucket: str, versioning: Optional[Mapping]) -> dict:
         return _ok()
     if status != "Enabled":
         return _fail(
-            f"Bucket {bucket} has no MFA Delete, and cannot have it: versioning is "
+            f"Bucket {bucket} has no MFA Delete, and cannot have it. Versioning is "
             f"{status or 'not enabled'}, and MFA Delete is a versioning property. Without "
-            f"versioning a delete is final, so the control this recommendation asks for "
-            f"has no foundation to sit on — enable versioning first",
+            f"versioning, a delete is final, and the control this recommendation asks for "
+            f"cannot be set. To fix this, enable versioning first",
             versioning=False)
     return _fail(
-        f"Bucket {bucket} is versioned but MFA Delete is off, so any principal holding "
-        f"s3:DeleteObjectVersion can permanently remove object versions and, with "
-        f"s3:PutBucketVersioning, suspend versioning first. MFA Delete requires the root "
-        f"user's physical second factor for those two operations, which is what makes it "
-        f"a control an attacker holding a stolen role cannot satisfy",
+        f"Bucket {bucket} is versioned but MFA Delete is off. So any principal with "
+        f"s3:DeleteObjectVersion can permanently remove object versions. With "
+        f"s3:PutBucketVersioning, it can also suspend versioning first. MFA Delete requires "
+        f"the root user's physical second factor for those two operations. An attacker "
+        f"holding a stolen role cannot provide that factor",
         versioning=True)
 
 
@@ -508,10 +508,11 @@ def trail_log_validation(trail: Mapping) -> dict:
         return _ok()
     name = trail.get("Name") or trail.get("TrailARN") or "?"
     return _fail(
-        f"Trail {name} has log file validation disabled, so CloudTrail publishes no signed "
-        f"digest of the files it delivers. An edited or deleted log file is then "
-        f"indistinguishable from a quiet hour, and the audit trail cannot be shown to be "
-        f"complete — which is the property that makes it evidence rather than telemetry")
+        f"Trail {name} has log file validation disabled. So CloudTrail publishes no signed "
+        f"digest of the files it delivers. An edited or deleted log file then looks the "
+        f"same as an hour with no activity. The audit trail cannot be shown to be "
+        f"complete. A complete trail is what makes the logs evidence, not only monitoring "
+        f"data")
 
 
 def trail_bucket_access_logging(trail_name: str, bucket: Optional[str],
@@ -530,10 +531,10 @@ def trail_bucket_access_logging(trail_name: str, bucket: Optional[str],
         return _ok()
     return _fail(
         f"The CloudTrail bucket {bucket} (trail {trail_name}) has S3 server access logging "
-        f"disabled, so there is no record of who read or downloaded the audit logs. "
-        f"Reading the trail is how an intruder learns what was recorded about them and "
-        f"decides what to remove, and it is the one access to this bucket that leaves no "
-        f"trace unless this is on")
+        f"disabled. So there is no record of who read or downloaded the audit logs. "
+        f"An intruder reads the trail to learn what was recorded about them and to "
+        f"decide what to remove. It is the one access to this bucket that leaves no "
+        f"trace unless this logging is on")
 
 
 def peering_route_scope(route_table: Mapping,
@@ -572,10 +573,10 @@ def peering_route_scope(route_table: Mapping,
     shown = ", ".join(f"{d} via {p}" for d, p in wide[:4])
     return _fail(
         f"Route table {rtb} sends whole-VPC prefixes across peering connections "
-        f"({shown}). A peering route is not filtered — everything in that prefix becomes "
-        f"reachable, and the far side's security groups are the only thing left deciding "
-        f"who answers. Routing the specific subnets that host the shared service keeps "
-        f"the rest of the peer VPC unreachable by construction",
+        f"({shown}). A peering route is not filtered. Everything in that prefix becomes "
+        f"reachable. Only the security groups on the other side then decide who answers. "
+        f"If you route only the subnets that host the shared service, the rest of the "
+        f"peer VPC has no route and cannot be reached",
         routes=wide)
 
 
@@ -593,12 +594,12 @@ def vpc_endpoint_usage(vpc_id: str, endpoint_count: int,
     if endpoint_count:
         return _ok()
     return _fail(
-        f"VPC {vpc_id} has a path to the internet and no VPC endpoints, so every call its "
+        f"VPC {vpc_id} has a path to the internet and no VPC endpoints. So every call its "
         f"workloads make to S3, DynamoDB, KMS, Secrets Manager or any other AWS service "
-        f"leaves through the gateway and traverses the public network to reach an AWS "
+        f"leaves through the gateway. It crosses the public network to reach an AWS "
         f"endpoint. An interface or gateway endpoint keeps that traffic on the AWS "
-        f"network and — the part that is a security control rather than a routing one — "
-        f"lets an endpoint policy restrict which resources can be reached at all")
+        f"network. It also lets an endpoint policy restrict which resources can be "
+        f"reached at all. That second part is a security control, not only a routing one")
 
 
 # ══════════════════════════════════════════════════════════════════════════════

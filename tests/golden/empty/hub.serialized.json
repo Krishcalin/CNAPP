@@ -10844,7 +10844,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "Root MFA is NOT enabled \u2014 CRITICAL",
+     "message": "Root MFA is NOT enabled. This is CRITICAL",
      "resource": "root",
      "status": "FAIL"
     }
@@ -10949,7 +10949,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "Model invocation logging NOT configured \u2014 no audit trail for LLM calls",
+     "message": "Model invocation logging NOT configured. There is no audit record of LLM calls.",
      "resource": "bedrock",
      "status": "FAIL"
     }
@@ -10984,7 +10984,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "No Bedrock Guardrails \u2014 prompt injection, PII, and content risks unmitigated",
+     "message": "No Bedrock Guardrails. Prompt injection, PII and content risks are not reduced.",
      "resource": "bedrock",
      "status": "FAIL"
     }
@@ -11020,7 +11020,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "No multi-region CloudTrail delivering to CloudWatch Logs \u2014 CIS \u00a75 metric-filter alarms cannot exist",
+     "message": "No multi-region CloudTrail trail delivers to CloudWatch Logs. So the CIS \u00a75 metric-filter alarms cannot exist",
      "resource": "cloudwatch",
      "status": "FAIL"
     }
@@ -11128,7 +11128,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "No SECURITY alternate contact is registered on this account. It is the address AWS uses to report abuse originating from the account, exposed credentials it has detected, and security bulletins that need action. Without it those notices go to the root email \u2014 typically an individual's mailbox, and often one nobody is monitoring",
+     "message": "No SECURITY alternate contact is registered on this account. It is the address AWS uses to report abuse that comes from the account, exposed credentials it has detected, and security bulletins that need action. Without it, those notices go to the root email. That is typically one person's mailbox, and often nobody is monitoring it",
      "resource": "security-contact",
      "status": "FAIL"
     }
@@ -11201,7 +11201,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "ECR registry has no image-signing configuration \u2014 images are unsigned (no cryptographic provenance / supply-chain integrity)",
+     "message": "ECR registry has no image-signing configuration. Images are not signed, so there is no cryptographic proof of where an image came from or that it was not changed",
      "resource": "registry",
      "status": "FAIL"
     }
@@ -11235,7 +11235,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "Firewall Manager has no notification channel configured, so nothing is sent when a policy finds a non-compliant account or when Firewall Manager itself cannot act. Its whole value is noticing across accounts you are not looking at, which requires somebody being told | notifications",
+     "message": "Firewall Manager has no notification channel configured, so nothing is sent when a policy finds a non-compliant account or when Firewall Manager itself cannot act. Its whole value is to notice problems in accounts that you are not looking at. That needs somebody being told | notifications",
      "resource": "notifications",
      "status": "FAIL"
     }
@@ -11339,7 +11339,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "The 'can only trusted identities reach my resources and use my networks?' perimeter has no RCP/VPCEndpointPolicy policy carrying aws:principalorgid \u2014 No RCP/VPCEndpointPolicy policy read carries any of the condition keys AWS names for 'can only trusted identities reach my resources and use my networks?' (aws:principalorgid). RCPs apply to resources in the organization and are evaluated in addition to resource-based policies, not instead of them; a VPC endpoint policy only evaluates on same-Region calls; a cross-Region request does not traverse the endpoint, so an endpoint policy alone is not a Region-wide claim | only-trusted-identities",
+     "message": "The 'can only trusted identities reach my resources and use my networks?' perimeter has no RCP/VPCEndpointPolicy policy with aws:principalorgid. No RCP/VPCEndpointPolicy policy that was read has any of the condition keys that AWS names for 'can only trusted identities reach my resources and use my networks?' (aws:principalorgid). RCPs apply to resources in the organization. AWS checks them in addition to resource-based policies, not instead of them. A VPC endpoint policy is checked only on calls in the same Region. A cross-Region request does not go through the endpoint. So an endpoint policy alone does not cover the whole Region | only-trusted-identities",
      "resource": "only-trusted-identities",
      "status": "FAIL"
     }
@@ -11373,7 +11373,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "The 'can my principals and networks reach only trusted resources?' perimeter has no SCP/VPCEndpointPolicy policy carrying aws:resourceorgid \u2014 No SCP/VPCEndpointPolicy policy read carries any of the condition keys AWS names for 'can my principals and networks reach only trusted resources?' (aws:resourceorgid). SCPs do not apply to the management account, to service-linked roles, or to AWS service principals \u2014 a perimeter resting on SCPs has those holes by design; a VPC endpoint policy only evaluates on same-Region calls; a cross-Region request does not traverse the endpoint, so an endpoint policy alone is not a Region-wide claim | only-trusted-resources",
+     "message": "The 'can my principals and networks reach only trusted resources?' perimeter has no SCP/VPCEndpointPolicy policy with aws:resourceorgid. No SCP/VPCEndpointPolicy policy that was read has any of the condition keys that AWS names for 'can my principals and networks reach only trusted resources?' (aws:resourceorgid). SCPs do not apply to the management account, to service-linked roles, or to AWS service principals. A perimeter that depends on SCPs has these gaps by design. A VPC endpoint policy is checked only on calls in the same Region. A cross-Region request does not go through the endpoint. So an endpoint policy alone does not cover the whole Region | only-trusted-resources",
      "resource": "only-trusted-resources",
      "status": "FAIL"
     }
@@ -11407,7 +11407,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "The 'can requests reach my resources only from expected networks?' perimeter has no SCP/RCP policy carrying aws:sourceip or aws:sourcevpc \u2014 No SCP/RCP policy read carries any of the condition keys AWS names for 'can requests reach my resources only from expected networks?' (aws:sourceip, aws:sourcevpc). SCPs do not apply to the management account, to service-linked roles, or to AWS service principals \u2014 a perimeter resting on SCPs has those holes by design; RCPs apply to resources in the organization and are evaluated in addition to resource-based policies, not instead of them | only-expected-networks",
+     "message": "The 'can requests reach my resources only from expected networks?' perimeter has no SCP/RCP policy with aws:sourceip or aws:sourcevpc. No SCP/RCP policy that was read has any of the condition keys that AWS names for 'can requests reach my resources only from expected networks?' (aws:sourceip, aws:sourcevpc). SCPs do not apply to the management account, to service-linked roles, or to AWS service principals. A perimeter that depends on SCPs has these gaps by design. RCPs apply to resources in the organization. AWS checks them in addition to resource-based policies, not instead of them | only-expected-networks",
      "resource": "only-expected-networks",
      "status": "FAIL"
     }
@@ -11442,12 +11442,12 @@
    "distinct": 2,
    "evidence": [
     {
-     "message": "No Route 53 Resolver DNS Firewall associations \u2014 DNS exfiltration protection absent",
+     "message": "No Route 53 Resolver DNS Firewall associations. There is no DNS Firewall protection against data being sent out through DNS.",
      "resource": "dns-firewall",
      "status": "WARN"
     },
     {
-     "message": "Route 53 Resolver query logging NOT configured \u2014 DNS activity blind spot",
+     "message": "Route 53 Resolver query logging NOT configured. DNS activity is not recorded, so you cannot see it.",
      "resource": "resolver-logging",
      "status": "FAIL"
     }
@@ -11483,7 +11483,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "The account's primary contact record is missing FullName, AddressLine1, City, PostalCode, CountryCode, PhoneNumber. AWS uses it to reach an owner about suspected compromise, service disruption and account recovery, and an incomplete record fails exactly when it is needed. Note that only completeness is checked here \u2014 whether the details are still CURRENT is not readable from any API",
+     "message": "The account's primary contact record is missing FullName, AddressLine1, City, PostalCode, CountryCode, PhoneNumber. AWS uses it to contact an owner about suspected compromise, service disruption and account recovery. An incomplete record fails at the time it is needed. Note that only completeness is checked here. Whether the details are still CURRENT is not readable from any API",
      "resource": "primary-contact",
      "status": "FAIL"
     }
@@ -11515,7 +11515,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "No Bedrock VPC endpoints \u2014 traffic uses public internet; consider PrivateLink for data isolation",
+     "message": "No Bedrock VPC endpoints. Traffic uses the public internet. Consider PrivateLink to isolate the data.",
      "resource": "bedrock",
      "status": "WARN"
     }
@@ -11550,7 +11550,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "The organisation has no tag policy. Tag policies are the only mechanism that makes tagging enforceable rather than aspirational, and every downstream control that selects resources by tag \u2014 cost allocation, backup selection, environment-scoped SCPs \u2014 silently under-selects when tags drift",
+     "message": "The organisation has no tag policy. Only a tag policy can make tagging a rule that is enforced, not only a goal. Every control that selects resources by tag (cost allocation, backup selection, environment-scoped SCPs) misses some resources without any warning when tags change or go missing",
      "resource": "organizations",
      "status": "FAIL"
     }
@@ -11583,7 +11583,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "IAM-04 NOT EVALUATED \u2014 credential report unavailable: console-user MFA could not be evaluated (retry the scan)",
+     "message": "IAM-04 NOT EVALUATED \u2014 the credential report is not available, so console-user MFA could not be evaluated (run the scan again)",
      "resource": "all-users",
      "status": "WARN"
     }
@@ -11616,7 +11616,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "IAM-07 NOT EVALUATED \u2014 credential report unavailable: the IAM-07/08 root and unused-credential audit could not be evaluated (retry the scan)",
+     "message": "IAM-07 NOT EVALUATED \u2014 the credential report is not available, so the IAM-07/08 check of root use and unused credentials could not be evaluated (run the scan again)",
      "resource": "root",
      "status": "WARN"
     }
@@ -11651,7 +11651,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "No role, user or group has the AWSSupportAccess policy, so raising a support case requires an administrator. During an incident that is precisely the wrong constraint: the people triaging are the people who most need a case open, and granting them administrator to get one is how an incident becomes two",
+     "message": "No role, user or group has the AWSSupportAccess policy. So only an administrator can raise a support case. During an incident this is a problem. The people handling the incident are the people who most need to open a case. Giving them administrator access to open one turns one incident into two",
      "resource": "AWSSupportAccess",
      "status": "FAIL"
     }
@@ -11685,7 +11685,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "IAM-14 NOT EVALUATED \u2014 credential report unavailable: whether human sign-in is federated could not be evaluated (retry the scan)",
+     "message": "IAM-14 NOT EVALUATED \u2014 the credential report is not available, so whether human sign-in is federated could not be evaluated (run the scan again)",
      "resource": "console-users",
      "status": "WARN"
     }
@@ -11718,7 +11718,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "No Route 53 health checks \u2014 failover routing may not function",
+     "message": "No Route 53 health checks. Failover routing may not work.",
      "resource": "health-checks",
      "status": "WARN"
     }
@@ -11754,7 +11754,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "S3-01 NOT EVALUATED \u2014 s3:GetAccountPublicAccessBlock failed ('PublicAccessBlockConfiguration'). Not assessed, not clean",
+     "message": "S3-01 NOT EVALUATED \u2014 s3:GetAccountPublicAccessBlock failed ('PublicAccessBlockConfiguration'). It was not checked, so it is not known to be clean",
      "resource": "account",
      "status": "WARN"
     }
@@ -11869,7 +11869,7 @@
     "PCI-DSS": "12.5.1",
     "SOC2": "CC2.2"
    },
-   "message": "The account's primary contact record is missing FullName, AddressLine1, City, PostalCode, CountryCode, PhoneNumber. AWS uses it to reach an owner about suspected compromise, service disruption and account recovery, and an incomplete record fails exactly when it is needed. Note that only completeness is checked here \u2014 whether the details are still CURRENT is not readable from any API",
+   "message": "The account's primary contact record is missing FullName, AddressLine1, City, PostalCode, CountryCode, PhoneNumber. AWS uses it to contact an owner about suspected compromise, service disruption and account recovery. An incomplete record fails at the time it is needed. Note that only completeness is checked here. Whether the details are still CURRENT is not readable from any API",
    "remediation_cmd": "Fill in the account's primary contact record: aws account put-contact-information --contact-information '{\"FullName\":\"<NAME>\",\"AddressLine1\":\"<ADDRESS>\",\"City\":\"<CITY>\",\"PostalCode\":\"<POSTCODE>\",\"CountryCode\":\"<CC>\",\"PhoneNumber\":\"<PHONE>\"}' . Read it back with aws account get-contact-information",
    "resource": "primary-contact",
    "section": "ORGANIZATIONS",
@@ -11885,7 +11885,7 @@
     "PCI-DSS": "12.10.1",
     "SOC2": "CC7.3"
    },
-   "message": "No SECURITY alternate contact is registered on this account. It is the address AWS uses to report abuse originating from the account, exposed credentials it has detected, and security bulletins that need action. Without it those notices go to the root email \u2014 typically an individual's mailbox, and often one nobody is monitoring",
+   "message": "No SECURITY alternate contact is registered on this account. It is the address AWS uses to report abuse that comes from the account, exposed credentials it has detected, and security bulletins that need action. Without it, those notices go to the root email. That is typically one person's mailbox, and often nobody is monitoring it",
    "remediation_cmd": "Register a security contact that someone monitors. A team distribution list is better than one person: aws account put-alternate-contact --alternate-contact-type SECURITY --email-address <TEAM_EMAIL> --name <TEAM_NAME> --title 'Security Team' --phone-number <PHONE> . Verify with aws account get-alternate-contact --alternate-contact-type SECURITY",
    "resource": "security-contact",
    "section": "ORGANIZATIONS",
@@ -11900,7 +11900,7 @@
     "PCI-DSS": "7.2.1",
     "SOC2": "CC6.3"
    },
-   "message": "The 'can only trusted identities reach my resources and use my networks?' perimeter has no RCP/VPCEndpointPolicy policy carrying aws:principalorgid \u2014 No RCP/VPCEndpointPolicy policy read carries any of the condition keys AWS names for 'can only trusted identities reach my resources and use my networks?' (aws:principalorgid). RCPs apply to resources in the organization and are evaluated in addition to resource-based policies, not instead of them; a VPC endpoint policy only evaluates on same-Region calls; a cross-Region request does not traverse the endpoint, so an endpoint policy alone is not a Region-wide claim | only-trusted-identities",
+   "message": "The 'can only trusted identities reach my resources and use my networks?' perimeter has no RCP/VPCEndpointPolicy policy with aws:principalorgid. No RCP/VPCEndpointPolicy policy that was read has any of the condition keys that AWS names for 'can only trusted identities reach my resources and use my networks?' (aws:principalorgid). RCPs apply to resources in the organization. AWS checks them in addition to resource-based policies, not instead of them. A VPC endpoint policy is checked only on calls in the same Region. A cross-Region request does not go through the endpoint. So an endpoint policy alone does not cover the whole Region | only-trusted-identities",
    "remediation_cmd": "Attach a Resource Control Policy (RCP) at the organization root requiring aws:PrincipalOrgID, which is how AWS describes implementing the trusted-identities perimeter. An SCP cannot do this, because an SCP limits what YOUR principals may do, not who may reach your resources. Exempt AWS service principals with aws:PrincipalIsAWSService (you cannot write NotPrincipal against a service principal) and constrain service-on-your-behalf access with aws:SourceOrgID. Start from the AWS data-perimeter policy examples repo rather than writing the policy from nothing",
    "resource": "only-trusted-identities",
    "section": "IAM",
@@ -11915,7 +11915,7 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.6"
    },
-   "message": "The 'can my principals and networks reach only trusted resources?' perimeter has no SCP/VPCEndpointPolicy policy carrying aws:resourceorgid \u2014 No SCP/VPCEndpointPolicy policy read carries any of the condition keys AWS names for 'can my principals and networks reach only trusted resources?' (aws:resourceorgid). SCPs do not apply to the management account, to service-linked roles, or to AWS service principals \u2014 a perimeter resting on SCPs has those holes by design; a VPC endpoint policy only evaluates on same-Region calls; a cross-Region request does not traverse the endpoint, so an endpoint policy alone is not a Region-wide claim | only-trusted-resources",
+   "message": "The 'can my principals and networks reach only trusted resources?' perimeter has no SCP/VPCEndpointPolicy policy with aws:resourceorgid. No SCP/VPCEndpointPolicy policy that was read has any of the condition keys that AWS names for 'can my principals and networks reach only trusted resources?' (aws:resourceorgid). SCPs do not apply to the management account, to service-linked roles, or to AWS service principals. A perimeter that depends on SCPs has these gaps by design. A VPC endpoint policy is checked only on calls in the same Region. A cross-Region request does not go through the endpoint. So an endpoint policy alone does not cover the whole Region | only-trusted-resources",
    "remediation_cmd": "Attach a Service Control Policy requiring aws:ResourceOrgID so your principals can reach only resources your organization owns, and pair it with VPC endpoint policies for the paths SCPs do not cover (SCPs do not apply to service-linked roles or AWS service principals). Where a real external resource is needed (Amazon Linux repos, public SSM parameters), exempt the specific ACTIONS with NotAction in the SCP and allow the specific RESOURCES in the endpoint policy, rather than opening a broad aws:ViaAWSService exception",
    "resource": "only-trusted-resources",
    "section": "IAM",
@@ -11930,7 +11930,7 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.6"
    },
-   "message": "The 'can requests reach my resources only from expected networks?' perimeter has no SCP/RCP policy carrying aws:sourceip or aws:sourcevpc \u2014 No SCP/RCP policy read carries any of the condition keys AWS names for 'can requests reach my resources only from expected networks?' (aws:sourceip, aws:sourcevpc). SCPs do not apply to the management account, to service-linked roles, or to AWS service principals \u2014 a perimeter resting on SCPs has those holes by design; RCPs apply to resources in the organization and are evaluated in addition to resource-based policies, not instead of them | only-expected-networks",
+   "message": "The 'can requests reach my resources only from expected networks?' perimeter has no SCP/RCP policy with aws:sourceip or aws:sourcevpc. No SCP/RCP policy that was read has any of the condition keys that AWS names for 'can requests reach my resources only from expected networks?' (aws:sourceip, aws:sourcevpc). SCPs do not apply to the management account, to service-linked roles, or to AWS service principals. A perimeter that depends on SCPs has these gaps by design. RCPs apply to resources in the organization. AWS checks them in addition to resource-based policies, not instead of them | only-expected-networks",
    "remediation_cmd": "Constrain where requests may originate: aws:SourceIp / aws:SourceVpc in an SCP for your own principals, and the same in an RCP for access to your resources (only an RCP reaches AWS service principals, since SCPs do not apply to them). Exempt AWS acting on your behalf with aws:ViaAWSService, which covers forward access sessions. Note that Lambda and SageMaker can run in AWS-owned networks. Enforce VPC configuration for those separately rather than assuming the network condition covers them",
    "resource": "only-expected-networks",
    "section": "IAM",
@@ -11940,7 +11940,7 @@
   {
    "check_id": "PERIM-00",
    "compliance": {},
-   "message": "0 of 3 AWS data-perimeter objectives have a policy of the type AWS names for them carrying the primary condition key; 3 have none. This reads the PRESENCE and SHAPE of the policies, not their effect: establishing that a perimeter holds requires evaluating authorization for every principal, resource and path, which no configuration read can do. VPC endpoint policies are per-Region and were read for us-east-1 only. | data-perimeter",
+   "message": "0 of 3 AWS data-perimeter objectives have a policy of the type that AWS names for them, with the primary condition key. 3 have none. This reads the PRESENCE and SHAPE of the policies, not their effect. To show that a perimeter holds, you must evaluate authorization for every principal, resource and path. No configuration read can do that. VPC endpoint policies are per-Region and were read for us-east-1 only. | data-perimeter",
    "remediation_cmd": "",
    "resource": "data-perimeter",
    "section": "IAM",
@@ -11956,7 +11956,7 @@
     "PCI-DSS": "8.3.1",
     "SOC2": "CC6.1"
    },
-   "message": "Root MFA is NOT enabled \u2014 CRITICAL",
+   "message": "Root MFA is NOT enabled. This is CRITICAL",
    "remediation_cmd": "Enable virtual MFA for root: aws iam create-virtual-mfa-device --virtual-mfa-device-name root-mfa && aws iam enable-mfa-device --user-name root --serial-number <MFA_ARN> --authentication-code1 <CODE1> --authentication-code2 <CODE2>",
    "resource": "root",
    "section": "IAM",
@@ -11982,7 +11982,7 @@
     "PCI-DSS": "8.3.1",
     "SOC2": "CC6.1"
    },
-   "message": "IAM-04 NOT EVALUATED \u2014 credential report unavailable: console-user MFA could not be evaluated (retry the scan)",
+   "message": "IAM-04 NOT EVALUATED \u2014 the credential report is not available, so console-user MFA could not be evaluated (run the scan again)",
    "remediation_cmd": "",
    "resource": "all-users",
    "section": "IAM",
@@ -12012,7 +12012,7 @@
     "NIST": "AC-6(5)",
     "SOC2": "CC6.1"
    },
-   "message": "IAM-07 NOT EVALUATED \u2014 credential report unavailable: the IAM-07/08 root and unused-credential audit could not be evaluated (retry the scan)",
+   "message": "IAM-07 NOT EVALUATED \u2014 the credential report is not available, so the IAM-07/08 check of root use and unused credentials could not be evaluated (run the scan again)",
    "remediation_cmd": "",
    "resource": "root",
    "section": "IAM",
@@ -12022,7 +12022,7 @@
   {
    "check_id": "IAM-11",
    "compliance": {},
-   "message": "NOT EVALUATED \u2014 root has no MFA device at all; IAM-01 reports that, and it is the more serious finding",
+   "message": "NOT EVALUATED \u2014 root has no MFA device at all. IAM-01 reports that, and it is the more serious finding",
    "remediation_cmd": "",
    "resource": "root",
    "section": "IAM",
@@ -12038,7 +12038,7 @@
     "PCI-DSS": "12.10.1",
     "SOC2": "CC7.3"
    },
-   "message": "No role, user or group has the AWSSupportAccess policy, so raising a support case requires an administrator. During an incident that is precisely the wrong constraint: the people triaging are the people who most need a case open, and granting them administrator to get one is how an incident becomes two",
+   "message": "No role, user or group has the AWSSupportAccess policy. So only an administrator can raise a support case. During an incident this is a problem. The people handling the incident are the people who most need to open a case. Giving them administrator access to open one turns one incident into two",
    "remediation_cmd": "Create a role that can open support cases and nothing else: aws iam create-role --role-name AWSSupportRole --assume-role-policy-document file://trust.json ; aws iam attach-role-policy --role-name AWSSupportRole --policy-arn arn:aws:iam::aws:policy/AWSSupportAccess . Verify with aws iam list-entities-for-policy --policy-arn arn:aws:iam::aws:policy/AWSSupportAccess",
    "resource": "AWSSupportAccess",
    "section": "IAM",
@@ -12054,7 +12054,7 @@
     "PCI-DSS": "8.2.1",
     "SOC2": "CC6.1"
    },
-   "message": "IAM-14 NOT EVALUATED \u2014 credential report unavailable: whether human sign-in is federated could not be evaluated (retry the scan)",
+   "message": "IAM-14 NOT EVALUATED \u2014 the credential report is not available, so whether human sign-in is federated could not be evaluated (run the scan again)",
    "remediation_cmd": "",
    "resource": "console-users",
    "section": "IAM",
@@ -12090,7 +12090,7 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.1"
    },
-   "message": "S3-01 NOT EVALUATED \u2014 s3:GetAccountPublicAccessBlock failed ('PublicAccessBlockConfiguration'). Not assessed, not clean",
+   "message": "S3-01 NOT EVALUATED \u2014 s3:GetAccountPublicAccessBlock failed ('PublicAccessBlockConfiguration'). It was not checked, so it is not known to be clean",
    "remediation_cmd": "",
    "resource": "account",
    "section": "S3",
@@ -12120,7 +12120,7 @@
   {
    "check_id": "VPC-07",
    "compliance": {},
-   "message": "No VPC peering routes exist, so there is nothing to scope",
+   "message": "No VPC peering routes exist, so there is nothing to check",
    "remediation_cmd": "",
    "resource": "route-tables",
    "section": "VPC",
@@ -12199,7 +12199,7 @@
     "PCI-DSS": "10.4.1",
     "SOC2": "CC7.2"
    },
-   "message": "No multi-region CloudTrail delivering to CloudWatch Logs \u2014 CIS \u00a75 metric-filter alarms cannot exist",
+   "message": "No multi-region CloudTrail trail delivers to CloudWatch Logs. So the CIS \u00a75 metric-filter alarms cannot exist",
    "remediation_cmd": "Connect a multi-region trail to CloudWatch Logs so CIS section-4 metric filters can exist: aws cloudtrail update-trail --name <TRAIL> --is-multi-region-trail --cloud-watch-logs-log-group-arn <LOG_GROUP_ARN> --cloud-watch-logs-role-arn <ROLE_ARN> ; aws cloudtrail start-logging --name <TRAIL>",
    "resource": "cloudwatch",
    "section": "CLOUDWATCH",
@@ -12265,7 +12265,7 @@
     "PCI-DSS": "12.5.1",
     "SOC2": "CC6.1"
    },
-   "message": "The organisation has no tag policy. Tag policies are the only mechanism that makes tagging enforceable rather than aspirational, and every downstream control that selects resources by tag \u2014 cost allocation, backup selection, environment-scoped SCPs \u2014 silently under-selects when tags drift",
+   "message": "The organisation has no tag policy. Only a tag policy can make tagging a rule that is enforced, not only a goal. Every control that selects resources by tag (cost allocation, backup selection, environment-scoped SCPs) misses some resources without any warning when tags change or go missing",
    "remediation_cmd": "Enable the TAG_POLICY type and create one: aws organizations enable-policy-type --root-id <ROOT_ID> --policy-type TAG_POLICY, then aws organizations create-policy --type TAG_POLICY --name org-tags --content file://tag-policy.json and attach it with aws organizations attach-policy --policy-id <ID> --target-id <ROOT_OR_OU>",
    "resource": "organizations",
    "section": "EC2",
@@ -12309,7 +12309,7 @@
     "PCI-DSS": "6.3.2",
     "SOC2": "CC7.1"
    },
-   "message": "ECR registry has no image-signing configuration \u2014 images are unsigned (no cryptographic provenance / supply-chain integrity)",
+   "message": "ECR registry has no image-signing configuration. Images are not signed, so there is no cryptographic proof of where an image came from or that it was not changed",
    "remediation_cmd": "Configure registry image signing with an AWS Signer profile: aws ecr put-signing-configuration --signing-configuration 'rules=[{signingProfileArn=<SIGNER_PROFILE_ARN>,repositoryFilters=[{filter=*,filterType=WILDCARD}]}]'",
    "resource": "registry",
    "section": "ECR",
@@ -12496,7 +12496,7 @@
     "PCI-DSS": "4.1",
     "SOC2": "CC7.2"
    },
-   "message": "No Route 53 health checks \u2014 failover routing may not function",
+   "message": "No Route 53 health checks. Failover routing may not work.",
    "remediation_cmd": "",
    "resource": "health-checks",
    "section": "ROUTE53",
@@ -12511,7 +12511,7 @@
     "PCI-DSS": "10.2",
     "SOC2": "CC7.2"
    },
-   "message": "No Route 53 Resolver DNS Firewall associations \u2014 DNS exfiltration protection absent",
+   "message": "No Route 53 Resolver DNS Firewall associations. There is no DNS Firewall protection against data being sent out through DNS.",
    "remediation_cmd": "",
    "resource": "dns-firewall",
    "section": "ROUTE53",
@@ -12526,7 +12526,7 @@
     "PCI-DSS": "10.2",
     "SOC2": "CC7.2"
    },
-   "message": "Route 53 Resolver query logging NOT configured \u2014 DNS activity blind spot",
+   "message": "Route 53 Resolver query logging NOT configured. DNS activity is not recorded, so you cannot see it.",
    "remediation_cmd": "Two controls under one id. For DNS Firewall, create a rule group with a domain list of known-bad and unwanted domains and associate it with the VPC: aws route53resolver create-firewall-rule-group --name <NAME>, add rules against a firewall domain list, then aws route53resolver associate-firewall-rule-group --firewall-rule-group-id <ID> --vpc-id <VPC> --priority 100 --name <NAME>. For Resolver query logging: aws route53resolver create-resolver-query-log-config --name <NAME> --destination-arn <S3_OR_LOGS_ARN> then aws route53resolver associate-resolver-query-log-config --resolver-query-log-config-id <ID> --resource-id <VPC>",
    "resource": "resolver-logging",
    "section": "ROUTE53",
@@ -12546,7 +12546,7 @@
   {
    "check_id": "AISPM-00",
    "compliance": {},
-   "message": "AI coverage is REGIONAL and this scan examined us-east-1 only (BEDROCK, BEDROCK_AGENTS, SAGEMAKER, AGENTCORE, VECTORSTORE). No other enabled region was returned by describe_regions \u2014 either this account is single-region or the region list could not be read, and those two cases are not distinguishable here | aispm",
+   "message": "AI coverage is REGIONAL. This scan examined us-east-1 only (BEDROCK, BEDROCK_AGENTS, SAGEMAKER, AGENTCORE, VECTORSTORE). No other enabled region was returned by describe_regions. Either this account is single-region, or the region list could not be read. Those two cases are not distinguishable here | aispm",
    "remediation_cmd": "",
    "resource": "aispm",
    "section": "DATA",
@@ -12561,7 +12561,7 @@
     "PCI-DSS": "10.2",
     "SOC2": "CC7.2"
    },
-   "message": "Model invocation logging NOT configured \u2014 no audit trail for LLM calls",
+   "message": "Model invocation logging NOT configured. There is no audit record of LLM calls.",
    "remediation_cmd": "Turn on model invocation logging so LLM calls leave an audit trail: aws bedrock put-model-invocation-logging-configuration --logging-config '{\"cloudWatchConfig\":{\"logGroupName\":\"/aws/bedrock/modelinvocations\",\"roleArn\":\"<LOGGING_ROLE_ARN>\"},\"textDataDeliveryEnabled\":true}'",
    "resource": "bedrock",
    "section": "BEDROCK",
@@ -12576,7 +12576,7 @@
     "PCI-DSS": "6.4.1",
     "SOC2": "CC6.8"
    },
-   "message": "No Bedrock Guardrails \u2014 prompt injection, PII, and content risks unmitigated",
+   "message": "No Bedrock Guardrails. Prompt injection, PII and content risks are not reduced.",
    "remediation_cmd": "Create a guardrail and attach it to every model invocation path: aws bedrock create-guardrail --name prod-guardrail --blocked-input-messaging 'Blocked' --blocked-outputs-messaging 'Blocked' --content-policy-config '{\"filtersConfig\":[{\"type\":\"PROMPT_ATTACK\",\"inputStrength\":\"HIGH\",\"outputStrength\":\"NONE\"}]}'",
    "resource": "bedrock",
    "section": "BEDROCK",
@@ -12601,7 +12601,7 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.6"
    },
-   "message": "No Bedrock VPC endpoints \u2014 traffic uses public internet; consider PrivateLink for data isolation",
+   "message": "No Bedrock VPC endpoints. Traffic uses the public internet. Consider PrivateLink to isolate the data.",
    "remediation_cmd": "",
    "resource": "bedrock",
    "section": "BEDROCK",
@@ -12977,7 +12977,7 @@
   {
    "check_id": "VULN-01",
    "compliance": {},
-   "message": "Amazon Inspector disabled in us-east-1 (ec2/ecr/lambda not ENABLED) \u2014 no vulnerability signal",
+   "message": "Amazon Inspector is disabled in us-east-1 (ec2/ecr/lambda not ENABLED). There is no vulnerability data",
    "remediation_cmd": "",
    "resource": "inspector2",
    "section": "VULN",
@@ -12987,7 +12987,7 @@
   {
    "check_id": "THREAT-01",
    "compliance": {},
-   "message": "GuardDuty not enabled in us-east-1 \u2014 no live threat signal",
+   "message": "GuardDuty is not enabled in us-east-1. There is no live threat data",
    "remediation_cmd": "",
    "resource": "guardduty",
    "section": "THREAT",
@@ -12997,7 +12997,7 @@
   {
    "check_id": "DATA-01",
    "compliance": {},
-   "message": "Macie not active (status=None) in us-east-1 \u2014 no crown-jewel signal",
+   "message": "Macie is not active (status=None) in us-east-1. There is no data on which buckets are most sensitive",
    "remediation_cmd": "",
    "resource": "macie",
    "section": "DATA",
@@ -13017,7 +13017,7 @@
   {
    "check_id": "DATAFLOW-01",
    "compliance": {},
-   "message": "no configured data-movement (S3 replication / Firehose / RDS export / DynamoDB streams) found in this region",
+   "message": "No configured data movement (S3 replication / Firehose / RDS export / DynamoDB streams) found in this region",
    "remediation_cmd": "",
    "resource": "data-movement",
    "section": "DATA_MOVEMENT",
@@ -13142,7 +13142,7 @@
     "PCI-DSS": "10.2.1",
     "SOC2": "CC7.2"
    },
-   "message": "Firewall Manager has no notification channel configured, so nothing is sent when a policy finds a non-compliant account or when Firewall Manager itself cannot act. Its whole value is noticing across accounts you are not looking at, which requires somebody being told | notifications",
+   "message": "Firewall Manager has no notification channel configured, so nothing is sent when a policy finds a non-compliant account or when Firewall Manager itself cannot act. Its whole value is to notice problems in accounts that you are not looking at. That needs somebody being told | notifications",
    "remediation_cmd": "Configure a notification channel so Firewall Manager findings reach someone: aws fms put-notification-channel --sns-topic-arn <TOPIC_ARN> --sns-role-name <ROLE_NAME>. Subscribe a real destination to the topic. Do not leave it unsubscribed",
    "resource": "notifications",
    "section": "FIREWALLMANAGER",
@@ -13172,7 +13172,7 @@
   {
    "check_id": "BATCH-02",
    "compliance": {},
-   "message": "No IAM role in this account is assumable by the Batch service",
+   "message": "No IAM role in this account can be assumed by the Batch service",
    "remediation_cmd": "",
    "resource": "batch",
    "section": "BATCH",
@@ -13192,7 +13192,7 @@
   {
    "check_id": "NHI-00",
    "compliance": {},
-   "message": "No IAM principals enumerated \u2014 machine-identity posture not assessed | iam",
+   "message": "No IAM principals enumerated. Machine-identity posture was not assessed | iam",
    "remediation_cmd": "",
    "resource": "iam",
    "section": "NHI",

@@ -110,9 +110,9 @@ def nfw_logging(name: str, config: Optional[dict]) -> dict:
         "destinations": len(dests),
         "logging": bool(dests),
         "statement": (
-            f"Network Firewall {name} has no logging destination configured — it is "
-            f"inspecting traffic and recording none of it, so the one artefact an "
-            f"investigation would want does not exist"
+            f"Network Firewall {name} has no logging destination configured. It is "
+            f"inspecting traffic and recording none of it. So the one record that an "
+            f"investigation would need does not exist"
             if not dests else ""),
     }
 
@@ -131,8 +131,8 @@ def nfw_policy_default(name: str, policy: Optional[dict]) -> dict:
         "fails_open": fails_open,
         "statement": (
             f"Network Firewall policy for {name} has a stateless default action of "
-            f"aws:pass — a packet matching no rule is FORWARDED, so the firewall fails "
-            f"open rather than closed"
+            f"aws:pass. A packet that matches no rule is FORWARDED. So the firewall fails "
+            f"open. It lets unmatched traffic through instead of blocking it"
             if fails_open else ""),
     }
 
@@ -150,9 +150,9 @@ def nfw_protection(firewall: Optional[dict]) -> dict:
         "known": any(isinstance(x, bool) for x in (d, s, p)),
         "unprotected": tuple(off),
         "statement": (
-            f"Network Firewall {f.get('FirewallName')} has {', '.join(off)} disabled — "
-            f"the firewall can be deleted or routed around in a single API call, which "
-            f"is the first thing an intruder with console access does"
+            f"Network Firewall {f.get('FirewallName')} has {', '.join(off)} disabled. "
+            f"With a single API call, the firewall can be deleted or traffic can be sent "
+            f"around it. This is the first thing an intruder with console access does"
             if off else ""),
     }
 
@@ -175,8 +175,8 @@ def lightsail_ports(name: str, ports: Optional[Sequence]) -> dict:
         "world_open": bool(open_ports),
         "statement": (
             f"Lightsail instance {name} accepts traffic from the whole internet on "
-            f"{', '.join(open_ports)} — Lightsail has its own console and its own "
-            f"firewall, so these rules are invisible to an EC2 security-group audit"
+            f"{', '.join(open_ports)}. Lightsail has its own console and its own "
+            f"firewall, so an EC2 security-group audit does not show these rules"
             if open_ports else ""),
     }
 
@@ -193,9 +193,9 @@ def lightsail_database(db: Optional[dict]) -> dict:
         "backup_known": isinstance(backup, bool),
         "backups": backup is True,
         "statement": (
-            f"Lightsail database {d.get('name')} is publicly accessible — its endpoint "
-            f"resolves to a public address and the only thing between the internet and "
-            f"the data is the database password"
+            f"Lightsail database {d.get('name')} is publicly accessible. Its endpoint "
+            f"resolves to a public address. Only the database password protects "
+            f"the data from the internet"
             if pub is True else ""),
     }
 
@@ -230,8 +230,8 @@ def pca_policy_exposure(arn: str, policy) -> dict:
         "public": bool(wide),
         "statement": (
             f"Private CA {arn} has a resource policy granting a wildcard principal. A "
-            f"private CA is a TRUST ROOT: anyone who can issue from it mints "
-            f"certificates every system trusting this CA will accept, which is a far "
+            f"private CA is a TRUST ROOT. Anyone who can issue from it can create "
+            f"certificates that every system trusting this CA will accept. This is a much "
             f"larger grant than sharing an ordinary resource"
             if wide else ""),
     }
@@ -248,9 +248,9 @@ def quicksight_account(settings: Optional[dict]) -> dict:
         "known": isinstance(pub, bool),
         "public_sharing": pub is True,
         "statement": (
-            f"QuickSight public sharing is ENABLED for this account, which permits any "
-            f"dashboard to be published to anyone with the link. QuickSight sits on top "
-            f"of your warehouses, so a shared dashboard is a data export path that "
+            f"QuickSight public sharing is ENABLED for this account. This allows any "
+            f"dashboard to be published to anyone with the link. QuickSight reads data "
+            f"from your warehouses. So a shared dashboard is a way to export data that "
             f"bypasses the datastore's own access controls entirely"
             if pub is True else ""),
     }
@@ -292,9 +292,9 @@ def sso_permission_set(name: str, inline_policy) -> dict:
         "admin": bool(wide),
         "statement": (
             f"Permission set {name} has an inline policy allowing every action on every "
-            f"resource — everyone assigned it holds administrator in every account the "
-            f"set is provisioned into, and a per-account IAM review will not show where "
-            f"that came from"
+            f"resource. Everyone assigned to it has administrator access in every account the "
+            f"set is provisioned into. A per-account IAM review will not show where "
+            f"that access came from"
             if wide else ""),
     }
 
@@ -315,14 +315,14 @@ def glue_catalog_encryption(settings: Optional[dict]) -> dict:
         "passwords_encrypted": enc_pw is True,
         "statement": (
             "The Glue Data Catalog is not encrypted at rest (CatalogEncryptionMode is "
-            "DISABLED) — the catalog holds table schemas, column names and storage "
-            "locations for the whole data estate, which is a map of where everything is"
+            "DISABLED). The catalog holds table schemas, column names and storage "
+            "locations for all of your data. It shows where all of the data is kept"
             if mode == DISABLED else ""),
         "password_statement": (
             "Glue returns connection passwords in CLEARTEXT "
-            "(ReturnConnectionPasswordEncrypted is false) — anyone able to call "
-            "GetConnection reads the stored credential for every JDBC source the "
-            "catalog knows about, which is usually the production databases"
+            "(ReturnConnectionPasswordEncrypted is false). Anyone who can call "
+            "GetConnection can read the stored credential for every JDBC source the "
+            "catalog knows about. These are usually the production databases"
             if enc_pw is False else ""),
     }
 
@@ -338,8 +338,8 @@ def glue_dev_endpoint(endpoint: Optional[dict]) -> dict:
         "role": e.get("RoleArn") or "",
         "statement": (
             f"Glue development endpoint {e.get('EndpointName')} has a public address "
-            f"({pub}) — it is an interactive shell holding the endpoint's IAM role, "
-            f"reachable from the internet"
+            f"({pub}). It is an interactive shell that has the endpoint's IAM role, "
+            f"and it can be reached from the internet"
             if pub else ""),
     }
 

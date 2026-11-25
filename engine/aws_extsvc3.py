@@ -116,9 +116,9 @@ def table_bucket_policy(arn: str, policy) -> dict:
         "has_policy": bool(stmts),
         "public": bool(wide),
         "statement": (
-            f"S3 Tables bucket {arn} has a resource policy granting a wildcard principal "
-            f"— a table bucket holds analytical data behind its own Iceberg catalog, and "
-            f"its policy is entirely separate from the S3 bucket policies audited "
+            f"S3 Tables bucket {arn} has a resource policy granting a wildcard principal. "
+            f"A table bucket holds analytics data behind its own Iceberg catalog. "
+            f"Its policy is entirely separate from the S3 bucket policies checked "
             f"elsewhere, so nothing else in this scan covers it"
             if wide else ""),
     }
@@ -136,9 +136,9 @@ def table_bucket_encryption(arn: str, config: Optional[dict]) -> dict:
         "kms": alg == SSE_KMS,
         "key": key,
         "statement": (
-            f"S3 Tables bucket {arn} uses {alg} rather than a customer-managed KMS key, "
-            f"so access to the data is governed by the bucket policy alone with no "
-            f"second, key-level control to revoke"
+            f"S3 Tables bucket {arn} uses {alg} rather than a customer-managed KMS key. "
+            f"So only the bucket policy controls access to the data. There is no "
+            f"second, key-level control that you can revoke"
             if alg and alg != SSE_KMS else ""),
     }
 
@@ -155,10 +155,10 @@ def lattice_auth(service: Optional[dict]) -> dict:
         "known": bool(at),
         "unauthenticated": at == AUTH_NONE,
         "statement": (
-            f"VPC Lattice service {s.get('name') or s.get('id')} has authType NONE — it "
+            f"VPC Lattice service {s.get('name') or s.get('id')} has authType NONE. It "
             f"accepts requests from anything that can reach it on the network, with no "
-            f"caller identity involved at all. Lattice exists to connect services across "
-            f"VPC and account boundaries, so 'anything that can reach it' is a wider set "
+            f"caller identity involved at all. Lattice connects services across "
+            f"VPC and account boundaries. So 'anything that can reach it' includes more "
             f"than a single VPC"
             if at == AUTH_NONE else ""),
     }
@@ -173,9 +173,9 @@ def lattice_auth_policy(name: str, policy) -> dict:
         "has_policy": bool(stmts),
         "permissive": bool(wide),
         "statement": (
-            f"VPC Lattice service {name} requires IAM auth but its auth policy allows a "
-            f"wildcard principal — the authentication is real and the authorization "
-            f"admits everyone, so requiring IAM buys only that the caller has some AWS "
+            f"VPC Lattice service {name} requires IAM auth, but its auth policy allows a "
+            f"wildcard principal. The caller must authenticate, but the policy then "
+            f"admits everyone. So requiring IAM only ensures that the caller has some AWS "
             f"identity"
             if wide else ""),
     }
@@ -193,9 +193,9 @@ def codeartifact_policy(kind: str, name: str, policy) -> dict:
         "public": bool(wide),
         "statement": (
             f"CodeArtifact {kind} {name} has a permissions policy granting a wildcard "
-            f"principal — your internal package registry is readable outside your "
-            f"account. Reading it exposes the dependency graph and the names of internal "
-            f"libraries, which is the reconnaissance a dependency-confusion attack needs"
+            f"principal. Your internal package registry can be read from outside your "
+            f"account. Reading it shows the dependency graph and the names of internal "
+            f"libraries. This is the information that a dependency-confusion attack needs"
             if wide else ""),
     }
 
@@ -214,13 +214,13 @@ def directory_ldaps(directory_id: str, settings: Optional[Sequence]) -> dict:
         "disabled": bool(disabled),
         "failed": bool(failed),
         "statement": (
-            f"Directory {directory_id} has LDAPS disabled — directory traffic is plain "
-            f"LDAP, so bind credentials and directory contents cross the network in "
+            f"Directory {directory_id} has LDAPS disabled. Directory traffic is plain "
+            f"LDAP, so bind credentials and directory contents are sent over the network in "
             f"cleartext. A directory is the authentication source for everything joined "
-            f"to it, which makes those credentials unusually valuable"
+            f"to it. This makes those credentials especially valuable"
             if disabled else
-            f"Directory {directory_id} has LDAPS in EnableFailed state — it is NOT "
-            f"protecting traffic, and the failure is easy to miss because the setting "
+            f"Directory {directory_id} has LDAPS in EnableFailed state. LDAPS is NOT "
+            f"protecting traffic. The failure is easy to miss because the setting "
             f"looks configured"
             if failed else ""),
     }
@@ -242,8 +242,8 @@ def directory_sharing(directory_id: str, shared: Optional[Sequence],
         "shared": bool(external),
         "statement": (
             f"Directory {directory_id} is shared with account(s) "
-            f"{', '.join(sorted(set(external)))} — sharing a directory extends an "
-            f"AUTHENTICATION boundary, so principals in those accounts can join "
+            f"{', '.join(sorted(set(external)))}. Sharing a directory extends an "
+            f"AUTHENTICATION boundary. So principals in those accounts can join "
             f"resources to your directory and authenticate against it"
             if external else ""),
     }
@@ -261,9 +261,9 @@ def amp_workspace(workspace: Optional[dict]) -> dict:
         "key": key,
         "statement": (
             f"Prometheus workspace {w.get('workspaceId')} has no customer-managed KMS "
-            f"key, so its metrics sit under an AWS-owned key you cannot audit or revoke. "
-            f"Metrics are more sensitive than they look: they carry hostnames, service "
-            f"topology and traffic patterns, which is a map of the estate"
+            f"key. So its metrics are encrypted with an AWS-owned key that you cannot audit or "
+            f"revoke. Metrics are more sensitive than they look. They contain hostnames, "
+            f"service topology and traffic patterns, which is a map of the estate"
             if not key else ""),
     }
 
@@ -298,8 +298,8 @@ def xray_encryption(config: Optional[dict]) -> dict:
         "statement": (
             "X-Ray traces are encrypted with the default AWS-owned key rather than a "
             "customer-managed one (EncryptionConfig Type is NONE). Traces are not "
-            "metadata: they routinely carry full request URLs with query strings, header "
-            "values, and annotated SQL fragments, so they are a readable record of what "
+            "metadata. They often contain full request URLs with query strings, header "
+            "values, and annotated SQL fragments. So they are a readable record of what "
             "the application does with its data"
             if t == ENC_NONE else ""),
     }

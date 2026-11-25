@@ -744,13 +744,14 @@ def key_only_verdict(api_name: str, key_only: List[str], reach: Dict[str, List[s
         b, r = sorted(hot.items())[0]
         more = f" and {len(hot) - 1} other backend(s)" if len(hot) > 1 else ""
         return "FAIL", (f"Internet-facing REST API {api_name} accepts an API key as the only "
-                        f"credential on {len(key_only)} method(s) ({shown}); backend "
+                        f"credential on {len(key_only)} method(s) ({shown}). Backend "
                         f"{b.split(':')[-1]}{more} runs as an identity that reaches "
                         f"{', '.join(sorted(r)[:3])}")
     if unresolved:
         return "WARN", (f"NOT EVALUATED — REST API {api_name} accepts an API key as the only "
-                        f"credential on {len(key_only)} method(s) ({shown}); what the backend "
-                        f"of {len(unresolved)} of them can reach is not established (its "
-                        f"integration or execution role was not resolved)")
-    return "PASS", (f"REST API {api_name} has {len(key_only)} API-key-only method(s) ({shown}); "
-                    f"no backend they invoke reaches crown-jewel data or an admin capability")
+                        f"credential on {len(key_only)} method(s) ({shown}). What the backend "
+                        f"of {len(unresolved)} of them can reach is not established, because "
+                        f"its integration or execution role was not resolved")
+    return "PASS", (f"REST API {api_name} has {len(key_only)} API-key-only method(s) ({shown}). "
+                    f"No backend they invoke reaches the most sensitive data or an admin "
+                    f"capability")

@@ -148,12 +148,12 @@ def _statement(running, enc, plain, unknown) -> str:
     bits = [f"{enc} of {running} running instance(s) are on types that automatically "
             f"encrypt in-transit traffic between instances"]
     if plain:
-        bits.append(f"{plain} are not, so for those the platform contributes no "
-                    f"encryption and whatever the application does is the whole story")
+        bits.append(f"{plain} are not. For those, the platform adds no "
+                    f"encryption, and only the application can encrypt the traffic")
     if unknown:
-        bits.append(f"{unknown} could not be resolved to an instance type and are "
+        bits.append(f"{unknown} could not be matched to an instance type and are "
                     f"reported as unknown rather than as unencrypted")
-    return "; ".join(bits) + f". {SCOPE_NOTE}"
+    return ". ".join(bits) + f". {SCOPE_NOTE}"
 
 
 def describe_gap(posture: Optional[dict]) -> str:
@@ -162,7 +162,7 @@ def describe_gap(posture: Optional[dict]) -> str:
     if not p.get("running") or not p.get("known") or p.get("encrypts"):
         return ""
     hyper = f" on the {p['hypervisor']} hypervisor" if p.get("hypervisor") else ""
-    return (f"Instance {p.get('instance_id')} runs on {p.get('instance_type')}{hyper}, "
-            f"a type that does NOT automatically encrypt in-transit traffic between "
-            f"instances — east-west traffic from it is encrypted only if the "
+    return (f"Instance {p.get('instance_id')} runs on {p.get('instance_type')}{hyper}. "
+            f"This type does NOT automatically encrypt in-transit traffic between "
+            f"instances. Traffic from it to other instances is encrypted only if the "
             f"application does it")

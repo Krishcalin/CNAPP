@@ -643,7 +643,7 @@ def test_data02_externally_shared_crown_jewel_also_fails():
     s = _macie([_crown(publicAccess={"effectivePermission": "NOT_PUBLIC"},
                        sharedAccess="EXTERNAL")])
     s._collect_macie(s.graph)
-    _renders(s, "DATA-02", "HIGH", contains="externally shared")
+    _renders(s, "DATA-02", "HIGH", contains="shared externally")
 
 
 def test_data02_private_crown_jewel_is_silent():

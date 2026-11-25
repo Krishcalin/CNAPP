@@ -14,7 +14,7 @@
       "Label": "LOW"
     },
     "Title": "ACCT-01: AWS uses the primary contact record to reach an account owner about suspected compromise, service disruption, billing enforcement and account recovery.",
-    "Description": "The account's primary contact record is missing FullName, AddressLine1, City, PostalCode, CountryCode, PhoneNumber. AWS uses it to reach an owner about suspected compromise, service disruption and account recovery, and an incomplete record fails exactly when it is needed. Note that only completeness is checked here \u2014 whether the details are still CURRENT is not readable from any API | Impact: AWS cannot reach an owner about compromise or recovery. Account ownership is not recorded in any authoritative place.",
+    "Description": "The account's primary contact record is missing FullName, AddressLine1, City, PostalCode, CountryCode, PhoneNumber. AWS uses it to contact an owner about suspected compromise, service disruption and account recovery. An incomplete record fails at the time it is needed. Note that only completeness is checked here. Whether the details are still CURRENT is not readable from any API | Impact: AWS cannot reach an owner about compromise or recovery. Account ownership is not recorded in any authoritative place.",
     "Resources": [
       {
         "Type": "Other",
@@ -59,7 +59,7 @@
       "Label": "MEDIUM"
     },
     "Title": "ACCT-02: The SECURITY alternate contact is the address AWS uses to report abuse that comes from the account, credentials it has found exposed in public repositories, and security bulletins that require action.",
-    "Description": "No SECURITY alternate contact is registered on this account. It is the address AWS uses to report abuse originating from the account, exposed credentials it has detected, and security bulletins that need action. Without it those notices go to the root email \u2014 typically an individual's mailbox, and often one nobody is monitoring | Impact: AWS security notices about this account go to an address nobody is monitoring. This includes exposed credentials that AWS has detected.",
+    "Description": "No SECURITY alternate contact is registered on this account. It is the address AWS uses to report abuse that comes from the account, exposed credentials it has detected, and security bulletins that need action. Without it, those notices go to the root email. That is typically one person's mailbox, and often nobody is monitoring it | Impact: AWS security notices about this account go to an address nobody is monitoring. This includes exposed credentials that AWS has detected.",
     "Resources": [
       {
         "Type": "Other",
@@ -104,7 +104,7 @@
       "Label": "MEDIUM"
     },
     "Title": "PERIM-01: The trusted-identities perimeter answers one question: can only identities from your own organization reach your resources and use your networks?",
-    "Description": "The 'can only trusted identities reach my resources and use my networks?' perimeter has no RCP/VPCEndpointPolicy policy carrying aws:principalorgid \u2014 No RCP/VPCEndpointPolicy policy read carries any of the condition keys AWS names for 'can only trusted identities reach my resources and use my networks?' (aws:principalorgid). RCPs apply to resources in the organization and are evaluated in addition to resource-based policies, not instead of them; a VPC endpoint policy only evaluates on same-Region calls; a cross-Region request does not traverse the endpoint, so an endpoint policy alone is not a Region-wide claim | only-trusted-identities | Impact: No organization-wide minimum control limits WHO can reach your resources, so each individual resource policy is the only control between an external principal and the data behind it.",
+    "Description": "The 'can only trusted identities reach my resources and use my networks?' perimeter has no RCP/VPCEndpointPolicy policy with aws:principalorgid. No RCP/VPCEndpointPolicy policy that was read has any of the condition keys that AWS names for 'can only trusted identities reach my resources and use my networks?' (aws:principalorgid). RCPs apply to resources in the organization. AWS checks them in addition to resource-based policies, not instead of them. A VPC endpoint policy is checked only on calls in the same Region. A cross-Region request does not go through the endpoint. So an endpoint policy alone does not cover the whole Region | only-trusted-identities | Impact: No organization-wide minimum control limits WHO can reach your resources, so each individual resource policy is the only control between an external principal and the data behind it.",
     "Resources": [
       {
         "Type": "Other",
@@ -148,7 +148,7 @@
       "Label": "MEDIUM"
     },
     "Title": "PERIM-02: The trusted-resources perimeter answers the opposite question: can your principals and networks reach only resources your organization owns?",
-    "Description": "The 'can my principals and networks reach only trusted resources?' perimeter has no SCP/VPCEndpointPolicy policy carrying aws:resourceorgid \u2014 No SCP/VPCEndpointPolicy policy read carries any of the condition keys AWS names for 'can my principals and networks reach only trusted resources?' (aws:resourceorgid). SCPs do not apply to the management account, to service-linked roles, or to AWS service principals \u2014 a perimeter resting on SCPs has those holes by design; a VPC endpoint policy only evaluates on same-Region calls; a cross-Region request does not traverse the endpoint, so an endpoint policy alone is not a Region-wide claim | only-trusted-resources | Impact: Nothing constrains WHICH resources your principals may reach, so a permission that looks ordinary can move data to an account outside your organization.",
+    "Description": "The 'can my principals and networks reach only trusted resources?' perimeter has no SCP/VPCEndpointPolicy policy with aws:resourceorgid. No SCP/VPCEndpointPolicy policy that was read has any of the condition keys that AWS names for 'can my principals and networks reach only trusted resources?' (aws:resourceorgid). SCPs do not apply to the management account, to service-linked roles, or to AWS service principals. A perimeter that depends on SCPs has these gaps by design. A VPC endpoint policy is checked only on calls in the same Region. A cross-Region request does not go through the endpoint. So an endpoint policy alone does not cover the whole Region | only-trusted-resources | Impact: Nothing constrains WHICH resources your principals may reach, so a permission that looks ordinary can move data to an account outside your organization.",
     "Resources": [
       {
         "Type": "Other",
@@ -192,7 +192,7 @@
       "Label": "MEDIUM"
     },
     "Title": "PERIM-03: The expected-networks perimeter answers where a request may come from: your VPCs and your corporate IP ranges, and not a stolen credential used from anywhere else.",
-    "Description": "The 'can requests reach my resources only from expected networks?' perimeter has no SCP/RCP policy carrying aws:sourceip or aws:sourcevpc \u2014 No SCP/RCP policy read carries any of the condition keys AWS names for 'can requests reach my resources only from expected networks?' (aws:sourceip, aws:sourcevpc). SCPs do not apply to the management account, to service-linked roles, or to AWS service principals \u2014 a perimeter resting on SCPs has those holes by design; RCPs apply to resources in the organization and are evaluated in addition to resource-based policies, not instead of them | only-expected-networks | Impact: Nothing constrains where requests may originate, so exfiltrated credentials work from any network with no additional obstacle.",
+    "Description": "The 'can requests reach my resources only from expected networks?' perimeter has no SCP/RCP policy with aws:sourceip or aws:sourcevpc. No SCP/RCP policy that was read has any of the condition keys that AWS names for 'can requests reach my resources only from expected networks?' (aws:sourceip, aws:sourcevpc). SCPs do not apply to the management account, to service-linked roles, or to AWS service principals. A perimeter that depends on SCPs has these gaps by design. RCPs apply to resources in the organization. AWS checks them in addition to resource-based policies, not instead of them | only-expected-networks | Impact: Nothing constrains where requests may originate, so exfiltrated credentials work from any network with no additional obstacle.",
     "Resources": [
       {
         "Type": "Other",
@@ -236,7 +236,7 @@
       "Label": "CRITICAL"
     },
     "Title": "IAM-01: The AWS account root user has unrestricted, unconditional control over every resource, service, and billing setting.",
-    "Description": "Root MFA is NOT enabled \u2014 CRITICAL | Impact: One compromised root password gives full account takeover that cannot be reversed. The attacker can delete every resource, exfiltrate all data, and lock out legitimate administrators.",
+    "Description": "Root MFA is NOT enabled. This is CRITICAL | Impact: One compromised root password gives full account takeover that cannot be reversed. The attacker can delete every resource, exfiltrate all data, and lock out legitimate administrators.",
     "Resources": [
       {
         "Type": "Other",
@@ -281,7 +281,7 @@
       "Label": "LOW"
     },
     "Title": "IAM-04: This check flags IAM users that have console (password) access enabled but no active MFA device (credential report password_enabled=true, mfa_active=false).",
-    "Description": "IAM-04 NOT EVALUATED \u2014 credential report unavailable: console-user MFA could not be evaluated (retry the scan) | Impact: One phished or leaked password leads to identity takeover. The attacker can then move to other resources and escalate privileges up to the user's full permission set.",
+    "Description": "IAM-04 NOT EVALUATED \u2014 the credential report is not available, so console-user MFA could not be evaluated (run the scan again) | Impact: One phished or leaked password leads to identity takeover. The attacker can then move to other resources and escalate privileges up to the user's full permission set.",
     "Resources": [
       {
         "Type": "Other",
@@ -371,7 +371,7 @@
       "Label": "LOW"
     },
     "Title": "IAM-07: This check flags that the root user was used within the last 30 days through console sign-in or an access key (credential report password_last_used or access_key_last_used within 30 days).",
-    "Description": "IAM-07 NOT EVALUATED \u2014 credential report unavailable: the IAM-07/08 root and unused-credential audit could not be evaluated (retry the scan) | Impact: Increased risk of root credential compromise with no individual accountability, and a possible indicator of active root misuse.",
+    "Description": "IAM-07 NOT EVALUATED \u2014 the credential report is not available, so the IAM-07/08 check of root use and unused credentials could not be evaluated (run the scan again) | Impact: Increased risk of root credential compromise with no individual accountability, and a possible indicator of active root misuse.",
     "Resources": [
       {
         "Type": "Other",
@@ -414,7 +414,7 @@
       "Label": "LOW"
     },
     "Title": "IAM-13: When nobody holds AWSSupportAccess, only an administrator can open a support case.",
-    "Description": "No role, user or group has the AWSSupportAccess policy, so raising a support case requires an administrator. During an incident that is precisely the wrong constraint: the people triaging are the people who most need a case open, and granting them administrator to get one is how an incident becomes two | Impact: To open a support case during an incident, somebody must be granted administrator access.",
+    "Description": "No role, user or group has the AWSSupportAccess policy. So only an administrator can raise a support case. During an incident this is a problem. The people handling the incident are the people who most need to open a case. Giving them administrator access to open one turns one incident into two | Impact: To open a support case during an incident, somebody must be granted administrator access.",
     "Resources": [
       {
         "Type": "Other",
@@ -459,7 +459,7 @@
       "Label": "LOW"
     },
     "Title": "IAM-14: An IAM user with a console password is a local credential.",
-    "Description": "IAM-14 NOT EVALUATED \u2014 credential report unavailable: whether human sign-in is federated could not be evaluated (retry the scan) | Impact: Human access to AWS continues after the person is removed from the corporate directory, because it does not depend on the directory.",
+    "Description": "IAM-14 NOT EVALUATED \u2014 the credential report is not available, so whether human sign-in is federated could not be evaluated (run the scan again) | Impact: Human access to AWS continues after the person is removed from the corporate directory, because it does not depend on the directory.",
     "Resources": [
       {
         "Type": "Other",
@@ -504,7 +504,7 @@
       "Label": "LOW"
     },
     "Title": "S3-01: Amazon S3 Block Public Access (BPA) is the account- and bucket-level safety control that overrides any ACL or bucket policy that tries to grant anonymous or public access.",
-    "Description": "S3-01 NOT EVALUATED \u2014 s3:GetAccountPublicAccessBlock failed ('PublicAccessBlockConfiguration'). Not assessed, not clean | Impact: A misconfigured ACL or policy can expose the entire bucket contents to anonymous callers. This leads to mass data exfiltration, regulatory breach (PCI/HIPAA), and public disclosure of customer records.",
+    "Description": "S3-01 NOT EVALUATED \u2014 s3:GetAccountPublicAccessBlock failed ('PublicAccessBlockConfiguration'). It was not checked, so it is not known to be clean | Impact: A misconfigured ACL or policy can expose the entire bucket contents to anonymous callers. This leads to mass data exfiltration, regulatory breach (PCI/HIPAA), and public disclosure of customer records.",
     "Resources": [
       {
         "Type": "Other",
@@ -728,7 +728,7 @@
       "Label": "HIGH"
     },
     "Title": "CW-01: The entire CIS section-4 alarm set depends on a multi-region CloudTrail that sends events to a CloudWatch Logs group, because metric filters can only evaluate events that reach CloudWatch Logs.",
-    "Description": "No multi-region CloudTrail delivering to CloudWatch Logs \u2014 CIS \u00a75 metric-filter alarms cannot exist | Impact: Without CloudTrail-to-CloudWatch Logs integration no CIS section-4 real-time security alarm can work. Privileged and destructive actions stay undetected until someone reviews the logs afterwards.",
+    "Description": "No multi-region CloudTrail trail delivers to CloudWatch Logs. So the CIS \u00a75 metric-filter alarms cannot exist | Impact: Without CloudTrail-to-CloudWatch Logs integration no CIS section-4 real-time security alarm can work. Privileged and destructive actions stay undetected until someone reviews the logs afterwards.",
     "Resources": [
       {
         "Type": "Other",
@@ -773,7 +773,7 @@
       "Label": "LOW"
     },
     "Title": "EC2-10: The organisation has no tag policy.",
-    "Description": "The organisation has no tag policy. Tag policies are the only mechanism that makes tagging enforceable rather than aspirational, and every downstream control that selects resources by tag \u2014 cost allocation, backup selection, environment-scoped SCPs \u2014 silently under-selects when tags drift | Impact: Backup, cost and access controls that select by tag skip resources with mistyped tags, without any warning.",
+    "Description": "The organisation has no tag policy. Only a tag policy can make tagging a rule that is enforced, not only a goal. Every control that selects resources by tag (cost allocation, backup selection, environment-scoped SCPs) misses some resources without any warning when tags change or go missing | Impact: Backup, cost and access controls that select by tag skip resources with mistyped tags, without any warning.",
     "Resources": [
       {
         "Type": "Other",
@@ -818,7 +818,7 @@
       "Label": "MEDIUM"
     },
     "Title": "CNT-06: The ECR registry has no image-signing configuration, so images have no cryptographic proof of origin and consumers cannot verify that an image was built by a trusted pipeline and not tampered with.",
-    "Description": "ECR registry has no image-signing configuration \u2014 images are unsigned (no cryptographic provenance / supply-chain integrity) | Impact: Unsigned images give no way to detect tampering. A malicious or substituted image can be deployed as trusted, which weakens supply-chain integrity across the registry.",
+    "Description": "ECR registry has no image-signing configuration. Images are not signed, so there is no cryptographic proof of where an image came from or that it was not changed | Impact: Unsigned images give no way to detect tampering. A malicious or substituted image can be deployed as trusted, which weakens supply-chain integrity across the registry.",
     "Resources": [
       {
         "Type": "Other",
@@ -951,7 +951,7 @@
       "Label": "LOW"
     },
     "Title": "R53-04: This finding covers two related conditions.",
-    "Description": "No Route 53 health checks \u2014 failover routing may not function | Impact: Failover records cannot trigger without health checks. An HTTP probe can be read or forged to keep a failed endpoint in service or send traffic to a chosen alternative.",
+    "Description": "No Route 53 health checks. Failover routing may not work. | Impact: Failover records cannot trigger without health checks. An HTTP probe can be read or forged to keep a failed endpoint in service or send traffic to a chosen alternative.",
     "Resources": [
       {
         "Type": "Other",
@@ -995,7 +995,7 @@
       "Label": "LOW"
     },
     "Title": "R53-05: This finding covers the two Route 53 Resolver controls: DNS Firewall associations and Resolver query logging.",
-    "Description": "No Route 53 Resolver DNS Firewall associations \u2014 DNS exfiltration protection absent | Impact: Command-and-control resolution and DNS-based exfiltration are neither blocked nor recorded. Matching a later indicator against VPC DNS is impossible.",
+    "Description": "No Route 53 Resolver DNS Firewall associations. There is no DNS Firewall protection against data being sent out through DNS. | Impact: Command-and-control resolution and DNS-based exfiltration are neither blocked nor recorded. Matching a later indicator against VPC DNS is impossible.",
     "Resources": [
       {
         "Type": "Other",
@@ -1039,7 +1039,7 @@
       "Label": "MEDIUM"
     },
     "Title": "R53-05: This finding covers the two Route 53 Resolver controls: DNS Firewall associations and Resolver query logging.",
-    "Description": "Route 53 Resolver query logging NOT configured \u2014 DNS activity blind spot | Impact: Command-and-control resolution and DNS-based exfiltration are neither blocked nor recorded. Matching a later indicator against VPC DNS is impossible.",
+    "Description": "Route 53 Resolver query logging NOT configured. DNS activity is not recorded, so you cannot see it. | Impact: Command-and-control resolution and DNS-based exfiltration are neither blocked nor recorded. Matching a later indicator against VPC DNS is impossible.",
     "Resources": [
       {
         "Type": "Other",
@@ -1083,7 +1083,7 @@
       "Label": "HIGH"
     },
     "Title": "BDR-01: Amazon Bedrock model invocation logging is disabled, so there is no record of which identity invoked which model, with what input, or what came back.",
-    "Description": "Model invocation logging NOT configured \u2014 no audit trail for LLM calls | Impact: Model abuse, prompt injection and credential-driven inference cannot be detected, investigated or evidenced to an auditor, and cloud-native AI threat detection does not see them.",
+    "Description": "Model invocation logging NOT configured. There is no audit record of LLM calls. | Impact: Model abuse, prompt injection and credential-driven inference cannot be detected, investigated or evidenced to an auditor, and cloud-native AI threat detection does not see them.",
     "Resources": [
       {
         "Type": "Other",
@@ -1127,7 +1127,7 @@
       "Label": "HIGH"
     },
     "Title": "BDR-02: No Bedrock guardrail is configured.",
-    "Description": "No Bedrock Guardrails \u2014 prompt injection, PII, and content risks unmitigated | Impact: Prompt injection, jailbreaks and sensitive-data disclosure through model output are neither blocked nor recorded, and the CloudTrail evidence GuardDuty uses for PromptInjection.Direct is never produced.",
+    "Description": "No Bedrock Guardrails. Prompt injection, PII and content risks are not reduced. | Impact: Prompt injection, jailbreaks and sensitive-data disclosure through model output are neither blocked nor recorded, and the CloudTrail evidence GuardDuty uses for PromptInjection.Direct is never produced.",
     "Resources": [
       {
         "Type": "Other",
@@ -1171,7 +1171,7 @@
       "Label": "LOW"
     },
     "Title": "BDR-04: Bedrock is reached over the public internet rather than through an interface VPC endpoint.",
-    "Description": "No Bedrock VPC endpoints \u2014 traffic uses public internet; consider PrivateLink for data isolation | Impact: Prompt content crosses the public internet, and the strongest available boundary control over which principals may call which models is unavailable.",
+    "Description": "No Bedrock VPC endpoints. Traffic uses the public internet. Consider PrivateLink to isolate the data. | Impact: Prompt content crosses the public internet, and the strongest available boundary control over which principals may call which models is unavailable.",
     "Resources": [
       {
         "Type": "Other",
@@ -1348,7 +1348,7 @@
       "Label": "MEDIUM"
     },
     "Title": "FMS-02: Firewall Manager has no notification channel configured, so nothing is sent when a policy finds a non-compliant account or when Firewall Manager itself fails to apply a protection.",
-    "Description": "Firewall Manager has no notification channel configured, so nothing is sent when a policy finds a non-compliant account or when Firewall Manager itself cannot act. Its whole value is noticing across accounts you are not looking at, which requires somebody being told | notifications | Impact: Non-compliance findings and Firewall Manager's own failures are recorded only in a console nobody is watching.",
+    "Description": "Firewall Manager has no notification channel configured, so nothing is sent when a policy finds a non-compliant account or when Firewall Manager itself cannot act. Its whole value is to notice problems in accounts that you are not looking at. That needs somebody being told | notifications | Impact: Non-compliance findings and Firewall Manager's own failures are recorded only in a console nobody is watching.",
     "Resources": [
       {
         "Type": "Other",

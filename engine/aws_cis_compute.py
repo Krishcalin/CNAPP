@@ -160,9 +160,9 @@ def ami_naming(image: Mapping, pattern: Optional[str]) -> dict:
     return {
         "evaluated": True, "image_id": image_id, "name": name, "matches": ok,
         "statement": (
-            f"AMI {image_id} is named '{name or '(unnamed)'}', which does not match the "
-            f"configured naming convention /{pattern}/. An image nobody can identify from "
-            f"its name is an image nobody retires on schedule"
+            f"AMI {image_id} is named '{name or '(unnamed)'}'. This name does not match the "
+            f"configured naming convention /{pattern}/. If nobody can identify an image "
+            f"from its name, nobody removes it on schedule"
             if not ok else ""),
     }
 
@@ -196,10 +196,10 @@ def ami_provenance(instance: Mapping, image: Optional[Mapping],
         "known": True, "untrusted": untrusted,
         "statement": (
             f"Instance {iid} runs AMI {ami}, owned by account {owner}"
-            f"{' (public image)' if public else ''} — not this account, not an Amazon or "
-            f"Marketplace alias, and not on the trusted-account list. An AMI is a full "
-            f"disk image: its publisher chose every binary, service and credential baked "
-            f"into the root volume"
+            f"{' (public image)' if public else ''}. This owner is not this account, not an "
+            f"Amazon or Marketplace alias, and not on the trusted-account list. An AMI is a "
+            f"full disk image. Its publisher chose every program, service and credential "
+            f"built into the root volume"
             if untrusted else ""),
     }
 
@@ -229,10 +229,10 @@ def org_tag_policy(policies: Optional[Sequence[Mapping]],
     return {
         "applicable": True, "count": n, "unknown": False,
         "statement": (
-            "The organisation has no tag policy. Tag policies are the only mechanism that "
-            "makes tagging enforceable rather than aspirational, and every downstream "
-            "control that selects resources by tag — cost allocation, backup selection, "
-            "environment-scoped SCPs — silently under-selects when tags drift"
+            "The organisation has no tag policy. Only a tag policy can make tagging a rule "
+            "that is enforced, not only a goal. Every control that selects resources by tag "
+            "(cost allocation, backup selection, environment-scoped SCPs) misses some "
+            "resources without any warning when tags change or go missing"
             if n == 0 else ""),
     }
 
@@ -256,9 +256,9 @@ def ec2_tag_policy(policy_docs: Optional[Sequence], org_available: bool = True) 
         "applicable": True, "covers_ec2": covers,
         "statement": (
             "Tag policies exist but none of them enforces tags for any ec2: resource "
-            "type. EC2 is where untagged resources cost the most to untangle later: "
-            "volumes and snapshots outlive the instance that created them, and without an "
-            "owner tag there is nobody to ask whether they are still needed"
+            "type. Untagged EC2 resources cost the most to sort out later. Volumes and "
+            "snapshots stay after the instance that created them is gone. Without an owner "
+            "tag, there is nobody to ask whether they are still needed"
             if not covers else ""),
     }
 
@@ -278,10 +278,10 @@ def instance_age(instance: Mapping, now=None, max_days: int = 180) -> dict:
     return {
         "instance_id": iid, "days": days, "old": old,
         "statement": (
-            f"Instance {iid} ({_name_of(instance, iid)}) has been running for {days} days, "
-            f"past the {max_days}-day mark. A host that is never replaced accumulates every "
-            f"change ever made to it by hand, and is rebuilt from a current image only if "
-            f"somebody remembers to"
+            f"Instance {iid} ({_name_of(instance, iid)}) has been running for {days} days. "
+            f"This is more than the {max_days}-day limit. A host that is never replaced "
+            f"keeps every change ever made to it by hand. It is rebuilt from a current image "
+            f"only if somebody remembers to do it"
             if old else ""),
     }
 
@@ -299,8 +299,8 @@ def instance_monitoring(instance: Mapping) -> dict:
         "instance_id": iid, "state": state, "detailed": not off,
         "statement": (
             f"Instance {iid} ({_name_of(instance, iid)}) has detailed monitoring "
-            f"{state} — metrics are published every 5 minutes rather than every minute. "
-            f"Alarms built on 5-minute averages cannot see a short burst at all"
+            f"{state}. Metrics are published every 5 minutes, not every minute. Alarms that "
+            f"use 5-minute averages cannot see a short burst of activity at all"
             if off else ""),
     }
 
@@ -321,9 +321,9 @@ def instance_default_sg(instance: Mapping, default_sg_ids: Iterable[str]) -> dic
         "instance_id": iid, "groups": hit, "uses_default": bool(hit),
         "statement": (
             f"Instance {iid} ({_name_of(instance, iid)}) is attached to default security "
-            f"group {', '.join(hit)}. The default group is whatever every unconfigured "
-            f"resource lands in, so a rule opened for one workload is inherited by all of "
-            f"them and its intent is recorded nowhere"
+            f"group {', '.join(hit)}. Every resource that has no group chosen for it is put "
+            f"in the default group. So a rule opened for one workload also applies to all "
+            f"of them, and the reason for the rule is not recorded anywhere"
             if hit else ""),
     }
 
@@ -339,9 +339,9 @@ def eni_unused(eni: Mapping) -> dict:
     return {
         "eni_id": nid, "status": status, "unused": status == "available",
         "statement": (
-            f"Network interface {nid} is in the 'available' state — attached to nothing, "
-            f"still holding private IP {eni.get('PrivateIpAddress') or '?'} and its "
-            f"security groups, and still consuming an address in subnet "
+            f"Network interface {nid} is in the 'available' state. It is attached to "
+            f"nothing. It still holds private IP {eni.get('PrivateIpAddress') or '?'} and "
+            f"its security groups, and it still uses an address in subnet "
             f"{eni.get('SubnetId') or '?'}"
             if status == "available" else ""),
     }
@@ -371,10 +371,10 @@ def instance_stopped_age(instance: Mapping, now=None, max_days: int = 90) -> dic
         "instance_id": iid, "state": state, "days": days, "stale": stale, "basis": basis,
         "statement": (
             f"Instance {iid} ({_name_of(instance, iid)}) has been stopped for {days} days "
-            f"(by {basis}), past the {max_days}-day mark. A stopped instance still holds "
-            f"its EBS volumes, its IAM instance profile and its place in the estate — it "
-            f"costs storage, and it is not patched by anything, so it comes back worse "
-            f"than it left"
+            f"(by {basis}). This is more than the {max_days}-day limit. A stopped instance "
+            f"still keeps its EBS volumes, its IAM instance profile and its place in the "
+            f"estate. It costs storage. Nothing patches it, so when it starts again it is "
+            f"less up to date than when it stopped"
             if stale else ""),
     }
 
@@ -396,9 +396,9 @@ def instance_delete_on_termination(instance: Mapping) -> dict:
         "instance_id": iid, "volumes": keep, "persists": bool(keep),
         "statement": (
             f"Instance {iid} ({_name_of(instance, iid)}) has {len(keep)} attached volume(s) "
-            f"({', '.join(keep)}) set to survive termination. They will outlive the "
-            f"instance holding whatever data was on them, attached to nothing, scanned by "
-            f"nothing, and owned by nobody"
+            f"({', '.join(keep)}) set to stay after termination. They will remain after the "
+            f"instance is gone, with whatever data was on them. They will be attached to "
+            f"nothing, scanned by nothing and owned by nobody"
             if keep else ""),
     }
 
@@ -419,12 +419,13 @@ def asg_tag_propagation(asg: Mapping) -> dict:
         "unpropagated": unpropagated, "bad": bool(unpropagated) or not tags,
         "statement": (
             (f"Auto Scaling group {name} carries no tags at all, so every instance it "
-             f"launches arrives untagged"
+             f"launches has no tags"
              if not tags else
              f"Auto Scaling group {name} has tag(s) {', '.join(unpropagated)} with "
              f"PropagateAtLaunch=false, so instances it launches do not carry them") +
-            ". Anything that selects resources by tag — backup plans, cost allocation, "
-            "environment-scoped policy — silently skips every instance this group creates"
+            ". Anything that selects resources by tag (backup plans, cost allocation, "
+            "environment-scoped policy) skips every instance this group creates, without "
+            "any warning"
             if (unpropagated or not tags) else ""),
     }
 
@@ -471,9 +472,10 @@ def ecs_platform_version(service: Mapping) -> dict:
         "outdated": outdated,
         "statement": (
             f"ECS service {name} is pinned to Fargate platform version {version} "
-            f"({family.title()}), below the {'.'.join(str(p) for p in floor)} floor. A "
-            f"pinned platform version stops receiving the runtime patches AWS applies to "
-            f"LATEST, and nothing runs inside a Fargate task that would ever report the gap"
+            f"({family.title()}). This is below the minimum version "
+            f"{'.'.join(str(p) for p in floor)}. A pinned platform version does not get the "
+            f"runtime patches AWS applies to LATEST. Nothing inside a Fargate task would ever "
+            f"report that the version is out of date"
             if outdated else ""),
     }
 
@@ -493,10 +495,10 @@ def ecs_container_insights(cluster: Mapping) -> dict:
     return {
         "cluster": name, "value": value, "off": off,
         "statement": (
-            f"ECS cluster {name} has Container Insights {value}. Per-task CPU, memory, "
-            f"restart and network metrics are not collected, so a crash-looping or "
-            f"resource-starved task is indistinguishable from a healthy one at the only "
-            f"level the platform reports"
+            f"ECS cluster {name} has Container Insights {value}. CPU, memory, restart and "
+            f"network metrics are not collected for each task. At the only level the "
+            f"platform reports, a task that keeps crashing and restarting, or that does not "
+            f"have enough CPU or memory, looks the same as a healthy task"
             if off else ""),
     }
 
@@ -512,8 +514,9 @@ def ecs_tags(resource: Mapping, kind: str, name: str) -> dict:
         "kind": kind, "name": name, "tags": tags, "untagged": not tags,
         "statement": (
             f"ECS {kind} {name} carries no tags. Nothing selects it by owner, environment "
-            f"or cost centre, so it is absent from every tag-scoped policy, budget and "
-            f"inventory report in the account — and there is nobody named to ask about it"
+            f"or cost centre. So it is missing from every policy, budget and inventory "
+            f"report in the account that uses tags. No owner is named, so there is nobody "
+            f"to ask about it"
             if not tags else ""),
     }
 
@@ -541,8 +544,8 @@ def ecs_image_trust(image: str, own_account: str, trusted: Iterable[str] = ()) -
         "statement": (
             f"Task definition pulls '{ref}', which is not an ECR repository in this account"
             + (" and is not pinned to a digest" if not digest_pinned else "") +
-            ". The reference is resolved at task start from a registry outside the estate, "
-            "so what actually runs is whatever that registry serves at that moment"
+            ". The image is looked up when the task starts, from a registry outside the "
+            "estate. So the image that runs is whatever that registry serves at that moment"
             if external else ""),
     }
 
@@ -560,11 +563,11 @@ def ecs_task_set_public_ip(task_set: Mapping) -> dict:
     return {
         "task_set": tid, "assign_public_ip": value, "public": value == "ENABLED",
         "statement": (
-            f"ECS task set {tid} has assignPublicIp=ENABLED. Its tasks get a routable "
-            f"address on the task ENI itself, so every port the container listens on is "
-            f"reachable from the internet subject only to the security group — and a task "
-            f"set is configured separately from its service, so correcting the service "
-            f"does not correct this"
+            f"ECS task set {tid} has assignPublicIp=ENABLED. Its tasks get a public "
+            f"address on the task ENI itself. So every port the container listens on can "
+            f"be reached from the internet, and only the security group controls this. A "
+            f"task set is configured separately from its service, so fixing the service "
+            f"does not fix this"
             if value == "ENABLED" else ""),
     }
 
@@ -582,10 +585,10 @@ def ecs_network_mode(task_def: Mapping) -> dict:
     return {
         "family": fam, "mode": mode, "not_awsvpc": bad,
         "statement": (
-            f"Task definition {fam} uses networkMode={mode} rather than awsvpc. Every task "
-            f"on the host shares the instance ENI and its security groups, so tasks cannot "
-            f"be isolated from one another or granted different network access, and a "
-            f"security-group rule written for one is inherited by all of them"
+            f"Task definition {fam} uses networkMode={mode}, not awsvpc. Every task on the "
+            f"host shares the instance ENI and its security groups. So tasks cannot be "
+            f"separated from one another or given different network access. A "
+            f"security-group rule written for one task also applies to all of them"
             if bad else ""),
     }
 
@@ -611,8 +614,8 @@ def ecs_exec_logging(cluster: Mapping, exec_enabled_services: Sequence[str]) -> 
         "statement": (
             f"ECS cluster {name} has {len(services)} service(s) with ECS Exec enabled "
             f"({', '.join(services[:4])}) and session logging set to {logging}. Anyone who "
-            f"can call ExecuteCommand gets an interactive shell inside a running container, "
-            f"and no record of what was typed reaches CloudWatch Logs or S3"
+            f"can call ExecuteCommand gets an interactive shell inside a running container. "
+            f"No record of what was typed is sent to CloudWatch Logs or S3"
             if unlogged else ""),
     }
 
@@ -631,9 +634,9 @@ def ecs_fargate_ephemeral_cmk(cluster: Mapping) -> dict:
         "cluster": name, "kms_key": key, "aws_owned": not key,
         "statement": (
             f"ECS cluster {name} encrypts Fargate ephemeral storage with an AWS-owned key. "
-            f"There is no key policy to review, no grant to revoke and no CloudTrail entry "
-            f"naming this account when it is used, so neither access to task scratch space "
-            f"nor its destruction can be evidenced or controlled"
+            f"There is no key policy to review and no grant to revoke. No CloudTrail entry "
+            f"names this account when the key is used. So you cannot prove or control "
+            f"access to the task's temporary storage, or its destruction"
             if not key else ""),
     }
 
@@ -658,9 +661,9 @@ def lambda_insights(function: Mapping) -> dict:
         "function": name, "layers": layers, "enabled": on,
         "statement": (
             f"Lambda function {name} has no CloudWatch Lambda Insights extension layer. "
-            f"Only duration, error and throttle counts are published, so a change in the "
-            f"function's memory, CPU or network profile — the signature of a swapped "
-            f"dependency or an injected payload — produces no observable signal at all"
+            f"Only duration, error and throttle counts are published. So a change in the "
+            f"function's memory, CPU or network use produces no signal that anyone can see "
+            f"at all. Such a change is a sign of a replaced dependency or injected code"
             if not on else ""),
     }
 
@@ -685,9 +688,9 @@ def lambda_role_sharing(functions: Sequence[Mapping]) -> List[dict]:
             "role": role, "functions": names, "count": len(names),
             "statement": (
                 f"Execution role {role.rsplit('/', 1)[-1]} is shared by {len(names)} "
-                f"functions ({', '.join(names[:4])}). Each of them runs with the union of "
-                f"what all of them need, and a CloudTrail entry naming the role cannot say "
-                f"which function made the call"),
+                f"functions ({', '.join(names[:4])}). Each function runs with all the "
+                f"permissions that any of them needs. A CloudTrail entry that names the role "
+                f"cannot show which function made the call"),
         })
     return out
 
@@ -706,9 +709,9 @@ def lambda_role_missing(function: Mapping, role_exists: Optional[bool]) -> dict:
         "missing": role_exists is False,
         "statement": (
             f"Lambda function {name} references execution role {role.rsplit('/', 1)[-1]}, "
-            f"which does not exist. Every invocation fails at assume-role time, and it "
-            f"fails when the trigger fires rather than when the role was deleted — so the "
-            f"outage arrives detached in time from the change that caused it"
+            f"which does not exist. Every invocation fails when Lambda tries to assume the "
+            f"role. It fails when the trigger fires, not when the role was deleted. So the "
+            f"outage happens at a different time from the change that caused it"
             if role_exists is False else ""),
     }
 
@@ -739,10 +742,10 @@ def lambda_role_admin(function: Mapping, statements: Sequence[Mapping]) -> dict:
         "function": name, "role": role, "statements": admin, "admin": bool(admin),
         "statement": (
             f"Lambda function {name} runs with execution role {role.rsplit('/', 1)[-1]}, "
-            f"which allows Action '*' on Resource '*' ({', '.join(admin)}). Any code "
-            f"execution inside the handler — a vulnerable dependency, a deserialisation "
-            f"bug, an injected event field — inherits full administrative access to the "
-            f"account"
+            f"which allows Action '*' on Resource '*' ({', '.join(admin)}). Any code that "
+            f"runs inside the handler gets full administrative access to the account. For "
+            f"example, code can run there through a vulnerable dependency, a "
+            f"deserialisation bug or an injected event field"
             if admin else ""),
     }
 
@@ -780,9 +783,10 @@ def lambda_cross_account(function_name: str, statements: Sequence[Mapping],
         "cross_account": bool(foreign),
         "statement": (
             f"Lambda function {function_name} grants invoke permission to account(s) "
-            f"{', '.join(sorted(foreign))}, which are neither this account nor on the "
+            f"{', '.join(sorted(foreign))}, which are not this account and are not on the "
             f"trusted-account list. A resource-policy grant has no expiry and appears in "
-            f"no IAM report, so it outlives whatever integration it was added for"
+            f"no IAM report. So it stays in place after the integration it was added for "
+            f"has ended"
             if foreign else ""),
     }
 
@@ -802,9 +806,10 @@ def lambda_env_cmk(function: Mapping) -> dict:
         "default_key": bool(env) and not key,
         "statement": (
             f"Lambda function {name} has {len(env)} environment variable(s) encrypted with "
-            f"the AWS-managed Lambda key rather than a customer-managed key. Anyone "
-            f"holding lambda:GetFunctionConfiguration reads the plaintext values, because "
-            f"that key has no policy you can narrow and decryption is transparent"
+            f"the AWS-managed Lambda key, not a customer-managed key. Anyone with "
+            f"lambda:GetFunctionConfiguration can read the plaintext values. This is "
+            f"because you cannot limit that key's policy, and decryption happens "
+            f"automatically for the caller"
             if (env and not key) else ""),
     }
 
@@ -825,10 +830,10 @@ def lambda_layer_public(layer_name: str, version, statements: Sequence[Mapping])
     return {
         "layer": str(layer_name or ""), "version": version, "public": public,
         "statement": (
-            f"Lambda layer {layer_name} version {version} has a permission policy granting "
-            f"a wildcard principal. Every AWS account can download the layer, and a layer "
-            f"is a packaged filesystem — whatever was in the build directory when it was "
-            f"published went out with it"
+            f"Lambda layer {layer_name} version {version} has a permission policy that "
+            f"grants access to a wildcard principal. Every AWS account can download the "
+            f"layer. A layer is a packaged set of files. Whatever was in the build "
+            f"directory when it was published was shared with it"
             if public else ""),
     }
 
@@ -845,9 +850,9 @@ def lambda_recursion(function_name: str, recursive_loop: Optional[str]) -> dict:
         "function": str(function_name or ""), "value": value, "allowed": value == "Allow",
         "statement": (
             f"Lambda function {function_name} has recursive-loop detection set to Allow. "
-            f"The safety net that halts a function which re-triggers itself is switched "
-            f"off, so a self-triggering loop runs until it exhausts the account's shared "
-            f"concurrency pool — taking every other function in the account with it"
+            f"The protection that stops a function that triggers itself again is turned "
+            f"off. So a self-triggering loop runs until it uses up the account's shared "
+            f"concurrency pool. Every other function in the account then fails too"
             if value == "Allow" else ""),
     }
 
@@ -870,8 +875,8 @@ def lightsail_ipv6(instance: Mapping) -> dict:
         "statement": (
             f"Lightsail instance {name} has IPv6 networking enabled "
             f"({', '.join(addrs) or 'address not reported'}). Lightsail keeps a separate "
-            f"IPv6 rule list on every firewall port entry, so a port closed for IPv4 can "
-            f"remain open on an address that no IPv4 scan of this estate will ever show"
+            f"IPv6 rule list on every firewall port entry. So a port closed for IPv4 can "
+            f"stay open on an IPv6 address that no IPv4 scan of this estate will ever show"
             if enabled else ""),
     }
 
@@ -889,17 +894,17 @@ def lightsail_bucket_public(bucket: Mapping) -> dict:
     public = get_object == "public" or overrides
     why = []
     if get_object == "public":
-        why.append("every object is readable anonymously (getObject=public)")
+        why.append("Anyone can read every object without signing in (getObject=public)")
     if overrides:
-        why.append("individual objects may be made public "
+        why.append("Individual objects may be made public "
                    "(allowPublicOverrides=true) without changing this setting")
     return {
         "bucket": name, "get_object": get_object, "allow_overrides": overrides,
         "public": public,
         "statement": (
-            f"Lightsail bucket {name} is publicly accessible: {'; '.join(why)}. Lightsail "
-            f"buckets sit outside the S3 console and outside S3 Block Public Access, so "
-            f"neither the account-level guardrail nor an S3 audit covers them"
+            f"Lightsail bucket {name} is publicly accessible. {'. '.join(why)}. Lightsail "
+            f"buckets are not in the S3 console and are not covered by S3 Block Public "
+            f"Access. So neither the account-level setting nor an S3 audit covers them"
             if public else ""),
     }
 
@@ -918,8 +923,8 @@ def lightsail_bucket_logging(bucket: Mapping) -> dict:
         "bucket": name, "enabled": on,
         "statement": (
             f"Lightsail bucket {name} has access logging disabled. No record is kept of "
-            f"which objects were read or by whom, so if the bucket is ever found exposed "
-            f"there is no way to establish whether anything was taken"
+            f"which objects were read or who read them. If the bucket is ever found to be "
+            f"exposed, there is no way to establish whether anything was taken"
             if not on else ""),
     }
 
@@ -940,8 +945,8 @@ def lightsail_bucket_iam(bucket: Mapping) -> dict:
         "statement": (
             f"Lightsail bucket {name} has {len(keys)} bucket access key(s). A bucket access "
             f"key is a static credential with no attached policy, no condition keys and no "
-            f"expiry — it cannot be scoped to a prefix or an IP, and CloudTrail records the "
-            f"key id rather than a principal anyone can look up"
+            f"expiry. It cannot be limited to a prefix or an IP. CloudTrail records the "
+            f"key id, not a principal that anyone can look up"
             if keys else ""),
     }
 
@@ -963,9 +968,10 @@ def lightsail_bucket_attached(bucket: Mapping) -> dict:
     return {
         "bucket": name, "attached": attached, "unattached": not attached,
         "statement": (
-            f"Lightsail bucket {name} has no attached Lightsail resource. Attachment is "
-            f"what lets an instance read the bucket through its own identity, so a bucket "
-            f"in use with none is being reached by a static access key stored on the "
+            f"Lightsail bucket {name} has no attached Lightsail resource. An instance can "
+            f"read the bucket with its own identity only when the bucket is attached to it. "
+            f"So if this "
+            f"bucket is in use, it is being reached with a static access key stored on the "
             f"instance instead"
             if not attached else ""),
     }
@@ -990,9 +996,9 @@ def apprunner_egress(service: Mapping) -> dict:
         "service": name, "egress_type": etype, "public_egress": etype != "VPC",
         "public_ingress": bool(public_ingress),
         "statement": (
-            f"App Runner service {name} uses EgressType={etype}. All outbound traffic — "
-            f"source-repository pulls, database connections, third-party calls — leaves "
-            f"over the public internet from an AWS-managed address, so no security group, "
+            f"App Runner service {name} uses EgressType={etype}. All outbound traffic "
+            f"(source-repository pulls, database connections, third-party calls) goes "
+            f"over the public internet from an AWS-managed address. So no security group, "
             f"route table or VPC flow log in your account applies to any of it"
             if etype != "VPC" else ""),
     }
@@ -1019,8 +1025,8 @@ def batch_logging(job_definition: Mapping) -> dict:
         "unlogged": bool(missing) and bool(containers),
         "statement": (
             f"Batch job definition {name} has {len(missing)} of {len(containers)} container "
-            f"definition(s) with no logConfiguration. A Batch job runs once and exits, so "
-            f"anything it wrote to stdout or stderr is destroyed with the container and "
+            f"definition(s) with no logConfiguration. A Batch job runs once and exits. "
+            f"Anything it wrote to stdout or stderr is deleted with the container, so "
             f"there is nothing to review afterwards"
             if (missing and containers) else ""),
     }
@@ -1062,12 +1068,12 @@ def batch_confused_deputy(role_name: str, trust_doc: Optional[Mapping]) -> dict:
         "role": str(role_name or ""), "applicable": applicable, "guarded": guarded,
         "wildcarded": wildcarded, "unguarded": applicable and not guarded,
         "statement": (
-            f"IAM role {role_name} is assumable by batch.amazonaws.com "
-            + ("with an aws:SourceArn condition that ends in a wildcard, which re-admits "
+            f"IAM role {role_name} can be assumed by batch.amazonaws.com "
+            + ("with an aws:SourceArn condition that ends in a wildcard, which again allows "
                "every Batch resource in the account"
                if wildcarded else "with no aws:SourceArn or aws:SourceAccount condition") +
-            ". The Batch service assumes this role on behalf of whoever asks it to, so the "
-            "trust as written says any Batch request may use it"
+            ". The Batch service assumes this role for whoever asks it to. So, as written, "
+            "the trust lets any Batch request use this role"
             if (applicable and not guarded) else ""),
     }
 
@@ -1105,9 +1111,9 @@ def beanstalk_managed_updates(env_name: str, settings: Sequence[Mapping]) -> dic
         "off": off,
         "statement": (
             f"Beanstalk environment {env_name} has managed platform updates disabled "
-            f"(ManagedActionsEnabled={enabled!r}). The platform version — the AMI, the "
-            f"language runtime and the proxy Beanstalk manages for you — stays where it "
-            f"was on the day the environment was created, and no scanner in the account "
+            f"(ManagedActionsEnabled={enabled!r}). The platform version (the AMI, the "
+            f"language runtime and the proxy that Beanstalk manages for you) stays as it "
+            f"was on the day the environment was created. No scanner in the account "
             f"reports on a Beanstalk platform version"
             if off else ""),
     }
@@ -1127,8 +1133,8 @@ def beanstalk_log_streaming(env_name: str, settings: Sequence[Mapping]) -> dict:
         "retention": retention, "off": off,
         "statement": (
             f"Beanstalk environment {env_name} does not stream instance logs off the host "
-            f"(StreamLogs={stream!r}). Instances are replaced by every deployment, scaling "
-            f"event and failed health check, and the logs explaining why go with them"
+            f"(StreamLogs={stream!r}). Every deployment, scaling event and failed health "
+            f"check replaces instances. The logs that explain why are deleted with them"
             if off else ""),
     }
 
@@ -1149,8 +1155,8 @@ def beanstalk_access_logs(env_name: str, settings: Sequence[Mapping]) -> dict:
         "statement": (
             f"Beanstalk environment {env_name} has load-balancer access logs disabled "
             f"(AccessLogsS3Enabled={value!r}). Nothing records which paths were requested, "
-            f"by which clients, with what result — so an investigation has request counts "
-            f"and no requests"
+            f"by which clients, or with what result. So an investigation has only request "
+            f"counts and no details of the requests"
             if off else ""),
     }
 
@@ -1177,10 +1183,10 @@ def beanstalk_https(env_name: str, settings: Sequence[Mapping]) -> dict:
         "secure_ports": sorted(secure), "insecure_ports": sorted(insecure),
         "no_https": bool(protocols) and not secure,
         "statement": (
-            f"Beanstalk environment {env_name} has no HTTPS listener — its load balancer "
+            f"Beanstalk environment {env_name} has no HTTPS listener. Its load balancer "
             f"listens only on {', '.join(sorted(insecure)) or 'plaintext protocols'}. "
-            f"Credentials, session cookies and everything else cross the public internet in "
-            f"clear text, and nothing inside the environment can tell that they did"
+            f"Credentials, session cookies and all other data cross the public internet in "
+            f"clear text. Nothing inside the environment can detect that this happened"
             if (protocols and not secure) else ""),
     }
 
@@ -1207,9 +1213,9 @@ def imagebuilder_distribution_public(dist_config: Mapping) -> dict:
         "config": name, "regions": public_regions, "public": bool(public_regions),
         "statement": (
             f"Image Builder distribution configuration {name} grants public launch "
-            f"permission in region(s) {', '.join(public_regions)}. Every AMI any pipeline "
-            f"using this configuration produces becomes readable by all AWS accounts — "
-            f"including builds that do not exist yet and have been reviewed by nobody"
+            f"permission in region(s) {', '.join(public_regions)}. Every AMI made by any "
+            f"pipeline that uses this configuration becomes readable by all AWS accounts. "
+            f"This includes future builds that nobody has reviewed yet"
             if public_regions else ""),
     }
 
@@ -1242,7 +1248,7 @@ def imagebuilder_cleanup_disabled(recipe: Mapping) -> dict:
             f"Image Builder recipe {name} sets a userDataOverride that does not re-enable "
             f"the built-in cleanup (it never creates /var/lib/amazon/toe/perform_cleanup). "
             f"Build logs, the component working directory and any temporary credentials "
-            f"used during the build are baked into the finished AMI and copied to every "
+            f"used during the build stay in the finished AMI. They are copied to every "
             f"instance launched from it"
             if not reenabled else ""),
     }

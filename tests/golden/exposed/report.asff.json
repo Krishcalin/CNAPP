@@ -14,7 +14,7 @@
       "Label": "LOW"
     },
     "Title": "ACCT-01: AWS uses the primary contact record to reach an account owner about suspected compromise, service disruption, billing enforcement and account recovery.",
-    "Description": "The account's primary contact record is missing FullName, AddressLine1, City, PostalCode, CountryCode, PhoneNumber. AWS uses it to reach an owner about suspected compromise, service disruption and account recovery, and an incomplete record fails exactly when it is needed. Note that only completeness is checked here \u2014 whether the details are still CURRENT is not readable from any API | Impact: AWS cannot reach an owner about compromise or recovery. Account ownership is not recorded in any authoritative place.",
+    "Description": "The account's primary contact record is missing FullName, AddressLine1, City, PostalCode, CountryCode, PhoneNumber. AWS uses it to contact an owner about suspected compromise, service disruption and account recovery. An incomplete record fails at the time it is needed. Note that only completeness is checked here. Whether the details are still CURRENT is not readable from any API | Impact: AWS cannot reach an owner about compromise or recovery. Account ownership is not recorded in any authoritative place.",
     "Resources": [
       {
         "Type": "Other",
@@ -59,7 +59,7 @@
       "Label": "MEDIUM"
     },
     "Title": "ACCT-02: The SECURITY alternate contact is the address AWS uses to report abuse that comes from the account, credentials it has found exposed in public repositories, and security bulletins that require action.",
-    "Description": "No SECURITY alternate contact is registered on this account. It is the address AWS uses to report abuse originating from the account, exposed credentials it has detected, and security bulletins that need action. Without it those notices go to the root email \u2014 typically an individual's mailbox, and often one nobody is monitoring | Impact: AWS security notices about this account go to an address nobody is monitoring. This includes exposed credentials that AWS has detected.",
+    "Description": "No SECURITY alternate contact is registered on this account. It is the address AWS uses to report abuse that comes from the account, exposed credentials it has detected, and security bulletins that need action. Without it, those notices go to the root email. That is typically one person's mailbox, and often nobody is monitoring it | Impact: AWS security notices about this account go to an address nobody is monitoring. This includes exposed credentials that AWS has detected.",
     "Resources": [
       {
         "Type": "Other",
@@ -104,7 +104,7 @@
       "Label": "MEDIUM"
     },
     "Title": "PERIM-01: The trusted-identities perimeter answers one question: can only identities from your own organization reach your resources and use your networks?",
-    "Description": "The 'can only trusted identities reach my resources and use my networks?' perimeter has no RCP/VPCEndpointPolicy policy carrying aws:principalorgid \u2014 No RCP/VPCEndpointPolicy policy read carries any of the condition keys AWS names for 'can only trusted identities reach my resources and use my networks?' (aws:principalorgid). RCPs apply to resources in the organization and are evaluated in addition to resource-based policies, not instead of them; a VPC endpoint policy only evaluates on same-Region calls; a cross-Region request does not traverse the endpoint, so an endpoint policy alone is not a Region-wide claim | only-trusted-identities | Impact: No organization-wide minimum control limits WHO can reach your resources, so each individual resource policy is the only control between an external principal and the data behind it.",
+    "Description": "The 'can only trusted identities reach my resources and use my networks?' perimeter has no RCP/VPCEndpointPolicy policy with aws:principalorgid. No RCP/VPCEndpointPolicy policy that was read has any of the condition keys that AWS names for 'can only trusted identities reach my resources and use my networks?' (aws:principalorgid). RCPs apply to resources in the organization. AWS checks them in addition to resource-based policies, not instead of them. A VPC endpoint policy is checked only on calls in the same Region. A cross-Region request does not go through the endpoint. So an endpoint policy alone does not cover the whole Region | only-trusted-identities | Impact: No organization-wide minimum control limits WHO can reach your resources, so each individual resource policy is the only control between an external principal and the data behind it.",
     "Resources": [
       {
         "Type": "Other",
@@ -148,7 +148,7 @@
       "Label": "MEDIUM"
     },
     "Title": "PERIM-02: The trusted-resources perimeter answers the opposite question: can your principals and networks reach only resources your organization owns?",
-    "Description": "The 'can my principals and networks reach only trusted resources?' perimeter has no SCP/VPCEndpointPolicy policy carrying aws:resourceorgid \u2014 No SCP/VPCEndpointPolicy policy read carries any of the condition keys AWS names for 'can my principals and networks reach only trusted resources?' (aws:resourceorgid). SCPs do not apply to the management account, to service-linked roles, or to AWS service principals \u2014 a perimeter resting on SCPs has those holes by design; a VPC endpoint policy only evaluates on same-Region calls; a cross-Region request does not traverse the endpoint, so an endpoint policy alone is not a Region-wide claim | only-trusted-resources | Impact: Nothing constrains WHICH resources your principals may reach, so a permission that looks ordinary can move data to an account outside your organization.",
+    "Description": "The 'can my principals and networks reach only trusted resources?' perimeter has no SCP/VPCEndpointPolicy policy with aws:resourceorgid. No SCP/VPCEndpointPolicy policy that was read has any of the condition keys that AWS names for 'can my principals and networks reach only trusted resources?' (aws:resourceorgid). SCPs do not apply to the management account, to service-linked roles, or to AWS service principals. A perimeter that depends on SCPs has these gaps by design. A VPC endpoint policy is checked only on calls in the same Region. A cross-Region request does not go through the endpoint. So an endpoint policy alone does not cover the whole Region | only-trusted-resources | Impact: Nothing constrains WHICH resources your principals may reach, so a permission that looks ordinary can move data to an account outside your organization.",
     "Resources": [
       {
         "Type": "Other",
@@ -192,7 +192,7 @@
       "Label": "MEDIUM"
     },
     "Title": "PERIM-03: The expected-networks perimeter answers where a request may come from: your VPCs and your corporate IP ranges, and not a stolen credential used from anywhere else.",
-    "Description": "The 'can requests reach my resources only from expected networks?' perimeter has no SCP/RCP policy carrying aws:sourceip or aws:sourcevpc \u2014 No SCP/RCP policy read carries any of the condition keys AWS names for 'can requests reach my resources only from expected networks?' (aws:sourceip, aws:sourcevpc). SCPs do not apply to the management account, to service-linked roles, or to AWS service principals \u2014 a perimeter resting on SCPs has those holes by design; RCPs apply to resources in the organization and are evaluated in addition to resource-based policies, not instead of them | only-expected-networks | Impact: Nothing constrains where requests may originate, so exfiltrated credentials work from any network with no additional obstacle.",
+    "Description": "The 'can requests reach my resources only from expected networks?' perimeter has no SCP/RCP policy with aws:sourceip or aws:sourcevpc. No SCP/RCP policy that was read has any of the condition keys that AWS names for 'can requests reach my resources only from expected networks?' (aws:sourceip, aws:sourcevpc). SCPs do not apply to the management account, to service-linked roles, or to AWS service principals. A perimeter that depends on SCPs has these gaps by design. RCPs apply to resources in the organization. AWS checks them in addition to resource-based policies, not instead of them | only-expected-networks | Impact: Nothing constrains where requests may originate, so exfiltrated credentials work from any network with no additional obstacle.",
     "Resources": [
       {
         "Type": "Other",
@@ -236,7 +236,7 @@
       "Label": "CRITICAL"
     },
     "Title": "IAM-01: The AWS account root user has unrestricted, unconditional control over every resource, service, and billing setting.",
-    "Description": "Root MFA is NOT enabled \u2014 CRITICAL | Impact: One compromised root password gives full account takeover that cannot be reversed. The attacker can delete every resource, exfiltrate all data, and lock out legitimate administrators.",
+    "Description": "Root MFA is NOT enabled. This is CRITICAL | Impact: One compromised root password gives full account takeover that cannot be reversed. The attacker can delete every resource, exfiltrate all data, and lock out legitimate administrators.",
     "Resources": [
       {
         "Type": "Other",
@@ -281,7 +281,7 @@
       "Label": "LOW"
     },
     "Title": "IAM-04: This check flags IAM users that have console (password) access enabled but no active MFA device (credential report password_enabled=true, mfa_active=false).",
-    "Description": "IAM-04 NOT EVALUATED \u2014 credential report unavailable: console-user MFA could not be evaluated (retry the scan) | Impact: One phished or leaked password leads to identity takeover. The attacker can then move to other resources and escalate privileges up to the user's full permission set.",
+    "Description": "IAM-04 NOT EVALUATED \u2014 the credential report is not available, so console-user MFA could not be evaluated (run the scan again) | Impact: One phished or leaked password leads to identity takeover. The attacker can then move to other resources and escalate privileges up to the user's full permission set.",
     "Resources": [
       {
         "Type": "Other",
@@ -371,7 +371,7 @@
       "Label": "LOW"
     },
     "Title": "IAM-07: This check flags that the root user was used within the last 30 days through console sign-in or an access key (credential report password_last_used or access_key_last_used within 30 days).",
-    "Description": "IAM-07 NOT EVALUATED \u2014 credential report unavailable: the IAM-07/08 root and unused-credential audit could not be evaluated (retry the scan) | Impact: Increased risk of root credential compromise with no individual accountability, and a possible indicator of active root misuse.",
+    "Description": "IAM-07 NOT EVALUATED \u2014 the credential report is not available, so the IAM-07/08 check of root use and unused credentials could not be evaluated (run the scan again) | Impact: Increased risk of root credential compromise with no individual accountability, and a possible indicator of active root misuse.",
     "Resources": [
       {
         "Type": "Other",
@@ -459,7 +459,7 @@
       "Label": "LOW"
     },
     "Title": "IAM-13: When nobody holds AWSSupportAccess, only an administrator can open a support case.",
-    "Description": "No role, user or group has the AWSSupportAccess policy, so raising a support case requires an administrator. During an incident that is precisely the wrong constraint: the people triaging are the people who most need a case open, and granting them administrator to get one is how an incident becomes two | Impact: To open a support case during an incident, somebody must be granted administrator access.",
+    "Description": "No role, user or group has the AWSSupportAccess policy. So only an administrator can raise a support case. During an incident this is a problem. The people handling the incident are the people who most need to open a case. Giving them administrator access to open one turns one incident into two | Impact: To open a support case during an incident, somebody must be granted administrator access.",
     "Resources": [
       {
         "Type": "Other",
@@ -504,7 +504,7 @@
       "Label": "LOW"
     },
     "Title": "IAM-14: An IAM user with a console password is a local credential.",
-    "Description": "IAM-14 NOT EVALUATED \u2014 credential report unavailable: whether human sign-in is federated could not be evaluated (retry the scan) | Impact: Human access to AWS continues after the person is removed from the corporate directory, because it does not depend on the directory.",
+    "Description": "IAM-14 NOT EVALUATED \u2014 the credential report is not available, so whether human sign-in is federated could not be evaluated (run the scan again) | Impact: Human access to AWS continues after the person is removed from the corporate directory, because it does not depend on the directory.",
     "Resources": [
       {
         "Type": "Other",
@@ -817,7 +817,7 @@
       "Label": "MEDIUM"
     },
     "Title": "S3-08: This check WARNs when bucket versioning is not enabled, meaning there is no rollback point after an object is overwritten or deleted.",
-    "Description": "Versioning not enabled \u2014 no rollback from object overwrite/ransomware | golden-public-data | Impact: A single compromised writer or ransomware event can destroy or encrypt the bucket's data with no way to recover it. This causes permanent data loss and business disruption.",
+    "Description": "Versioning not enabled. Objects cannot be restored after an overwrite or ransomware | golden-public-data | Impact: A single compromised writer or ransomware event can destroy or encrypt the bucket's data with no way to recover it. This causes permanent data loss and business disruption.",
     "Resources": [
       {
         "Type": "Other",
@@ -861,7 +861,7 @@
       "Label": "LOW"
     },
     "Title": "S3-11: Without MFA Delete, any principal holding s3:DeleteObjectVersion can permanently remove individual object versions.",
-    "Description": "Bucket golden-public-data has no MFA Delete, and cannot have it: versioning is not enabled, and MFA Delete is a versioning property. Without versioning a delete is final, so the control this recommendation asks for has no foundation to sit on \u2014 enable versioning first | Impact: Object versions and the versioning setting itself can be destroyed by any principal with routine S3 write permissions.",
+    "Description": "Bucket golden-public-data has no MFA Delete, and cannot have it. Versioning is not enabled, and MFA Delete is a versioning property. Without versioning, a delete is final, and the control this recommendation asks for cannot be set. To fix this, enable versioning first | Impact: Object versions and the versioning setting itself can be destroyed by any principal with routine S3 write permissions.",
     "Resources": [
       {
         "Type": "Other",
@@ -1086,7 +1086,7 @@
       "Label": "LOW"
     },
     "Title": "VPC-08: Without VPC endpoints, every call a workload makes to S3, DynamoDB, KMS, Secrets Manager or any other AWS service leaves the VPC through its internet gateway or NAT and reaches AWS over the public network.",
-    "Description": "VPC vpc-1 has a path to the internet and no VPC endpoints, so every call its workloads make to S3, DynamoDB, KMS, Secrets Manager or any other AWS service leaves through the gateway and traverses the public network to reach an AWS endpoint. An interface or gateway endpoint keeps that traffic on the AWS network and \u2014 the part that is a security control rather than a routing one \u2014 lets an endpoint policy restrict which resources can be reached at all | Impact: AWS service traffic crosses the public network and cannot be restricted to specific resources by an endpoint policy.",
+    "Description": "VPC vpc-1 has a path to the internet and no VPC endpoints. So every call its workloads make to S3, DynamoDB, KMS, Secrets Manager or any other AWS service leaves through the gateway. It crosses the public network to reach an AWS endpoint. An interface or gateway endpoint keeps that traffic on the AWS network. It also lets an endpoint policy restrict which resources can be reached at all. That second part is a security control, not only a routing one | Impact: AWS service traffic crosses the public network and cannot be restricted to specific resources by an endpoint policy.",
     "Resources": [
       {
         "Type": "Other",
@@ -1310,7 +1310,7 @@
       "Label": "HIGH"
     },
     "Title": "CW-01: The entire CIS section-4 alarm set depends on a multi-region CloudTrail that sends events to a CloudWatch Logs group, because metric filters can only evaluate events that reach CloudWatch Logs.",
-    "Description": "No multi-region CloudTrail delivering to CloudWatch Logs \u2014 CIS \u00a75 metric-filter alarms cannot exist | Impact: Without CloudTrail-to-CloudWatch Logs integration no CIS section-4 real-time security alarm can work. Privileged and destructive actions stay undetected until someone reviews the logs afterwards.",
+    "Description": "No multi-region CloudTrail trail delivers to CloudWatch Logs. So the CIS \u00a75 metric-filter alarms cannot exist | Impact: Without CloudTrail-to-CloudWatch Logs integration no CIS section-4 real-time security alarm can work. Privileged and destructive actions stay undetected until someone reviews the logs afterwards.",
     "Resources": [
       {
         "Type": "Other",
@@ -1400,7 +1400,7 @@
       "Label": "HIGH"
     },
     "Title": "EC2-08: This instance has, at the same time, a public IP, a reachable IMDSv1 (HttpTokens not required, endpoint enabled), and an attached IAM role.",
-    "Description": "SSRF-to-credential exposure: public IP 52.0.0.1 + IMDSv1 (HttpTokens=optional) + attached IAM role \u2014 an SSRF on this host can read its role credentials | i-1 (web) | Impact: A single SSRF on the public instance gives working IAM role credentials. The attacker gets the role's permissions in your account. This is a direct path to data access, privilege escalation, and lateral movement.",
+    "Description": "SSRF can expose credentials: public IP 52.0.0.1, IMDSv1 (HttpTokens=optional) and an attached IAM role. An SSRF on this host can read its role credentials | i-1 (web) | Impact: A single SSRF on the public instance gives working IAM role credentials. The attacker gets the role's permissions in your account. This is a direct path to data access, privilege escalation, and lateral movement.",
     "Resources": [
       {
         "Type": "Other",
@@ -1445,7 +1445,7 @@
       "Label": "LOW"
     },
     "Title": "EC2-05: This running EC2 instance has a public IP address, so it can be addressed directly from the internet.",
-    "Description": "Public IP 52.0.0.1 on i-1 (web) \u2014 verify if intentional | Impact: Every other weakness on this host becomes reachable remotely instead of being contained internally. Examples are an open port, an unpatched service, or an SSRF reaching IMDS.",
+    "Description": "Public IP 52.0.0.1 on i-1 (web). Check that this is intended | Impact: Every other weakness on this host becomes reachable remotely instead of being contained internally. Examples are an open port, an unpatched service, or an SSRF reaching IMDS.",
     "Resources": [
       {
         "Type": "Other",
@@ -1489,7 +1489,7 @@
       "Label": "HIGH"
     },
     "Title": "SSM-01: A running EC2 instance is not registered with AWS Systems Manager (it does not appear Online in describe-instance-information), so its patch state and inventory cannot be seen.",
-    "Description": "Running EC2 not SSM-managed \u2014 cannot be patch-audited or centrally patched | i-1 | Impact: Unmanaged instances cannot be patch-audited or centrally remediated, so over time they become unpatched and unmonitored, and attackers exploit that. They are also missing from the organization's vulnerability-management and compliance reporting.",
+    "Description": "Running EC2 instance is not managed by SSM. Its patches cannot be checked, and it cannot be patched centrally | i-1 | Impact: Unmanaged instances cannot be patch-audited or centrally remediated, so over time they become unpatched and unmonitored, and attackers exploit that. They are also missing from the organization's vulnerability-management and compliance reporting.",
     "Resources": [
       {
         "Type": "Other",
@@ -1533,7 +1533,7 @@
       "Label": "LOW"
     },
     "Title": "EC2-12: This instance has been running without a stop for longer than the 180-day mark.",
-    "Description": "Instance i-1 (web) has been running for 228 days, past the 180-day mark. A host that is never replaced accumulates every change ever made to it by hand, and is rebuilt from a current image only if somebody remembers to | i-1 | Impact: The host cannot be reproduced from any template, and nothing ever wipes it.",
+    "Description": "Instance i-1 (web) has been running for 228 days. This is more than the 180-day limit. A host that is never replaced keeps every change ever made to it by hand. It is rebuilt from a current image only if somebody remembers to do it | i-1 | Impact: The host cannot be reproduced from any template, and nothing ever wipes it.",
     "Resources": [
       {
         "Type": "Other",
@@ -1578,7 +1578,7 @@
       "Label": "LOW"
     },
     "Title": "EC2-13: This instance publishes CloudWatch metrics at the basic 5-minute interval, not the detailed 1-minute interval.",
-    "Description": "Instance i-1 (web) has detailed monitoring disabled \u2014 metrics are published every 5 minutes rather than every minute. Alarms built on 5-minute averages cannot see a short burst at all | i-1 | Impact: Short spikes are lost in the average, so alarms report healthy during them.",
+    "Description": "Instance i-1 (web) has detailed monitoring disabled. Metrics are published every 5 minutes, not every minute. Alarms that use 5-minute averages cannot see a short burst of activity at all | i-1 | Impact: Short spikes are lost in the average, so alarms report healthy during them.",
     "Resources": [
       {
         "Type": "Other",
@@ -1623,7 +1623,7 @@
       "Label": "MEDIUM"
     },
     "Title": "EC2-14: This instance is attached to its VPC's default security group.",
-    "Description": "Instance i-1 (web) is attached to default security group sg-open. The default group is whatever every unconfigured resource lands in, so a rule opened for one workload is inherited by all of them and its intent is recorded nowhere | i-1 | Impact: A rule opened for one workload applies to every other member, without any warning.",
+    "Description": "Instance i-1 (web) is attached to default security group sg-open. Every resource that has no group chosen for it is put in the default group. So a rule opened for one workload also applies to all of them, and the reason for the rule is not recorded anywhere | i-1 | Impact: A rule opened for one workload applies to every other member, without any warning.",
     "Resources": [
       {
         "Type": "Other",
@@ -1668,7 +1668,7 @@
       "Label": "LOW"
     },
     "Title": "EC2-10: The organisation has no tag policy.",
-    "Description": "The organisation has no tag policy. Tag policies are the only mechanism that makes tagging enforceable rather than aspirational, and every downstream control that selects resources by tag \u2014 cost allocation, backup selection, environment-scoped SCPs \u2014 silently under-selects when tags drift | Impact: Backup, cost and access controls that select by tag skip resources with mistyped tags, without any warning.",
+    "Description": "The organisation has no tag policy. Only a tag policy can make tagging a rule that is enforced, not only a goal. Every control that selects resources by tag (cost allocation, backup selection, environment-scoped SCPs) misses some resources without any warning when tags change or go missing | Impact: Backup, cost and access controls that select by tag skip resources with mistyped tags, without any warning.",
     "Resources": [
       {
         "Type": "Other",
@@ -1713,7 +1713,7 @@
       "Label": "MEDIUM"
     },
     "Title": "CNT-06: The ECR registry has no image-signing configuration, so images have no cryptographic proof of origin and consumers cannot verify that an image was built by a trusted pipeline and not tampered with.",
-    "Description": "ECR registry has no image-signing configuration \u2014 images are unsigned (no cryptographic provenance / supply-chain integrity) | Impact: Unsigned images give no way to detect tampering. A malicious or substituted image can be deployed as trusted, which weakens supply-chain integrity across the registry.",
+    "Description": "ECR registry has no image-signing configuration. Images are not signed, so there is no cryptographic proof of where an image came from or that it was not changed | Impact: Unsigned images give no way to detect tampering. A malicious or substituted image can be deployed as trusted, which weakens supply-chain integrity across the registry.",
     "Resources": [
       {
         "Type": "Other",
@@ -1846,7 +1846,7 @@
       "Label": "LOW"
     },
     "Title": "R53-04: This finding covers two related conditions.",
-    "Description": "No Route 53 health checks \u2014 failover routing may not function | Impact: Failover records cannot trigger without health checks. An HTTP probe can be read or forged to keep a failed endpoint in service or send traffic to a chosen alternative.",
+    "Description": "No Route 53 health checks. Failover routing may not work. | Impact: Failover records cannot trigger without health checks. An HTTP probe can be read or forged to keep a failed endpoint in service or send traffic to a chosen alternative.",
     "Resources": [
       {
         "Type": "Other",
@@ -1890,7 +1890,7 @@
       "Label": "LOW"
     },
     "Title": "R53-05: This finding covers the two Route 53 Resolver controls: DNS Firewall associations and Resolver query logging.",
-    "Description": "No Route 53 Resolver DNS Firewall associations \u2014 DNS exfiltration protection absent | Impact: Command-and-control resolution and DNS-based exfiltration are neither blocked nor recorded. Matching a later indicator against VPC DNS is impossible.",
+    "Description": "No Route 53 Resolver DNS Firewall associations. There is no DNS Firewall protection against data being sent out through DNS. | Impact: Command-and-control resolution and DNS-based exfiltration are neither blocked nor recorded. Matching a later indicator against VPC DNS is impossible.",
     "Resources": [
       {
         "Type": "Other",
@@ -1934,7 +1934,7 @@
       "Label": "MEDIUM"
     },
     "Title": "R53-05: This finding covers the two Route 53 Resolver controls: DNS Firewall associations and Resolver query logging.",
-    "Description": "Route 53 Resolver query logging NOT configured \u2014 DNS activity blind spot | Impact: Command-and-control resolution and DNS-based exfiltration are neither blocked nor recorded. Matching a later indicator against VPC DNS is impossible.",
+    "Description": "Route 53 Resolver query logging NOT configured. DNS activity is not recorded, so you cannot see it. | Impact: Command-and-control resolution and DNS-based exfiltration are neither blocked nor recorded. Matching a later indicator against VPC DNS is impossible.",
     "Resources": [
       {
         "Type": "Other",
@@ -1978,7 +1978,7 @@
       "Label": "HIGH"
     },
     "Title": "BDR-01: Amazon Bedrock model invocation logging is disabled, so there is no record of which identity invoked which model, with what input, or what came back.",
-    "Description": "Model invocation logging NOT configured \u2014 no audit trail for LLM calls | Impact: Model abuse, prompt injection and credential-driven inference cannot be detected, investigated or evidenced to an auditor, and cloud-native AI threat detection does not see them.",
+    "Description": "Model invocation logging NOT configured. There is no audit record of LLM calls. | Impact: Model abuse, prompt injection and credential-driven inference cannot be detected, investigated or evidenced to an auditor, and cloud-native AI threat detection does not see them.",
     "Resources": [
       {
         "Type": "Other",
@@ -2022,7 +2022,7 @@
       "Label": "HIGH"
     },
     "Title": "BDR-02: No Bedrock guardrail is configured.",
-    "Description": "No Bedrock Guardrails \u2014 prompt injection, PII, and content risks unmitigated | Impact: Prompt injection, jailbreaks and sensitive-data disclosure through model output are neither blocked nor recorded, and the CloudTrail evidence GuardDuty uses for PromptInjection.Direct is never produced.",
+    "Description": "No Bedrock Guardrails. Prompt injection, PII and content risks are not reduced. | Impact: Prompt injection, jailbreaks and sensitive-data disclosure through model output are neither blocked nor recorded, and the CloudTrail evidence GuardDuty uses for PromptInjection.Direct is never produced.",
     "Resources": [
       {
         "Type": "Other",
@@ -2066,7 +2066,7 @@
       "Label": "LOW"
     },
     "Title": "BDR-04: Bedrock is reached over the public internet rather than through an interface VPC endpoint.",
-    "Description": "No Bedrock VPC endpoints \u2014 traffic uses public internet; consider PrivateLink for data isolation | Impact: Prompt content crosses the public internet, and the strongest available boundary control over which principals may call which models is unavailable.",
+    "Description": "No Bedrock VPC endpoints. Traffic uses the public internet. Consider PrivateLink to isolate the data. | Impact: Prompt content crosses the public internet, and the strongest available boundary control over which principals may call which models is unavailable.",
     "Resources": [
       {
         "Type": "Other",
@@ -2198,7 +2198,7 @@
       "Label": "MEDIUM"
     },
     "Title": "DDB-06: A policy granting DynamoDB item-level actions on every table in the account lets anything that assumes that identity read and write every row of every table.",
-    "Description": "user alice is granted DynamoDB item-level actions (*) on EVERY table in the account with no dynamodb:LeadingKeys or dynamodb:Attributes condition narrowing it. Anything that assumes this identity can read and write every row of every table, including tables created after the grant was written | Impact: Anything assuming this identity can read and write every row of every DynamoDB table in the account, including tables created later.",
+    "Description": "user alice is granted DynamoDB item-level actions (*) on EVERY table in the account. No dynamodb:LeadingKeys or dynamodb:Attributes condition limits it. Anything that assumes this identity can read and write every row of every table. This includes tables created after the grant was written | Impact: Anything assuming this identity can read and write every row of every DynamoDB table in the account, including tables created later.",
     "Resources": [
       {
         "Type": "Other",
@@ -2288,7 +2288,7 @@
       "Label": "CRITICAL"
     },
     "Title": "IAMPE-19: This sentinel is reported when a principal is effectively an administrator: it is allowed Action:* on Resource:* with no overriding explicit deny (matched before all other privesc rules).",
-    "Description": "Full administrative access \u2014 Principal is allowed Action '*' on all resources (effective administrator) [scope: account-wide] | user alice | Impact: Any compromise of this identity means total account compromise, with no containment possible.",
+    "Description": "Full administrative access: Principal is allowed Action '*' on all resources (effective administrator) [scope: account-wide] | user alice | Impact: Any compromise of this identity means total account compromise, with no containment possible.",
     "Resources": [
       {
         "Type": "Other",
@@ -2333,7 +2333,7 @@
       "Label": "CRITICAL"
     },
     "Title": "IAMPE-03: This primitive is reported when a principal is allowed iam:AttachUserPolicy, iam:AttachGroupPolicy, or iam:AttachRolePolicy.",
-    "Description": "Attach an administrator policy \u2014 Can attach AdministratorAccess to a user/group/role it controls [scope: account-wide] | role app-role | Impact: One attach call gives immediate escalation to administrator and full account compromise.",
+    "Description": "Attach an administrator policy: Can attach AdministratorAccess to a user/group/role it controls [scope: account-wide] | role app-role | Impact: One attach call gives immediate escalation to administrator and full account compromise.",
     "Resources": [
       {
         "Type": "Other",
@@ -2377,7 +2377,7 @@
       "Label": "HIGH"
     },
     "Title": "EXPOSURE-01: The scanner has confirmed that a workload can really be reached from the internet on a sensitive port.",
-    "Description": "Internet-reachable sensitive port(s) SSH(tcp/22) over ipv4 [tcp/22] (public IP: auto) | i-1 | Impact: A working, complete internet path to a sensitive service gives an attacker a way in right now. It can lead to workload compromise, data theft, and movement deeper into the VPC and account.",
+    "Description": "Sensitive port(s) SSH(tcp/22) can be reached from the internet over ipv4 [tcp/22] (public IP: auto) | i-1 | Impact: A working, complete internet path to a sensitive service gives an attacker a way in right now. It can lead to workload compromise, data theft, and movement deeper into the VPC and account.",
     "Resources": [
       {
         "Type": "Other",
@@ -2421,7 +2421,7 @@
       "Label": "LOW"
     },
     "Title": "SEG-06: This security group is attached, exposed to the internet on a sensitive port, AND allows unrestricted egress: all protocols to 0.0.0.0/0.",
-    "Description": "Security group sg-open (open-ssh) is internet-exposed on a sensitive port AND allows unrestricted egress (all protocols to 0.0.0.0/0) \u2014 a compromised host can exfiltrate freely; restrict egress to the required destinations | sg/sg-open | Impact: An internet-facing host has an unrestricted outbound path. So after a compromise, an attacker can download payloads, set up command and control, and exfiltrate data with nothing on the network to stop it.",
+    "Description": "Security group sg-open (open-ssh) is internet-exposed on a sensitive port AND allows unrestricted egress (all protocols to 0.0.0.0/0). A compromised host can exfiltrate data with no limit. Restrict egress to the required destinations | sg/sg-open | Impact: An internet-facing host has an unrestricted outbound path. So after a compromise, an attacker can download payloads, set up command and control, and exfiltrate data with nothing on the network to stop it.",
     "Resources": [
       {
         "Type": "Other",
@@ -2465,7 +2465,7 @@
       "Label": "CRITICAL"
     },
     "Title": "ATTACK-01: MonitorCloud traced a complete attack path: an internet-exposed EC2 instance carries an instance-profile role whose permissions allow escalation up to account administrator.",
-    "Description": "ATTACK PATH: Internet -> exposed EC2 i-1 -> instance-profile role app-role -> privilege escalation to admin. An attacker reaching this host inherits a role that can become account administrator. | i-1 | Impact: This is a direct takeover path from the internet to admin. One compromised public host gives full control of the AWS account and of every resource, dataset, and downstream environment it controls.",
+    "Description": "ATTACK PATH: Internet -> exposed EC2 i-1 -> instance-profile role app-role -> privilege escalation to admin. An attacker who reaches this host gets a role that can become account administrator. | i-1 | Impact: This is a direct takeover path from the internet to admin. One compromised public host gives full control of the AWS account and of every resource, dataset, and downstream environment it controls.",
     "Resources": [
       {
         "Type": "Other",
@@ -2509,7 +2509,7 @@
       "Label": "LOW"
     },
     "Title": "SHAI-03: One or more VPCs have no Bedrock interface endpoint, so any Bedrock traffic originating in them leaves through NAT or an internet gateway.",
-    "Description": "1 VPC(s) have no Bedrock interface endpoint (vpc-1) \u2014 any Bedrock traffic from them leaves via NAT or an internet gateway, where no VPC endpoint policy can bound which models are reachable. Not applicable if the VPC does not use Bedrock | vpc | Impact: Bedrock traffic from these VPCs has no endpoint-policy control point, so model access is limited only by the IAM role.",
+    "Description": "1 VPC(s) have no Bedrock interface endpoint (vpc-1). Any Bedrock traffic from them leaves through NAT or an internet gateway, where no VPC endpoint policy can bound which models are reachable. Not applicable if the VPC does not use Bedrock | vpc | Impact: Bedrock traffic from these VPCs has no endpoint-policy control point, so model access is limited only by the IAM role.",
     "Resources": [
       {
         "Type": "Other",
@@ -2553,7 +2553,7 @@
       "Label": "MEDIUM"
     },
     "Title": "TS-03: A policy granting Timestream data actions across every database and table lets anything that assumes that identity query all of the estate's time-series data.",
-    "Description": "user alice is granted Timestream data actions (*) across every database and table with no condition narrowing them. Timestream holds operational and monitoring time series, which is exactly the data an intruder reads to learn what is watched and how often | Impact: Anything assuming this identity can query every time series in the account, including the telemetry that would reveal it.",
+    "Description": "user alice is granted Timestream data actions (*) across every database and table. No condition limits them. Timestream holds operational and monitoring time series. An intruder reads exactly this data to learn what is watched and how often | Impact: Anything assuming this identity can query every time series in the account, including the telemetry that would reveal it.",
     "Resources": [
       {
         "Type": "Other",
@@ -2598,7 +2598,7 @@
       "Label": "MEDIUM"
     },
     "Title": "FMS-02: Firewall Manager has no notification channel configured, so nothing is sent when a policy finds a non-compliant account or when Firewall Manager itself fails to apply a protection.",
-    "Description": "Firewall Manager has no notification channel configured, so nothing is sent when a policy finds a non-compliant account or when Firewall Manager itself cannot act. Its whole value is noticing across accounts you are not looking at, which requires somebody being told | notifications | Impact: Non-compliance findings and Firewall Manager's own failures are recorded only in a console nobody is watching.",
+    "Description": "Firewall Manager has no notification channel configured, so nothing is sent when a policy finds a non-compliant account or when Firewall Manager itself cannot act. Its whole value is to notice problems in accounts that you are not looking at. That needs somebody being told | notifications | Impact: Non-compliance findings and Firewall Manager's own failures are recorded only in a console nobody is watching.",
     "Resources": [
       {
         "Type": "Other",
@@ -2642,7 +2642,7 @@
       "Label": "LOW"
     },
     "Title": "NHI-03: This machine identity carries no owner, team, contact or maintainer tag.",
-    "Description": "No owner, team, contact or maintainer tag. An unowned machine identity is the one nobody revokes when the system it served is decommissioned. [classified machine, confidence configured] | arn:aws:iam::123456789012:role/app-role | Impact: Nobody is accountable for the identity. It remains after the system it was created for is decommissioned, and it keeps its permissions indefinitely.",
+    "Description": "No owner, team, contact or maintainer tag. Nobody revokes a machine identity that has no owner when the system it served is taken out of service. [classified machine, confidence configured] | arn:aws:iam::123456789012:role/app-role | Impact: Nobody is accountable for the identity. It remains after the system it was created for is decommissioned, and it keeps its permissions indefinitely.",
     "Resources": [
       {
         "Type": "Other",
@@ -2686,7 +2686,7 @@
       "Label": "CRITICAL"
     },
     "Title": "EASM-01: This internet-facing asset is more than exposed.",
-    "Description": "VALIDATED EXTERNAL EXPLOIT PATH: internet-facing NetworkInterface eni-1 (4-gate-reachable) anchors 1 config-validated path(s) reaching admin takeover (top score 80). Every hop is proven by effective configuration, not assumed. | eni-1 | Impact: An external attacker with no earlier access can reach a datastore with the most sensitive data or take an administrative capability. The attacker follows a path where your configuration already permits every step. This is the highest-severity class of cloud exposure, and typically a PCI-DSS 1.3 / NIST SC-7 boundary-protection failure.",
+    "Description": "VALIDATED EXTERNAL EXPLOIT PATH: internet-facing NetworkInterface eni-1 (4-gate-reachable) is the start of 1 config-validated path(s) that reach admin takeover (top score 80). Every step is proven by the effective configuration, not assumed. | eni-1 | Impact: An external attacker with no earlier access can reach a datastore with the most sensitive data or take an administrative capability. The attacker follows a path where your configuration already permits every step. This is the highest-severity class of cloud exposure, and typically a PCI-DSS 1.3 / NIST SC-7 boundary-protection failure.",
     "Resources": [
       {
         "Type": "Other",
@@ -2730,7 +2730,7 @@
       "Label": "HIGH"
     },
     "Title": "CHOKEPOINT-01: MonitorCloud's correlation engine identified this node as a choke point.",
-    "Description": "CHOKE POINT: fixing NetworkInterface eni-1 severs 1/1 attack path(s) (1 CRITICAL/HIGH); removes EVERY known path to 1 target(s). Revoke the public ingress feeding this interface (aws ec2 revoke-security-group-ingress ...). | eni-1 | Impact: If a choke point is not fixed, several independent attack paths to your most valuable assets stay open at the same time. In contrast, one well-chosen fix here gives a very large risk reduction across the whole graph.",
+    "Description": "CHOKE POINT: fixing NetworkInterface eni-1 cuts 1/1 attack path(s) (1 CRITICAL/HIGH). It removes EVERY known path to 1 target(s). Revoke the public ingress feeding this interface (aws ec2 revoke-security-group-ingress ...). | eni-1 | Impact: If a choke point is not fixed, several independent attack paths to your most valuable assets stay open at the same time. In contrast, one well-chosen fix here gives a very large risk reduction across the whole graph.",
     "Resources": [
       {
         "Type": "Other",
@@ -2774,7 +2774,7 @@
       "Label": "HIGH"
     },
     "Title": "CHOKEPOINT-01: MonitorCloud's correlation engine identified this node as a choke point.",
-    "Description": "CHOKE POINT: fixing IAMRole app-role severs 1/1 attack path(s) (1 CRITICAL/HIGH); removes EVERY known path to 1 target(s). Scope this role to least privilege / apply a permissions boundary (aws iam put-role-permissions-boundary ...). | app-role | Impact: If a choke point is not fixed, several independent attack paths to your most valuable assets stay open at the same time. In contrast, one well-chosen fix here gives a very large risk reduction across the whole graph.",
+    "Description": "CHOKE POINT: fixing IAMRole app-role cuts 1/1 attack path(s) (1 CRITICAL/HIGH). It removes EVERY known path to 1 target(s). Scope this role to least privilege / apply a permissions boundary (aws iam put-role-permissions-boundary ...). | app-role | Impact: If a choke point is not fixed, several independent attack paths to your most valuable assets stay open at the same time. In contrast, one well-chosen fix here gives a very large risk reduction across the whole graph.",
     "Resources": [
       {
         "Type": "Other",
@@ -2818,7 +2818,7 @@
       "Label": "HIGH"
     },
     "Title": "CHOKEPOINT-01: MonitorCloud's correlation engine identified this node as a choke point.",
-    "Description": "CHOKE POINT: fixing InstanceProfile app severs 1/1 attack path(s) (1 CRITICAL/HIGH); removes EVERY known path to 1 target(s). Detach or re-scope this instance profile so the workload no longer inherits the privileged role. | app | Impact: If a choke point is not fixed, several independent attack paths to your most valuable assets stay open at the same time. In contrast, one well-chosen fix here gives a very large risk reduction across the whole graph.",
+    "Description": "CHOKE POINT: fixing InstanceProfile app cuts 1/1 attack path(s) (1 CRITICAL/HIGH). It removes EVERY known path to 1 target(s). Detach or re-scope this instance profile so the workload no longer inherits the privileged role. | app | Impact: If a choke point is not fixed, several independent attack paths to your most valuable assets stay open at the same time. In contrast, one well-chosen fix here gives a very large risk reduction across the whole graph.",
     "Resources": [
       {
         "Type": "Other",

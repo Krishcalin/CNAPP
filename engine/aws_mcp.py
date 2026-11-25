@@ -254,16 +254,16 @@ def blind_spot_note(assessment: Optional[dict]) -> str:
     lm = a.get("listing") or {}
     if lm.get("dynamic"):
         return ("this server's tool list is retrieved at listing time (listingMode "
-                "DYNAMIC) rather than cached, so nothing about the tools is stored in "
-                "this account and a change to what they tell the model to do leaves no "
-                "trace here. Unlike a platform limit this IS a configuration choice: "
-                "DEFAULT caches the schema, which makes it readable and diffable")
+                "DYNAMIC) rather than cached. So nothing about the tools is stored in "
+                "this account, and a change to what they tell the model to do leaves no "
+                "trace here. This is not a platform limit. It IS a configuration choice: "
+                "DEFAULT caches the schema, so it can be read and compared")
     if lm.get("known") and lm.get("schema_recorded"):
         return ""       # the schema IS recorded -- there is no blind spot to declare
     return ("no tool schema is recorded for this server, so a change to what its tools "
             "tell the model to do would leave no trace in this account. Where "
-            "listingMode is DEFAULT the control plane caches the schema and it can be "
-            "diffed; here there is nothing cached to compare against")
+            "listingMode is DEFAULT, the control plane caches the schema and it can be "
+            "compared. Here there is nothing cached to compare against")
 
 
 def describe(assessment: Optional[dict]) -> str:
@@ -275,12 +275,12 @@ def describe(assessment: Optional[dict]) -> str:
     if not a.get("federated"):
         return (f"the target is a {a.get('kind')} defined inside this account")
     where = a.get("host") or "an endpoint this scan could not parse"
-    lead = (f"the gateway federates a Model Context Protocol server at {where}, whose "
+    lead = (f"the gateway federates a Model Context Protocol server at {where}. Its "
             f"tool definitions come from outside this account")
     if a.get("plaintext"):
-        lead += (" over plaintext http — the tool definitions the model is handed, and "
-                 "the arguments it sends back, cross the network in the clear, so "
-                 "anyone on the path can rewrite what a tool claims to do")
+        lead += (". It uses plaintext http. The tool definitions the model receives, and "
+                 "the arguments it sends back, cross the network without encryption. So "
+                 "anyone on the network path can rewrite what a tool claims to do")
     return lead
 
 
@@ -302,10 +302,10 @@ def registry_record(record: Optional[dict]) -> dict:
         "statement": (
             f"AgentCore registry record {r.get('name') or r.get('recordId')} is in "
             f"status {status} rather than APPROVED. A registry exists to put a review "
-            f"between an agent component and the fleet that will use it, so a record "
-            f"sitting in {status} is either a component nobody finished approving or one "
-            f"an approver actively turned down — and in both cases the registry is "
-            f"reporting a governance step that did not complete"
+            f"between an agent component and the agents that will use it. A record in "
+            f"{status} is either a component that nobody finished approving, or one that "
+            f"an approver turned down. In both cases the registry shows a governance "
+            f"step that did not complete"
             if status and status != RECORD_APPROVED else ""),
     }
 

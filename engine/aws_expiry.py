@@ -42,7 +42,7 @@ def domain_verdict(days: Optional[int], auto_renew: bool) -> Tuple[str, str]:
     if days <= SOON_DAYS and not auto_renew:
         return "FAIL", f"Domain registration expires in {days}d and auto-renew is OFF"
     if days <= SOON_DAYS:
-        return "PASS", f"Domain registration expires in {days}d; auto-renew is ON"
+        return "PASS", f"Domain registration expires in {days}d. Auto-renew is ON"
     return "PASS", f"Domain registration valid for {days}d"
 
 
