@@ -34,6 +34,7 @@ from engine import oracle_checks as C                                     # noqa
 from engine import oracle_inventory as I                                  # noqa: E402
 from engine.cnapp_collect import ReadDenied, ReadThrottled, ReadUnavailable  # noqa: E402
 from engine.cnapp_provider import ScanRequest                             # noqa: E402
+from test_nested_scope_scans import svc                                  # noqa: E402,F401 (fixture)
 
 
 def _scan(**fake):
@@ -50,7 +51,11 @@ def test_each_read_names_oracles_documented_permission():
     assert {n: (r.operation, r.permission) for n, r in I.READS.items()} == {
         "compartments": ("ListCompartments", "inspect compartments"),
         "users": ("ListUsers", "inspect users"),
-        "api_keys": ("ListApiKeys", "read users")}
+        "api_keys": ("ListApiKeys", "read users"),
+        "regions": ("ListRegionSubscriptions", "inspect tenancies"),
+        "security_lists": ("ListSecurityLists", "inspect security-lists"),
+        "buckets": ("ListBuckets", "inspect buckets"),
+        "bucket_details": ("GetBucket", "read buckets")}
     assert set(C.DEFS) == set(D.for_provider("oracle"))
     assert all(d.id.startswith("OCI-") and d.remediation.startswith("oci ")
                for d in C.DEFS.values())
@@ -102,6 +107,43 @@ def test_one_users_failed_key_read_is_that_users_warn():
                for r in scan.results if r.check_id == "OCI-IAM-02")
 
 
+# ── the regional checks ────────────────────────────────────────────────────────────
+def test_security_lists_open_to_the_internet():
+    scan = _scan()
+    ssh, rdp = _rows(scan, "OCI-NET-01"), _rows(scan, "OCI-NET-02")
+    # a TCP rule with no port options is every port; a range covering 3389 is RDP
+    assert ssh == {"open-ssh": "FAIL", "open-rdp": "PASS", "narrow": "PASS", "gateway": "PASS"}
+    assert rdp == {"open-ssh": "FAIL", "open-rdp": "FAIL", "narrow": "PASS", "gateway": "PASS"}
+    # only READY regions are read; the root and the active compartment, once each
+    assert len(scan.snapshot.rows["security_lists"]) == 2
+
+
+def test_public_buckets():
+    assert _rows(_scan(), "OCI-OBJ-01") == {"public-site": "FAIL", "private-data": "PASS",
+                                             "odd": "WARN"}
+
+
+def test_unlisted_regions_leave_every_regional_check_not_evaluated():
+    scan = _scan(deny=["regions"])
+    for cid in ("OCI-NET-01", "OCI-NET-02", "OCI-OBJ-01"):
+        (r,) = [r for r in scan.results if r.check_id == cid]
+        assert r.status == "INFO" and "NOT EVALUATED" in r.message
+    assert "inspect tenancies" in scan._coverage.not_enumerable.values()
+
+
+def test_one_compartment_that_fails_is_its_own_warn():
+    scan = _scan(fail_targets=[f"security_lists:{F.PROD}"])
+    assert "1 of 2" in scan.snapshot.partial["security_lists"]
+    warns = [r for r in scan.results if r.check_id == "OCI-NET-01" and r.status == "WARN"]
+    assert warns and F.PROD in warns[0].message
+
+
+def test_unlisted_compartments_still_read_the_root_and_say_so():
+    scan = _scan(deny=["compartments"])
+    assert "only the root compartment" in scan.snapshot.partial["security_lists"]
+    assert len(scan.snapshot.rows["security_lists"]) == 1
+
+
 # ── the plugin ─────────────────────────────────────────────────────────────────────
 def _conn(**over):
     return {"provider": "oracle", "environment": "oc1", "root_scope_uid": F.SCOPE,
@@ -119,7 +161,7 @@ def test_the_plugin_is_registered_and_scans_through_the_hub_serializer():
     session = P.open_session(_conn(), lambda ref: "", identity=F.FakeIdentity())
     out = serialize_scanner(P.PROVIDER.scan(session, ScanRequest(scope_uid=F.SCOPE)))
     assert out["account"] == F.SCOPE and out["summary"]["FAIL"] >= 2
-    assert {e["check_id"] for e in out["finding_catalog"]} == {"OCI-IAM-01", "OCI-IAM-02"}
+    assert {e["check_id"] for e in out["finding_catalog"]} == set(C.DEFS)
     assert P.PROVIDER.probe(session)["healthy"] is True
     denied = P.open_session(_conn(), lambda ref: "", identity=F.FakeIdentity(deny=["compartments"]))
     assert P.PROVIDER.probe(denied)["healthy"] is False
@@ -157,6 +199,9 @@ def test_the_client_validates_the_key_and_pins_the_endpoint():
             OC.config(F.TENANCY, bad, _pem())
     with pytest.raises(OC.OracleClientError):
         OC.config(F.TENANCY, trust, "not a key")
+    assert OC.endpoint("oc1", "eu-frankfurt-1", "iaas") == "https://iaas.eu-frankfurt-1.oraclecloud.com"
+    assert OC.endpoint("oc4", "uk-gov-london-1", "objectstorage") == \
+        "https://objectstorage.uk-gov-london-1.oraclegovcloud.uk"
 
 
 def test_oci_refusals_map_to_a_denial():
@@ -174,3 +219,53 @@ def test_oci_refusals_map_to_a_denial():
         OC._call("users", raising(429, "TooManyRequests"))
     with pytest.raises(ReadUnavailable):
         OC._call("users", raising(500, "InternalServerError"))
+
+
+# ── onboarding (POST /connections/oracle) ──────────────────────────────────────────
+_PEM = "-----BEGIN PRIVATE KEY-----\nNOT-A-REAL-KEY\n-----END PRIVATE KEY-----\n"
+
+
+def _body(**over):
+    return {"tenancy_ocid": F.TENANCY, "user_ocid": "ocid1.user.oc1..aaaaaaaascanner",
+            "fingerprint": ":".join(["AB"] * 16), "region": "us-ashburn-1",
+            "private_key_pem": _PEM, **over}
+
+
+def test_connecting_a_tenancy_stores_the_key_behind_a_reference(svc):
+    out = svc.connect_oracle(_body(), workspace_id="ws-a")
+    assert out["root_scope_uid"] == F.SCOPE and out["auth_method"] == "api_key"
+    # the API says a credential is set, never where it points
+    assert out["credential_configured"] is True and out["credential_class"] == "asymmetric"
+    assert out["trust_binding"] == {"user_ocid": "ocid1.user.oc1..aaaaaaaascanner",
+                                    "fingerprint": ":".join(["ab"] * 16),
+                                    "region": "us-ashburn-1"}
+    assert "NOT-A-REAL-KEY" not in repr(out)
+    from hub import cnapp_scopes
+    with pytest.raises(cnapp_scopes.ScopeConflict):
+        svc.connect_oracle(_body(), workspace_id="ws-a")
+
+
+@pytest.mark.parametrize("over, says", [
+    ({"fingerprint": "nope"}, "fingerprint"),
+    ({"tenancy_ocid": "ocid1.compartment.oc1..aaaa"}, "tenancy OCID"),
+    ({"private_key_pem": "-----BEGIN ENCRYPTED PRIVATE KEY-----\nx\n"}, "passphrase"),
+    ({"region": "evil.com/x"}, "region"),
+    ({"environment": "oc9"}, "environment"),
+])
+def test_bad_connection_fields_are_refused_before_anything_is_stored(svc, over, says):
+    with pytest.raises(ValueError, match=says):
+        svc.connect_oracle(_body(**over), workspace_id="ws-a")
+    assert svc.scopes.get_scope(F.SCOPE) is None
+
+def test_the_console_and_the_guide_ask_for_exactly_the_grants_the_scan_reads_with():
+    """frontend/src/lib/oracleOnboarding.ts and deploy/oracle/README.md show the policy to
+    apply. Every permission a read declares is in both, and nothing else is."""
+    import re
+    root = os.path.dirname(HERE)
+    ts = open(os.path.join(root, "frontend", "src", "lib", "oracleOnboarding.ts"),
+              encoding="utf-8").read()
+    readme = open(os.path.join(root, "deploy", "oracle", "README.md"), encoding="utf-8").read()
+    want = {r.permission for r in I.READS.values()}
+    in_ts = set(re.findall(r"'((?:inspect|read) [a-z-]+)'", ts))
+    in_readme = set(re.findall(r"to ((?:inspect|read) [a-z-]+) in tenancy", readme))
+    assert in_ts == want and in_readme == want, (in_ts ^ want, in_readme ^ want)

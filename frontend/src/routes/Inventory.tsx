@@ -268,7 +268,7 @@ export function Inventory() {
     const byReg = tree.get(a)!; if (!byReg.has(r.region)) byReg.set(r.region, new Map())
     const byK = byReg.get(r.region)!; if (!byK.has(r.kind)) byK.set(r.kind, []); byK.get(r.kind)!.push(r)
   }
-  const toggle = (k: string) => setOpenKeys((s) => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n })
+  const toggle = (k: string) => setOpenKeys((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n })
 
   const sevChip = (s: string) => (
     <button key={s} onClick={() => setSevFilter((v) => v === s ? null : s)} aria-pressed={sevFilter === s}

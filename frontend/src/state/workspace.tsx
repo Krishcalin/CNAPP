@@ -13,7 +13,7 @@ import { WorkspaceCtx } from './workspaceContext'
  * force, and hands the result to the API client, which names it on every hub call.
  *
  * `?ws=` carries a specific choice so a link is shareable, the way `?scope=` carries
- * the scope (state/scope.tsx). A link without it (a sidebar click) keeps the choice in
+ * the scope (state/scope.ts). A link without it (a sidebar click) keeps the choice in
  * force, and the parameter is put back. Switching workspace drops the scope and every
  * open panel, which belong to the old workspace, and remounts the screens so each one
  * reads again under the new header.

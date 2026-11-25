@@ -56,7 +56,7 @@ export function Admission() {
   const [q, setQ] = useState('')
   const [only, setOnly] = useState<string | null>(null)
 
-  const rows = data?.decisions ?? []
+  const rows = useMemo(() => data?.decisions ?? [], [data])
   const visible = useMemo(() => rows.filter((d) => {
     if (only && d.decision !== only) return false
     if (q) {

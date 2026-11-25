@@ -3,6 +3,16 @@
 
 * ``OCI-IAM-01``: an active user who can sign in to the Console with a password has no MFA.
 * ``OCI-IAM-02``: an active API key is older than 90 days.
+* ``OCI-NET-01`` / ``OCI-NET-02``: a security list admits the whole internet to TCP 22
+  (SSH) / 3389 (RDP).
+* ``OCI-OBJ-01``: an Object Storage bucket allows public reads.
+
+A security rule is read as the SDK documents it: ``source`` with ``source_type``
+CIDR_BLOCK (the default) is a range; ``protocol`` is ``all`` or a protocol number (TCP is
+"6"); and "if you specify TCP as the protocol but omit [tcp_options], then all destination
+ports are allowed", so a TCP rule with no options, or no destination range, is every port.
+A bucket's ``public_access_type`` is ``NoPublicAccess`` (the default), ``ObjectRead``
+(GetObject, HeadObject and ListObjects allowed publicly) or ``ObjectReadWithoutList``.
 
 Field names are the ``oci`` SDK's models (2.192.0): a user's ``is_mfa_activated`` ("Flag
 indicates if MFA has been activated for the user"), ``capabilities.can_use_console_password``
@@ -31,6 +41,35 @@ SECTION = "OCI-IAM"
 KEY_MAX_AGE_DAYS = 90
 _MFA = {"PCI-DSS": "8.3.1", "HIPAA": "164.312(d)", "SOC2": "CC6.1", "NIST": "IA-2(1)"}
 _ROTATION = {"PCI-DSS": "8.3.9", "HIPAA": "164.308(a)(5)", "SOC2": "CC6.1", "NIST": "IA-5"}
+_NETWORK = {"PCI-DSS": "1.3.1", "HIPAA": "164.312(e)(1)", "SOC2": "CC6.6", "NIST": "SC-7"}
+_PUBLIC_DATA = {"PCI-DSS": "1.3.1", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.1", "NIST": "AC-3"}
+#: The whole internet, as a security rule's source.
+_ANYWHERE = ("0.0.0.0/0", "::/0")
+#: check -> (port, service)
+_PORTS = {"OCI-NET-01": (22, "SSH"), "OCI-NET-02": (3389, "RDP")}
+
+
+def _net_def(cid: str, port: int, service: str) -> D.CheckDef:
+    return D.CheckDef(
+        id=cid, section="OCI-NETWORK", severity="HIGH", compliance=_NETWORK,
+        remediation="oci network security-list update --security-list-id <SECURITY_LIST_OCID> "
+                    "--ingress-security-rules file://rules.json  # without the 0.0.0.0/0 rule",
+        risk=f"A security list lets the whole internet (0.0.0.0/0 or ::/0) reach TCP port "
+             f"{port} ({service}) on every instance in the subnets it is attached to. "
+             f"{service} is the way in for an administrator, so it is also the first thing "
+             f"automated scanners try: password guessing, stolen keys and exploits for the "
+             f"service itself. Nothing in front of it narrows who can try.",
+        impact=f"Anyone on the internet can attempt to sign in to {service} on these instances.",
+        steps=(f"Remove the rule that admits 0.0.0.0/0 or ::/0 to port {port}, or narrow its "
+               f"source to the addresses that need it.",
+               "Reach instances through the OCI Bastion service or a VPN instead.",
+               f"Re-scan and confirm {cid} passes."),
+        permissions=(_perm("regions", "list the subscribed regions the security lists are "
+                                      "read in"),
+                     _perm("security_lists", "list each compartment's security lists and "
+                                             "their ingress rules; without it no rule is "
+                                             "judged")),
+        provider="oracle")
 
 
 def _perm(read: str, why: str) -> D.Perm:
@@ -73,12 +112,36 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
                      _perm("api_keys", "list each user's API keys and when each was "
                                        "created; without it no key's age is known")),
         provider="oracle"),
+    _net_def("OCI-NET-01", 22, "SSH"),
+    _net_def("OCI-NET-02", 3389, "RDP"),
+    D.CheckDef(
+        id="OCI-OBJ-01", section="OCI-STORAGE", severity="HIGH", compliance=_PUBLIC_DATA,
+        remediation="oci os bucket update --name <BUCKET> --public-access-type NoPublicAccess",
+        risk="An Object Storage bucket allows public reads (ObjectRead or "
+             "ObjectReadWithoutList). Anyone on the internet who knows or guesses an "
+             "object's name can download it with no credential, and with ObjectRead they "
+             "can also list every object in the bucket. No sign-in, key or audit of who read "
+             "it stands in the way.",
+        impact="Anyone on the internet can read the bucket's objects without a credential.",
+        steps=("Confirm whether the bucket is meant to be public, for example for a website.",
+               "If not, set it to NoPublicAccess: oci os bucket update --name <BUCKET> "
+               "--public-access-type NoPublicAccess.",
+               "Share single objects with a pre-authenticated request that expires instead.",
+               "Re-scan and confirm OCI-OBJ-01 passes."),
+        permissions=(_perm("regions", "list the subscribed regions the buckets are read in"),
+                     _perm("buckets", "list each compartment's buckets"),
+                     _perm("bucket_details", "read each bucket's public access setting; "
+                                             "without it no bucket is judged")),
+        provider="oracle"),
 )}
 D.register(*DEFS.values())
 
 #: check -> the reads it needs, in order.
 NEEDS: Dict[str, Tuple[str, ...]] = {"OCI-IAM-01": ("users",),
-                                     "OCI-IAM-02": ("users", "api_keys")}
+                                     "OCI-IAM-02": ("users", "api_keys"),
+                                     "OCI-NET-01": ("regions", "security_lists"),
+                                     "OCI-NET-02": ("regions", "security_lists"),
+                                     "OCI-OBJ-01": ("regions", "buckets", "bucket_details")}
 
 _SEV_ORDER = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
 
@@ -221,8 +284,76 @@ def _check_key_age(snap: Snapshot) -> List[Tuple[str, str, str]]:
     return rows
 
 
+def _covers(rule: Mapping, port: int) -> bool:
+    """Does an ingress rule admit the whole internet to TCP ``port``?"""
+    if str(rule.get("source_type") or "CIDR_BLOCK").upper() != "CIDR_BLOCK":
+        return False
+    if str(rule.get("source") or "").strip() not in _ANYWHERE:
+        return False
+    proto = str(rule.get("protocol") or "").strip().lower()
+    if proto == "all":
+        return True
+    if proto != "6":
+        return False
+    rng = (rule.get("tcp_options") or {}).get("destination_port_range")
+    if not rng:
+        return True                      # no options, or no destination range: every port
+    try:
+        return int(rng.get("min")) <= port <= int(rng.get("max"))
+    except (TypeError, ValueError):
+        return True                      # a range it cannot read is not a narrow one
+
+
+def _target_gaps(snap: Snapshot, read: str) -> List[Tuple[str, str, str]]:
+    return [("WARN", str(row["target"]), f"not established: {row['gap']} | {row['target']}")
+            for row in snap.rows.get(read, []) if "gap" in row]
+
+
+def _check_port(cid: str) -> Callable[[Snapshot], List[Tuple[str, str, str]]]:
+    port, service = _PORTS[cid]
+
+    def check(snap: Snapshot) -> List[Tuple[str, str, str]]:
+        rows = _target_gaps(snap, "security_lists")
+        for row in snap.rows.get("security_lists", []):
+            for sl in row.get("items") or ():
+                if str(sl.get("lifecycle_state") or "").upper() in ("TERMINATING", "TERMINATED"):
+                    continue
+                sid = str(sl.get("id") or "")
+                name = str(sl.get("display_name") or sid)
+                bad = [r for r in sl.get("ingress_security_rules") or ()
+                       if isinstance(r, Mapping) and _covers(r, port)]
+                if bad:
+                    srcs = ", ".join(sorted({str(r.get("source")) for r in bad}))
+                    rows.append(("FAIL", sid, f"admits {srcs} to TCP {port} ({service}) | {name}"))
+                else:
+                    rows.append(("PASS", sid, f"no rule admits the internet to TCP {port} | {name}"))
+        return rows
+    return check
+
+
+def _check_public_buckets(snap: Snapshot) -> List[Tuple[str, str, str]]:
+    rows = _target_gaps(snap, "buckets") + _target_gaps(snap, "bucket_details")
+    for row in snap.rows.get("bucket_details", []):
+        b = row.get("item")
+        if not isinstance(b, Mapping):
+            continue
+        name = str(b.get("name") or row["target"])
+        bid = str(b.get("id") or row["target"])
+        access = b.get("public_access_type")
+        if access == "NoPublicAccess":
+            rows.append(("PASS", bid, f"no public access | {name}"))
+        elif access in ("ObjectRead", "ObjectReadWithoutList"):
+            rows.append(("FAIL", bid, f"public access is {access} | {name}"))
+        else:
+            rows.append(("WARN", bid, f"not established: the bucket states no known public "
+                                      f"access type ({access!r}) | {name}"))
+    return rows
+
+
 CHECKS: Dict[str, Callable[[Snapshot], List[Tuple[str, str, str]]]] = {
-    "OCI-IAM-01": _check_mfa, "OCI-IAM-02": _check_key_age}
+    "OCI-IAM-01": _check_mfa, "OCI-IAM-02": _check_key_age,
+    "OCI-NET-01": _check_port("OCI-NET-01"), "OCI-NET-02": _check_port("OCI-NET-02"),
+    "OCI-OBJ-01": _check_public_buckets}
 
 
 def evaluate(snap: Snapshot, *, environment: str = "oc1") -> OracleScan:

@@ -17,6 +17,7 @@ import { DATA_MODE } from './client'
 import { safePath } from '../lib/urlpath'
 import type { AzureCloud } from '../lib/azureOnboarding'
 import type { GcpConnectBody } from '../lib/gcpOnboarding'
+import type { OracleConnectBody } from '../lib/oracleOnboarding'
 
 const API_BASE = (import.meta.env.VITE_API_BASE as string) ?? '/api'
 export const LIVE = DATA_MODE === 'live'
@@ -111,6 +112,9 @@ export const completeAzureConsent = (workspace: string, body: {
  *  by the hub behind a secret reference; no response carries it. */
 export const connectGcp = (workspace: string, body: GcpConnectBody) =>
   call<Connection>(workspace, '/connections/gcp', { method: 'POST', body: JSON.stringify(body) })
+
+export const connectOracle = (workspace: string, body: OracleConnectBody) =>
+  call<Connection>(workspace, '/connections/oracle', { method: 'POST', body: JSON.stringify(body) })
 
 export const validateConnection = (workspace: string, connectionId: string) =>
   call<Validation>(workspace, safePath`/connections/${connectionId}/validate`, {

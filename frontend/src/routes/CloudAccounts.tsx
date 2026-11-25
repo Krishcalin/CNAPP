@@ -101,7 +101,7 @@ function AwsAccounts() {
   const say = (id: string, ok: boolean, text: string) => setNotes((n) => ({ ...n, [id]: { ok, text } }))
   const why = (e: unknown) => (e as Error)?.message ?? String(e)
 
-  const setBusy = (id: string, on: boolean) => setBusyIds((s) => { const n = new Set(s); on ? n.add(id) : n.delete(id); return n })
+  const setBusy = (id: string, on: boolean) => setBusyIds((s) => { const n = new Set(s); if (on) n.add(id); else n.delete(id); return n })
   const revalidate = async (a: Account) => {
     setBusy(a.account_id, true)
     try {

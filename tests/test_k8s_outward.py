@@ -91,6 +91,18 @@ def test_the_hub_reads_cluster_scopes(svc):
     assert "k8s.contoso.com" in before and "k8s.contoso.com" not in after
 
 
+def test_the_probe_names_the_missing_reads_in_the_words_the_console_parses():
+    """frontend/src/lib/clusterReader.ts reads this detail to show its re-apply notice."""
+    from providers import k8s_plugin as P
+    import test_k8s_plugin as KP
+    s, _t = KP._session(deny=["services", "ingresses"])
+    out = P.PROVIDER.probe(s)
+    assert out["healthy"] is False
+    assert out["detail"].endswith(
+        ": the token cannot list services, list ingresses.networking.k8s.io; apply "
+        "deploy/kubernetes/overwatch-reader.yaml")
+
+
 def test_the_reader_role_reads_services_and_ingresses_and_only_reads():
     import yaml
     with open(os.path.join(os.path.dirname(HERE), "deploy", "kubernetes",

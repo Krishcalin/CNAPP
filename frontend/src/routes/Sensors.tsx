@@ -73,7 +73,7 @@ export function Sensors() {
   const [q, setQ] = useState('')
   const [health, setHealth] = useState<string | null>(null)
 
-  const sensors = data?.sensors ?? []
+  const sensors = useMemo(() => data?.sensors ?? [], [data])
   const visible = useMemo(() => sensors.filter((s) => {
     if (health && s.health !== health) return false
     if (q) {

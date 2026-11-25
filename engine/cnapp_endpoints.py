@@ -82,7 +82,8 @@ def _oci(realm: str, domain: str, partition: str) -> Environment:
     return Environment(
         "oracle", realm, partition,
         token=(f"auth.{{region}}.{domain}",),
-        inventory=(f"query.{{region}}.oci.{domain}",),
+        inventory=(f"query.{{region}}.oci.{domain}", f"iaas.{{region}}.{domain}",
+                   f"objectstorage.{{region}}.{domain}"),
         directory=(f"identity.{{region}}.oci.{domain}",),
         note="Only instance-principal connections reach the auth host; an API key "
              "signs each request and exchanges no token.")

@@ -1516,6 +1516,44 @@ class PlatformService(AspmService):
             "display_name": (str(body.get("display_name") or "").strip()
                              or f"Google Cloud {kind} {native}")}, created_by=created_by)
 
+    # ── Oracle Cloud onboarding: an API key, checked before it is stored ────────
+    def connect_oracle(self, body: dict, *, workspace_id: str, created_by: str = "") -> dict:
+        """Connect an Oracle Cloud tenancy with an API key (deploy/oracle/README.md). The
+        fields are checked and the private key is stored behind a secret reference, never
+        returned. Nothing is read from Oracle here: the connection is created pending, and
+        ``validate_connection`` proves it (the probe lists the compartments). ValueError for
+        anything the caller can fix."""
+        from engine import cnapp_endpoints, oracle_inventory
+        from hub import cnapp_scopes
+        if self.scopes is None:
+            raise ValueError("multi-cloud connections are not enabled on this deployment")
+        tenancy = str(body.get("tenancy_ocid") or "").strip()
+        user = str(body.get("user_ocid") or "").strip()
+        fingerprint = str(body.get("fingerprint") or "").strip().lower()
+        region = str(body.get("region") or "").strip()
+        key = str(body.get("private_key_pem") or "")
+        realm = str(body.get("environment") or "oc1").strip()
+        if realm not in cnapp_endpoints.names("oracle"):
+            raise ValueError(f"environment must be one of {', '.join(cnapp_endpoints.names('oracle'))}")
+        problem = oracle_inventory.connection_problem(tenancy, user, fingerprint, region, key)
+        if problem:
+            raise ValueError(problem)
+        root = cnapp_ref.scope_uid("oracle", "tenancy", tenancy)
+        if self.scopes.get_scope(root) is not None:
+            raise cnapp_scopes.ScopeConflict(f"scope {root} is already connected")
+        try:
+            ref = self.secret_writer(f"oracle-tenancy-{tenancy}", key)
+        except Exception as e:                                # noqa: BLE001
+            # The writers never put the value in their messages (hub/cnapp_secrets).
+            raise ValueError(f"the key could not be stored: {e}") from None
+        return self.scopes.create_connection(workspace_id, {
+            "provider": "oracle", "environment": realm,
+            "root_scope_kind": "tenancy", "root_scope_native_id": tenancy,
+            "auth_method": "api_key", "credential_ref": ref,
+            "trust_binding": {"user_ocid": user, "fingerprint": fingerprint, "region": region},
+            "display_name": (str(body.get("display_name") or "").strip()
+                             or f"Oracle Cloud tenancy {tenancy[-12:]}")}, created_by=created_by)
+
     # ── Kubernetes onboarding: a registered token, checked before it is stored ─
     def connect_kubernetes(self, body: dict, *, workspace_id: str,
                            created_by: str = "") -> dict:

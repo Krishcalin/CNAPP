@@ -63,7 +63,7 @@ export function Reports() {
   if (error) return <ErrorNote msg={error} />
   if (!data) return null
 
-  const toggle = (k: string) => setSections((s) => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n })
+  const toggle = (k: string) => setSections((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n })
   const stamp = isOrg ? 'org' : scope
 
   const buildJson = () => {

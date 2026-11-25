@@ -127,7 +127,7 @@ export function Query() {
   const loadQuery = (q: unknown) => { setText(prettyQuery(q)); setErr(null) }
   const applyBuilder = () => loadQuery(composeQuery(kind, [...preds], combine))
   const togglePred = (k: string) =>
-    setPreds((prev) => { const n = new Set(prev); n.has(k) ? n.delete(k) : n.add(k); return n })
+    setPreds((prev) => { const n = new Set(prev); if (n.has(k)) n.delete(k); else n.add(k); return n })
 
   async function run() {
     setErr(null); setRunning(true); setResult(null)

@@ -14,17 +14,32 @@ Usage:
     python scripts/validate_live.py [--region eu-west-1]   # ALL sections (the point)
     python scripts/validate_live.py --quick                # credential smoke test only
     python scripts/validate_live.py --sections IAMPRIVESC,EBS,ACM
-    python scripts/validate_live.py --provider azure       # refused until its plugin ships
+    python scripts/validate_live.py --provider azure --azure-scope azure.sub.<id> \
+        --azure-tenant <tenant id> --azure-client-id <app id> --azure-cert-file cert.pem \
+        [--azure-snapshot-out snap.json]
+    python scripts/validate_live.py --provider azure --azure-replay snap.json   # offline
+    python scripts/validate_live.py --provider oracle --oci-tenancy ocid1.tenancy... \
+        --oci-user ocid1.user... --oci-fingerprint aa:bb:... --oci-region us-ashburn-1 \
+        --oci-key-file key.pem [--oci-snapshot-out snap.json]
+    python scripts/validate_live.py --provider oracle --oci-replay snap.json    # offline
 
     python scripts/validate_live.py --provider gcp --gcp-scope gcp.project.123456789012 \
         --gcp-key-file sa.json [--gcp-snapshot-out snap.json]
     python scripts/validate_live.py --provider gcp --gcp-replay snap.json   # offline, no credential
 
 ``--provider`` picks the plugin to validate, from the hub's own registry
-(``cnapp_service.provider_registry``). Live validation exists for AWS and GCP. A provider
-with no plugin, and one whose plugin has no live validation yet (Azure, until it has an
-owned sandbox), is refused with exit code 2 rather than validated with the AWS engine,
-which would report an empty, clean account.
+(``cnapp_service.provider_registry``). Live validation exists for AWS, GCP, Azure and
+Oracle Cloud. A provider with no plugin, and one whose plugin has no live validation yet, is
+refused with exit code 2 rather than validated with the AWS engine, which would report an
+empty, clean account. The deliberately vulnerable sandboxes to run it against are in
+``deploy/sandboxes/``.
+
+THE AZURE AND ORACLE PATHS read with an explicit credential (a certificate or client secret
+file; an API key file), never an ambient chain, and print the same report: what each read
+returned, what was refused (with the grant), what was empty, the verdicts, and the checks
+that could only say WARN. ``--*-snapshot-out`` saves the collected snapshot and
+``--*-replay`` runs the report over it offline. An Azure replay holds the resource reads
+only, so the Entra checks do not run on it.
 
 WHAT TO LOOK AT IN THE OUTPUT. `[FAIL]` lines are unambiguous — a section raised. The
 three `[NOTE]` blocks are the ones that need somebody who knows the account:
@@ -63,7 +78,7 @@ import json
 import os
 import sys
 import traceback
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -75,7 +90,7 @@ from engine import cnapp_ref  # noqa: E402
 from engine.cnapp_provider import UnknownProvider  # noqa: E402
 
 #: The providers this harness can validate against a live account.
-LIVE_VALIDATION = ("aws", "gcp")
+LIVE_VALIDATION = ("aws", "gcp", "azure", "oracle")
 
 #: THE DEFAULT IS NOW EVERY SECTION, and the change is the point of this harness.
 #: It used to be five, which is ~5% of the product: the other 89 sections had never
@@ -119,6 +134,27 @@ def main(argv=None) -> int:
                      help="save the collected snapshot here for --gcp-replay")
     gcp.add_argument("--gcp-replay", default=None,
                      help="run the shape report over a saved snapshot, offline")
+    az = ap.add_argument_group("azure", "--provider azure")
+    az.add_argument("--azure-scope", default=None,
+                    help="the scope to read: azure.sub.<id>, azure.mg.<id> or azure.tenant.<id>")
+    az.add_argument("--azure-tenant", default=None, help="the tenant id the app belongs to")
+    az.add_argument("--azure-client-id", default=None, help="the app registration's client id")
+    az.add_argument("--azure-cert-file", default=None,
+                    help="a PEM certificate with its private key (explicit; never a chain)")
+    az.add_argument("--azure-secret-file", default=None,
+                    help="or a file holding a client secret (DEGRADED)")
+    az.add_argument("--azure-environment", default="public")
+    az.add_argument("--azure-snapshot-out", default=None)
+    az.add_argument("--azure-replay", default=None)
+    oc = ap.add_argument_group("oracle", "--provider oracle")
+    oc.add_argument("--oci-tenancy", default=None, help="the tenancy OCID")
+    oc.add_argument("--oci-user", default=None, help="the user OCID the API key belongs to")
+    oc.add_argument("--oci-fingerprint", default=None)
+    oc.add_argument("--oci-region", default=None, help="the home region")
+    oc.add_argument("--oci-key-file", default=None, help="the API key's PEM file (explicit)")
+    oc.add_argument("--oci-realm", default="oc1")
+    oc.add_argument("--oci-snapshot-out", default=None)
+    oc.add_argument("--oci-replay", default=None)
     args = ap.parse_args(argv)
     from hub import cnapp_service
     try:
@@ -134,6 +170,10 @@ def main(argv=None) -> int:
         return 2
     if args.provider == "gcp":
         return validate_gcp(args)
+    if args.provider == "azure":
+        return validate_azure(args)
+    if args.provider == "oracle":
+        return validate_oracle(args)
     return validate_aws(args)
 
 
@@ -473,6 +513,186 @@ def gcp_shape_report(snap, scan, ledger, disc, shapes) -> Tuple[bool, List[str]]
                f"silent  |  records: {n_records}  |  results: {len(scan.results)}  |  "
                f"unconfirmed reads: {len(never)}  |  WARN-only checks: {len(warn_only)}")
     return ok, out
+
+
+# ── Azure and Oracle Cloud ──────────────────────────────────────────────────────────
+def provider_report(provider: str, snap, scan, reads) -> Tuple[bool, List[str]]:
+    """The report the Azure and Oracle paths print, over a snapshot and its scan. Pure over
+    its inputs, so the test suite runs it over fixtures. ``reads`` names every read the
+    provider declares, so one that never ran is listed too."""
+    ok = True
+    out: List[str] = []
+    rows = dict(snap.rows)
+    rows.update(getattr(snap, "arm", {}) or {})
+    gaps = dict(snap.gaps)
+    collected = [r for r in reads if r in rows and r not in gaps]
+    never = [r for r in reads if r not in rows and r not in gaps]
+    out.append(f"[ OK ] {provider}: {len(collected)} of {len(reads)} reads collected, "
+               f"{getattr(snap, 'calls', 0)} API calls")
+    if gaps:
+        out.append(f"\n[NOTE] {len(gaps)} read(s) NOT EVALUATED — refused or incomplete, "
+                   f"not clean:")
+        for name, why in sorted(gaps.items()):
+            perm = snap.denied.get(name)
+            out.append(f"       - {name}: {why}" + (f" (grant {perm})" if perm else ""))
+    for name, why in sorted((getattr(snap, "partial", {}) or {}).items()):
+        out.append(f"[WARN] {name}: {why}")
+    if never:
+        out.append(f"\n[NOTE] {len(never)} read(s) never ran (no source for them in this run):")
+        out += [f"       - {r}" for r in never]
+    silent = [r for r in collected if not rows.get(r)]
+    if silent:
+        out.append(f"\n[NOTE] {len(silent)} read(s) returned nothing. Each is either a service "
+                   f"this estate does not use, or a shape we misread — these look the same "
+                   f"from here:")
+        out += [f"       - {r}" for r in silent]
+    for c in getattr(snap, "caveats", []) or []:
+        out.append(f"[WARN] {c}")
+    by_status: Dict[str, int] = {}
+    per_check: Dict[str, Dict[str, int]] = {}
+    sample: Dict[str, str] = {}
+    for r in scan.results:
+        by_status[r.status] = by_status.get(r.status, 0) + 1
+        per_check.setdefault(r.check_id, {}).setdefault(r.status, 0)
+        per_check[r.check_id][r.status] += 1
+        sample.setdefault(r.check_id, r.message)
+    out.append("\n[ OK ] verdicts: " + ", ".join(f"{k} {v}" for k, v in sorted(by_status.items())))
+    warn_only = sorted((cid, c["WARN"]) for cid, c in per_check.items() if set(c) == {"WARN"})
+    if warn_only:
+        out.append(f"\n[NOTE] {len(warn_only)} check(s) could only say WARN on this estate (the "
+                   f"record does not state the fact). Either the estate never sets the field "
+                   f"or the check reads it from the wrong place:")
+        for cid, n in warn_only[:_WARN_ONLY_SHOWN]:
+            out.append(f"       - {cid} ({n}x): {sample[cid][:100]}")
+    cov = scan._coverage
+    missing = sorted(set(getattr(cov, "missing_actions", []) or []))
+    if missing:
+        out.append(f"\n[NOTE] grant these to close the gaps:")
+        out += [f"       - {a}" for a in missing]
+    if not scan.results:
+        out.append("[FAIL] the scan produced no result at all")
+        ok = False
+    out.append(f"\nReads: {len(collected)} collected, {len(gaps)} gaps, {len(silent)} silent, "
+               f"{len(never)} never ran  |  results: {len(scan.results)}  |  WARN-only "
+               f"checks: {len(warn_only)}")
+    return ok, out
+
+
+def _read_text(path: str, what: str) -> Optional[str]:
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return fh.read()
+    except OSError as e:
+        print(f"[FAIL] {what}: {e}")
+        return None
+
+
+def validate_azure(args) -> int:
+    from engine import azure_arm, azure_checks, azure_inventory
+    from engine.cnapp_provider import ScanRequest
+    reads = list(azure_inventory.QUERIES) + list(azure_arm.READS)
+    if args.azure_replay:
+        text = _read_text(args.azure_replay, "--azure-replay")
+        if text is None:
+            return 1
+        snap = azure_inventory.Snapshot.from_dict(json.loads(text))
+        print(f"Provider: azure | replaying {args.azure_replay} (scope {snap.scope_uid}, "
+              f"no credential, the Entra checks do not run)")
+        scan = azure_checks.evaluate(snap, environment=args.azure_environment)
+    else:
+        secret_file = args.azure_cert_file or args.azure_secret_file
+        if not (args.azure_scope and args.azure_tenant and args.azure_client_id and secret_file):
+            print("[FAIL] --provider azure needs --azure-scope, --azure-tenant, "
+                  "--azure-client-id and --azure-cert-file (or --azure-secret-file), or "
+                  "--azure-replay <snapshot.json> to run offline.")
+            return 2
+        secret = _read_text(secret_file, "the credential file")
+        if secret is None:
+            return 1
+        from providers import azure_plugin
+        connection = {"provider": "azure", "environment": args.azure_environment,
+                      "root_scope_uid": args.azure_scope,
+                      "auth_method": "certificate" if args.azure_cert_file else "client_secret",
+                      "credential_ref": "file://validate-live",
+                      "trust_binding": {"tenant_id": args.azure_tenant,
+                                        "client_id": args.azure_client_id}}
+        try:
+            session = azure_plugin.open_session(connection, lambda _ref: secret)
+            probe = azure_plugin.PROVIDER.probe(session)
+            print(f"[{' OK ' if probe.get('healthy') else 'WARN'}] Probe: {probe.get('detail')}")
+            scan = azure_plugin.PROVIDER.scan(session, ScanRequest(scope_uid=args.azure_scope))
+        except Exception:
+            print("[FAIL] the Azure session or scan raised:")
+            traceback.print_exc()
+            return 1
+        snap = scan.snapshot
+        print(f"Provider: azure | Scope: {args.azure_scope} | Environment: {args.azure_environment}")
+        if args.azure_snapshot_out:
+            with open(args.azure_snapshot_out, "w", encoding="utf-8") as fh:
+                json.dump(snap.to_dict(), fh, indent=1, sort_keys=True)
+            print(f"[ OK ] snapshot saved to {args.azure_snapshot_out} (re-run offline with "
+                  f"--azure-replay)")
+    ok, lines = provider_report("azure", snap, scan, reads)
+    print("\n".join(lines))
+    print("VALIDATION", "PASSED" if ok else "FAILED")
+    return 0 if ok else 1
+
+
+def validate_oracle(args) -> int:
+    from engine import oracle_checks, oracle_inventory
+    from engine.cnapp_provider import ScanRequest
+    reads = list(oracle_inventory.READS)
+    if args.oci_replay:
+        text = _read_text(args.oci_replay, "--oci-replay")
+        if text is None:
+            return 1
+        snap = oracle_inventory.Snapshot.from_dict(json.loads(text))
+        print(f"Provider: oracle | replaying {args.oci_replay} (scope {snap.scope_uid}, "
+              f"no credential)")
+        scan = oracle_checks.evaluate(snap, environment=args.oci_realm)
+    else:
+        if not (args.oci_tenancy and args.oci_user and args.oci_fingerprint and args.oci_region
+                and args.oci_key_file):
+            print("[FAIL] --provider oracle needs --oci-tenancy, --oci-user, --oci-fingerprint, "
+                  "--oci-region and --oci-key-file, or --oci-replay <snapshot.json> to run "
+                  "offline.")
+            return 2
+        key = _read_text(args.oci_key_file, "--oci-key-file")
+        if key is None:
+            return 1
+        problem = oracle_inventory.connection_problem(
+            args.oci_tenancy, args.oci_user, args.oci_fingerprint.lower(), args.oci_region, key)
+        if problem:
+            print(f"[FAIL] {problem}")
+            return 2
+        from providers import oracle_plugin
+        scope = cnapp_ref.scope_uid("oracle", "tenancy", args.oci_tenancy)
+        connection = {"provider": "oracle", "environment": args.oci_realm,
+                      "root_scope_uid": scope, "auth_method": "api_key",
+                      "credential_ref": "file://validate-live",
+                      "trust_binding": {"user_ocid": args.oci_user,
+                                        "fingerprint": args.oci_fingerprint.lower(),
+                                        "region": args.oci_region}}
+        try:
+            session = oracle_plugin.open_session(connection, lambda _ref: key)
+            probe = oracle_plugin.PROVIDER.probe(session)
+            print(f"[{' OK ' if probe.get('healthy') else 'WARN'}] Probe: {probe.get('detail')}")
+            scan = oracle_plugin.PROVIDER.scan(session, ScanRequest(scope_uid=scope))
+        except Exception:
+            print("[FAIL] the Oracle session or scan raised:")
+            traceback.print_exc()
+            return 1
+        snap = scan.snapshot
+        print(f"Provider: oracle | Scope: {scope} | Realm: {args.oci_realm}")
+        if args.oci_snapshot_out:
+            with open(args.oci_snapshot_out, "w", encoding="utf-8") as fh:
+                json.dump(snap.to_dict(), fh, indent=1, sort_keys=True)
+            print(f"[ OK ] snapshot saved to {args.oci_snapshot_out} (re-run offline with "
+                  f"--oci-replay)")
+    ok, lines = provider_report("oracle", snap, scan, reads)
+    print("\n".join(lines))
+    print("VALIDATION", "PASSED" if ok else "FAILED")
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":

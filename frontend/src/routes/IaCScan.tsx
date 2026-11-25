@@ -51,8 +51,8 @@ export function IaCScan() {
   const [ran, setRan] = useState(false)
   const [blockSev, setBlockSev] = useState<Sev>('HIGH')
 
-  const policy: IacGatePolicy = { name: `Block ${blockSev} and above`, blockSeverity: blockSev }
-  const result = useMemo(() => (ran && text.trim() ? scanIac(text, policy) : null), [ran, text, blockSev])
+  const policy: IacGatePolicy = useMemo(() => ({ name: `Block ${blockSev} and above`, blockSeverity: blockSev }), [blockSev])
+  const result = useMemo(() => (ran && text.trim() ? scanIac(text, policy) : null), [ran, text, policy])
 
   const load = (s: string) => { setText(s); setRan(false) }
 

@@ -146,6 +146,21 @@ def _gcp_scope_belongs_to_the_workspace_that_connected_it(a, b):
     assert cid not in b.get("/connections").text and "NOT-A-KEY" not in r.text
 
 
+def _oracle_tenancy_belongs_to_the_workspace_that_connected_it(a, b):
+    """POST /connections/oracle names its own root. Connected in ws-a, the same tenancy is
+    a 409 for ws-b that does not say who has it, and the key is never returned."""
+    pem = "-----BEGIN PRIVATE KEY-----\nNOT-A-REAL-KEY\n-----END PRIVATE KEY-----\n"
+    body = {"tenancy_ocid": "ocid1.tenancy.oc1..aaaaaaaawalk", "user_ocid":
+            "ocid1.user.oc1..aaaaaaaascanner", "fingerprint": ":".join(["ab"] * 16),
+            "region": "us-ashburn-1", "private_key_pem": pem}
+    r = a.post("/connections/oracle", json=body)
+    assert r.status_code == 201, r.text
+    cid = r.json()["connection_id"]
+    other = b.post("/connections/oracle", json=body)
+    assert other.status_code == 409 and "ws-a" not in other.text and "Acme" not in other.text
+    assert cid not in b.get("/connections").text and "NOT-A-REAL-KEY" not in r.text
+
+
 def _fill(path, values):
     names = re.findall(r"{(\w+)}", path)
     unknown = [n for n in names if n not in values]
@@ -216,7 +231,9 @@ def test_every_v2_route_is_isolated_between_tenants(estate):
               ("POST", "/connections/kubernetes"):
                   _cluster_belongs_to_the_workspace_that_connected_it,
               ("POST", "/connections/gcp"):
-                  _gcp_scope_belongs_to_the_workspace_that_connected_it}
+                  _gcp_scope_belongs_to_the_workspace_that_connected_it,
+              ("POST", "/connections/oracle"):
+                  _oracle_tenancy_belongs_to_the_workspace_that_connected_it}
     workflow_proof = _workflow_objects_are_bound_to_their_workspace(client.workflow_ids)
     for route in (("POST", "/workflow/rules"), ("PUT", "/workflow/rules/{rule_id}"),
                   ("DELETE", "/workflow/rules/{rule_id}"), ("POST", "/workflow/statuses"),

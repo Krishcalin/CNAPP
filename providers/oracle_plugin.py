@@ -55,9 +55,10 @@ def open_session(connection: Mapping[str, Any], secret_reader: Callable[[str], s
 
 class OracleProvider:
     name = "oracle"
-    #: The engine/cnapp_endpoints roles this plugin calls: the Identity API only. An API
-    #: key signs each request, so the auth host is not reached; Search is not read yet.
-    endpoint_roles = ("directory",)
+    #: The engine/cnapp_endpoints roles this plugin calls: the Identity API (directory)
+    #: and the regional Networking and Object Storage APIs (inventory). An API key signs
+    #: each request, so the auth host is not reached; Search is not read.
+    endpoint_roles = ("directory", "inventory")
 
     def open_session(self, connection, secret_reader, **kwargs) -> OracleSession:
         return open_session(connection, secret_reader, **kwargs)
@@ -79,9 +80,8 @@ class OracleProvider:
             rows = session.identity.list_compartments(tenancy)
         except ReadDenied:
             return {"healthy": False, "compartments": 0,
-                    "detail": "the key works but may not list compartments. Grant "
-                              "'inspect compartments', 'inspect users' and 'read users' in "
-                              "the tenancy"}
+                    "detail": "the key works but may not list compartments. Apply the "
+                              "policy in deploy/oracle/README.md in the tenancy"}
         return {"healthy": True, "compartments": len(rows),
                 "detail": f"{len(rows)} compartment(s) visible"}
 

@@ -5,7 +5,6 @@
   "severity": "HIGH",
   "status": "FAIL",
   "compliance": {
-   "CIS": "5.2",
    "PCI-DSS": "1.3.1",
    "HIPAA": "164.312(e)(1)",
    "SOC2": "CC6.6",
@@ -29,7 +28,7 @@
    {
     "resource": "i-0webfront01",
     "status": "FAIL",
-    "message": "EC2 i-0webfront01 internet-reachable on tcp/443 | i-0webfront01"
+    "message": "Sensitive port(s) SSH(tcp/22) can be reached from the internet over ipv4 [tcp/22, tcp/443] (public IP: eip) | i-0webfront01"
    }
   ],
   "count": 1,
@@ -64,7 +63,7 @@
    {
     "resource": "i-0webfront01",
     "status": "FAIL",
-    "message": "HIGH CVE-2023-4911 (EPSS 0.42, PoC) on ec2_instance i-0webfront01 | i-0webfront01"
+    "message": "exploitable HIGH CVE-2023-4911 (EPSS 0.42, exploit=YES, fix=YES) on ec2_instance i-0webfront01 | i-0webfront01"
    }
   ],
   "count": 1,
@@ -76,14 +75,14 @@
   "severity": "MEDIUM",
   "status": "FAIL",
   "compliance": {
-   "CIS": "1.8",
+   "CIS": "2.8",
    "PCI-DSS": "8.3.6",
    "HIPAA": "164.312(a)(2)(i)",
    "SOC2": "CC6.1",
    "NIST": "IA-5(1)"
   },
   "remediation_cmd": "Update password policy: aws iam update-account-password-policy --minimum-password-length 14 --require-symbols --require-numbers --require-uppercase-characters --max-password-age 90 --password-reuse-prevention 24",
-  "risk": "This check flags an account password policy that is weaker than CIS 1.8 or absent entirely: minimum length under 14, missing symbol/number/uppercase requirements, maximum age over 90 days, or password-reuse prevention under 24. Weak policies let users choose short, simple, or recycled passwords that fall quickly to dictionary, brute-force, and credential-stuffing attacks, and a long max-age keeps a compromised password valid for months.",
+  "risk": "This check flags an account password policy that is weaker than CIS 2.8 or is not set at all: minimum length under 14, missing symbol/number/uppercase requirements, maximum age over 90 days, or password-reuse prevention under 24. Weak policies let users choose short, simple, or reused passwords. Dictionary, brute-force, and credential-stuffing attacks break such passwords quickly. A long max-age keeps a compromised password valid for months.",
   "impact": "Console credential compromise becomes more likely for all IAM users. It is also a direct compliance failure against CIS, PCI-DSS, and NIST password controls.",
   "steps": [
    "Review the current policy: aws iam get-account-password-policy (a NoSuchEntity error means no policy is set).",
@@ -93,13 +92,13 @@
    "Prevent recurrence: enforce the AWS Config managed rule IAM_PASSWORD_POLICY and consider centralizing authentication in IAM Identity Center."
   ],
   "affected": [
-   "web-server-role"
+   "password-policy"
   ],
   "evidence": [
    {
     "resource": "web-server-role",
     "status": "FAIL",
-    "message": "Role web-server-role can escalate to admin (conditioned) | web-server-role"
+    "message": "Password policy issues: MinLength=8 (need \u226514), RequireSymbols=false, PasswordReuse<24"
    }
   ],
   "count": 1,
@@ -111,14 +110,14 @@
   "severity": "MEDIUM",
   "status": "FAIL",
   "compliance": {
-   "CIS": "5.4",
+   "CIS": "6.5",
    "PCI-DSS": "1.3.1",
    "HIPAA": "164.312(e)(1)",
    "SOC2": "CC6.6",
    "NIST": "SC-7"
   },
-  "remediation_cmd": "Strip all rules from each default SG so it denies all traffic (CIS 5.4): aws ec2 revoke-security-group-ingress --group-id <SG_ID> --ip-permissions ... and aws ec2 revoke-security-group-egress --group-id <SG_ID> --ip-permissions ... ; migrate workloads to purpose-built SGs",
-  "risk": "A default security group still has inbound and/or outbound rules, violating CIS 5.4, which requires the default SG to restrict all traffic. Any ENI or instance launched without an explicitly assigned security group silently inherits the default SG, so leftover permissive rules grant network access to resources whose owners never intended to expose them. Because the default SG is easy to forget and applies implicitly, it becomes an invisible allow-path that quietly widens the attack surface.",
+  "remediation_cmd": "Remove all rules from each default SG so it denies all traffic (CIS 6.5): aws ec2 revoke-security-group-ingress --group-id <SG_ID> --ip-permissions ... and aws ec2 revoke-security-group-egress --group-id <SG_ID> --ip-permissions ... ; migrate workloads to purpose-built SGs",
+  "risk": "A default security group still has inbound and/or outbound rules, violating CIS 6.5, which requires the default SG to restrict all traffic. Any ENI or instance launched without an explicitly assigned security group gets the default SG without any warning. So permissive rules that were left in it grant network access to resources whose owners never intended to expose them. The default SG is easy to forget and applies implicitly, so it becomes an allow rule that nobody sees and that increases the attack surface.",
   "impact": "Resources accidentally attached to a permissive default security group gain unintended network reachability, creating unmanaged exposure and a CIS benchmark failure.",
   "steps": [
    "Inspect the default SG's remaining rules: aws ec2 describe-security-groups --filters Name=group-name,Values=default --query \"SecurityGroups[].{Id:GroupId,Vpc:VpcId,In:IpPermissions,Out:IpPermissionsEgress}\"",
@@ -135,7 +134,7 @@
    {
     "resource": "sg-default",
     "status": "FAIL",
-    "message": "Default security group sg-default is not locked down | sg-default"
+    "message": "Default SG has 1 inbound / 1 outbound rule(s). CIS 6.5 requires it to restrict ALL traffic | sg-default"
    }
   ],
   "count": 1,
@@ -144,9 +143,10 @@
  {
   "check_id": "RDS-08",
   "section": "RDS",
-  "severity": "LOW",
+  "severity": "MEDIUM",
   "status": "WARN",
   "compliance": {
+   "CIS-DB": "3.13",
    "PCI-DSS": "8.3.1",
    "HIPAA": "164.312(d)",
    "SOC2": "CC6.1",
@@ -169,7 +169,7 @@
    {
     "resource": "sessions-db",
     "status": "WARN",
-    "message": "RDS sessions-db has IAM DB auth disabled | sessions-db"
+    "message": "IAM DB authentication=OFF. Logins depend on static DB passwords | sessions-db (postgres)"
    }
   ],
   "count": 1,
@@ -178,10 +178,10 @@
  {
   "check_id": "S3-07",
   "section": "S3",
-  "severity": "LOW",
+  "severity": "MEDIUM",
   "status": "WARN",
   "compliance": {
-   "CIS": "2.1.2",
+   "CIS": "3.1.1",
    "PCI-DSS": "4.1",
    "HIPAA": "164.312(e)(1)",
    "SOC2": "CC6.7",
@@ -205,7 +205,7 @@
    {
     "resource": "web-uploads",
     "status": "WARN",
-    "message": "Bucket web-uploads has no TLS-only policy | web-uploads"
+    "message": "Bucket policy does NOT enforce TLS (no aws:SecureTransport deny) | web-uploads"
    }
   ],
   "count": 1,
@@ -242,7 +242,7 @@
  {
   "check_id": "AGT-03",
   "section": "BEDROCK_AGENTS",
-  "severity": "MEDIUM",
+  "severity": "LOW",
   "status": "WARN",
   "compliance": {
    "PCI-DSS": "3.4",

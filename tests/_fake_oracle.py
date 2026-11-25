@@ -31,8 +31,52 @@ def api_key(user_name: str, created: Optional[str], *, state: str = "ACTIVE",
             "time_created": created, "lifecycle_state": state}
 
 
+PROD = "ocid1.compartment.oc1..prod"
+REGION = "us-ashburn-1"
+
+
+def rule(source: str, protocol: str = "6", ports=None, source_type: str = "CIDR_BLOCK") -> dict:
+    out = {"source": source, "protocol": protocol, "source_type": source_type,
+           "is_stateless": False}
+    if ports is not None:
+        out["tcp_options"] = {"destination_port_range": {"min": ports[0], "max": ports[1]}}
+    return out
+
+
+def security_list(name: str, *rules, state: str = "AVAILABLE") -> dict:
+    return {"id": f"ocid1.securitylist.oc1..{name}", "display_name": name,
+            "compartment_id": PROD, "lifecycle_state": state,
+            "ingress_security_rules": list(rules), "egress_security_rules": []}
+
+
+def bucket(name: str, access) -> dict:
+    out = {"name": name, "namespace": "acmens", "compartment_id": PROD,
+           "id": f"ocid1.bucket.oc1..{name}"}
+    if access is not None:
+        out["public_access_type"] = access
+    return out
+
+
 def estate() -> Dict[str, object]:
     return {
+        "regions": [{"region_name": REGION, "region_key": "IAD", "status": "READY",
+                     "is_home_region": True},
+                    {"region_name": "eu-frankfurt-1", "region_key": "FRA",
+                     "status": "IN_PROGRESS", "is_home_region": False}],
+        "security_lists": {
+            (REGION, PROD): [
+                security_list("open-ssh", rule("0.0.0.0/0")),                 # all TCP ports
+                security_list("open-rdp", rule("::/0", ports=(3000, 4000))),  # 3389 in range
+                security_list("narrow", rule("10.0.0.0/8"), rule("0.0.0.0/0", ports=(443, 443))),
+                security_list("gateway", rule("oci-iad-objectstorage", protocol="all",
+                                              source_type="SERVICE_CIDR_BLOCK")),
+                security_list("gone", rule("0.0.0.0/0", protocol="all"), state="TERMINATED")],
+        },
+        "buckets": {(REGION, PROD): [{"name": "public-site"}, {"name": "private-data"},
+                                      {"name": "odd"}]},
+        "bucket_details": {"public-site": bucket("public-site", "ObjectRead"),
+                           "private-data": bucket("private-data", "NoPublicAccess"),
+                           "odd": bucket("odd", None)},
         "compartments": [{"id": "ocid1.compartment.oc1..prod", "name": "prod",
                           "compartment_id": TENANCY, "lifecycle_state": "ACTIVE"}],
         "users": [user("alice", console=True, mfa=False),          # FAIL
@@ -55,10 +99,13 @@ class FakeIdentity:
     """``engine/oracle_inventory.IdentitySource`` over a scripted estate."""
 
     def __init__(self, data: Optional[dict] = None, *, deny: Iterable[str] = (),
-                 unavailable: Iterable[str] = (), fail_keys_for: Iterable[str] = ()):
+                 unavailable: Iterable[str] = (), fail_keys_for: Iterable[str] = (),
+                 fail_targets: Iterable[str] = ()):
         self.data = data if data is not None else estate()
         self.deny, self.unavailable = set(deny), set(unavailable)
         self.fail_keys_for = set(fail_keys_for)
+        #: "<read>:<compartment>" pairs whose regional read fails
+        self.fail_targets = set(fail_targets)
         self.calls: List[str] = []
 
     def _gate(self, read: str):
@@ -81,3 +128,24 @@ class FakeIdentity:
         if user_id in self.fail_keys_for:
             raise ReadUnavailable("scripted")
         return list((self.data.get("keys") or {}).get(user_id, []))
+
+    def list_region_subscriptions(self, tenancy: str) -> List[dict]:
+        self._gate("regions")
+        return list(self.data.get("regions", []))
+
+    def list_security_lists(self, region: str, compartment: str) -> List[dict]:
+        self._gate("security_lists")
+        if f"security_lists:{compartment}" in self.fail_targets:
+            raise ReadUnavailable("scripted")
+        return list((self.data.get("security_lists") or {}).get((region, compartment), []))
+
+    def get_namespace(self, region: str) -> str:
+        return "acmens"
+
+    def list_buckets(self, region: str, namespace: str, compartment: str) -> List[dict]:
+        self._gate("buckets")
+        return list((self.data.get("buckets") or {}).get((region, compartment), []))
+
+    def get_bucket(self, region: str, namespace: str, name: str) -> dict:
+        self._gate("bucket_details")
+        return dict((self.data.get("bucket_details") or {})[name])
