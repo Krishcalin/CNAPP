@@ -397,6 +397,7 @@ FLOORS = {
     "test_multitenancy_schema.py": 10,
     "test_multitenancy_store.py": 9,
     "test_neptune_loader.py": 9,
+    "test_nested_scope_scans.py": 4,
     "test_netlog.py": 54,
     "test_netlog_hub.py": 34,
     "test_nhi.py": 44,
