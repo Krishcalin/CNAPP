@@ -225,6 +225,7 @@ NOT_ESTATE_DATA = {
     "/visibility/selectors": "the selector vocabulary",
     "/workflow/statuses": "the workspace's custom status names (name and description only)",
     "/workflow/statuses/{status_id}": "one custom status (name and description only)",
+    "/trusted-ranges": "the workspace's own trusted address ranges (no account data)",
 }
 
 #: Tokens in an endpoint's own source that show it reads the caller's visibility. The

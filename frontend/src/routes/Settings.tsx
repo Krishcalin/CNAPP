@@ -11,7 +11,7 @@ import { useDeepLinkPanel } from '../lib/deeplink'
 import { capNote } from '../lib/cap'
 import { fromFormValues, toFormValues, type FieldSpec } from '../lib/connectorConfig'
 import { DISCREPANCY_TEXT, STATE_LABEL } from '../lib/tickets'
-import type { AccountTickets, Connector, ConnectorRule, ConnectorType, Delivery, TestResult, PreviewHit, PullSummary } from '../api/types'
+import type { AccountTickets, Connector, ConnectorRule, ConnectorType, Delivery, TestResult, PreviewHit, PullSummary, TrustedRange } from '../api/types'
 
 // ── per-type metadata: label, accent, config fields, and the secret's name ──────
 type Group = 'Ticketing' | 'Chat & email' | 'SIEM' | 'Paging & webhooks' | 'Code scanners (inbound)'
@@ -739,8 +739,87 @@ function TicketsTab({ account, accountScoped }: { account: string; accountScoped
   )
 }
 
+// ── trusted ranges tab (attack surface feature 8, part 2) ────────────────────────
+function TrustedRangesTab() {
+  const [nonce, setNonce] = useState(0)
+  const [cidr, setCidr] = useState('')
+  const [label, setLabel] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<string | null>(null)
+  const { data, loading, error } = useFetch<TrustedRange[]>(() => api.listTrustedRanges(), [nonce])
+  const add = async () => {
+    setBusy(true); setMsg(null)
+    try {
+      await api.addTrustedRange({ cidr: cidr.trim(), label: label.trim() })
+      setCidr(''); setLabel(''); setNonce((n) => n + 1)
+    } catch (e) { setMsg(`Not added: ${String((e as Error)?.message ?? e)}`) } finally { setBusy(false) }
+  }
+  const remove = async (id: string) => {
+    setMsg(null)
+    try { await api.deleteTrustedRange(id); setNonce((n) => n + 1) }
+    catch (e) { setMsg(`Not removed: ${String((e as Error)?.message ?? e)}`) }
+  }
+  return (
+    <>
+      <p className="mb-3 text-sm text-ink2">
+        Public address ranges this workspace says are its own, such as an office or a VPN. On the Attack
+        Surface screen, a security group range that lies wholly inside one is labelled “trusted”. Nothing is
+        hidden and no finding changes. A range wider than /16 (IPv4) or /32 (IPv6), or one with no public
+        address, is refused. MonitorCloud does not check who holds the addresses.
+      </p>
+      <div className="mb-3 flex flex-wrap items-end gap-2">
+        <label className="text-xs text-ink3">Range
+          <input value={cidr} onChange={(e) => setCidr(e.target.value)} placeholder="x.x.x.0/24"
+            className="mt-1 block w-48 rounded-lg border border-line bg-transparent px-2.5 py-1.5 font-mono text-sm text-ink" />
+        </label>
+        <label className="text-xs text-ink3">Label
+          <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Head office VPN" maxLength={120}
+            className="mt-1 block w-64 rounded-lg border border-line bg-transparent px-2.5 py-1.5 text-sm text-ink" />
+        </label>
+        <button onClick={add} disabled={busy || !cidr.trim() || !label.trim()}
+          className="rounded-lg px-3.5 py-2 text-sm font-semibold text-white ow-grad flex items-center gap-1.5 disabled:opacity-40">
+          <Plus size={15} /> {busy ? 'Adding…' : 'Add range'}
+        </button>
+      </div>
+      {msg && <div className="mb-2 text-xs" style={{ color: 'var(--crit)' }}>{msg}</div>}
+      {loading ? <Loader /> : error ? <ErrorNote msg={error} />
+        : !data || data.length === 0
+          ? <Card className="p-2"><Empty icon={<ShieldCheck size={26} />}>No trusted ranges yet.</Empty></Card>
+          : (
+            <Card className="overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-left text-xs text-ink3 border-b border-line">
+                      <th className="px-4 py-2.5 font-semibold">Range</th>
+                      <th className="px-4 py-2.5 font-semibold">Label</th>
+                      <th className="px-4 py-2.5 font-semibold">Added by</th>
+                      <th className="px-4 py-2.5 font-semibold" />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.map((r) => (
+                      <tr key={r.range_id} className="border-b border-line2 last:border-0">
+                        <td className="px-4 py-2.5 font-mono text-xs text-ink">{r.cidr}</td>
+                        <td className="px-4 py-2.5 text-xs text-ink2">{r.label}</td>
+                        <td className="px-4 py-2.5 text-xs text-ink3">{r.created_by || 'not recorded'}</td>
+                        <td className="px-4 py-2.5 text-right">
+                          <button onClick={() => remove(r.range_id)} title="Remove"
+                            className="h-8 w-8 inline-grid place-items-center rounded-lg border border-line text-ink3 hover:text-crit"><Trash2 size={13} /></button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+          )}
+    </>
+  )
+}
+
 // ── screen ───────────────────────────────────────────────────────────────────────
-type Tab = 'integrations' | 'deliveries' | 'tickets'
+type Tab = 'integrations' | 'deliveries' | 'tickets' | 'trusted'
 
 export function Settings() {
   const { scope } = useScope()
@@ -750,7 +829,8 @@ export function Settings() {
   const previewAccount = scope
   // active tab + the add/edit connector modal live in the URL (?tab, ?connector).
   const [tabParam, setTabRaw] = useDeepLinkPanel('tab')
-  const tab: Tab = tabParam === 'deliveries' ? 'deliveries' : tabParam === 'tickets' ? 'tickets' : 'integrations'
+  const tab: Tab = tabParam === 'deliveries' ? 'deliveries' : tabParam === 'tickets' ? 'tickets'
+    : tabParam === 'trusted' ? 'trusted' : 'integrations'
   const setTab = (t: Tab) => setTabRaw(t === 'integrations' ? null : t)
   const [connParam, setConnParam] = useDeepLinkPanel('connector')   // 'new' | <connector_id>
   const [nonce, setNonce] = useState(0)
@@ -786,16 +866,17 @@ export function Settings() {
       </div>
 
       <div data-tour="settings-tabs" className="flex items-center gap-1 border-b border-line mb-4">
-        {(['integrations', 'deliveries', 'tickets'] as Tab[]).map((t) => (
-          <button key={t} onClick={() => setTab(t)} className="relative px-3.5 py-2 text-sm font-semibold capitalize transition-colors"
+        {(['integrations', 'deliveries', 'tickets', 'trusted'] as Tab[]).map((t) => (
+          <button key={t} onClick={() => setTab(t)} className="relative px-3.5 py-2 text-sm font-semibold transition-colors"
             style={{ color: tab === t ? 'var(--accent)' : 'var(--ink2)' }}>
-            {t === 'integrations' ? 'Connectors' : t === 'deliveries' ? 'Deliveries' : 'Tickets'}
+            {t === 'integrations' ? 'Connectors' : t === 'deliveries' ? 'Deliveries' : t === 'tickets' ? 'Tickets' : 'Trusted ranges'}
             {tab === t && <span className="absolute left-2 right-2 -bottom-px h-[2px] rounded ow-grad" />}
           </button>
         ))}
       </div>
 
-      {tab === 'deliveries' ? <DeliveriesTab /> : tab === 'tickets' ? <TicketsTab account={previewAccount} accountScoped={accountScoped} /> : (
+      {tab === 'deliveries' ? <DeliveriesTab /> : tab === 'tickets' ? <TicketsTab account={previewAccount} accountScoped={accountScoped} />
+        : tab === 'trusted' ? <TrustedRangesTab /> : (
         <>
           {loading ? <Loader /> : error ? <ErrorNote msg={error} />
             : !data || data.length === 0 ? (

@@ -407,6 +407,10 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
         connector_id: str
         account_id: Optional[str] = None        # None: the organisation report
 
+    class TrustedRangeReq(BaseModel):
+        cidr: str = Field(min_length=1, max_length=64)
+        label: str = Field(min_length=1, max_length=120)
+
     class SecretReq(BaseModel):
         secret: str
 
@@ -866,7 +870,8 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
         # workspace and, for a restricted member, the accounts in their groups only.
         r = service.get_external_surface(
             account_id, own_ctx=service.surface_ownership_ctx(
-                workspace_id=scope.workspace_id, visible=scope.visibility))
+                workspace_id=scope.workspace_id, visible=scope.visibility),
+            trusted_workspace=scope.workspace_id or "")
         if r is None:
             raise HTTPException(status_code=404, detail="no scan results for account")
         return r
@@ -2639,6 +2644,27 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
         except cnapp_report.ReportError as e:
             raise HTTPException(status_code=404, detail=str(e))
         return _report_response(out, scope)
+
+    # ── trusted ranges (attack surface feature 8): admin mutate, auditor read ──────
+    # No {account_id} in the path: a range belongs to the caller's workspace, and another
+    # workspace's range is a 404, exactly like a missing one.
+    @app.get("/trusted-ranges")
+    def list_trusted_ranges(scope: Scope = Depends(require("auditor"))):
+        return service.list_trusted_ranges(workspace_id=scope.workspace_id)
+
+    @app.post("/trusted-ranges", status_code=201)
+    def add_trusted_range(body: TrustedRangeReq, scope: Scope = Depends(require("admin"))):
+        try:
+            return service.add_trusted_range(
+                workspace_id=scope.workspace_id, cidr=body.cidr, label=body.label,
+                created_by=scope.principal.subject)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+    @app.delete("/trusted-ranges/{range_id}", status_code=204)
+    def delete_trusted_range(range_id: str, scope: Scope = Depends(require("admin"))):
+        if not service.delete_trusted_range(range_id, workspace_id=scope.workspace_id):
+            raise HTTPException(status_code=404, detail="trusted range not found")
 
     # ── scheduled report delivery (P0.6): admin mutate, auditor read ──────────
     # No {account_id} in the path, so isolation is the schedule's own workspace: a

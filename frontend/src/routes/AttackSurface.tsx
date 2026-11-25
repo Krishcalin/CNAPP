@@ -418,7 +418,15 @@ function LimitedExposureNote({ le }: { le?: ExternalSurface['limited_exposure'] 
       <details className="mt-2">
         <summary className="text-xs font-semibold text-accent cursor-pointer">
           {le.items_total} interface(s), {le.wide} with a wide range
+          {le.trusted ? `, ${le.trusted} range(s) inside a trusted range` : ''}
         </summary>
+        {le.trusted_ranges !== undefined && (
+          <p className="mt-1 text-xs text-ink3">
+            {le.trusted_ranges === 0
+              ? 'This workspace has no trusted ranges. An admin can add them in Settings → Trusted ranges.'
+              : 'A range inside one of the workspace’s trusted ranges is labelled, not removed. Its finding is unchanged.'}
+          </p>
+        )}
         <ul className="mt-2 space-y-1.5">
           {le.items.map((it) => (
             <li key={`${it.region}:${it.id}`} className="text-xs text-ink2 min-w-0">
@@ -429,6 +437,10 @@ function LimitedExposureNote({ le }: { le?: ExternalSurface['limited_exposure'] 
                   <span key={`${r.cidr}:${r.ports}`} className="mr-2 font-mono"
                         style={r.width === 'wide' ? { color: 'var(--high)' } : undefined}>
                     {r.cidr} [{r.ports}] {r.width}
+                    {r.trusted && (
+                      <span className="font-sans" style={{ color: 'var(--low)' }}
+                            title={`Inside the trusted range ${r.trusted.cidr}`}> · trusted: {r.trusted.label}</span>
+                    )}
                   </span>
                 ))}
               </span>
@@ -436,7 +448,10 @@ function LimitedExposureNote({ le }: { le?: ExternalSurface['limited_exposure'] 
           ))}
         </ul>
         {le.items_truncated && (
-          <div className="mt-1 text-xs text-ink3">The list is cut at {le.items.length} of {le.items_total}.</div>
+          <div className="mt-1 text-xs text-ink3">
+            The list is cut at {le.items.length} of {le.items_total}.
+            {le.trusted !== undefined && ' Trusted ranges are matched against the listed interfaces only.'}
+          </div>
         )}
       </details>
     </Card>

@@ -1977,7 +1977,8 @@ class PlatformService(AspmService):
         return surf
 
     def get_external_surface(self, account_id: str, *,
-                             own_ctx: Optional[dict] = None) -> Optional[dict]:
+                             own_ctx: Optional[dict] = None,
+                             trusted_workspace: Optional[str] = None) -> Optional[dict]:
         """External Attack Surface Management view: every internet-facing asset in
         this account's persisted graph joined to the config-validated exploit paths
         that begin at it (read-only, zero AWS calls). Recomputed on demand from the
@@ -1988,7 +1989,8 @@ class PlatformService(AspmService):
         internet-facing.
 
         ``own_ctx`` (``surface_ownership_ctx``) adds each AWS asset's ownership block
-        and the DNS names pointing at it (feature 7)."""
+        and the DNS names pointing at it (feature 7). ``trusted_workspace`` labels the
+        limited-exposure list with that workspace's trusted ranges (feature 8)."""
         p = self.results.get_latest(account_id)
         if not p:
             return None
@@ -2010,6 +2012,11 @@ class PlatformService(AspmService):
         # security group (feature 8); absent when the scan predates it
         if isinstance(p.get("limited_exposure"), dict):
             surf["limited_exposure"] = p["limited_exposure"]
+            # a range the workspace says is its own is labelled, never dropped
+            if trusted_workspace is not None:
+                from hub import cnapp_trusted_ranges as TR
+                surf["limited_exposure"] = TR.annotate(
+                    p["limited_exposure"], self.trusted_ranges.list(trusted_workspace))
         # each asset's first-seen date and what closed recently (feature 4)
         try:
             surf = self.surface_history.annotate(account_id, surf, now=self.clock())
@@ -7395,6 +7402,28 @@ class PlatformService(AspmService):
             from hub import cnapp_surface_history
             self._surface_history = cnapp_surface_history.SurfaceHistory(self.registry._be)
         return self._surface_history
+
+    # ── trusted ranges (attack surface feature 8, second part) ───────────────────
+    @property
+    def trusted_ranges(self):
+        """Each workspace's trusted ranges (hub/cnapp_trusted_ranges), on the registry's
+        database like the surface history."""
+        if getattr(self, "_trusted_ranges", None) is None:
+            from hub import cnapp_trusted_ranges
+            self._trusted_ranges = cnapp_trusted_ranges.TrustedRangeStore(self.registry._be)
+        return self._trusted_ranges
+
+    def list_trusted_ranges(self, *, workspace_id: Optional[str]) -> list:
+        return self.trusted_ranges.list(workspace_id)
+
+    def add_trusted_range(self, *, workspace_id: Optional[str], cidr: str, label: str,
+                          created_by: str) -> dict:
+        """ValueError says why a range is refused."""
+        return self.trusted_ranges.add(workspace_id, cidr, label, created_by=created_by,
+                                       now=int(self.clock()))
+
+    def delete_trusted_range(self, range_id: str, *, workspace_id: Optional[str]) -> bool:
+        return self.trusted_ranges.remove(workspace_id, range_id)
 
     def record_address_history(self, scope_uid: str) -> Optional[dict]:
         """Fold the public addresses the scope's latest AWS scan holds into the

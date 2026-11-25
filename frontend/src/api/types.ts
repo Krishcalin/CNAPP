@@ -177,7 +177,9 @@ export interface LimitedExposureItem {
   resource: string
   region: string
   sg_ids: string[]
-  ranges: { cidr: string; width: 'wide' | 'narrow'; ports: string; family: string }[]
+  ranges: { cidr: string; width: 'wide' | 'narrow'; ports: string; family: string
+    /** the workspace's trusted range that holds this one wholly (feature 8, part 2) */
+    trusted?: { cidr: string; label: string } }[]
 }
 export interface LimitedExposure {
   read: boolean
@@ -188,6 +190,19 @@ export interface LimitedExposure {
   wide: number
   /** why the network ACL gate is not part of this list */
   nacl: string
+  /** listed ranges inside a trusted range, and how many trusted ranges the workspace
+   *  holds; absent from a hub older than feature 8's second part */
+  trusted?: number
+  trusted_ranges?: number
+}
+/** A public range a workspace says is its own (feature 8, part 2). It labels the
+ *  "Limited exposure" list; it never removes a row or changes a finding. */
+export interface TrustedRange {
+  range_id: string
+  cidr: string
+  label: string
+  created_by: string
+  created_at: number
 }
 /** A resource whose CVE joined the known-exploited list between scans (feature 9). */
 export interface KevExposure {

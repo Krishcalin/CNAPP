@@ -81,7 +81,8 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 # any open that finds them missing.
 # v49 (attack surface feature 9): kev_exposure_events (KEV_EXPOSURE_DDL), likewise.
 # v50 (attack surface feature 6): held_addresses (HELD_ADDRESSES_DDL), likewise.
-SCHEMA_VERSION = 50
+# v51 (attack surface feature 8, second part): trusted_ranges (TRUSTED_RANGES_DDL), likewise.
+SCHEMA_VERSION = 51
 KEY_VERSION = 1
 
 #: Every connector type the hub can route findings to, and the ONE place the list lives.
@@ -1389,6 +1390,20 @@ CREATE TABLE IF NOT EXISTS held_addresses(
 CREATE INDEX IF NOT EXISTS ix_held_addresses_state ON held_addresses(scope_uid, state);
 """
 _DDL += HELD_ADDRESSES_DDL
+#: v51 (attack surface feature 8, second part, hub/cnapp_trusted_ranges.py): public
+#: address ranges a workspace says are its own. They label the "Limited exposure" list;
+#: they never remove a row or change a finding.
+TRUSTED_RANGES_DDL = """
+CREATE TABLE IF NOT EXISTS trusted_ranges(
+  range_id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  cidr TEXT NOT NULL,
+  label TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  UNIQUE(workspace_id, cidr));
+"""
+_DDL += TRUSTED_RANGES_DDL
 #: v39 (AccuKnox parity P0.4, hub/cnapp_visibility.py): visibility groups inside a
 #: workspace. Groups control what a member SEES; their role still controls what they DO.
 #: Kept as its own script, like SSO_DDL, so ``cnapp_backend.migrate`` creates it on any

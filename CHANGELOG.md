@@ -45,6 +45,24 @@ What changes for a user:
 - **API errors.** Some error details are worded differently. A client that matches
   on the text of an error, rather than on its status code, may need to change.
 
+### Added — trusted ranges (attack surface feature 8, second part)
+
+An admin can record the public address ranges a workspace says are its own, such as an
+office or a VPN, each with a label.
+
+- On the Attack Surface screen, a range in the "Limited exposure" list that lies wholly
+  inside a trusted range is labelled "trusted" with its label. A range that only
+  overlaps one is not labelled. Nothing is hidden, and `EXPOSURE-04` is unchanged: a
+  waiver is still the way to accept a finding.
+- A range that holds no public address, or is wider than /16 (IPv4) or /32 (IPv6), is
+  refused, so a trusted range cannot cover the exposure the check reports. The whole
+  internet is refused for the same reason. MonitorCloud does not check who holds the
+  addresses.
+- Routes: `GET /trusted-ranges` (auditor), `POST /trusted-ranges` and
+  `DELETE /trusted-ranges/{range_id}` (admin). A range belongs to one workspace, and
+  another workspace's range is not found. Console: Settings → Trusted ranges.
+- Schema v51 adds the `trusted_ranges` table. No new cloud call, grant or check ID.
+
 ### Added — a DNS record that points at a released address (attack surface feature 6, AWS)
 
 A public A or AAAA record can outlive the address it points at. When the account

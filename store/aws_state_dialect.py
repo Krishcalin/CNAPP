@@ -494,6 +494,16 @@ POSTGRES_DDL: List[str] = [
        changed_at BIGINT NOT NULL,
        PRIMARY KEY(scope_uid, address))""",
     "CREATE INDEX IF NOT EXISTS ix_held_addresses_state ON held_addresses(scope_uid, state)",
+    # v51 (attack surface feature 8, second part): a workspace's trusted ranges.
+    # Twin of aws_state.TRUSTED_RANGES_DDL.
+    """CREATE TABLE IF NOT EXISTS trusted_ranges(
+       range_id TEXT PRIMARY KEY,
+       workspace_id TEXT NOT NULL,
+       cidr TEXT NOT NULL,
+       label TEXT NOT NULL DEFAULT '',
+       created_by TEXT NOT NULL DEFAULT '',
+       created_at BIGINT NOT NULL,
+       UNIQUE(workspace_id, cidr))""",
     # ── external-vuln ingest plane — sqlite twins in aws_state._DDL ───────────────
     """CREATE TABLE IF NOT EXISTS ingest_docs(
        doc_id TEXT PRIMARY KEY, account TEXT NOT NULL,
@@ -1351,6 +1361,13 @@ def sqlite_needs_held_addresses(conn) -> bool:
     """True when the v50 held-address table is absent (attack surface feature 6)."""
     return conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table' AND name='held_addresses'"
+    ).fetchone() is None
+
+
+def sqlite_needs_trusted_ranges(conn) -> bool:
+    """True when the v51 trusted-range table is absent (attack surface feature 8)."""
+    return conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='trusted_ranges'"
     ).fetchone() is None
 
 
