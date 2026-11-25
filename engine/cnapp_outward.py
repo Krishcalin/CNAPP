@@ -2,9 +2,12 @@
 
 An outside-in tool guesses which internet assets belong to a company. MonitorCloud does
 not guess: it reads the customer's own records and shows where they point OUTWARD. Each
-public DNS record an AWS scan read (``dns_inventory``) is joined against what every scan
-in the same set holds, and the organisation's account list (``org_accounts``) against
-the accounts that are onboarded.
+public DNS record a scan read (``dns_inventory``: an AWS scan's Route 53 zones, an Azure
+scan's public Azure DNS zones) is joined against what every scan in the same set holds,
+and the organisation's account list (``org_accounts``) against the accounts that are
+onboarded. An Azure scan says what it holds in ``held_public`` (``engine/azure_dns``):
+its public IP addresses, the host names of its apps and storage accounts, and its public
+IP ids, which alias records point at.
 
 WHAT A ROW MEANS, AND NO MORE
 ------------------------------
@@ -15,8 +18,10 @@ WHAT A ROW MEANS, AND NO MORE
   and no scan in the set holds it. It may be in an account that is not onboarded, or no
   longer exist (feature 6 / R53-06 decides takeover; this does not).
 * ``cloud_unmatched``: a cloud service hostname of a kind MonitorCloud does not record
-  (API Gateway, Lambda function URLs, Elastic Beanstalk, another cloud's services).
-  Whether a scan holds it is NOT ESTABLISHED, never "outside".
+  (API Gateway, Lambda function URLs, Elastic Beanstalk, another cloud's services), an
+  Azure host name no Azure scan holds (deployment slots and most Azure services are not
+  read for their host names), or an Azure alias to a resource no scan read. Whether a
+  scan holds it is NOT ESTABLISHED, never "outside".
 * ``address_not_held``: an A / AAAA address no scan in the set holds, claimed only when
   every account's address index and Elastic IP list was read whole; otherwise
   ``address_not_established``.
@@ -72,8 +77,11 @@ CLOUD_SUFFIXES: Tuple[Tuple[str, str, str], ...] = (
 OUTSIDE = ("address_released", "cloud_not_held", "cloud_unmatched", "address_not_held",
            "address_not_established", "other_host")
 ROW_CAP = 1000
-LIMITS = ("Only AWS Route 53 public zones are read. Azure DNS and Google Cloud DNS zones "
-          "are not read yet.",)
+LIMITS = ("AWS Route 53 public zones and Azure DNS public zones are read. Google Cloud DNS "
+          "zones are not read yet.",
+          "An Azure host name is matched against the App Service apps and storage accounts "
+          "the scans read. When none holds it, whether it exists is not established: "
+          "deployment slots and other Azure services are not read for their host names.")
 #: Said when the view was given the held-address history (feature 6).
 RELEASED_LIMITS = (
     "A released address is known only from the scans MonitorCloud has kept a record of. "
@@ -116,6 +124,14 @@ def public_addresses(payload: Mapping) -> Tuple[Set[str], bool]:
     the scan lacks be called released (feature 6). A private, shared or reserved
     address is left out: nobody outside can be given it."""
     out: Set[str] = set()
+    hp = payload.get("held_public")
+    if isinstance(hp, Mapping):
+        # another cloud's scan (an Azure scan): its own public address list
+        for a in hp.get("addresses") or ():
+            ip = _ip(a)
+            if ip and ipaddress.ip_address(ip).is_global:
+                out.add(ip)
+        return out, bool(hp.get("read")) and not hp.get("gaps")
     idx, eips = payload.get("net_index"), payload.get("elastic_ips")
     whole = (isinstance(idx, Mapping) and not idx.get("addresses_truncated")
              and not idx.get("gaps") and isinstance(eips, Mapping) and bool(eips.get("read"))
@@ -136,12 +152,29 @@ def held(payloads: Mapping[str, Mapping]) -> Dict[str, object]:
     ``hosts``: load balancer DNS names, CloudFront domains and alternate domains.
     ``buckets``: S3 bucket names. ``addresses``: every address in each scan's address
     index, and its Elastic IPs. ``addresses_complete``: every one of those was read whole.
+    ``other_hosts``: host name -> provider, from another cloud's ``held_public``;
+    ``ids``: the resource ids (lower-case) an alias record may point at.
     """
     hosts: Set[str] = set()
     buckets: Set[str] = set()
     addresses: Set[str] = set()
+    other_hosts: Dict[str, str] = {}
+    ids: Set[str] = set()
     complete = True
     for p in payloads.values():
+        hp = p.get("held_public")
+        if isinstance(hp, Mapping):
+            # another cloud's scan: what it holds, and whether its address list is whole.
+            # The AWS address index and Elastic IP list are AWS reads, so not asked of it.
+            prov = str(hp.get("provider") or "")
+            addresses |= {ip for ip in (_ip(a) for a in hp.get("addresses") or ()) if ip}
+            for x in hp.get("hosts") or ():
+                if _host(x):
+                    other_hosts.setdefault(_host(x), prov)
+            ids |= {str(x).lower() for x in hp.get("ids") or () if x}
+            if not hp.get("read") or hp.get("gaps"):
+                complete = False
+            continue
         for n in _nodes(p.get("graph_full")):
             kind = n.get("kind")
             if kind == "LoadBalancer" and _prop(n, "dns"):
@@ -175,7 +208,7 @@ def held(payloads: Mapping[str, Mapping]) -> Dict[str, object]:
         else:
             complete = False
     return {"hosts": hosts, "buckets": buckets, "addresses": addresses,
-            "addresses_complete": complete}
+            "addresses_complete": complete, "other_hosts": other_hosts, "ids": ids}
 
 
 #: How many own-zone names one record is followed through before the walk stops.
@@ -252,6 +285,14 @@ def names_pointing_at(payloads: Mapping[str, Mapping]) -> Dict[str, object]:
 
 def classify(name: str, target: str, zones: Set[str], h: Mapping) -> Tuple[str, str, str]:
     """(class, provider, why) for one record target."""
+    if str(target).startswith("/subscriptions/"):
+        # an Azure alias record: the target is the id of the resource it takes its value from
+        if str(target).lower() in h.get("ids", ()):
+            return ("scanned", "azure",
+                    "the alias points at a public IP address a scanned subscription holds")
+        return ("cloud_unmatched", "azure",
+                "an Azure alias to a resource no scan in this set read, so whether it still "
+                "exists is not established")
     ip = _ip(target)
     if ip is not None:
         if ip in h["addresses"]:
@@ -264,6 +305,8 @@ def classify(name: str, target: str, zones: Set[str], h: Mapping) -> Tuple[str, 
     t = _host(target)
     if t in h["hosts"]:
         return "scanned", "aws", "a scanned load balancer or CloudFront distribution holds it"
+    if t in h.get("other_hosts", {}):
+        return "scanned", h["other_hosts"][t], "a scanned app or storage account holds it"
     m = _S3_HOST.match(t)
     bucket = m.group("bucket") if m else (_host(name) if _S3_WEBSITE_ENDPOINT.match(t) else "")
     if bucket:
@@ -287,7 +330,7 @@ def classify(name: str, target: str, zones: Set[str], h: Mapping) -> Tuple[str, 
 
 def view(payloads: Mapping[str, Mapping], onboarded: Iterable[str],
          released: Optional[Mapping[str, Mapping]] = None) -> dict:
-    """The outward view over the AWS scans in ``payloads`` (account -> stored payload).
+    """The outward view over the scans in ``payloads`` (account or scope -> stored payload).
 
     Lists every record target outside the scanned estate (``OUTSIDE``), with counts for
     every class, the organisation's ACTIVE accounts that are not onboarded, and what the
@@ -308,13 +351,17 @@ def view(payloads: Mapping[str, Mapping], onboarded: Iterable[str],
     for acct in sorted(payloads):
         p = payloads[acct]
         inv = p.get("dns_inventory")
+        who = "Scope" if "held_public" in p else "Account"
         if not isinstance(inv, Mapping):
-            gaps.append(f"Account {acct}: its latest scan read no DNS records (the scan "
+            gaps.append(f"Scope {acct}: its latest scan read no DNS records (the scan is "
+                        f"older than this view, or its DNS zones were not read)."
+                        if who == "Scope" else
+                        f"Account {acct}: its latest scan read no DNS records (the scan "
                         f"is older than this view, or its Route 53 section did not run).")
         else:
-            gaps += [f"Account {acct}: {g}." for g in inv.get("gaps") or ()]
+            gaps += [f"{who} {acct}: {g}." for g in inv.get("gaps") or ()]
             if inv.get("records_truncated"):
-                gaps.append(f"Account {acct}: only {len(inv.get('records') or [])} of "
+                gaps.append(f"{who} {acct}: only {len(inv.get('records') or [])} of "
                             f"{inv.get('records_total')} DNS records were stored.")
             for r in inv.get("records") or ():
                 for target in r.get("targets") or ():
@@ -345,8 +392,9 @@ def view(payloads: Mapping[str, Mapping], onboarded: Iterable[str],
                     org.setdefault(aid, {"id": aid, "name": a.get("name", ""),
                                          "scanned": False, "listed_by": acct})
     if not h["addresses_complete"]:
-        gaps.append("An address index or Elastic IP list was not read whole, so an address "
-                    "no scan holds is reported as not established.")
+        gaps.append("An address index or Elastic IP list (or an Azure public IP list) was "
+                    "not read whole, so an address no scan holds is reported as not "
+                    "established.")
     order = {c: i for i, c in enumerate(OUTSIDE)}
     rows.sort(key=lambda r: (order[r["class"]], r["name"], r["target"]))
     return {"records": rows[:ROW_CAP], "records_total": len(rows),

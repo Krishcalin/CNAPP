@@ -45,6 +45,31 @@ What changes for a user:
 - **API errors.** Some error details are worded differently. A client that matches
   on the text of an error, rather than on its status code, may need to change.
 
+### Added — Azure DNS in the outward view (attack surface feature 6, Azure)
+
+The "Points outside what MonitorCloud scans" view now reads Azure DNS as well as
+Route 53.
+
+- An Azure scan lists the DNS zones (Resource Graph) and reads the record sets of each
+  public zone through Resource Manager (Record Sets - List By Dns Zone, api-version
+  2018-05-01, `Microsoft.Network/dnszones/recordsets/read`). Reader already allows both
+  reads, so the grant is unchanged. A private zone is not read. Resource Graph's
+  `dnsresources` table is not used, because Microsoft's own pages disagree about
+  whether it holds public zones.
+- A, AAAA, CNAME and alias records are kept. A zone whose record sets could not be read
+  is a gap that names it.
+- The scan stores what it holds: its public IP addresses (a whole list only when that
+  read had no gap), the host names of its App Service apps and storage accounts, and its
+  public IP ids for alias records.
+- In the view, a record whose target an Azure scan holds is counted as scanned. An
+  address no scan holds is "not held" only when every address list was read whole, and
+  a released Azure address joins the 90-day history. An Azure host name no scan holds,
+  and an alias to a resource no scan read, are "not established", never "outside":
+  deployment slots and most Azure services are not read for their host names. An Azure
+  record that points at an AWS resource a scan holds is matched too.
+- No new check ID, so the published figures are unchanged. Google Cloud DNS is not read
+  yet.
+
 ### Added — trusted ranges (attack surface feature 8, second part)
 
 An admin can record the public address ranges a workspace says are its own, such as an

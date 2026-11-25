@@ -391,8 +391,10 @@ def serialize_scanner(sc) -> dict:
         # Attack surface feature 3: what an AWS scan read the estate pointing OUTWARD at
         # (public DNS records, the account's Elastic IPs, the organisation's accounts).
         # Each says whether its read completed; absent when its section did not run.
+        # An Azure scan carries its DNS records and what it holds (held_public) instead of
+        # the AWS address lists (attack surface feature 6).
         **{k: getattr(sc, k) for k in ("dns_inventory", "elastic_ips", "org_accounts",
-                                       "limited_exposure")
+                                       "limited_exposure", "held_public")
            if isinstance(getattr(sc, k, None), dict)},
         # The v1 row is defined once, in cnapp_finding (F7); the provider-neutral v2
         # finding adds provider / scope / location only where a reader asks for it.
@@ -2118,9 +2120,9 @@ class PlatformService(AspmService):
 
     def outside_estate(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """Attack surface feature 3: where the estate points OUTSIDE what MonitorCloud
-        scans (``engine/cnapp_outward``). Every public DNS record the workspace's AWS
-        scans read, joined against what those scans hold, and the organisation's ACTIVE
-        accounts that are not onboarded in this workspace.
+        scans (``engine/cnapp_outward``). Every public DNS record the workspace's AWS and
+        Azure scans read, joined against what those scans hold, and the organisation's
+        ACTIVE accounts that are not onboarded in this workspace.
 
         A restricted member's view is computed over the accounts in their groups only,
         and says so: a record pointing at an account outside their groups reads as
@@ -2134,6 +2136,15 @@ class PlatformService(AspmService):
             p = self.results.get_latest(a["account_id"])
             if p:
                 payloads[a["account_id"]] = p
+        # feature 6, Azure: each Azure scope's own scan (a connection's root, or a scope
+        # scanned on its own). Google Cloud DNS is not read yet, so its scopes add nothing.
+        for s in self._ws_scopes(workspace_id, visible):
+            if s.get("provider") != "azure":
+                continue
+            p = self.results.get_latest(s["scope_uid"])
+            if p:
+                seen.append(s["scope_uid"])
+                payloads[s["scope_uid"]] = p
         onboarded = [a["account_id"] for a in self.registry.list_accounts(
             workspace_id=self._scoped_ws(workspace_id))]
         # feature 6: the addresses these accounts held at an earlier scan and released.
@@ -7426,12 +7437,14 @@ class PlatformService(AspmService):
         return self.trusted_ranges.remove(workspace_id, range_id)
 
     def record_address_history(self, scope_uid: str) -> Optional[dict]:
-        """Fold the public addresses the scope's latest AWS scan holds into the
+        """Fold the public addresses the scope's latest AWS or Azure scan holds into the
         held-address history (attack surface feature 6). None for a scope with no
         stored scan or of another provider."""
         from engine import cnapp_outward
         p = self.results.get_latest(scope_uid)
-        if not p or cnapp_ref.provider_of_scope(scope_uid) != "aws":
+        provider = (cnapp_ref.provider_of_scope(scope_uid)
+                    if cnapp_ref.is_scope_uid(scope_uid) else "aws")
+        if not p or provider not in ("aws", "azure"):
             return None
         addresses, whole = cnapp_outward.public_addresses(p)
         return self.surface_history.update_addresses(

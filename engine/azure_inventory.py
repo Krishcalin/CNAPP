@@ -78,6 +78,10 @@ QUERIES: Dict[str, Query] = {q.name: q for q in (
           "Microsoft.Network/networkSecurityGroups/read", "network security groups"),
     Query("public_ip", ("microsoft.network/publicipaddresses",),
           "Microsoft.Network/publicIPAddresses/read", "public IP addresses"),
+    # Attack surface feature 6 (engine/azure_dns): the DNS zones; each public zone's
+    # record sets are a Resource Manager read (engine/azure_arm, dns_record_sets).
+    Query("dns_zones", ("microsoft.network/dnszones",), "Microsoft.Network/dnszones/read",
+          "DNS zones"),
     Query("keyvault", ("microsoft.keyvault/vaults",),
           "Microsoft.KeyVault/vaults/read", "key vaults"),
     Query("webapp", ("microsoft.web/sites",), "Microsoft.Web/sites/read",

@@ -131,6 +131,7 @@ FLOORS = {
     "test_azure_cis.py": 26,
     "test_azure_cis_map.py": 8,
     "test_azure_client.py": 29,
+    "test_azure_dns.py": 11,
     "test_azure_entra.py": 12,
     "test_azure_federation.py": 10,
     "test_azure_fronts.py": 16,
