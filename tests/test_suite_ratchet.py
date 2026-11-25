@@ -564,6 +564,7 @@ FLOORS = {
     "test_toxicflow.py": 28,
     "test_toxicflow_wiring.py": 17,
     "test_trend.py": 44,
+    "test_trusted_ranges.py": 9,
     "test_ueba.py": 14,
     "test_ueba_api.py": 2,
     "test_unproven_checks_tranche1.py": 7,

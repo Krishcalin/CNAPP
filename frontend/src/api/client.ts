@@ -45,7 +45,7 @@ import type { PatchDataset } from '../lib/patch'
 import { safePath, pathSegment } from '../lib/urlpath'
 import { workspaceHeaders } from '../lib/workspace'
 import { annotateTickets, type StoredTicket } from '../lib/tickets'
-import type { AccountTickets, ReportSchedule } from './types'
+import type { AccountTickets, ReportSchedule, TrustedRange } from './types'
 import {
   REPORT_MEDIA, SAMPLE_MODE_REASON, reportFilename, reportPath,
   type ReportFormat, type ReportTemplate,
@@ -1261,6 +1261,20 @@ export const api = {
   sendReportNow: async (id: string): Promise<{ status: string; detail: string }> => {
     if (SAMPLE) throw new Error(SAMPLE_MODE_REASON)
     return post(safePath`/report-schedules/${id}/send-now`, {})
+  },
+  // Trusted ranges (attack surface feature 8, part 2). LIVE-ONLY: sample mode has no
+  // workspace to keep them in, so the list is empty and a change says why.
+  listTrustedRanges: async (): Promise<TrustedRange[]> => {
+    if (SAMPLE) return []
+    return get<TrustedRange[]>(`${API_BASE}/trusted-ranges`)
+  },
+  addTrustedRange: async (b: { cidr: string; label: string }): Promise<TrustedRange> => {
+    if (SAMPLE) throw new Error(SAMPLE_MODE_REASON)
+    return post<TrustedRange>('/trusted-ranges', b)
+  },
+  deleteTrustedRange: async (id: string): Promise<void> => {
+    if (SAMPLE) throw new Error(SAMPLE_MODE_REASON)
+    await del(safePath`/trusted-ranges/${id}`)
   },
   // blast radius of a graph node — live hits the read-only hub route; sample BFSes the
   // account's graph fixture client-side (same shape via computeBlastRadius).
