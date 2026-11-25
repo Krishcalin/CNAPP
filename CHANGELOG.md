@@ -45,6 +45,19 @@ What changes for a user:
 - **API errors.** Some error details are worded differently. A client that matches
   on the text of an error, rather than on its status code, may need to change.
 
+### Fixed — a scope scanned under a wider scan is counted once
+
+An organisation's or tenant's scan already reads the projects or subscriptions under
+it. When one of those was also scanned on its own, its results were counted twice.
+
+- The outward view ("Points outside what MonitorCloud scans") now uses the wider scan
+  and lists each DNS record once. A member who can see the project but not its
+  organisation still gets the project's own scan.
+- The posture by cloud still counts both scopes as scanned and lists both. It adds the
+  nested scan's findings, attack paths and posture score only once, and says how many
+  scans it did not add again (`nested_scans_not_summed`). The overview shows "also read
+  by a wider scan, counted once".
+
 ### Added — Google Cloud DNS in the outward view (attack surface feature 6, Google Cloud)
 
 The "Points outside what MonitorCloud scans" view now reads Google Cloud DNS as well as

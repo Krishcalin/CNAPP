@@ -1662,6 +1662,9 @@ export interface CloudRollup {
   /** scopes whose stored path list the engine cut: the counts are lower bounds */
   attack_paths_partial_scopes?: number
   coverage_incomplete: number
+  /** scopes scanned on their own whose ancestor's scan is also stored: listed, but
+   *  their findings, paths and score are not added to the totals again */
+  nested_scans_not_summed?: number
   posture_score: number | null
   crown_jewels_at_risk: number
   scopes_by_posture: CloudScopeRow[]

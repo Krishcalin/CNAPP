@@ -348,6 +348,7 @@ function CloudRow({ c }: { c: CloudRollup }) {
           <div className="text-[12px] text-ink3">
             {c.covered} of {c.scopes} scope{c.scopes === 1 ? '' : 's'} covered by a scan
             {c.coverage_incomplete ? ` · ${c.coverage_incomplete} with incomplete coverage` : ''}
+            {c.nested_scans_not_summed ? ` · ${c.nested_scans_not_summed} also read by a wider scan, counted once` : ''}
           </div>
         </div>
         <div className="text-right shrink-0">

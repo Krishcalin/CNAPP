@@ -1298,7 +1298,9 @@ class PlatformService(AspmService):
         it is a scope of its own with no payload. The posture is the mean over the
         stored scans and None where there is none. An unscanned cloud has no posture,
         not a perfect one, exactly as ``aggregate_overview`` reports no posture for an
-        AWS estate with no scored account."""
+        AWS estate with no scored account. A scope whose ancestor's scan is also stored
+        is counted as scanned and listed, but its findings, paths and score are not
+        summed again (``nested_scans_not_summed``)."""
         rows = self.list_scopes(workspace_id=workspace_id, visible=visible)
         payloads = {s["scope_uid"]: self.results.get_latest(s["scope_uid"]) for s in rows}
         by: Dict[str, dict] = {}
@@ -1309,12 +1311,16 @@ class PlatformService(AspmService):
                 "summary": {"PASS": 0, "FAIL": 0, "WARN": 0, "INFO": 0},
                 "severity_counts": {"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "LOW": 0},
                 "attack_paths": 0, "critical_attack_paths": 0, "coverage_incomplete": 0,
+                "nested_scans_not_summed": 0,
                 "_scores": [], "_crowns": set(), "_rows": []})
             uid = s["scope_uid"]
             p = payloads.get(uid)
             above = (self.scopes.ancestors(uid)[1:]
                      if self.scopes is not None and prov != "aws" else [])
             covered = bool(p) or any(payloads.get(a) for a in above)
+            # a scope whose ancestor's scan is also stored was read by that scan too:
+            # its own scan is listed, but not summed a second time
+            nested = bool(p) and any(payloads.get(a) for a in above)
             row = {"scope_uid": uid, "kind": s.get("kind"),
                    "display_name": s.get("display_name") or "",
                    "parent_uid": s.get("parent_uid"), "status": s.get("status"),
@@ -1324,23 +1330,26 @@ class PlatformService(AspmService):
             c["covered"] += int(covered)
             if p:
                 c["scanned"] += 1
-                for k in c["summary"]:
-                    c["summary"][k] += int((p.get("summary") or {}).get(k, 0) or 0)
-                for e in p.get("finding_catalog", []):
-                    sv = e.get("severity", "")
-                    if sv in c["severity_counts"]:
-                        c["severity_counts"][sv] += 1
                 paths = p.get("attack_paths", [])
                 crit = sum(1 for ap in paths if ap.get("severity") == "CRITICAL")
-                c["attack_paths"] += len(paths)
-                c["critical_attack_paths"] += crit
-                # a cut list's length is a lower bound, and the roll-up says so (#60)
-                c["attack_paths_partial_scopes"] = (c.get("attack_paths_partial_scopes", 0)
-                                                    + int(paths_partial(p)))
+                if nested:
+                    c["nested_scans_not_summed"] += 1
+                else:
+                    for k in c["summary"]:
+                        c["summary"][k] += int((p.get("summary") or {}).get(k, 0) or 0)
+                    for e in p.get("finding_catalog", []):
+                        sv = e.get("severity", "")
+                        if sv in c["severity_counts"]:
+                            c["severity_counts"][sv] += 1
+                    c["attack_paths"] += len(paths)
+                    c["critical_attack_paths"] += crit
+                    # a cut list's length is a lower bound, and the roll-up says so (#60)
+                    c["attack_paths_partial_scopes"] = (
+                        c.get("attack_paths_partial_scopes", 0) + int(paths_partial(p)))
+                    if p.get("posture_score") is not None:
+                        c["_scores"].append(p["posture_score"])
                 c["_crowns"].update(ap.get("terminal") for ap in paths
                                     if ap.get("terminal_kind") == "data")
-                if p.get("posture_score") is not None:
-                    c["_scores"].append(p["posture_score"])
                 cov = p.get("coverage") or {}
                 if cov.get("complete") is False:
                     c["coverage_incomplete"] += 1
@@ -2138,13 +2147,20 @@ class PlatformService(AspmService):
                 payloads[a["account_id"]] = p
         # feature 6, Azure and Google Cloud: each scope's own scan (a connection's root,
         # or a scope scanned on its own).
+        scoped = {}
         for s in self._ws_scopes(workspace_id, visible):
             if s.get("provider") not in ("azure", "gcp"):
                 continue
             p = self.results.get_latest(s["scope_uid"])
             if p:
-                seen.append(s["scope_uid"])
-                payloads[s["scope_uid"]] = p
+                scoped[s["scope_uid"]] = p
+        # An organisation's or tenant's scan already read the projects or subscriptions
+        # under it, so one also scanned on its own would be counted twice: the
+        # ancestor's scan stands for it. Only the scopes this view sees are compared.
+        for uid, p in scoped.items():
+            if not any(a in scoped for a in self.scopes.ancestors(uid)[1:]):
+                seen.append(uid)
+                payloads[uid] = p
         onboarded = [a["account_id"] for a in self.registry.list_accounts(
             workspace_id=self._scoped_ws(workspace_id))]
         # feature 6: the addresses these accounts held at an earlier scan and released.
