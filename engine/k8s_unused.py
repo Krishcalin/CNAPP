@@ -223,7 +223,7 @@ def _seen(a: Optional[AuditActivity], seen: Mapping, key, meta: dict) -> Optiona
 
 def _partial(a: AuditActivity) -> str:
     return (f"{_source(a)} was read only in part "
-            f"({a.reason or 'its producer did not vouch it complete'})")
+            f"({a.reason or 'its source did not say it is complete'})")
 
 
 def ledger_gap(activity: Optional[AuditActivity],

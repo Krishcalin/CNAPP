@@ -284,7 +284,8 @@ def _statement(objective, spec, verdict, evidence, granular, unreadable, readabl
     types = "/".join(spec["policy_types"])
     if verdict == UNREADABLE:
         return (f"The {objective} perimeter was NOT assessed. None of the policy types "
-                f"that AWS names for it ({types}) could be read. Not assessed is not clean")
+                f"that AWS names for it ({types}) could be read. It was not checked, "
+                "so it is not known to be clean")
     if verdict == MET:
         s = (f"A policy that requires {_keylist(evidence)} is attached. This is how AWS "
              f"says to implement '{spec['question']}'")
@@ -334,7 +335,7 @@ def _estate_statement(met, partial, unmet, unread, total) -> str:
     if unread == total:
         return ("None of AWS's three data-perimeter objectives could be assessed. For "
                 "each one, at least one of the policy types that AWS names for it could "
-                "not be read. Not assessed is not clean")
+                "not be read. They were not checked, so they are not known to be clean")
     bits = [f"{met} of {total} AWS data-perimeter objectives have a policy of the type "
             f"that AWS names for them, with the primary condition key"]
     if partial:

@@ -51,5 +51,5 @@ a principal across partitions. A precondition refuses a hub role from another pa
   `aws_cloudformation_stack_set` wrapping [`deploy/cnapp-stackset.md`](../../cnapp-stackset.md)).
 - **Air-gap.** Fill the provider mirror in advance (see `versions.tf`) so that
   `terraform init` needs no registry.
-- **Partition.** ARNs hardcode the `aws` partition for parity with the CFN; GovCloud/China
-  (`aws-us-gov`/`aws-cn`) support is a follow-up.
+- **Partition.** Every ARN is built from the partition the module is applied in, as the
+  CFN does with `${AWS::Partition}`. See "AWS GovCloud (US) and China" above.

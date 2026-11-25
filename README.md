@@ -988,8 +988,8 @@ stays deferred behind the pre-committed EBS-filesystem-parse seam
 ### Web console
 
 A **React 19 + Vite + TypeScript + Tailwind** SPA over
-the hub API. It is the operator's interface, styled to match the exported HTML report. Twelve
-screens over one design system. The leading screens are:
+the hub API. It is the operator's interface, styled to match the exported HTML report. One
+design system covers every screen. The leading screens are:
 
 - **Overview** (posture dashboard, org ↔ account scope);
 - **Attack Paths** (ranked toxic-combination worklist + an interactive graph explorer

@@ -3689,7 +3689,7 @@ class AWSLiveScanner:
         for cid in check_ids:
             self._coverage.note_not_offered(cid, e.service, e.partition, scope=scope)
             self._add(status, cid, section, resource,
-                      f"NOT EVALUATED — {e}. Not checked, so not reported as clean")
+                      f"NOT EVALUATED — {e}. It was not checked, so it is not known to be clean")
 
     @property
     def k8s_get(self):
@@ -8439,7 +8439,7 @@ class AWSLiveScanner:
                 elif origin_proto == "match-viewer":
                     self._add("WARN", "CFN-05", "CLOUDFRONT", domain,
                               f"Origin '{oid}' uses match-viewer "
-                              "(may allow HTTP) | {domain}")
+                              f"(may allow HTTP) | {domain}")
                 elif origin_proto == "https-only":
                     self._add("PASS", "CFN-05", "CLOUDFRONT", domain,
                               f"Origin '{oid}' enforces HTTPS | {domain}")
@@ -8455,7 +8455,7 @@ class AWSLiveScanner:
                     elif oai_id:
                         self._add("WARN", "CFN-05", "CLOUDFRONT", domain,
                                   f"S3 origin '{oid}' uses legacy OAI "
-                                  "(migrate to OAC) | {domain}")
+                                  f"(migrate to OAC) | {domain}")
                     else:
                         self._add("FAIL", "CFN-05", "CLOUDFRONT", domain,
                                   f"S3 origin '{oid}' has no OAC/OAI. "

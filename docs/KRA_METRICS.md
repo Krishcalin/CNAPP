@@ -132,7 +132,7 @@ the estate for a permissions problem and would lead to the wrong remediation.
 
 ## 4. Where this rule already applies in MonitorCloud
 
-`OW2-KM-007` generalises a rule the codebase already applies in four places. That
+`OW2-KM-007` generalises a rule the codebase already applies in five places. That
 is why it can be met from the first day and is not a commitment to build:
 
 | Surface | How the rule appears |
