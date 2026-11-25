@@ -1,14 +1,18 @@
 # Feeding Azure and Google Cloud audit logs to MonitorCloud
 
-MonitorCloud reads CloudTrail through its own read-only role. Azure and Google Cloud keep their
-control-plane audit logs behind a streaming export, so here the customer runs a small
-forwarder that **pushes** the records to the hub. The hub runs the cloud's detection rule
-pack over them, folds each detection onto the scope's attack-path graph with that cloud's
-own engine, and keeps the verdict rows. **It never stores a record**: a record can carry a
-request body, a token's claim set or a user agent.
+MonitorCloud reads CloudTrail through its own read-only role. Azure and Google Cloud give
+their control-plane audit logs only through a streaming export. So here the customer runs a
+small forwarder that **pushes** the records to the hub. The hub then does three things:
+
+- it runs the cloud's detection rule pack over the records;
+- it adds each detection to the scope's attack-path graph with that cloud's own engine;
+- it keeps the verdict rows.
+
+**It never stores a record**, because a record can carry a request body, a token's claim set
+or a user agent.
 
 Traffic is outbound from your cloud and **inbound to your own hub**. The hub makes no new
-outbound call; zero telemetry holds (`NETWORK.md`).
+outbound call. Zero telemetry still holds (`NETWORK.md`).
 
 | Cloud | Source | Export | Forwarder | Scope to post to |
 |---|---|---|---|---|
@@ -16,8 +20,8 @@ outbound call; zero telemetry holds (`NETWORK.md`).
 | Azure | `entra` | Diagnostic Settings (tenant) → Event Hubs (`SignInLogs`, `NonInteractiveUserSignInLogs`, `AuditLogs`) | the same forwarder | the connection's **root** scope only (the one whose scan reads the directory) |
 | Google Cloud | `gcp-audit` | Log Router sink → Pub/Sub topic → **pull** subscription | [`gcp/forward.sh`](gcp/forward.sh), a Cloud Run job; [`gcp/setup.sh`](gcp/setup.sh) | the organization, folder or project scope |
 
-Both forwarders are **reference recipes**: MonitorCloud's tests pin the contract they post to,
-not a run against a live Event Hubs namespace or Pub/Sub subscription.
+Both forwarders are **reference recipes**. MonitorCloud's tests check the contract they post
+to. The tests do not check a run against a live Event Hubs namespace or Pub/Sub subscription.
 
 ## The contract
 
@@ -34,37 +38,43 @@ Content-Type: application/json
 ```
 
 - **The token is a secret.** Both recipes read it from the cloud's secret store at run time
-  (`secretref:` on Container Apps, `--set-secrets` on Cloud Run) and the setup scripts take
+  (`secretref:` on Container Apps, `--set-secrets` on Cloud Run). The setup scripts take
   it on stdin. It is never in a file, an image or a command line.
-- **`events`** may hold the records as the export wrote them: an Event Hubs message body
-  `{"records": [...]}`, a Pub/Sub push body `{"message": {"data": <base64>}, "subscription"}`
-  (the envelope Security Command Center findings already arrive in, `engine/gcp_cdr`), a
-  pull `ReceivedMessage`, a Logging `entries.list` page, a Graph list page `{"value": [...]}`,
-  or bare records. A Pub/Sub message that does not decode refuses the whole batch (400), so
-  nothing is acknowledged and Pub/Sub redelivers it.
+- **`events`** may hold the records as the export wrote them. The accepted forms are:
+  - an Event Hubs message body `{"records": [...]}`;
+  - a Pub/Sub push body `{"message": {"data": <base64>}, "subscription"}`. Security Command
+    Center findings already arrive in this envelope (`engine/gcp_cdr`);
+  - a pull `ReceivedMessage`;
+  - a Logging `entries.list` page;
+  - a Graph list page `{"value": [...]}`;
+  - bare records.
+
+  If one Pub/Sub message does not decode, the hub refuses the whole batch (400). So nothing
+  is acknowledged and Pub/Sub delivers it again.
 - **At most 50,000 records per batch**, counted after the wrappers are opened. A request
   body over 64 KB inside a record is not parsed (the rule that needed it says so).
 - **A window is at most 24 hours, ends no later than the hub's clock plus five minutes, and
-  begins no more than 30 days back.** Anything else is a 400 that records nothing, so one
-  batch cannot declare years of coverage and a wrong forwarder clock shows up at once.
-- **A re-sent record never lowers its detection.** A detection is one record and one rule;
-  a later copy that states a milder fact keeps the severity already stored.
-- **Ingest tier.** An `ingest` token can post; `auditor` can read the coverage; another
+  begins no more than 30 days back.** Anything else is a 400 that records nothing. So one
+  batch cannot declare years of coverage, and a wrong forwarder clock is seen at once.
+- **A re-sent record never lowers its detection.** A detection is one record and one rule.
+  If a later copy states a less severe fact, the detection keeps the severity already stored.
+- **Ingest tier.** An `ingest` token can post. `auditor` can read the coverage. Another
   workspace gets 404.
 - **The source must belong to the scope's cloud.** `gcp-audit` on an Azure scope, or
   `entra` on a scope that is not the connection's root, is a 400 that says where to post.
 
 ## The window, and why a gap is never "no detections"
 
-`window` is the span the batch **vouches for**; `complete: true` is your forwarder's word
-that every record delivered in it is in the batch. Both recipes vouch for the delivery span
-since the previous run (plus 30 s of overlap, which the hub merges) and say `complete` only
-when they drained the subscription or every Event Hubs partition. A run that hit its
-record limit says `complete: false`. An **empty batch is a heartbeat**: post it, or a quiet
-window reads as a gap.
+`window` is the time span the batch **declares it covers**. `complete: true` is your
+forwarder's statement that every record delivered in that span is in the batch. Both recipes
+declare the delivery span since the previous run, plus 30 s of overlap, which the hub merges. They
+say `complete` only when they read the subscription, or every Event Hubs partition, to the
+end. A run that hit its record limit says `complete: false`. An **empty batch is a sign that
+the forwarder is running**. Post it. If you do not, a window with no records is read as a gap.
 
-The hub records the window as complete only if it could also read and place every record:
-one malformed record, or one it could not place against the scope, makes the window partial.
+The hub records the window as complete only if it could also read and place every record.
+One malformed record, or one record it could not place against the scope, makes the window
+partial.
 
 `GET /api/scopes/<scope uid>/cloud-audit` states, per source:
 
@@ -73,38 +83,38 @@ one malformed record, or one it could not place against the scope, makes the win
 - `read` over `[start, end]`: the latest contiguous run of complete windows. Outside it,
   and in every listed `gaps` entry, nothing was read.
 - `partial`: a window not declared complete (or not readable) after the last complete run.
-  A detection the feed holds stands; the absence of one proves nothing.
+  A detection the feed holds is still valid. If there is no detection, that proves nothing.
 
 The view reads the 5,000 most recent windows per source and says how many older ones it
-left out. Coverage is per feed, not per rule: the ingest response counts, per rule, the
-records it recognised but could not judge (`undetermined`, for example a role-assignment
-write whose export carries no request body).
+left out. Coverage is per feed, not per rule. The ingest response counts, per rule, the
+records it recognised but could not judge. These are `undetermined`. One example is a
+role-assignment write whose export carries no request body.
 
 ## Placement: another scope's record is never folded
 
 Before any rule runs, every record is placed against the scope it was posted to:
 
-- **Activity Log**: by the subscription in its `resourceId`. On a subscription scope another
-  subscription is `foreign`; under a tenant or management group, a subscription the last
-  scan did not draw is `unverified` (it may be new). A tenant-level record (no subscription,
-  for example `elevateAccess`) belongs to the root scope, and is `unverified` when the
-  record names another tenant.
+- **Activity Log**: by the subscription in its `resourceId`. On a subscription scope, another
+  subscription is `foreign`. Under a tenant or management group, a subscription the last
+  scan did not draw is `unverified` (it may be new). A tenant-level record has no
+  subscription, for example `elevateAccess`. It belongs to the root scope, and it is
+  `unverified` when the record names another tenant.
 - **Entra**: by the record's `tenantId` against the connection's tenant. A Graph object that
-  states no tenant is accepted on the batch's word and counted (`unstated_home`).
+  states no tenant is accepted because the batch says so, and is counted (`unstated_home`).
 - **Cloud Audit Logs**: by the project, folder or organization in `logName`, against the
   projects (by id and number) and folders the scope's last scan drew. A project scope that
-  has never been scanned can place nothing: scan it first.
+  has never been scanned can place nothing. Scan it first.
 
-`foreign` and `unverified` records are counted in the response, never folded and never
-stored.
+`foreign` and `unverified` records are counted in the response. They are never added to the
+graph and never stored.
 
 ## The rules
 
-Every rule is ATT&CK-mapped in `mitre/cdr_attack_map.json` (`audit_rule`), with ids and names
-as attack.mitre.org serves them under ATT&CK v20.1, where Impair Defenses (T1562) has
-become Disable or Modify Tools (T1685) and Disable or Modify System Firewall (T1686) under
-the Defense Impairment tactic (TA0112). Only successful operations fire, except the
-denied bursts.
+Every rule is mapped to ATT&CK in `mitre/cdr_attack_map.json` (`audit_rule`). The ids and
+names are the ones attack.mitre.org serves under ATT&CK v20.1. In that version, Impair
+Defenses (T1562) has become Disable or Modify Tools (T1685) and Disable or Modify System
+Firewall (T1686) under the Defense Impairment tactic (TA0112). Only successful operations
+fire, except the denied bursts.
 
 ### Azure Activity Log (`azure-activity`)
 
@@ -150,8 +160,8 @@ Sources:
   (compute, networking, storage, security, identity, monitor and databases pages).
 
 **Never read as the role granted:** `identity.authorization.evidence`. It names the role that
-authorised the caller, so reading it would call every write an Owner makes an Owner
-assignment.
+authorised the caller. If the hub read it as the role granted, every write that an Owner
+makes would be reported as an Owner assignment.
 
 ### Microsoft Entra (`entra`)
 
@@ -172,8 +182,8 @@ and [`directoryAudit`](https://learn.microsoft.com/en-us/graph/api/resources/dir
 the [SigninLogs table](https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/signinlogs),
 the [activity log schemas](https://learn.microsoft.com/en-us/entra/identity/monitoring-health/concept-activity-log-schemas)
 and [audit log activities](https://learn.microsoft.com/en-us/entra/identity/monitoring-health/reference-audit-activities).
-The resource-log wrapper (`category`, `tenantId`, `resultType`, `properties`) is also what
-Elastic's Azure integration fixtures hold.
+Elastic's Azure integration fixtures hold the same resource-log wrapper (`category`,
+`tenantId`, `resultType`, `properties`).
 
 ### Google Cloud Audit Logs (`gcp-audit`)
 
@@ -196,7 +206,7 @@ Elastic's Azure integration fixtures hold.
 | `gcp-scc-tamper` | Security Command Center `DeleteNotificationConfig` / `DeleteBigQueryExport` (High), `CreateMuteConfig` / `UpdateMuteConfig` / `BulkMuteFindings` | T1685 | method |
 | `gcp-api-key-created` | `ApiKeys.CreateKey` | T1098.001 | method |
 | `gcp-log-bucket-deleted` | `ConfigServiceV2.DeleteBucket` | T1685.002 | method |
-| `gcp-secret-access-burst` | 5+ DISTINCT secrets read (`AccessSecretVersion`) by one principal in one batch. A Data Access log: silent unless you enable and export `DATA_READ` for Secret Manager | T1555.006 | method, `resourceName` |
+| `gcp-secret-access-burst` | 5+ DISTINCT secrets read (`AccessSecretVersion`) by one principal in one batch. This is a Data Access log, so the rule sees nothing unless you enable and export `DATA_READ` for Secret Manager | T1555.006 | method, `resourceName` |
 | `gcp-custom-role-change` | `google.iam.admin.v1.CreateRole` / `UpdateRole` / `UndeleteRole` (the permissions are not read; the scan judges the role) | T1098.003 | method, `resourceName` |
 | `gcp-sa-created` | `google.iam.admin.v1.CreateServiceAccount` (Medium: context for a key or a grant that follows) | T1136.003 | method |
 | `gcp-sql-export` | `cloudsql.instances.export` | T1537 | method, `resourceName` |
@@ -205,26 +215,32 @@ Elastic's Azure integration fixtures hold.
 
 Fields common to every rule: `LogEntry.logName`, `insertId`, `timestamp`,
 `resource.labels.project_id`; `AuditLog.serviceName`, `methodName`, `resourceName`,
-`authenticationInfo.principalEmail`, `requestMetadata.callerIp`, `status.code`. Each is
-resolved in MonitorCloud's tests against Google's discovery documents (Logging v2 `LogEntry`,
-Service Control v1 `AuditLog`, IAM v1 `AuditData`, Compute v1 `Firewall`, Org Policy v2,
-Resource Manager v1 `OrgPolicy`), vendored under `tests/gcp_discovery/`. Google's samples:
+`authenticationInfo.principalEmail`, `requestMetadata.callerIp`, `status.code`.
+MonitorCloud's tests check each field against Google's discovery documents (Logging v2
+`LogEntry`, Service Control v1 `AuditLog`, IAM v1 `AuditData`, Compute v1 `Firewall`, Org
+Policy v2, Resource Manager v1 `OrgPolicy`). Copies of these documents are kept under
+`tests/gcp_discovery/`. Google's samples:
 [understanding audit logs](https://cloud.google.com/logging/docs/audit/understanding-audit-logs),
 [service account audit examples](https://cloud.google.com/iam/docs/audit-logging/examples-service-accounts),
 [Compute Engine audit logging](https://cloud.google.com/compute/docs/logging/audit-logging).
 
 **Declined:** "`actAs` / `getAccessToken` by an unusual principal". "Unusual" needs a baseline
-of who normally impersonates whom; the hub keeps no record history, and the IAM graph draws
-impersonation only where it leads to an admin or a classified store, so "absent from the
+of who normally impersonates whom. The hub keeps no record history. The IAM graph draws
+impersonation only where it leads to an admin or a classified store. So "absent from the
 graph" would mean "unknown to MonitorCloud", not unusual. These calls are also Data Access
 logs, which are off by default.
 
 ## How a detection becomes an incident
 
-The hub joins a detection to the scope's graph by the id each cloud keys its nodes with: the
-ARM resource id (lowercased) or `ow:azure:principal:<object id>`; the Cloud Asset Inventory
-full name or `ow:gcp:sa:<email>`. It prefers the resource acted on, then the principal acted
-for, then the actor. A key the graph does not hold is `unmapped`, kept under that key, and
-re-resolved by `POST /scopes/<uid>/detections/refresh` once a scan draws it. A detection on
-an internet-to-admin or internet-to-classified-data path, or on a classified store, is an
-incident, decided by the same engine and vocabulary as the scope's own attack paths.
+The hub joins a detection to the scope's graph by the id each cloud uses as the key of its
+nodes:
+
+- for Azure, the ARM resource id (lowercased) or `ow:azure:principal:<object id>`;
+- for Google Cloud, the Cloud Asset Inventory full name or `ow:gcp:sa:<email>`.
+
+It prefers the resource acted on, then the principal acted for, then the actor. A key the
+graph does not hold is `unmapped`. The detection is kept under that key, and
+`POST /scopes/<uid>/detections/refresh` resolves it again once a scan draws it. A detection
+on an internet-to-admin or internet-to-classified-data path, or on a classified store, is an
+incident. The same engine and vocabulary that decide the scope's own attack paths decide
+this.

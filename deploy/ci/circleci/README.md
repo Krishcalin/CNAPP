@@ -45,14 +45,14 @@ name. `salt-variable` names the dedup salt's variable the same way.
   `image-archive` scans a tarball without a pull.
 
 The machine image defaults to the dated `ubuntu-2204:2024.01.1`. Choose a current dated
-image rather than a moving alias.
+image, not an alias that changes over time.
 
 ## Assumed, not observed
 
-No CircleCI project has run this orb, and `circleci orb validate` was not run: it needs
+No CircleCI project has run this orb. `circleci orb validate` was not run, because it needs
 the CircleCI API. The test suite models parameter substitution and runs the command under
 `bash -eo pipefail`, which is CircleCI's default shell. Not observed: how empty and boolean
 parameters render inside `environment:`.
 
-Publishing the orb under a MonitorCloud namespace is approved (decision D27) and waits
-on that namespace.
+Publishing the orb under a MonitorCloud namespace is approved (decision D27). It waits
+for that namespace to exist.

@@ -1,9 +1,9 @@
 # MonitorCloud Pipeline Audit
 
-Audits a repository's CI/CD configuration — GitHub Actions workflows and composite actions,
-GitLab CI, and Jenkinsfiles — for the weaknesses that turn a pipeline into a way into
-production. The engine is `engine/cnapp_pipeline_audit.py`; this action runs it by file path
-from its own checkout of the MonitorCloud repository.
+Audits a repository's CI/CD configuration. That covers GitHub Actions workflows and composite
+actions, GitLab CI, and Jenkinsfiles. It looks for the weaknesses that let an attacker use a
+pipeline to reach production. The engine is `engine/cnapp_pipeline_audit.py`. This action runs
+it by file path from its own checkout of the MonitorCloud repository.
 
 ```yaml
 permissions:
@@ -31,7 +31,7 @@ jobs:
 | GHA-02 | HIGH | an untrusted `${{ github.event.* }}` value expanded inside a script |
 | GHA-03 | MEDIUM (LOW for GitHub-owned) | an action or reusable workflow not pinned to a commit SHA |
 | GHA-04 | HIGH | `write-all`, or write scopes where untrusted input reaches the token |
-| GHA-05 | MEDIUM | no `permissions:` anywhere — the token's scope is not established |
+| GHA-05 | MEDIUM | no `permissions:` anywhere. The token's scope is not established |
 | GHA-06 | HIGH | a self-hosted runner on a pull-request trigger |
 | GHA-07 | HIGH | `workflow_run` downloading the triggering run's artifacts |
 | GHA-08 | HIGH | `ACTIONS_ALLOW_UNSECURE_COMMANDS` switched on |
@@ -47,14 +47,17 @@ jobs:
 
 ## What the exit code means
 
-`0` nothing at or above `fail-on`; `1` a finding at or above it; `2` the audit was
-**incomplete** — a pipeline file could not be parsed. An incomplete audit fails the step
-whatever `fail-on` says, because an evaluation that did not finish is not a pass.
+- `0` means nothing is at or above `fail-on`.
+- `1` means a finding is at or above it.
+- `2` means the audit was **incomplete**: a pipeline file could not be parsed.
+
+An incomplete audit fails the step whatever `fail-on` says, because an evaluation that did
+not finish is not a pass.
 
 ## What it does not do
 
-It reads the checkout and nothing else. It does not call the GitHub API, so facts that live
-in repository settings rather than in files — the default token permissions, whether fork
-pull requests need approval, branch protection — are reported as **not established**
-rather than guessed. Posting to a hub is optional and goes through the SAST action's posting
-code: HTTPS only, no redirects, the token never echoed.
+It reads the checkout and nothing else. It does not call the GitHub API. Some facts are in
+repository settings and not in files: the default token permissions, whether fork pull
+requests need approval, and branch protection. These facts are reported as
+**not established**. They are not guessed. Posting to a hub is optional. It goes through the
+SAST action's posting code: HTTPS only, no redirects, and the token is never echoed.

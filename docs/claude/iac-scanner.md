@@ -1,6 +1,6 @@
 # The IaC scanner
 
-Moved out of `CLAUDE.md` word for word. `CLAUDE.md` holds the rules every task needs.
+Moved out of `CLAUDE.md`. `CLAUDE.md` holds the rules every task needs.
 
 ## IaC Scanner (`aws_offline_scanner.py` v1.1.0)
 

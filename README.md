@@ -3,9 +3,9 @@
 </p>
 
 <p align="center">
-  <strong>MonitorCloud</strong> — an agentless <strong>AWS CNAPP</strong>: it collapses a whole cloud estate into the ranked
-  handful of internet&nbsp;&rarr;&nbsp;exposed&nbsp;workload&nbsp;&rarr;&nbsp;exploitable&nbsp;CVE&nbsp;&rarr;&nbsp;over-privileged&nbsp;role&nbsp;&rarr;&nbsp;crown-jewel
-  attack paths and names the <strong>choke point</strong> that severs the most &mdash; plus an IaC static-analysis scanner.
+  <strong>MonitorCloud</strong> is an agentless <strong>AWS CNAPP</strong>. It reduces a whole cloud estate to a short ranked
+  list of internet&nbsp;&rarr;&nbsp;exposed&nbsp;workload&nbsp;&rarr;&nbsp;exploitable&nbsp;CVE&nbsp;&rarr;&nbsp;over-privileged&nbsp;role&nbsp;&rarr;&nbsp;most-sensitive-data
+  attack paths. It names the <strong>choke point</strong> whose fix cuts the most paths. It also has an IaC static-analysis scanner.
 </p>
 
 <p align="center">
@@ -65,14 +65,19 @@
 
 ## Overview
 
-**MonitorCloud** is the product name for the CNAPP: a full Cloud-Native Application Protection Platform for AWS
-(CSPM + CIEM + agentless CWPP + DSPM + **AI-SPM** + CDR) built around a unified security graph and
-toxic-combination **attack-path** correlation, with multi-account onboarding, choke-point remediation, and
-code-to-cloud mapping. Beyond posture it adds an **AI-SPM pillar** (the blast radius of an AI resource's
-execution role, fused into the graph), **CDR-lite streaming detection ingest** (GuardDuty / Security Hub /
-CloudTrail-anomaly events → ranked incidents), a **cloud-forensics timeline**, and a **grounded-RAG copilot**
-that answers only from an account's own scan. It ships as the live scanner (`aws_live_scanner.py`) + its
-`aws_*` / `cnapp_*` engine modules, and a hosted platform backend
+**MonitorCloud** is the product name for the CNAPP. It is a full Cloud-Native Application Protection Platform
+for AWS (CSPM + CIEM + agentless CWPP + DSPM + **AI-SPM** + CDR). It is built around one security graph and
+toxic-combination **attack-path** correlation. It has multi-account onboarding, choke-point remediation, and
+code-to-cloud mapping. In addition to posture, it adds:
+
+- an **AI-SPM pillar**: how much an AI resource's execution role can reach, joined into the graph;
+- **CDR-lite streaming detection ingest**: GuardDuty / Security Hub / CloudTrail-anomaly events → ranked
+  incidents;
+- a **cloud-forensics timeline**;
+- a **grounded-RAG copilot** that answers only from an account's own scan.
+
+It ships as the live scanner (`aws_live_scanner.py`) + its `aws_*` / `cnapp_*` engine modules, and a hosted
+platform backend
 (see [MonitorCloud — Hosted CNAPP Platform](#overwatch--hosted-cnapp-platform-multi-account-agentless)).
 
 This repository contains **two complementary AWS security scanners**:
@@ -82,8 +87,8 @@ This repository contains **two complementary AWS security scanners**:
 | **MonitorCloud** (Live CNAPP) | `aws_live_scanner.py` | Live AWS API audit + security graph + attack-path CNAPP | Running AWS account (multi-account via AssumeRole) | 606 severity-mapped across 103 sections |
 | **IaC Security Scanner** | `aws_offline_scanner.py` | Static analysis | CloudFormation + Terraform files | 100+ (60+ TF regex + 42 CF structural) |
 
-Use **MonitorCloud** to audit a running AWS estate — CIS/compliance posture, effective-permissions CIEM, agentless
-workload vulnerabilities, and the ranked attack paths + choke points. Use the **IaC scanner** to catch
+Use **MonitorCloud** to audit a running AWS estate. It covers CIS/compliance posture, effective-permissions CIEM,
+agentless workload vulnerabilities, and the ranked attack paths + choke points. Use the **IaC scanner** to find
 misconfigurations in CloudFormation templates and Terraform files before deployment.
 
 > **Multi-cloud is in progress.** MonitorCloud scans AWS today. The plan of record extends it to Azure, Google
@@ -95,46 +100,47 @@ misconfigurations in CloudFormation templates and Terraform files before deploym
 
 ## Architecture at a glance
 
-MonitorCloud is a three-tier system — a React console over a fail-closed control plane over a pure, **agentless**
-scanning engine — that turns read-only AWS reads into a ranked handful of attack paths.
+MonitorCloud is a three-tier system. A React console sits over a fail-closed control plane. The control plane
+sits over a pure, **agentless** scanning engine. The system turns read-only AWS reads into a short ranked list
+of attack paths.
 
 ![MonitorCloud logical architecture](docs/diagrams/fig1_architecture.png)
 
 *Logical architecture: React console → fail-closed control plane → pure scanning engine → read-only sources.*
 
-**The differentiator — score the path, not the finding.** A toxic combination is a *conjunction*
-(exposure × exploitability × privilege × data-path), so a missing factor collapses the score and the classic
-"high-CVSS but unexposed, no data path" false positive never surfaces.
+**The differentiator: score the path, not the finding.** A toxic combination is a *conjunction*
+(exposure × exploitability × privilege × data-path). So a missing factor makes the whole score collapse, and the
+common "high-CVSS but unexposed, no data path" false positive never appears.
 
 ![The attack-path graph](docs/diagrams/fig4_attackpath.png)
 
-*An end-to-end attack path over traversable (solid) `E_PATH` edges; annotations (dashed) enrich nodes but are never walked as hops.*
+*An end-to-end attack path over traversable (solid) `E_PATH` edges. Annotations (dashed) add detail to nodes but are never walked as hops.*
 
-**Runtime topology.** One hardened, non-root container on a private subnet in the security VPC — reaching AWS via
-VPC endpoints and assuming read-only roles into each spoke account. No public-internet egress.
+**Runtime topology.** One hardened, non-root container runs on a private subnet in the security VPC. It reaches
+AWS via VPC endpoints and assumes read-only roles into each spoke account. No public-internet egress.
 
 ![Runtime topology](docs/diagrams/fig2_topology.png)
 
 *Hub-and-spoke: VPC-endpoint egress + `sts:AssumeRole` (with ExternalId) into spoke accounts.*
 
-**The scan pipeline.** Read-only collect → graph → reachability → deep-plane → correlate; every specialized
+**The scan pipeline.** Read-only collect → graph → reachability → deep-plane → correlate. Every specialized
 posture engine (eff-perm, CIEM, CWPP, KSPM/KIEM, DSPM, AI-SPM, CDR/EDR/malware ingest) reads the same graph.
 
 ![Scan pipeline and engine fan-out](docs/diagrams/fig3_pipeline.png)
 
-*The pipeline and engine fan-out — annotations enrich; only `E_PATH` edges are traversed.*
+*The pipeline and engine fan-out. Annotations add detail. Only `E_PATH` edges are traversed.*
 
-**Zero-telemetry by construction.** The overwhelming majority of egress is read-only `boto3` to the customer's own
-accounts. Only **four** allowlisted files may open any other socket, enforced by a recursive-AST tripwire test.
+**Zero-telemetry by construction.** Almost all egress is read-only `boto3` to the customer's own
+accounts. Only **four** allowlisted files may open any other socket. A recursive-AST test enforces this.
 Other clouds' SDKs are confined to their own provider modules, under decision D15 in
 [`docs/DECISIONS.md`](docs/DECISIONS.md).
 
 ![Egress containment](docs/diagrams/fig5_egress.png)
 
-*Egress containment — internet / telemetry / phone-home is blocked.*
+*Egress containment: internet, telemetry and calls back to the vendor are blocked.*
 
 > **Full detail:** the **[System Design &amp; Architecture guide](docs/MonitorCloud_System_Design_and_Architecture.docx)**
-> (Word — 21 chapters, 13 tables, and these five figures) is regenerable, offline, from
+> (Word: 21 chapters, 13 tables, and these five figures) can be regenerated, offline, from
 > [`docs/diagrams/`](docs/diagrams/).
 
 ---
@@ -143,7 +149,7 @@ Other clouds' SDKs are confined to their own provider modules, under decision D1
 
 ### What It Does
 
-The IaC scanner performs **pure static analysis** of AWS Infrastructure-as-Code files -- no AWS credentials required. It scans CloudFormation templates (YAML/JSON) and Terraform configuration files (.tf) for security misconfigurations mapped to the CIS AWS Benchmark and AWS Well-Architected Security Pillar.
+The IaC scanner performs **pure static analysis** of AWS Infrastructure-as-Code files. No AWS credentials are required. It scans CloudFormation templates (YAML/JSON) and Terraform configuration files (.tf) for security misconfigurations. The checks are mapped to the CIS AWS Benchmark and AWS Well-Architected Security Pillar.
 
 - **No AWS credentials required** -- analyses files locally
 - **100+ security checks** -- 60+ Terraform regex rules + 42 CloudFormation structural checks
@@ -260,43 +266,43 @@ options:
 
 ### What It Does
 
-The live scanner connects to a running AWS account via **boto3**, performing **read-only** security checks aligned to multiple compliance frameworks. It produces colour-coded terminal output with PASS/FAIL/WARN verdicts, posture scoring, JSON/HTML reports, and saves evidence artefacts to a timestamped output directory.
+The live scanner connects to a running AWS account via **boto3**. It performs **read-only** security checks aligned to multiple compliance frameworks. It produces colour-coded terminal output with PASS/FAIL/WARN verdicts, posture scoring and JSON/HTML reports. It saves evidence artefacts to a timestamped output directory.
 
 - **Read-only by design** -- never modifies AWS resources
 - **606 severity-mapped checks** across 103 audit sections (all 606 actionable, each with a detailed remediation write-up)
-- **Effective internet-exposure engine** (CNAPP Phase 2) -- computes *true* reachability (`aws_exposure.py`): a workload is flagged internet-exposed only when a public IP/EIP/IPv6 **and** an active IGW route **and** open security-group ingress **and** a permissive stateless NACL (inbound + ephemeral return) all line up — killing the "SG allows 0.0.0.0/0" false positive. sg-references, NAT routes, private subnets and blocked-return NACLs are correctly *not* exposed
-- **First attack path** -- `ATTACK-01` chains it end-to-end: `Internet → exposed EC2 → instance-profile role → privilege escalation to admin` (CRITICAL)
-- **Network micro-segmentation** (Phase-3) -- **Layer A** (`SEG-01..06`, always-on, config-only, zero new grant) flags over-permissive security groups (world-open sensitive ports, wide ranges, unused SGs, SG-chains to a world-open group, unrestricted egress) as a distinct lens from the 4-gate reachability oracle — a config-level SG hole is caught even when the host is not currently reachable. **Layer B** (`FLOW-01..03`, opt-in `--flow-logs`) reads VPC Flow-Log *observed traffic* via CloudWatch Logs Insights to recommend evidence-based scope-downs ("only these /24s ever connected"), flag allowed-but-never-used ports, and surface top reject/recon talkers — annotating the graph's `EXPOSED_TO` edges with observed evidence (kept **out** of the traversable attack-path set so the low-FP reachability guarantee is preserved), and failing open to a `FLOW-00` note when the optional resource-scoped `logs:StartQuery` grant is absent
-- **Deep-plane ingestion** (CNAPP Phase 3, buy-not-build) -- BUYS signal from AWS-native services as graph edges: **Amazon Inspector** CVEs with EPSS + CISA-KEV (`HAS_VULN`), **Macie** crown-jewel S3 classification, **IAM Access Analyzer** authoritative external access, **GuardDuty** live detections (`THREAT_ON`). Every collector degrades to a graceful no-op when its service is disabled -- never a false positive
-- **Flagship attack path** -- `ATTACK-02` (CRITICAL): `Internet → exposed EC2 → exploitable/KEV CVE → over-privileged role → crown-jewel S3 data` -- the full toxic combination, condition-aware, escalated when a live GuardDuty threat sits on the chain
-- **Attack-path correlation & choke points** (CNAPP Phase 4) -- collapses the whole graph into a *ranked handful* of scored, explainable attack paths (gated-multiplicative scoring: any missing factor collapses the path, killing the "high-CVSS but unexposed" false positive), then computes **choke points**: `CHOKEPOINT-01` names the single node whose fix severs the most paths to the most crown jewels. Ranked `attack_paths` + `choke_points` in the JSON report
-- **Cross-account attack paths** (`engine/aws_crossaccount.py`) -- unions every onboarded account's graph into **one estate graph** and stitches the cross-account `sts:AssumeRole` hops the per-account scans recorded as dead-end stubs, then re-runs the same path engine — so a path can run from an internet foothold in a dev account, **across a role-assumption trust**, to crown-jewel data in a prod account. The canonical multi-account toxic combination no single-account scan can see. Read-only and derived purely from the stored per-account graphs (no new scan, no AWS call); a hop is stitched **only** between two onboarded accounts, never guessed into an unscanned one, and a conditioned trust stays conditioned end to end. `engine/aws_correlate.py` is untouched — it just sees a larger graph. Exposed at `GET /org/attack-paths` (auditor RBAC) and surfaced in the console **Attack Paths** screen under a *Cross-account paths* band in org scope
-- **Effective-permissions ceiling** (CNAPP Phase 5) -- evaluates the real AWS decision chain (identity ∩ **permission-boundary** ∩ **SCP**, explicit-deny-wins, condition-aware) so an escalation edge a boundary or SCP *provably neutralizes* is **dropped** from the graph — the ranked paths reflect genuinely-reachable escalation, not merely granted permissions. The crown-jewel data hop (`CAN_READ_DATA`) is refined on the resource side too: the **Resource Control Policy (RCP)** ceiling on the resource account, and the resource's **own resource-based policy** (S3 bucket / KMS key / SQS queue / SNS topic / Lambda function / Secrets policy) — same-account a matching explicit Deny prunes the hop, cross-account a resource-policy Allow for the role is required. Fail-open: absent boundary/SCP/RCP data or an unreadable resource policy behaves exactly as before (`aws_effperm.py`)
-- **Persistent state, drift & waivers** (CNAPP Phase 5) -- `--state cnapp.db` gives the scanner *memory*: finding lifecycle (open/resolved/**reopened**/**mutated**), coverage-gated resolve, **MTTR**, posture **trend**, and **waivers** (`--suppress` with approver/expiry — an accepted risk leaves `--fail-on` gating but stays tracked; expired waivers auto-reactivate) (`aws_state.py`)
-- **CIEM right-sizing** (CNAPP Phase 5, opt-in `--ciem`) -- flags dormant/over-permissioned principals (Access Analyzer unused-access → service-last-accessed) as LOW `CIEM-01` review candidates and down-ranks the exploit-likelihood of attack paths through them (impact untouched) (`aws_unused.py`)
-- **Least-privilege policy generation** (opt-in `--ciem`, `CIEM-02`) -- for a flagged principal, generates a right-sized IAM policy from GRANTED (GAAD) minus USED (service-last-accessed): drops never-used services, narrows `svc:*` to the used action set. Deterministic, honest (empty usage is **never** a deny-all; window stated; never auto-applied), and attached to the `least_privilege` report side-channel (`aws_leastpriv.py`)
-- **DSPM surfaces + AWS-resident secrets** -- crown-jewel data classification spans S3/RDS/Aurora/**DocumentDB/Neptune/MemoryDB/FSx/Kinesis/Timestream/OpenSearch** (tag-driven, + `DSPM-03` public resource-policy), and a crown **`Secret`** node (Secrets Manager + SSM SecureStrings) with a `CAN_READ_DATA` reader edge makes `internet → workload → role → secret` an attack path (`SECRET-05`); SSM plaintext-parameter posture is `SECRET-01/02`. All metadata-only — never a secret-value or data read (`aws_deepplane.py`, `aws_secrets.py`)
-- **MITRE ATT&CK & D3FEND alignment** (`engine/aws_mitre.py`) -- every finding already carries a NIST SP 800-53 control (the compliance *spine*), and ATT&CK and D3FEND both publish NIST crosswalks, so a finding's existing control yields the **ATT&CK technique(s) it leaves exposed** (offence lens) and the **D3FEND countermeasure(s) it leaves as a gap** (defence lens) -- no per-check hand-mapping. Two bundled, overlay-extensible maps (`mitre/attack_map.json`, `mitre/d3fend_map.json`) curated to the controls the findings use; **bundled, never fetched** (air-gap safe). Each lens returns a Navigator-style **matrix** (tactics x techniques, heat-mapped by finding severity) AND a node-link **graph** (tactic → technique → finding). Two console SPAs (**MITRE ATT&CK** / **MITRE D3FEND**) with a matrix/graph toggle and a per-technique findings drill. Exposed at `GET /accounts/{id}/attack` · `/d3fend` and `/org/attack` · `/org/d3fend` (auditor RBAC)
-- **Grounded security copilot** (`aws_copilot.py`) -- a scoped RAG assistant that answers natural-language questions using **only** the scan's own `finding_catalog` + attack paths + choke points. Self-contained BM25 retrieval (no embeddings/network); **offline extractive** answers by default (composed purely from corpus fields, so it can't hallucinate), **abstains** on off-topic questions, and **cites** the check/path/choke ids it used. An optional injected LLM seam gets only the retrieved corpus as grounded context. Exposed at `POST /accounts/{id}/copilot` + `/org/copilot` (viewer RBAC)
-- **Agentless workload side-scan** (CNAPP Phase 6, opt-in `--side-scan`) -- the Wiz/Orca CWPP capability with *no agent*: inventory a workload's OS packages, match them against a vulnerability feed with ecosystem-correct (dpkg/rpm/apk) version comparison, and find on-disk secrets — adding `HAS_VULN` edges to the SAME graph so agentless CVEs **light up ATTACK-02 even when Amazon Inspector is disabled** (`CWPP-01/02/03`). Pure inventory/matching core + EBS Direct-API block plane, read lazily from an existing snapshot (default, no write) or one the scan creates and deletes (`--side-scan-snapshot-mode create`, opt-in grant); userspace ext4/XFS/LVM readers; the legacy Berkeley DB rpmdb of Amazon Linux 2 / RHEL 7-8 is read too (`aws_sidescan.py`, `aws_sidescan_ebs.py`, `aws_sidescan_fs.py`, `aws_sidescan_bdb.py`)
+- **Effective internet-exposure engine** (CNAPP Phase 2) -- computes *true* reachability (`aws_exposure.py`). A workload is flagged internet-exposed only when four things are all true: a public IP/EIP/IPv6 **and** an active IGW route **and** open security-group ingress **and** a permissive stateless NACL (inbound + ephemeral return). This removes the "SG allows 0.0.0.0/0" false positive. sg-references, NAT routes, private subnets and blocked-return NACLs are correctly *not* exposed
+- **First attack path** -- `ATTACK-01` chains it from start to end: `Internet → exposed EC2 → instance-profile role → privilege escalation to admin` (CRITICAL)
+- **Network micro-segmentation** (Phase-3) -- **Layer A** (`SEG-01..06`, always-on, config-only, zero new grant) flags security groups that permit too much (sensitive ports open to the world, wide ranges, unused SGs, SG-chains to a world-open group, unrestricted egress). This is a separate view from the 4-gate reachability oracle: a config-level SG gap is found even when the host is not currently reachable. **Layer B** (`FLOW-01..03`, opt-in `--flow-logs`) reads VPC Flow-Log *observed traffic* via CloudWatch Logs Insights. It recommends evidence-based scope-downs ("only these /24s ever connected"), flags ports that are allowed but never used, and shows the top reject/recon talkers. It annotates the graph's `EXPOSED_TO` edges with observed evidence. These annotations are kept **out** of the traversable attack-path set, so the low-FP reachability guarantee is preserved. It fails open to a `FLOW-00` note when the optional resource-scoped `logs:StartQuery` grant is absent
+- **Deep-plane ingestion** (CNAPP Phase 3, buy-not-build) -- takes signal from AWS-native services and adds it as graph edges: **Amazon Inspector** CVEs with EPSS + CISA-KEV (`HAS_VULN`), **Macie** S3 classification of the most sensitive data, **IAM Access Analyzer** authoritative external access, **GuardDuty** live detections (`THREAT_ON`). When a service is disabled, its collector does nothing and does not fail -- never a false positive
+- **Main attack path** -- `ATTACK-02` (CRITICAL): `Internet → exposed EC2 → exploitable/KEV CVE → over-privileged role → crown-jewel S3 data`. This is the full toxic combination. It is condition-aware. It is escalated when a live GuardDuty threat is on the chain
+- **Attack-path correlation & choke points** (CNAPP Phase 4) -- reduces the whole graph to a *short ranked list* of scored, explainable attack paths. Scoring is gated-multiplicative: any missing factor makes the path's score collapse, which removes the "high-CVSS but unexposed" false positive. It then computes **choke points**: `CHOKEPOINT-01` names the single node whose fix cuts the most paths to the largest number of most-sensitive data stores. Ranked `attack_paths` + `choke_points` in the JSON report
+- **Cross-account attack paths** (`engine/aws_crossaccount.py`) -- joins every onboarded account's graph into **one estate graph**. The per-account scans recorded the cross-account `sts:AssumeRole` hops as stubs that lead nowhere. This module connects those hops and then runs the same path engine again. So a path can run from first access from the internet in a dev account, **across a role-assumption trust**, to the most sensitive data in a prod account. This is the standard multi-account toxic combination, and no single-account scan can see it. It is read-only and derived only from the stored per-account graphs (no new scan, no AWS call). A hop is connected **only** between two onboarded accounts and is never guessed into an unscanned one. A conditioned trust stays conditioned from start to end. `engine/aws_correlate.py` is not changed. It only sees a larger graph. Exposed at `GET /org/attack-paths` (auditor RBAC) and shown in the console **Attack Paths** screen under a *Cross-account paths* band in org scope
+- **Effective-permissions ceiling** (CNAPP Phase 5) -- evaluates the real AWS decision chain (identity ∩ **permission-boundary** ∩ **SCP**, explicit-deny-wins, condition-aware). An escalation edge that a boundary or SCP *provably neutralizes* is **dropped** from the graph. So the ranked paths show escalation that is really reachable, not only permissions that are granted. The hop to the most sensitive data (`CAN_READ_DATA`) is refined on the resource side too, by the **Resource Control Policy (RCP)** ceiling on the resource account and by the resource's **own resource-based policy** (S3 bucket / KMS key / SQS queue / SNS topic / Lambda function / Secrets policy). In the same account, a matching explicit Deny removes the hop. Across accounts, a resource-policy Allow for the role is required. Fail-open: absent boundary/SCP/RCP data or an unreadable resource policy behaves exactly as before (`aws_effperm.py`)
+- **Persistent state, drift & waivers** (CNAPP Phase 5) -- `--state cnapp.db` lets the scanner remember earlier scans: finding lifecycle (open/resolved/**reopened**/**mutated**), coverage-gated resolve, **MTTR**, posture **trend**, and **waivers** (`--suppress` with approver/expiry). An accepted risk no longer counts in `--fail-on` gating but stays tracked. Expired waivers reactivate automatically (`aws_state.py`)
+- **CIEM right-sizing** (CNAPP Phase 5, opt-in `--ciem`) -- flags principals that are dormant or hold more permissions than they use (Access Analyzer unused-access → service-last-accessed) as LOW `CIEM-01` review candidates. It lowers the exploit-likelihood rank of attack paths through them. Impact is not changed (`aws_unused.py`)
+- **Least-privilege policy generation** (opt-in `--ciem`, `CIEM-02`) -- for a flagged principal, generates a right-sized IAM policy from GRANTED (GAAD) minus USED (service-last-accessed). It drops services that were never used and narrows `svc:*` to the used action set. It is deterministic. Empty usage is **never** a deny-all, the window is stated, and the policy is never applied automatically. It is attached to the `least_privilege` report side-channel (`aws_leastpriv.py`)
+- **DSPM surfaces + AWS-resident secrets** -- classification of the most sensitive data covers S3/RDS/Aurora/**DocumentDB/Neptune/MemoryDB/FSx/Kinesis/Timestream/OpenSearch** (tag-driven, + `DSPM-03` public resource-policy). A **`Secret`** node marked as most sensitive (Secrets Manager + SSM SecureStrings) with a `CAN_READ_DATA` reader edge makes `internet → workload → role → secret` an attack path (`SECRET-05`). SSM plaintext-parameter posture is `SECRET-01/02`. All of this reads metadata only. It never reads a secret value or data (`aws_deepplane.py`, `aws_secrets.py`)
+- **MITRE ATT&CK & D3FEND alignment** (`engine/aws_mitre.py`) -- every finding already carries a NIST SP 800-53 control (the base of the compliance mapping), and ATT&CK and D3FEND both publish NIST crosswalks. So a finding's existing control gives the **ATT&CK technique(s) it leaves exposed** (the attack view) and the **D3FEND countermeasure(s) it leaves as a gap** (the defence view). No check is mapped by hand. There are two bundled maps that an overlay can extend (`mitre/attack_map.json`, `mitre/d3fend_map.json`), curated to the controls the findings use. They are **bundled, never fetched** (air-gap safe). Each view returns a Navigator-style **matrix** (tactics x techniques, coloured by finding severity) AND a node-link **graph** (tactic → technique → finding). There are two console SPAs (**MITRE ATT&CK** / **MITRE D3FEND**) with a matrix/graph toggle and a per-technique list of findings. Exposed at `GET /accounts/{id}/attack` · `/d3fend` and `/org/attack` · `/org/d3fend` (auditor RBAC)
+- **Grounded security copilot** (`aws_copilot.py`) -- a scoped RAG assistant that answers natural-language questions using **only** the scan's own `finding_catalog` + attack paths + choke points. Retrieval is self-contained BM25 (no embeddings/network). Answers are **offline extractive** by default: they are composed only from corpus fields, so the copilot cannot invent content. It **abstains** on off-topic questions and **cites** the check/path/choke ids it used. An optional injected LLM seam gets only the retrieved corpus as grounded context. Exposed at `POST /accounts/{id}/copilot` + `/org/copilot` (viewer RBAC)
+- **Agentless workload side-scan** (CNAPP Phase 6, opt-in `--side-scan`) -- the Wiz/Orca CWPP capability with *no agent*. It lists a workload's OS packages, matches them against a vulnerability feed with version comparison that is correct for each ecosystem (dpkg/rpm/apk), and finds secrets on disk. It adds `HAS_VULN` edges to the SAME graph, so agentless CVEs **trigger ATTACK-02 even when Amazon Inspector is disabled** (`CWPP-01/02/03`). It has a pure inventory/matching core + an EBS Direct-API block plane. Blocks are read lazily from an existing snapshot (default, no write) or from one the scan creates and deletes (`--side-scan-snapshot-mode create`, opt-in grant). It has userspace ext4/XFS/LVM readers. The legacy Berkeley DB rpmdb of Amazon Linux 2 / RHEL 7-8 is read too (`aws_sidescan.py`, `aws_sidescan_ebs.py`, `aws_sidescan_fs.py`, `aws_sidescan_bdb.py`)
 - **Persistence backends** (CNAPP Phase 6) -- `--backend postgresql://...` (Postgres state store, deferred to Phase 7 → runs stateless) and `--graph-neptune-csv`/`--graph-neptune-cypher` export the security graph as Amazon Neptune bulk-load CSV or idempotent openCypher upserts (`aws_state_dialect.py`, `aws_graph_neptune.py`)
-- **Remediation engine** (CNAPP Phase 7, opt-in `--remediate`) -- turns the ranked attack paths into a **prioritized fix plan** ("fix these K choke points to cut N% of critical paths"), reusing the correlation ranking, with **remediation-as-code** (Terraform/CloudFormation/CLI per finding) and exports (markdown runbook, JSON, GitHub issue, PR body). **Read-only — it generates artifacts, never applies changes** (`aws_remediate.py`)
-- **Code-to-cloud** (CNAPP Phase 7, opt-in `--iac-dir`) -- maps a live cloud finding back to the **IaC resource that created it** (Terraform/CloudFormation) via a tiered confidence matcher that never guesses, so remediation targets the *source* and proposes the IaC diff at `file:line` (`aws_codetocloud.py`)
-- **Security graph & attack-path chains** (CNAPP Phase 1) -- projects findings onto an ARN-keyed graph (`aws_graph.py`), builds `CAN_ASSUME` (trust) + `CAN_PRIVESC_TO` (privesc) edges, and surfaces **transitive privilege-escalation chains** (`user → assume role → escalate to admin`) plus roles assumable by *any* principal. Serialize with `--graph graph.json` (Neptune migration seed)
-- **IAM privilege-escalation analysis** -- builds each principal's effective permission set (via `GetAccountAuthorizationDetails`) and detects known escalation paths with resource-aware scoping; condition-guarded paths are downgraded to WARN, boundary/SCP-neutralized paths dropped
-- **Multi-account & multi-region** -- `--org` / `--accounts` fan out across an AWS Organization via `--assume-role`; `--all-regions` sweeps every enabled region for regional sections
-- **Compliance scorecard** -- `--compliance` prints a per-framework control pass/fail rollup (CIS/PCI/HIPAA/SOC2/NIST), also embedded in the JSON report
+- **Remediation engine** (CNAPP Phase 7, opt-in `--remediate`) -- turns the ranked attack paths into a **prioritized fix plan** ("fix these K choke points to cut N% of critical paths"). It reuses the correlation ranking. It has **remediation-as-code** (Terraform/CloudFormation/CLI per finding) and exports (markdown runbook, JSON, GitHub issue, PR body). **Read-only: it generates artifacts and never applies changes** (`aws_remediate.py`)
+- **Code-to-cloud** (CNAPP Phase 7, opt-in `--iac-dir`) -- maps a live cloud finding back to the **IaC resource that created it** (Terraform/CloudFormation). It uses a tiered confidence matcher that never guesses. So remediation targets the *source* and proposes the IaC diff at `file:line` (`aws_codetocloud.py`)
+- **Security graph & attack-path chains** (CNAPP Phase 1) -- places findings on an ARN-keyed graph (`aws_graph.py`) and builds `CAN_ASSUME` (trust) + `CAN_PRIVESC_TO` (privesc) edges. It shows **transitive privilege-escalation chains** (`user → assume role → escalate to admin`) and roles that *any* principal can assume. Serialize with `--graph graph.json` (Neptune migration seed)
+- **IAM privilege-escalation analysis** -- builds each principal's effective permission set (via `GetAccountAuthorizationDetails`) and detects known escalation paths with resource-aware scoping. Paths guarded by a condition are downgraded to WARN. Paths neutralized by a boundary or SCP are dropped
+- **Multi-account & multi-region** -- `--org` / `--accounts` run across an AWS Organization via `--assume-role`. `--all-regions` covers every enabled region for regional sections
+- **Compliance scorecard** -- `--compliance` prints a per-framework control pass/fail summary (CIS/PCI/HIPAA/SOC2/NIST), also embedded in the JSON report
 - **5 compliance frameworks** -- CIS AWS v3.0, PCI DSS v4.0, HIPAA, SOC 2, NIST 800-53 Rev 5
 - **Risk scoring** -- Posture score 0-100 with letter grade (A-F), severity-weighted
 - **AWS CLI remediation** -- actionable CLI commands for every failed check
-- **Detailed finding reports** -- every actionable check ships a full write-up (`aws_finding_detail.py`): the **risk** (what it is / how it's exploited / why it matters), the **business impact**, and **step-by-step remediation** with real AWS CLI, plus the mapped compliance controls. The JSON report carries a deduped, severity-ranked `finding_catalog`; the HTML report renders per-finding cards (risk -> impact -> numbered fix steps -> frameworks) above the full findings table. A check with no detailed entry falls back to its one-line CLI, so coverage grows without breaking rendering
+- **Detailed finding reports** -- every actionable check has a full write-up (`aws_finding_detail.py`): the **risk** (what it is / how it is exploited / why it matters), the **business impact**, and **step-by-step remediation** with real AWS CLI, plus the mapped compliance controls. The JSON report carries a deduped, severity-ranked `finding_catalog`. The HTML report shows one card per finding (risk -> impact -> numbered fix steps -> frameworks) above the full findings table. A check with no detailed entry uses its one-line CLI instead, so coverage grows without breaking rendering
 - **5 output formats** -- coloured console, JSON, interactive HTML, **SARIF 2.1.0** (GitHub code scanning), **ASFF** (AWS Security Hub)
 - **CI/CD gating** -- `--fail-on CRITICAL|HIGH|MEDIUM|LOW` for pipeline pass/fail control
-- **Scan diff** -- `--baseline prev.json` surfaces only what's *new* or *resolved* since a previous run (superseded by `--state` DB-backed lifecycle when both are given)
+- **Scan diff** -- `--baseline prev.json` shows only what is *new* or *resolved* since a previous run (replaced by the `--state` DB-backed lifecycle when both are given)
 - **Evidence collection** -- CSV/JSON artefact files saved per check
-- **Application scorecards (v2.39.0)** -- FR-2 end to end: an application registry, findings attributed to an accountable owner, and a per-application scorecard that states its own coverage, segregates excepted findings rather than hiding them, refuses a peer rank it cannot normalise, and renders every withheld figure with the reason in place of the number
-- **Governance layer (v2.38.0)** -- ownership attribution, SLA/MTTR, a corrected composite Cloud Risk Score, KRA metrics that report `NOT_ESTABLISHED` rather than a target they did not establish, a CI/CD guardrail gate with a *declared* failure mode, and forecasts that refuse to exist before their evidence does. Built from a review of the Phase II SRS; the six specification defects it fixed are recorded in `CHANGELOG.md` and in four ratifiable documents under `docs/`
-- **7122 backend tests** -- full test suite with mock boto3, no AWS credentials needed (incl. the hosted CNAPP platform and the coverage-close batches — WQL/Controls · policy-as-code · EDR/malware/DSPM ingest · non-AWS OCI registry — alongside exposure, deep-plane, attack-path-scoring, Phase-5 effective-permissions/state/CIEM, Phase-6 side-scan version-comparator/OSV-matching/EBS-block-plane/backend-export, Phase-7 remediation/code-to-cloud false-positive/false-negative catalogs, and the detailed finding write-ups / `finding_catalog` rendering; a regression test backs every defect the adversarial-verification passes found)
+- **Application scorecards (v2.39.0)** -- FR-2 from start to end: an application registry, findings attributed to an accountable owner, and a per-application scorecard. The scorecard states its own coverage. It shows excepted findings separately and does not hide them. It refuses a peer rank it cannot normalise. It shows every withheld figure with the reason in place of the number
+- **Governance layer (v2.38.0)** -- ownership attribution, SLA/MTTR, a corrected composite Cloud Risk Score, KRA metrics that report `NOT_ESTABLISHED` and not a target they did not establish, a CI/CD guardrail gate with a *declared* failure mode, and forecasts that are not produced before their evidence exists. Built from a review of the Phase II SRS. The six specification defects it fixed are recorded in `CHANGELOG.md` and in four ratifiable documents under `docs/`
+- **7122 backend tests** -- full test suite with mock boto3, no AWS credentials needed. It includes the hosted CNAPP platform and the coverage-close batches (WQL/Controls · policy-as-code · EDR/malware/DSPM ingest · non-AWS OCI registry). It also includes exposure, deep-plane, attack-path-scoring, Phase-5 effective-permissions/state/CIEM, Phase-6 side-scan version-comparator/OSV-matching/EBS-block-plane/backend-export, Phase-7 remediation/code-to-cloud false-positive/false-negative catalogs, and the detailed finding write-ups / `finding_catalog` rendering. A regression test backs every defect the adversarial-verification passes found
 
 ### Prerequisites (Live Scanner)
 
@@ -399,7 +405,7 @@ options:
 | **IAM** | IAM-01/02, IAM-04/05/06/10 | Root MFA + access keys, console users without MFA, password policy, stale access keys, IAM Access Analyzer |
 | **S3** | S3-01, S3-03, S3-05 | Account-level Block Public Access, per-bucket public access + ACLs + encryption |
 | **VPC** | VPC-01, VPC-03 to 06 | Security groups with risky ports open to 0.0.0.0/0, VPC Flow Logs, NACL admin-port exposure, cross-account peering |
-| **Network Micro-Seg** | **SEG-01 to 06** (Layer A), **FLOW-01 to 03** (Layer B, opt-in) | **Static SG micro-segmentation** (config-only, zero new grant) — world-open sensitive/non-web ports, overly-wide ranges, redundant/shadowed rules, unused SGs, SG-chaining to a world-open group, unrestricted-egress exfil paths; **observed-traffic overlay** (`--flow-logs`) — evidence-based SG scope-down, allowed-but-unused port removal, reject-talker recon signals from VPC Flow Logs via CloudWatch Logs Insights (fail-open when the optional `logs:StartQuery` grant is absent) |
+| **Network Micro-Seg** | **SEG-01 to 06** (Layer A), **FLOW-01 to 03** (Layer B, opt-in) | **Static SG micro-segmentation** (config-only, zero new grant): sensitive/non-web ports open to the world, ranges that are too wide, redundant/shadowed rules, unused SGs, SG-chaining to a world-open group, unrestricted egress that data can leave through; **observed-traffic overlay** (`--flow-logs`): evidence-based SG scope-down, removal of ports that are allowed but unused, reject-talker recon signals from VPC Flow Logs via CloudWatch Logs Insights (fail-open when the optional `logs:StartQuery` grant is absent) |
 | **Logging** | LOG-01/03/04/05 | CloudTrail multi-region + validation, AWS Config, GuardDuty, Security Hub |
 | **KMS** | ENC-03 | KMS customer-managed key rotation |
 | **EC2** | EC2-04/05/06 | IMDSv2, public IP, EBS volume encryption |
@@ -416,15 +422,15 @@ options:
 | **Lambda** | LMB-01 to 09 | Public access, VPC config, plaintext secrets in env vars, deprecated runtimes, concurrency, code-signing enforcement, vulnerable packaged dependencies, unauthenticated function URLs, wildcard function-URL CORS |
 | **EKS** | EKS-01 to 08 | Public API endpoint, control plane logging, secrets encryption, version, security groups, worker-node SSH, EKS-Fargate profile boundary, **authentication mode** |
 | **KSPM** | KSPM-00 to 07 | **Agentless CIS-EKS (K8s side)** — anonymous RBAC bindings, wildcard/cluster-admin RBAC, default-SA automount, Pod Security Admission, default-deny NetworkPolicy, privileged/host pods (fail-open when the K8s API is unreachable) |
-| **KIEM** | KIEM-01 to 04 | **K8s identity/entitlement** — over-broad AWS→K8s cluster-admin grants (EKS Access Entries), namespace-admin/secret-read, and **IRSA / Pod-Identity cross-plane** (ServiceAccount → AWS role → admin/crown) |
-| **ECS** | ECS-01 to 08, **FARGATE-01/02** | Privileged containers, root user, log drivers, plaintext secrets, writable rootfs, host-namespace/hostPath escapes, dangerous caps; **running Fargate tasks folded into the attack-path graph** + public-task-IP exposure |
+| **KIEM** | KIEM-01 to 04 | **K8s identity/entitlement** — over-broad AWS→K8s cluster-admin grants (EKS Access Entries), namespace-admin/secret-read, and **IRSA / Pod-Identity cross-plane** (ServiceAccount → AWS role → admin / most sensitive data) |
+| **ECS** | ECS-01 to 08, **FARGATE-01/02** | Privileged containers, root user, log drivers, plaintext secrets, writable rootfs, host-namespace/hostPath escapes, dangerous caps; **running Fargate tasks added to the attack-path graph** + public-task-IP exposure |
 | **Secrets Manager** | SEC-01 to 04 | Rotation enabled, rotation frequency, KMS (CMK vs managed), unused secrets |
 | **WAF** | WAF-01 to 04 | Web ACL presence, logging, rules count, default action |
 | **ElastiCache** | ELC-01 to 04 | Encryption at rest, encryption in transit, AUTH token, auto failover |
 | **OpenSearch** | OSR-01 to 05 | HTTPS enforcement, encryption at rest, node-to-node, VPC deployment, fine-grained access |
 | **DynamoDB** | DDB-01 to 04 | CMK encryption, point-in-time recovery, billing mode, deletion protection |
 | **Step Functions** | SFN-01 to 03 | Execution logging, X-Ray tracing, KMS encryption |
-| **API Gateway** | APIGW-01 to 08 | Stage access/execution logging, WAF association, cache data encryption, X-Ray tracing, unauthenticated public methods, stage throttling, TLS 1.0 security policies on APIs and custom domains, API-key-only methods whose backend reaches crown data or admin |
+| **API Gateway** | APIGW-01 to 08 | Stage access/execution logging, WAF association, cache data encryption, X-Ray tracing, unauthenticated public methods, stage throttling, TLS 1.0 security policies on APIs and custom domains, API-key-only methods whose backend reaches the most sensitive data or admin |
 | **Load Balancing** | ELB-01 to 05 | Access logging, HTTP→HTTPS redirect, TLS policy strength, deletion protection, drop invalid headers |
 | **EBS** | EBS-01 to 04 | Encryption by default, unencrypted volumes, unencrypted snapshots, public snapshots |
 | **Redshift** | RS-01 to 05 | Encryption at rest, public access, audit logging, enhanced VPC routing, default admin username |
@@ -434,9 +440,9 @@ options:
 | **Cognito** | COG-01 to 04 | User-pool MFA enforcement, password policy strength, advanced security (threat protection), deletion protection |
 | **API Gateway v2** | AGW2-01 to 03 | HTTP API stage access logging, route authorization, default throttling |
 | **IAM Privilege Escalation** | IAMPE-01 to 20 | Resource-aware escalation-path analysis across all principals (findings scoped account-wide vs resource-scoped): policy-version/attach/inline-policy abuse, login-profile & access-key hijack, trust-policy edits, PassRole→(EC2/Lambda/Glue/CFN/SageMaker), UpdateFunctionCode, SSM, sts:AssumeRole-on-\*, full-admin |
-| **DSPM (crown-jewel data)** | DSPM-01/02/03 | **Tag-based data classification** (no Macie needed) for RDS/Aurora/DocDB/Neptune/Redshift/DynamoDB/EFS/OpenSearch/Kinesis/MemoryDB/FSx/Timestream — crown-jewel + public reachability + `CAN_READ_DATA` reader edges; public resource-policy exposure |
-| **AWS-resident secrets** | SECRET-01/02/05 | Plaintext SSM `String` params that look secret, `SecureString` managed-key-vs-CMK, and a crown `Secret` node + the internet→role→secret reader path (metadata only — never a `GetSecretValue`) |
-| **AI-SPM** | AISPM-01/02/03, AIPATH-01 | **Blast radius of an AI resource's execution role** — privilege-escalation-capable (AC-6), reaches crown data (AC-3), no network isolation (SC-7), and and the conditional **AIPATH-01** (an AI resource that pairs unrestricted egress with a role that can escalate or read crown data — reported as capability, not as an observed route: no inbound reachability is claimed) |
+| **DSPM (most sensitive data)** | DSPM-01/02/03 | **Tag-based data classification** (no Macie needed) for RDS/Aurora/DocDB/Neptune/Redshift/DynamoDB/EFS/OpenSearch/Kinesis/MemoryDB/FSx/Timestream: most-sensitive marking + public reachability + `CAN_READ_DATA` reader edges; public resource-policy exposure |
+| **AWS-resident secrets** | SECRET-01/02/05 | Plaintext SSM `String` params that look secret, `SecureString` managed-key-vs-CMK, and a `Secret` node marked as most sensitive + the internet→role→secret reader path (metadata only, never a `GetSecretValue`) |
+| **AI-SPM** | AISPM-01/02/03, AIPATH-01 | **How much an AI resource's execution role can reach**: privilege-escalation-capable (AC-6), reaches the most sensitive data (AC-3), no network isolation (SC-7), and the conditional **AIPATH-01** (an AI resource that has both unrestricted egress and a role that can escalate or read the most sensitive data. It is reported as capability, not as an observed route: no inbound reachability is claimed) |
 
 ### Compliance Framework Mapping
 
@@ -493,17 +499,17 @@ jobs:
 ```
 
 - **SARIF** maps severity → level (CRITICAL/HIGH → `error`) and sets
-  `security-severity` so findings surface in the GitHub Security tab.
+  `security-severity` so findings appear in the GitHub Security tab.
 - **ASFF** imports into Security Hub: `python -m engine.aws_live_scanner --asff f.json &&
   aws securityhub batch-import-findings --findings file://f.json` (≤100/call).
 
 **Shift-left IaC gate (no cloud, no hub).** The **offline** IaC scanner
-(`aws_offline_scanner.py`) is the charter-clean PR gate — pure local static analysis, no AWS
-credentials, no network. It emits **SARIF 2.1.0 with a real `file:line`** (annotations land on the
-offending Terraform/CFN line, not a file-level note) and gates via **`--fail-on <severity>`** and
-**`--policy <file>`** (the pure-Python policy engine over the findings). The
-[`overwatch-iac-gate`](.github/actions/overwatch-iac-gate) composite Action wraps it — egress-free
-(the *opposite* of the `overwatch-image-scan` ingest action: it POSTs nothing):
+(`aws_offline_scanner.py`) is the PR gate that stays inside the charter. It is pure local static
+analysis, with no AWS credentials and no network. It emits **SARIF 2.1.0 with a real `file:line`**:
+annotations are placed on the Terraform/CFN line at fault, not as a file-level note. It gates via
+**`--fail-on <severity>`** and **`--policy <file>`** (the pure-Python policy engine over the
+findings). The [`overwatch-iac-gate`](.github/actions/overwatch-iac-gate) composite Action wraps it.
+The Action has no egress (the *opposite* of the `overwatch-image-scan` ingest action: it POSTs nothing):
 
 ```yaml
 - uses: ./.overwatch/.github/actions/overwatch-iac-gate
@@ -512,53 +518,63 @@ offending Terraform/CFN line, not a file-level note) and gates via **`--fail-on 
 
 Exit codes: `0` clean · `1` gate breach (a finding ≥ threshold or a fired policy) · `2`
 usage/environment error. An [`ide/`](ide) VS Code **reference stub** runs the same offline scanner
-on the open file and shows the findings inline as diagnostics (shell-only, network-clean).
+on the open file and shows the findings inline as diagnostics (shell-only, no network use).
 - **Drift tracking**: `--baseline prev.json` prints only NEW and RESOLVED findings.
 
 ---
 
 ## MonitorCloud — Hosted CNAPP Platform (multi-account, agentless)
 
-**MonitorCloud** is the product name for this CNAPP: the attack-path-graph layer that
-collapses a whole AWS estate into the ranked handful of internet → exposed workload
-→ exploitable CVE → over-privileged role → crown-jewel-data paths, and names the
-**choke point** that severs the most.
+**MonitorCloud** is the product name for this CNAPP. It is the attack-path-graph layer. It
+reduces a whole AWS estate to a short ranked list of internet → exposed workload
+→ exploitable CVE → over-privileged role → most-sensitive-data paths, and names the
+**choke point** whose fix cuts the most paths.
 
-Beyond the CLI, MonitorCloud ships a **self-hosted platform backend** for onboarding and
-continuously scanning many AWS accounts — the Wiz/Orca model, agentless and with no
+In addition to the CLI, MonitorCloud ships a **self-hosted platform backend** for onboarding and
+continuously scanning many AWS accounts. This is the Wiz/Orca model. It is agentless and uses no
 access keys.
 
 ### Architecture: hub-and-spoke
 
-One **hub** (an EC2 instance running the FastAPI
-service + worker + Postgres/SQLite state, in a dedicated security account) reaches
-every onboarded **spoke** account by assuming a **read-only cross-account role**
-(`CnappScannerRole`) that trusts only the hub role under a per-account `sts:ExternalId`
-(confused-deputy guard). Region/AZ are irrelevant to the API scan — control-plane
-endpoints are reachable from anywhere; the hub's own AZ never constrains coverage.
+One **hub** reaches every onboarded **spoke** account. The hub is an EC2 instance running the
+FastAPI service + worker + Postgres/SQLite state, in a dedicated security account. It reaches a
+spoke by assuming a **read-only cross-account role** (`CnappScannerRole`). That role trusts only
+the hub role, under a per-account `sts:ExternalId` (confused-deputy guard). Region and AZ do not
+matter to the API scan. Control-plane endpoints are reachable from anywhere, and the hub's own AZ
+never limits coverage.
 
 ### Onboarding
 
-Deploy the single-account CloudFormation stack
-([`deploy/cnapp-scanner-role.yaml`](deploy/cnapp-scanner-role.yaml)) via a one-click
-Launch-Stack URL, apply the equivalent **Terraform module**
-([`deploy/terraform/scanner-role/`](deploy/terraform/scanner-role/) — a structural test keeps it
-byte-equivalent to the CFN), or connect an entire **AWS Organization** with a service-managed
-**StackSet** ([`deploy/cnapp-stackset.md`](deploy/cnapp-stackset.md)) that auto-enrolls
-current and future member accounts. The role attaches only **SecurityAudit +
-ViewOnlyAccess** (read-only of configuration/IAM — never workload data).
+There are three ways to onboard:
+
+- Deploy the single-account CloudFormation stack
+  ([`deploy/cnapp-scanner-role.yaml`](deploy/cnapp-scanner-role.yaml)) via a one-click
+  Launch-Stack URL.
+- Apply the equivalent **Terraform module**
+  ([`deploy/terraform/scanner-role/`](deploy/terraform/scanner-role/)). A structural test keeps it
+  byte-equivalent to the CFN.
+- Connect an entire **AWS Organization** with a service-managed **StackSet**
+  ([`deploy/cnapp-stackset.md`](deploy/cnapp-stackset.md)) that auto-enrolls current and future
+  member accounts.
+
+The role attaches only **SecurityAudit + ViewOnlyAccess**. This is read-only access to
+configuration/IAM, never to workload data.
 
 ### Air-gapped, zero-telemetry packaging
 
-MonitorCloud makes **zero** telemetry / phone-home / update-check
-calls — every egress is an AWS API or an operator-configured opt-in seam (see
-[`NETWORK.md`](NETWORK.md), enforced by `tests/test_zero_telemetry.py`). It packages for **fully
-offline** deployment: a multi-stage [`Dockerfile`](Dockerfile) that installs from a pre-downloaded
-wheelhouse (`--no-index`), [`scripts/build_offline_bundle.sh`](scripts/build_offline_bundle.sh)
-(one transfer tarball), and [`docs/AIRGAP_RUNBOOK.md`](docs/AIRGAP_RUNBOOK.md) (AWS via VPC
-endpoints, vuln bundle from disk). Listed on **AWS Marketplace** as a self-hosted container product
-([`deploy/marketplace/`](deploy/marketplace/)), priced on *accounts under management* (metered) with
-a contract SKU for air-gapped buyers.
+MonitorCloud makes **zero** telemetry calls, calls back to the vendor, or update-check
+calls. Every egress is an AWS API or a seam that the operator configures and opts in to (see
+[`NETWORK.md`](NETWORK.md), enforced by `tests/test_zero_telemetry.py`). It is packaged for **fully
+offline** deployment with:
+
+- a multi-stage [`Dockerfile`](Dockerfile) that installs from a pre-downloaded wheelhouse
+  (`--no-index`);
+- [`scripts/build_offline_bundle.sh`](scripts/build_offline_bundle.sh) (one transfer tarball);
+- [`docs/AIRGAP_RUNBOOK.md`](docs/AIRGAP_RUNBOOK.md) (AWS via VPC endpoints, vuln bundle from disk).
+
+It is listed on **AWS Marketplace** as a self-hosted container product
+([`deploy/marketplace/`](deploy/marketplace/)). It is priced on *accounts under management*
+(metered), with a contract SKU for air-gapped buyers.
 
 ### Backend modules
 
@@ -576,23 +592,23 @@ Pure, dependency-injected, offline-testable:
 | `cnapp_metering.py` | **Usage metering** — fail-open `MeteringStore` (append-only, exactly-once ledger); billable = *accounts under management* (`account.active` monthly gauge) + idempotent `reconcile` |
 | `cnapp_connectors.py` | **Connector framework** — route findings to Jira / Slack / PagerDuty / Splunk / webhook (pure renderers + injected `http_post` seam + rules engine + idempotent delivery ledger) |
 | `compliance_crosswalk.py` | **Compliance breadth** — sourced NIST 800-53 → 30+ framework crosswalk loader (accuracy-gated, fail-open); `aws_live_scanner.crosswalk_scorecard` derives per-framework coverage |
-| `aws_ingest.py` | **External-vuln ingest** — pure SARIF/CycloneDX/SPDX parsers (per-tool adapters) → own each CVE onto a graph node → enrich from MonitorCloud's own OSV/EPSS/KEV bundle → re-run reachability so CVEs rank by attack-path exploitability, not CVSS |
-| `aws_copilot.py` | **Grounded-RAG copilot** — self-contained BM25 retrieval over the account's own scan (findings / paths / choke points); extractive-by-default (abstains rather than hallucinating), optional injected LLM seam |
-| `aws_aispm.py` | **AI-SPM pillar** — pure classifiers for the blast radius of an AI resource's execution role (privesc-capable / reaches-crown-data / no-network-isolation) fused onto the graph post-clobber; emits `AISPM-01..03` + the conditional `AIPATH-01` |
-| `aws_cdr.py` | **CDR-lite** — normalize GuardDuty / Security Hub ASFF / CloudTrail-anomaly detections, fold onto the stored graph as `THREAT_ON`, re-run reachability so a detection on an internet→crown/admin path escalates to a ranked **incident** (reuses `aws_ingest` predicates; no `aws_correlate` change) |
-| `aws_edr.py` | **Runtime-sensor (EDR/CWPP) ingest** — the in-charter substitute for a runtime sensor: normalize the customer's EXISTING CrowdStrike / Falco / GuardDuty-Runtime / OCSF output → detections fold through the `aws_cdr` `THREAT_ON`/incident path; a sensor-inventory feed drives `runtime_monitored` coverage. Pure; reuses `aws_cdr`/`aws_correlate` read-only (no sensor, no `aws_correlate` edit) |
-| `aws_malware.py` | **Malware-finding ingest** — normalize the customer's EXISTING malware scan output (Amazon GuardDuty Malware Protection, ClamAV, YARA) → fold as `THREAT_ON` → reachability-ranked malware incident (`MAL-01/02/03`, incl. the malware∩DSPM cross-engine hit in a crown store). EICAR/test-signature suppression. Pure; reuses `aws_cdr`. Native scanning over file bytes stays deferred (EBS filesystem parse) |
-| `aws_dspm.py` | **DSPM read-surface** — normalize the already-collected `sensitivity` signal (Macie score / classification tags) into `data_types` (PII/PCI/PHI/…) + a tier at read time, and compute the crown-jewel data inventory + exposure + a classification-coverage gap over the STORED graph. Pure; no new scan, no file-content read, `aws_correlate` untouched |
-| `aws_forensics.py` | **Cloud-forensics timeline** — reconstruct who-did-what-when around a resource from read-only CloudTrail management events, correlated with graph / findings / detections; fail-open `FORENSIC-00` behind an injected seam |
+| `aws_ingest.py` | **External-vuln ingest** — pure SARIF/CycloneDX/SPDX parsers (per-tool adapters) → assign each CVE to the graph node that owns it → enrich from MonitorCloud's own OSV/EPSS/KEV bundle → run reachability again, so CVEs rank by attack-path exploitability, not CVSS |
+| `aws_copilot.py` | **Grounded-RAG copilot** — self-contained BM25 retrieval over the account's own scan (findings / paths / choke points); extractive-by-default (it abstains and does not invent an answer), optional injected LLM seam |
+| `aws_aispm.py` | **AI-SPM pillar** — pure classifiers for how much an AI resource's execution role can reach (privesc-capable / reaches-crown-data / no-network-isolation), joined onto the graph post-clobber; emits `AISPM-01..03` + the conditional `AIPATH-01` |
+| `aws_cdr.py` | **CDR-lite** — normalize GuardDuty / Security Hub ASFF / CloudTrail-anomaly detections, add them to the stored graph as `THREAT_ON`, run reachability again, so a detection on a path from the internet to the most sensitive data or admin escalates to a ranked **incident** (reuses `aws_ingest` predicates; no `aws_correlate` change) |
+| `aws_edr.py` | **Runtime-sensor (EDR/CWPP) ingest** — the substitute for a runtime sensor that stays inside the charter: normalize the customer's EXISTING CrowdStrike / Falco / GuardDuty-Runtime / OCSF output → detections go through the `aws_cdr` `THREAT_ON`/incident path; a sensor-inventory feed drives `runtime_monitored` coverage. Pure; reuses `aws_cdr`/`aws_correlate` read-only (no sensor, no `aws_correlate` edit) |
+| `aws_malware.py` | **Malware-finding ingest** — normalize the customer's EXISTING malware scan output (Amazon GuardDuty Malware Protection, ClamAV, YARA) → add as `THREAT_ON` → reachability-ranked malware incident (`MAL-01/02/03`, incl. the malware∩DSPM cross-engine match in a most-sensitive data store). EICAR/test-signature suppression. Pure; reuses `aws_cdr`. Native scanning over file bytes stays deferred (EBS filesystem parse) |
+| `aws_dspm.py` | **DSPM read-surface** — normalize the already-collected `sensitivity` signal (Macie score / classification tags) into `data_types` (PII/PCI/PHI/…) + a tier at read time, and compute the inventory of the most sensitive data + exposure + a classification-coverage gap over the STORED graph. Pure; no new scan, no file-content read, `aws_correlate` untouched |
+| `aws_forensics.py` | **Cloud-forensics timeline** — reconstruct who did what, and when, around a resource from read-only CloudTrail management events, correlated with graph / findings / detections; fail-open `FORENSIC-00` behind an injected seam |
 | `aws_wql.py` | **WQL graph query** — a typed, bounded JSON query language compiled to the frozen `aws_graph` traversal primitives (no free Gremlin / Neptune / `eval`). `parse()` is the security boundary (rejects any unknown field/op/predicate/prop → `WQLError`); `evaluate()` returns deterministic `(kind,id)`-sorted node rows. Mirrored byte-for-byte in `frontend/src/lib/wql.ts` for SAMPLE==LIVE, guarded by a cross-language parity fixture |
 | `aws_controls.py` | **Saved-query-as-Control** — pure transform of a matched WQL result into a display-only `WARN` finding (`status=WARN` → never touches the FAIL-only posture score); mirrored in `frontend/src/lib/controls.ts` |
-| `aws_policy.py` | **Policy-as-code engine** (the in-charter Rego/OPA substitute — a Go binary would break zero-telemetry/air-gap) — a closed, typed pure-Python DSL extending Controls with a **finding-catalog predicate** (compliance-as-code: match by check_id/section/severity/compliance) + a graph clause (WQL) combined `any`/`all`; a firing rule overlays a display-only `WARN` `POLICY-xx` finding. Config-driven (`CNAPP_POLICIES`); mirrored in `frontend/src/lib/policy.ts` |
-| `aws_registry_oci.py` | **Non-AWS OCI registry pull adapter** — pure Docker Registry v2 client (parse-ref / WWW-Authenticate Bearer dance / manifest + manifest-list / tag enumeration / layer-blob pull) driven entirely by injected `aws_layer_fetch` seams; fail-**closed** on a partial rootfs (zstd/undecodable/truncated/over-budget); covers GHCR / Docker Hub / Harbor / ACR |
+| `aws_policy.py` | **Policy-as-code engine** (the Rego/OPA substitute that stays inside the charter; a Go binary would break zero-telemetry/air-gap) — a closed, typed pure-Python DSL extending Controls with a **finding-catalog predicate** (compliance-as-code: match by check_id/section/severity/compliance) + a graph clause (WQL) combined `any`/`all`; a firing rule overlays a display-only `WARN` `POLICY-xx` finding. Config-driven (`CNAPP_POLICIES`); mirrored in `frontend/src/lib/policy.ts` |
+| `aws_registry_oci.py` | **Non-AWS OCI registry pull adapter** — pure Docker Registry v2 client (parse-ref / WWW-Authenticate Bearer token exchange / manifest + manifest-list / tag enumeration / layer-blob pull) driven entirely by injected `aws_layer_fetch` seams; fail-**closed** on a partial rootfs (zstd/undecodable/truncated/over-budget); covers GHCR / Docker Hub / Harbor / ACR |
 | `aws_registry_connectors.py` | **Registry-connector config layer** — parse/validate `CNAPP_REGISTRIES`, resolve a `secretsmanager://`/`ssm://` secret-ref to credentials transiently, host-qualify + host-consistency-guard refs, orchestrate enumerate→pull→side-scan, and mask the secret out of API views. Pure |
 
 ### HTTP API surface
 
-All routes delegate to `PlatformService`; admin routes stay on the private
+All routes delegate to `PlatformService`. Admin routes stay on the private
 hub control plane. `POST /accounts` (onboard → launch URL), `POST /accounts/{id}/validate`,
 `GET /accounts`, `POST /scans`, `GET /scans/{job_id}`,
 `GET /accounts/{id}/summary|issues|findings|paths|graph`, `GET /org/overview`, `GET /org/findings`;
@@ -622,25 +638,26 @@ hub control plane. `POST /accounts` (onboard → launch URL), `POST /accounts/{i
 
 ### Multi-tenancy (MSSP)
 
-One hub serves many tenant **workspaces**, each isolated (a principal in
-workspace A can never read/write/scan/meter workspace B — a cross-tenant object returns 404) and
-metered (billable = accounts under management). RBAC is workspace-scoped: an injected
+One hub serves many tenant **workspaces**. Each is isolated: a principal in
+workspace A can never read/write/scan/meter workspace B, and a cross-tenant object returns 404.
+Each is metered (billable = accounts under management). RBAC is workspace-scoped. An injected
 `current_principal` hook maps an authenticated caller (IdP/JWT claims) to `{workspace_id: role}`
-memberships + an optional platform-superadmin; the target workspace travels in an `X-Workspace-Id`
+memberships + an optional platform-superadmin. The target workspace is sent in an `X-Workspace-Id`
 header. A **default workspace** holds every account of a single-tenant deployment, so the console
 and the legacy single-role auth hook keep working unchanged.
 
 ### Continuous scanning and drift digests (CTEM)
 
 Set a per-account scan **cadence** (hourly /
-daily / weekly / custom) and MonitorCloud scans on a schedule — a `scheduler_tick` enqueues due
-accounts (a failing scan backs off exponentially, never flapping) and drains the queue. Each
-scan folds into the finding-lifecycle store (**drift / trend / MTTR**), and one **drift digest**
-— *"what changed since last scan"* (new / resolved / reopened, posture Δ, newly-exposed on an
-attack path, SLA breaches, compliance drift) — is delivered per scan through the connectors, to
-the connectors that opt in (`config.digest`). Digests are **idempotent** per window (a separate
-`digest_log` ledger; a failed one is retried) and gated to **material change** so a quiet scan
-sends nothing. The console shows a "What changed" + posture-trend card, a per-account cadence
+daily / weekly / custom) and MonitorCloud scans on a schedule. A `scheduler_tick` enqueues the
+accounts that are due and drains the queue. A failing scan backs off exponentially and never
+flaps. Each scan is added to the finding-lifecycle store (**drift / trend / MTTR**). One
+**drift digest** is delivered per scan through the connectors, to the connectors that opt in
+(`config.digest`). The digest says *"what changed since last scan"*: new / resolved / reopened,
+posture Δ, newly-exposed on an attack path, SLA breaches, compliance drift. Digests are
+**idempotent** per window (a separate `digest_log` ledger; a failed one is retried). They are
+sent only on **material change**, so a scan with no material change sends nothing. The console
+shows a "What changed" + posture-trend card, a per-account cadence
 selector, and a digest toggle per connector. Routes: `POST /scans/schedule-tick`,
 `PUT /accounts/{id}/schedule`, `GET /accounts/{id}/{trend,mttr,drift}`, `GET /digests`,
 `POST /accounts/{id}/digest/preview`.
@@ -648,78 +665,85 @@ selector, and a digest toggle per connector. Routes: `POST /scans/schedule-tick`
 ### Compliance breadth: 30+ frameworks
 
 Every check is tagged
-with a **NIST 800-53 Rev 5** control, so instead of hand-tagging every check against every
-regime, MonitorCloud cross-walks its 38 in-use NIST controls to **34 more frameworks** (ISO
+with a **NIST 800-53 Rev 5** control. So MonitorCloud does not tag every check by hand against
+every regime. It cross-walks its 38 in-use NIST controls to **34 more frameworks** (ISO
 27001:2022, FedRAMP, NIST 800-171 / CMMC, NIST CSF 2.0, PCI-DSS 4.0, SWIFT, DORA, HIPAA,
 HITRUST, GDPR/CCPA, CSA CCM v4, CIS Controls v8, COBIT, NIS2, ATT&CK-Cloud, …) and **derives**
-coverage transitively — each derived control reads *"satisfied via NIST 800-53 AC-3
+coverage transitively. Each derived control reads *"satisfied via NIST 800-53 AC-3
 (crosswalk)"* with a per-mapping **confidence tier** and authoritative **source** citations.
 The crosswalk was sourced from published authoritative mappings and **web-verified by an
-adversarial review** (which caught + fixed real mapping errors); a CI accuracy validator gates
+adversarial review**, which found and fixed real mapping errors. A CI accuracy validator gates
 the shipped data (no fabricated ids, no native-framework targets). The 5 directly-tested
-frameworks keep their per-check tags and are byte-identical; derived data is **informational**
+frameworks keep their per-check tags and are byte-identical. Derived data is **informational**
 (confirm scope with your assessor). Routes (viewer): `GET /compliance/frameworks`,
 `GET /compliance/crosswalk`, `GET /accounts/{id}/compliance?min_confidence=`, `GET /org/compliance`.
-Surfaced in the console **Compliance** screen (directly-tested vs crosswalk-derived, family +
+Shown in the console **Compliance** screen (directly-tested vs crosswalk-derived, family +
 confidence filters, per-control provenance, source links).
 
 ### Connectors
 
 Notify your own tools (agentless, read-only on targets). MonitorCloud can
 route findings to the **operator's own** Jira Cloud, Slack, PagerDuty (Events v2), Splunk
-HEC, or a signed generic webhook, under a rules engine (severity floor / section / check
-glob / account glob / on-attack-path / framework). It makes **no** AWS call against a
-scanned account — the only outbound is HTTP to the operator's endpoints. Every credential is
-stored **only as a `secretsmanager://`/`ssm://` reference** (never plaintext, never returned
-over the API); connectors are **admin-only, disabled by default**, and delivery is
-**idempotent** (a re-scan never re-sends an unchanged finding, and a failed send is retried).
+HEC, or a signed generic webhook. A rules engine controls the routing (severity floor / section /
+check glob / account glob / on-attack-path / framework). It makes **no** AWS call against a
+scanned account. The only outbound traffic is HTTP to the operator's endpoints. Every credential
+is stored **only as a `secretsmanager://`/`ssm://` reference** (never plaintext, never returned
+over the API). Connectors are **admin-only, disabled by default**. Delivery is
+**idempotent**: a re-scan never re-sends an unchanged finding, and a failed send is retried.
 Configured from the console **Settings → Integrations** screen (add/test/enable, per-connector
 routing rules with a dry-run preview, and a deliveries audit log).
 
 ### External vulnerability ingest
 
 Rank CVEs by reachability, not CVSS. Upload the
-output of *any* SCA scanner — **SARIF** (Trivy / Grype / Snyk), **CycloneDX** (with a
-`vulnerabilities[]` array or VEX `analysis.state`), or **SPDX / Syft** SBOMs — and MonitorCloud
-**owns** each CVE against the AWS resource it belongs to, **dedups** it across sources (one
-row per `(account, node_id, cve)`; N reporters = a `sources` set-union), and **enriches** it
-from the **same** OSV / EPSS / KEV bundle a native side-scan uses (so KEV/EPSS/exploit are
-byte-identical, never inferred from the doc). The owned CVE is attached as a `HAS_VULN` edge
-and the attack-path engine is **re-run** — a membership check on the stored paths would
-structurally miss the path a newly-reported KEV reveals — so an ingested KEV on an
-internet-exposed, path-to-crown host earns the identical CRITICAL as a native one, while a
-high-CVSS but **unreachable** CVE ranks as noise. VEX `not_affected` / `false_positive` is
-**suppress-but-track** (owner VEX outranks a scanner's "exploitable"; the row is retained and
-counted, never a silent hole); a **SAST** SARIF run (CodeQL / Semgrep) carries no CVE, so it
-is routed to the dedicated SAST lane (below) rather than the CVE lane — never dropped, never
-mixed in. Reachable survivors
-flow into the existing connectors as two check-level aggregates (`VULN-ING-KEV` / `VULN-ING`)
-and a newly-reachable KEV rides the drift-digest `newly_on_path` signal. Read-only on scanned
-accounts — it works purely off the uploaded doc + the stored graph. Routes: `POST
+output of *any* SCA scanner: **SARIF** (Trivy / Grype / Snyk), **CycloneDX** (with a
+`vulnerabilities[]` array or VEX `analysis.state`), or **SPDX / Syft** SBOMs. MonitorCloud then
+does three things with each CVE:
+
+- It **owns** the CVE against the AWS resource it belongs to.
+- It **dedups** it across sources (one row per `(account, node_id, cve)`; N reporters = a
+  `sources` set-union).
+- It **enriches** it from the **same** OSV / EPSS / KEV bundle a native side-scan uses, so
+  KEV/EPSS/exploit are byte-identical, never inferred from the doc.
+
+The owned CVE is attached as a `HAS_VULN` edge and the attack-path engine is **run again**. A
+membership check on the stored paths would always miss the path that a newly-reported KEV
+reveals. So an ingested KEV on an internet-exposed host with a path to the most sensitive data
+gets the same CRITICAL as a native one, and a high-CVSS but **unreachable** CVE ranks as noise.
+
+VEX `not_affected` / `false_positive` is **suppress-but-track**: owner VEX outranks a scanner's
+"exploitable", and the row is kept and counted, so it never becomes a gap that nobody can see. A
+**SAST** SARIF run (CodeQL / Semgrep) carries no CVE, so it is routed to the dedicated SAST lane
+(below) and not to the CVE lane. It is never dropped and never mixed in.
+
+Reachable survivors go into the existing connectors as two check-level aggregates (`VULN-ING-KEV` / `VULN-ING`),
+and a newly-reachable KEV is carried by the drift-digest `newly_on_path` signal. Read-only on
+scanned accounts: it works only from the uploaded doc + the stored graph. Routes: `POST
 /accounts/{id}/ingest` (admin), `GET /accounts/{id}/vulns` (ranked, faceted by KEV / on-path /
 source / band), `GET /accounts/{id}/vulns/{cve}`, `GET /accounts/{id}/ingest/docs`, `POST
-/accounts/{id}/vulns/refresh` (admin), `GET /org/vulns`. Surfaced in the console
-**Vulnerabilities** screen — a reachability-anchored inventory (the reachability chip, not
-CVSS, is the visual weight) with a SARIF/CycloneDX/SPDX upload affordance and an Overview
-roll-up (*N external CVEs · M reachable · K reachable-KEV*).
+/accounts/{id}/vulns/refresh` (admin), `GET /org/vulns`. Shown in the console
+**Vulnerabilities** screen. This is an inventory organised by reachability (the reachability
+chip, not CVSS, is the most prominent element) with a SARIF/CycloneDX/SPDX upload control and an
+Overview summary (*N external CVEs · M reachable · K reachable-KEV*).
 
 ### Static-analysis (SAST) ingest: CodeQL / Semgrep
 
 Rank code-level weaknesses by reachability, the same way CVEs are ranked. A SAST SARIF run
 names a `ruleId` and a source location, not a CVE or a package, so it never belonged in the
-CVE lane — it is routed to a dedicated **SAST lane** and **bound to the cloud resource the
-code is deployed to** (the same `resolve_owner` path a container finding uses: an explicit
-`target_resource` ARN, or the SARIF's own subject). Each weakness lands on the attack-path
-graph as a `HAS_WEAKNESS` edge to a `CodeWeakness` annotation node — deliberately **not** a
-traversable escalation edge (a static weakness is not a capability an attacker holds), so it
-**never fabricates an attack path**; it is applied as a read-time overlay, so the pristine
-`graph_full` seed is untouched. A finding is ranked by its severity (or `security-severity`
-CVSS) **amplified by the reachability of the resource it sits on** — a SQL-injection sink on
-an internet-exposed, path-to-crown host ranks high, the same rule on an isolated function
-ranks noise. CWE is recovered from the rule's tags/properties. Read-only on scanned accounts.
+CVE lane. It is routed to a dedicated **SAST lane** and **bound to the cloud resource the
+code is deployed to**. This uses the same `resolve_owner` path a container finding uses: an
+explicit `target_resource` ARN, or the SARIF's own subject. Each weakness is placed on the
+attack-path graph as a `HAS_WEAKNESS` edge to a `CodeWeakness` annotation node. This is
+deliberately **not** a traversable escalation edge, because a static weakness is not a
+capability an attacker holds. So it **never fabricates an attack path**. It is applied as a
+read-time overlay, so the original `graph_full` seed is not changed. A finding is ranked by its
+severity (or `security-severity` CVSS) **amplified by the reachability of the resource it sits
+on**. A SQL-injection sink on an internet-exposed host with a path to the most sensitive data
+ranks high. The same rule on an isolated function ranks as noise. CWE is recovered from the
+rule's tags/properties. Read-only on scanned accounts.
 Routes: `POST /accounts/{id}/ingest` (the same upload; SAST is auto-detected), `GET
-/accounts/{id}/sast` (ranked, faceted by CWE / on-path / tool / band). Surfaced in the console
-**Findings** screen under a **Code** tab (folded into the `finding_catalog` grouped by CWE,
+/accounts/{id}/sast` (ranked, faceted by CWE / on-path / tool / band). Shown in the console
+**Findings** screen under a **Code** tab (added to the `finding_catalog` grouped by CWE,
 display-only) and in the Graph Explorer as `CodeWeakness` nodes on their owning resources.
 
 The scanners themselves run in the **overwatch-scan runner** ([`deploy/scan-runner`](deploy/scan-runner/README.md)):
@@ -755,78 +779,82 @@ because its default was Semgrep's registry rules, which MonitorCloud may not shi
 
 ### Supply-chain ingest: SBOM diff, license, VEX
 
-The same ingest seam also **owns the software bill of materials** itself, not just the
-CVEs inside it. Each uploaded **CycloneDX / SPDX / Syft** SBOM is persisted as an
-**account-scoped snapshot** (`aws_ingest.py` walks the doc — including bom-ref-less and
-nested components — and mints a canonical `purl` identity per component), so MonitorCloud can
+The same ingest seam also **owns the software bill of materials** itself, not only the
+CVEs inside it. Each uploaded **CycloneDX / SPDX / Syft** SBOM is stored as an
+**account-scoped snapshot**. `aws_ingest.py` walks the doc, including bom-ref-less and
+nested components, and creates a canonical `purl` identity per component. So MonitorCloud can
 answer three supply-chain questions no single scan can:
 
-- **SBOM diff over time** (`aws_sbom_diff.py`) — compare two snapshots of the *same subject*
-  (image / repo) and get **added / removed / changed** components, where "changed" surfaces
-  both **version** and **license** transitions. Snapshots are keyed `f"{account}:{doc_id}"`
-  so two accounts pushing the same image never collide, and a tie on ingest epoch breaks
+- **SBOM diff over time** (`aws_sbom_diff.py`): compare two snapshots of the *same subject*
+  (image / repo) and get **added / removed / changed** components. "Changed" shows
+  both **version** and **license** transitions. Snapshots are keyed `f"{account}:{doc_id}"`,
+  so two accounts pushing the same image never collide. A tie on ingest epoch is broken
   deterministically (newest `snapshot_id` wins).
-- **License policy** (`aws_license.py`) — every component's declared license is **normalized
-  to an SPDX id**, bucketed into a **category** (permissive / weak-copyleft / strong-copyleft /
-  network-copyleft / proprietary / unknown), and run against a policy (deny / warn / allow)
-  whose compound `AND`-expressions are parenthesized so a mixed `(MIT AND GPL-3.0)` clause
-  can't be silently mis-judged. Surfaced as **license findings** per account.
-- **VEX** (`aws_vex.py`) — ingest **OpenVEX** and **CSAF-VEX** documents; a vendor
+- **License policy** (`aws_license.py`): every component's declared license is **normalized
+  to an SPDX id** and put into a **category** (permissive / weak-copyleft / strong-copyleft /
+  network-copyleft / proprietary / unknown). It is then checked against a policy (deny / warn /
+  allow). The policy's compound `AND`-expressions are parenthesized, so a mixed
+  `(MIT AND GPL-3.0)` clause cannot be judged wrongly without any warning. Shown as
+  **license findings** per account.
+- **VEX** (`aws_vex.py`): ingest **OpenVEX** and **CSAF-VEX** documents. A vendor
   `not_affected` / `fixed` statement is applied **product-wide only** (never purl-blindly, so
-  one component's VEX can't over-suppress an unrelated CVE), recorded to a `vex_statements`
-  ledger, and folded into the same suppress-but-track path as inline CycloneDX VEX.
+  one component's VEX cannot over-suppress an unrelated CVE). It is recorded to a
+  `vex_statements` ledger and goes through the same suppress-but-track path as inline
+  CycloneDX VEX.
 
 State lives in four new tables (`sbom_snapshots`, `sbom_components`, `sbom_snapshot_cves`,
-`vex_statements`; `SCHEMA_VERSION` 8, dual sqlite/Postgres). Because CI/CD pipelines push
-SBOMs with a **machine token**, ingest gets its **own RBAC tier** below admin
-(`viewer < ingest < admin`): a pipeline can `POST /accounts/{id}/ingest` but can't read another
-tenant's graph or touch connectors. A **shell-only GitHub Action**
+`vex_statements`; `SCHEMA_VERSION` 8, dual sqlite/Postgres). CI/CD pipelines push
+SBOMs with a **machine token**, so ingest has its **own RBAC tier** below admin
+(`viewer < ingest < admin`). A pipeline can `POST /accounts/{id}/ingest` but cannot read another
+tenant's graph or change connectors. A **shell-only GitHub Action**
 ([`.github/actions/overwatch-image-scan/`](.github/actions/overwatch-image-scan/)) builds an
 image SBOM and pushes it in one CI step. Read routes (viewer):
 `GET /accounts/{id}/sbom/{subjects,snapshots,diff}`, `GET /accounts/{id}/components`,
-`GET /accounts/{id}/license-findings`, `GET /accounts/{id}/vex`. Surfaced in the console
+`GET /accounts/{id}/license-findings`, `GET /accounts/{id}/vex`. Shown in the console
 **Supply Chain** screen (snapshot picker + diff, component inventory with license chips,
 license-policy findings, VEX ledger).
 
-**Agentless ECR registry enumeration + opt-in layer-pull.** Beyond CI-pushed SBOMs, MonitorCloud
-scans the registry itself. **Tier A** (always on, no new grant) widens the native ECR
-scan-finding sweep from the newest image to the newest-N *tagged* images per repo (bounded per
-repo + a per-scan aggregate budget). **Tier B** (opt-in **two-key**: the `--side-scan-images`
-flag *and* the `CnappImageLayerPull` grant — repo-scoped, tag-gated on `cnapp:imagescan`) pulls
-image layers, reconstructs the rootfs, and runs MonitorCloud's own SBOM→OSV pipeline
-(Inspector-independent) — fail-closed on a partial/corrupt rootfs, and the layer bytes are
-fetched through one hardened, allowlisted `aws_layer_fetch.http_get` (HTTPS + `*.amazonaws.com`
-only, re-validated on every redirect). Native (`ecr-native-scan`) and own-SBOM (`ecr-sidescan`)
-CVEs **converge on the same `ECRImage` node** (split by a `scan_source` chip) and persist as
-diffable snapshots; a **registry-only** image (not deployed) carries `HAS_VULN` but never enters
-an attack path — it ranks shift-left, never a false CRITICAL (`aws_correlate.py` stays frozen).
-Read routes `GET /accounts/{id}/registry/{repos,images}`; a **Registry** tab on the Supply Chain
-screen (deployed vs registry-only, scan-source chips, a "not reachable" label).
+**Agentless ECR registry enumeration + opt-in layer-pull.** In addition to CI-pushed SBOMs,
+MonitorCloud scans the registry itself. **Tier A** (always on, no new grant) widens the native
+ECR scan-finding sweep from the newest image to the newest-N *tagged* images per repo (bounded
+per repo + a per-scan aggregate budget). **Tier B** is opt-in and **two-key**: it needs the
+`--side-scan-images` flag *and* the `CnappImageLayerPull` grant (repo-scoped, tag-gated on
+`cnapp:imagescan`). It pulls image layers, rebuilds the rootfs, and runs MonitorCloud's own
+SBOM→OSV pipeline (Inspector-independent). It is fail-closed on a partial/corrupt rootfs. The
+layer bytes are fetched through one hardened, allowlisted `aws_layer_fetch.http_get` (HTTPS +
+`*.amazonaws.com` only, re-validated on every redirect). Native (`ecr-native-scan`) and own-SBOM
+(`ecr-sidescan`) CVEs **meet on the same `ECRImage` node** (split by a `scan_source` chip) and
+are stored as diffable snapshots. A **registry-only** image (not deployed) carries `HAS_VULN`
+but never enters an attack path. It ranks shift-left, never a false CRITICAL
+(`aws_correlate.py` stays frozen). Read routes `GET /accounts/{id}/registry/{repos,images}`.
+There is a **Registry** tab on the Supply Chain screen (deployed vs registry-only, scan-source
+chips, a "not reachable" label).
 
 **Non-AWS registry connectors (GHCR / Docker Hub / Harbor / ACR).** The same agentless pull +
 own-SBOM→OSV pipeline extends to a customer's non-AWS OCI registries. An operator declares a
 connector in `CNAPP_REGISTRIES` (`[{connector_id,type,host?,auth?,username?,secret_ref?,images?,
 repositories?,workspace_id?}]`, JSON or file path; disabled-by-default; a credential is a
 `secretsmanager://` / `ssm://` **reference**, never plaintext; a connector belongs to one
-workspace, `ws-default` when unset, and only that workspace lists or scans it) and `aws_registry_oci.py` speaks the standard Docker
-Registry v2 **Bearer-realm token dance** — one adapter covers GHCR, Docker Hub, Harbor, and ACR
+workspace, `ws-default` when unset, and only that workspace lists or scans it). `aws_registry_oci.py` uses the standard Docker
+Registry v2 **Bearer-realm token exchange**. One adapter covers GHCR, Docker Hub, Harbor, and ACR
 (including ACR's service-principal, which authenticates as plain Basic), so there is no
 per-registry auth code. The pull reuses the SAME hardened egress file
-(`aws_layer_fetch.registry_request` / `registry_blob_get`) — so the zero-telemetry allowlist does
-**not** grow — under a **per-call host allowlist** (the config host + the auth realm learned at
-runtime; never "any https"); a blob 3xx is followed only to a non-SSRF-target HTTPS host
-(IMDS / cloud-metadata / loopback / any private address refused, IP-literal encodings normalised),
-and the `Authorization` header is stripped on any cross-host hop. Pulled images run through the
-registry-agnostic `scan_pulled_layers` (shared with ECR, so the fail-closed-on-partial-rootfs
-contract can't diverge — a zstd/undecodable/truncated layer set fails **closed**, never a false
-clean), and a host-consistency guard refuses any ref that resolves off the connector's host so a
-credential can never travel to a third-party registry. Results are **display-only** (never posture
+(`aws_layer_fetch.registry_request` / `registry_blob_get`), so the zero-telemetry allowlist does
+**not** grow. It runs under a **per-call host allowlist** (the config host + the auth realm
+learned at runtime; never "any https"). A blob 3xx is followed only to an HTTPS host that is not
+an SSRF target (IMDS / cloud-metadata / loopback / any private address refused, IP-literal
+encodings normalised). The `Authorization` header is removed on any cross-host hop. Pulled images
+run through the registry-agnostic `scan_pulled_layers`. It is shared with ECR, so the
+fail-closed-on-partial-rootfs contract cannot differ between them: a zstd/undecodable/truncated
+layer set fails **closed**, never a false clean. A host-consistency guard refuses any ref that
+resolves off the connector's host, so a credential can never be sent to a third-party registry.
+Results are **display-only** (never posture
 or the frozen attack-path graph). Routes `GET /registries`, `GET /registries/images`,
 `POST /registries/{id}/scan` (admin); a **Registries** console screen (`aws_registry_connectors.py`
 config layer; `frontend/src/routes/Registries.tsx`).
 
-**Named registry kinds and include/exclude patterns (P0.7).** Five more `type`s ride the same
-dance, each with its vendor's rules held as data in `hub/aws_registry_kinds.py`:
+**Named registry kinds and include/exclude patterns (P0.7).** Five more `type`s use the same
+token exchange. Each has its vendor's rules held as data in `hub/aws_registry_kinds.py`:
 
 | `type` | Host | Credentials | Discovery (`"discover": true`) |
 |---|---|---|---|
@@ -844,34 +872,34 @@ own hostname**: a challenge naming another realm host is refused before the cred
 (Artifactory behind a proxy can name its base-URL host in `config.realm_hosts`).
 
 `include` / `exclude` are `{"repositories": [...], "tags": [...]}` regex lists, compiled when the
-connector loads. A pattern must match the **whole** name (`re.fullmatch`): repository patterns see
-`team/app` and filter *discovered* repositories; tag patterns see `team/app:v1.2` and filter
-enumerated tags *before* the `newest_n` cut; explicit `images` are never filtered; exclude wins.
+connector loads. A pattern must match the **whole** name (`re.fullmatch`). Repository patterns see
+`team/app` and filter *discovered* repositories. Tag patterns see `team/app:v1.2` and filter
+enumerated tags *before* the `newest_n` cut. Explicit `images` are never filtered. Exclude wins.
 A bad pattern, or one that can backtrack catastrophically (nested or ambiguous repetition, a
 backreference, too many wide repetitions), rejects the connector with a message naming it
 (`include.tags[0] …`), and the rejected connector is listed disabled with its `config_error`.
 An include pattern that matched nothing is reported in the scan's notes. Every way enumeration
-falls short — a refused, missing, truncated or empty catalog, a tag listing that failed, an
-unreadable credential — is a `gaps` entry on the scan, which then reports `complete: false`: an
+can be incomplete is a `gaps` entry on the scan: a refused, missing, truncated or empty catalog,
+a tag listing that failed, an unreadable credential. The scan then reports `complete: false`. An
 empty result with a gap means "could not look", never "nothing there".
 
 ### Shared Postgres state
 
 Opening the state store with a `postgresql://` URL runs
 the whole state plane (finding lifecycle/drift/waivers + the account registry) on a
-real Postgres via psycopg3 — the shared store for the hub. Both stores route through
-one `Backend` abstraction (`cnapp_backend.py`); the sqlite path is byte-identical and
-a missing driver / unreachable server fails loudly rather than falling back to a
+real Postgres via psycopg3. This is the shared store for the hub. Both stores go through
+one `Backend` abstraction (`cnapp_backend.py`). The sqlite path is byte-identical. A missing
+driver or an unreachable server fails with an error and does not fall back to a
 local file.
 
 ### Graph query (WQL) & Controls
 
-**WQL** gives the security graph a queryable surface without a Gremlin/Neptune backend (both
-would break the self-hosted / air-gap charter). A query is a **closed, typed JSON object** —
-no free text, no regex, no `eval` — compiled by `aws_wql.py` to the frozen `aws_graph`
-traversal primitives. `parse()` is the security boundary: any unknown field, op, predicate, or
+**WQL** makes the security graph queryable without a Gremlin/Neptune backend (both
+would break the self-hosted / air-gap charter). A query is a **closed, typed JSON object**:
+no free text, no regex, no `eval`. `aws_wql.py` compiles it to the frozen `aws_graph`
+traversal primitives. `parse()` is the security boundary. Any unknown field, op, predicate, or
 non-whitelisted prop is rejected with `WQLError` (→ HTTP 400), and `limit`/`max_hops` are
-clamped, so a query can never escape the grammar or run unbounded.
+clamped. So a query can never go outside the grammar or run unbounded.
 
 ```jsonc
 // "crown-jewel S3 buckets reachable from the internet" — the toxic-combination query
@@ -884,95 +912,105 @@ clamped, so a query can never escape the grammar or run unbounded.
 Predicates: `kind` · `has_prop` · `prop` (`eq/neq/in/gt/gte/lt/lte/exists/contains`) ·
 `prop_glob` · `has_edge` (in/out) · `reachable_from` internet · `reaches` crown|admin ·
 `crown_jewel`, composed with `and`/`or`/`not`. `evaluate()` returns deterministic,
-`(kind,id)` code-point-sorted node rows. **`POST /accounts/{id}/graph/query`** runs it live;
-the whole compiler is mirrored byte-for-byte in `frontend/src/lib/wql.ts` so SAMPLE mode
-(querying the graph fixture client-side) returns identical rows — a cross-language parity
+`(kind,id)` code-point-sorted node rows. **`POST /accounts/{id}/graph/query`** runs it live.
+The whole compiler is mirrored byte-for-byte in `frontend/src/lib/wql.ts`, so SAMPLE mode
+(querying the graph fixture client-side) returns identical rows. A cross-language parity
 fixture (`scripts/gen_wql_parity.py` → `wql_parity.json`) fails CI on any drift.
 
-**Controls** turn a saved WQL query into governance: configure `CNAPP_CONTROLS`
+**Controls** turn a saved WQL query into governance. Configure `CNAPP_CONTROLS`
 (`[{id,name,query,severity?,description?}]`, a JSON list or file path; fail-safe) and each
-matching query overlays a **display-only `WARN` finding** into the catalog. Controls are read
-at request time and are strictly display-only — they never re-run scoring (the FAIL-only
-posture score stays baked at scan time) and never trigger notifications. **`GET /controls`**
+matching query adds a **display-only `WARN` finding** to the catalog. Controls are read
+at request time and are strictly display-only. They never re-run scoring (the FAIL-only
+posture score stays fixed at scan time) and never trigger notifications. **`GET /controls`**
 returns the org roll-up (match count per account, `WARN`/`PASS`), and the console's **Query**
 screen is a guided predicate-builder + raw-JSON editor + saved-Controls library over it.
 
-**Policy-as-code** (`aws_policy.py`) is the custom-rule engine — the in-charter substitute for
-Rego/OPA (a Go binary would break the zero-telemetry / air-gap charter). A policy is a closed,
-typed JSON rule (config-driven via `CNAPP_POLICIES`) that combines a **graph** condition (a WQL
-query) and/or a **finding-catalog** condition — the new *compliance-as-code* surface: match by
+**Policy-as-code** (`aws_policy.py`) is the custom-rule engine. It is the substitute for
+Rego/OPA that stays inside the charter (a Go binary would break the zero-telemetry / air-gap
+charter). A policy is a closed, typed JSON rule (config-driven via `CNAPP_POLICIES`). It combines
+a **graph** condition (a WQL query) and/or a **finding-catalog** condition. The finding-catalog
+condition is the new *compliance-as-code* surface: match by
 `check_id` glob / section / severity / status / `compliance` framework+control, e.g. *"every check
-mapped to PCI-DSS 3.4 must PASS"*. The two clauses combine `any`/`all`; a firing rule overlays a
-display-only `WARN` `POLICY-xx` finding (never touching the posture score). **`GET /policies`**
+mapped to PCI-DSS 3.4 must PASS"*. The two clauses combine `any`/`all`. A rule that fires adds a
+display-only `WARN` `POLICY-xx` finding (it never changes the posture score). **`GET /policies`**
 returns the org roll-up, and `policy.ts` mirrors the engine for SAMPLE==LIVE. The same engine
 gates PRs offline via `aws_offline_scanner.py --policy` (see *CI/CD*).
 
 ### Runtime (EDR-ingest correlator)
 
-MonitorCloud is agentless — it never deploys a runtime/eBPF sensor (that would break the
+MonitorCloud is agentless. It never deploys a runtime/eBPF sensor (that would break the
 zero-telemetry charter). Instead it **ingests the customer's EXISTING runtime sensor** and
-correlates it onto the attack-path graph — the in-charter substitute for runtime protection.
+correlates it onto the attack-path graph. This is the substitute for runtime protection that
+stays inside the charter.
 Two push-ingest feeds via **`POST /accounts/{id}/edr/ingest`** (machine `ingest` tier):
 
 - **Detections** (CrowdStrike Falcon · Falco · GuardDuty Runtime Monitoring · generic OCSF 2004)
-  normalize to the shared model and fold through the `aws_cdr` `THREAT_ON` path (out of `E_PATH`,
-  so `aws_correlate` stays byte-frozen): a runtime alert on an internet→crown/admin workload
-  escalates to a ranked **incident** (`EDR-02`, its own "Runtime" section, never mislabeled as a
-  GuardDuty cloud threat).
+  normalize to the shared model and go through the `aws_cdr` `THREAT_ON` path (out of `E_PATH`,
+  so `aws_correlate` stays byte-frozen). A runtime alert on a workload that is on a path from
+  the internet to the most sensitive data or admin escalates to a ranked **incident** (`EDR-02`,
+  its own "Runtime" section, never mislabeled as a GuardDuty cloud threat).
 - **Sensor inventory** ("which workloads have a healthy sensor right now") drives a
-  **`runtime_monitored`** node prop, overlaid at read time (a side table — `graph_full` stays the
-  pristine scan seed). This powers **`GET /accounts/{id}/edr/coverage`** (monitored/total per kind
-  + the UNMONITORED workloads ranked by attack-path exposure) and the **Runtime** console screen,
-  and it finally makes the Batch-2 WQL query real: *"workloads with no endpoint sensor"* now
-  returns the true gap set (`EDR-01`, a display-only `WARN` — coverage gaps never tank posture).
+  **`runtime_monitored`** node prop, overlaid at read time (a side table; `graph_full` stays the
+  unchanged scan seed). This supports **`GET /accounts/{id}/edr/coverage`** (monitored/total per
+  kind + the UNMONITORED workloads ranked by attack-path exposure) and the **Runtime** console
+  screen. It also makes the Batch-2 WQL query real: *"workloads with no endpoint sensor"* now
+  returns the true gap set (`EDR-01`, a display-only `WARN`; coverage gaps never lower posture).
 
-It substitutes for runtime *detection* and *coverage visibility*; it explicitly does **not** do
-real-time blocking, in-kernel telemetry, or DAST — it makes your EDR reachability-aware and tells
-you exactly which workloads it's blind to.
+It substitutes for runtime *detection* and *coverage visibility*. It explicitly does **not** do
+real-time blocking, in-kernel telemetry, or DAST. It makes your EDR reachability-aware and tells
+you exactly which workloads it cannot see.
 
 ### Data security (DSPM) & malware ingest
 
-Both engines ship the buildable-now, agentless surface; native scanning over file *bytes* stays
-deferred behind the pre-committed EBS-filesystem-parse seam (`aws_sidescan_fs.DissectExtractor`).
+Both engines ship the agentless surface that can be built now. Native scanning over file *bytes*
+stays deferred behind the pre-committed EBS-filesystem-parse seam
+(`aws_sidescan_fs.DissectExtractor`).
 
-- **DSPM (`aws_dspm.py`)** — MonitorCloud already classifies crown-jewel data stores agentlessly
-  during a scan (Amazon Macie automated scores + data-classification tags → `crown_jewel` +
-  `sensitivity`, across 13 store kinds, with `CAN_READ_DATA` reader edges). This is the **read-time
-  surface** over that signal: it normalizes the heterogeneous `sensitivity` into explicit
-  **`data_types`** (PII/PCI/PHI/FINANCIAL/SECRET) + a **`sensitivity_tier`**, and computes the
-  sensitive-data inventory + exposure + a **classification-coverage gap** (crown stores whose data
-  type is unknown — the honest "enable Macie / tag it" signal, `DSPM-GAP` WARN) — all from the
-  STORED graph, no new scan, `aws_correlate` untouched. The new props are WQL-queryable
+- **DSPM (`aws_dspm.py`)**: MonitorCloud already classifies the most sensitive data stores
+  agentlessly during a scan (Amazon Macie automated scores + data-classification tags →
+  `crown_jewel` + `sensitivity`, across 13 store kinds, with `CAN_READ_DATA` reader edges). This
+  is the **read-time surface** over that signal. It normalizes the mixed `sensitivity` values into
+  explicit **`data_types`** (PII/PCI/PHI/FINANCIAL/SECRET) + a **`sensitivity_tier`**. It computes
+  the sensitive-data inventory + exposure + a **classification-coverage gap**: most-sensitive
+  stores whose data type is unknown. This gap is the plain "enable Macie / tag it" signal,
+  `DSPM-GAP` WARN. All of this comes from the STORED graph, with no new scan and `aws_correlate`
+  untouched. The new props are WQL-queryable
   (`GET /accounts/{id}/data/inventory` + the **Data Security** console screen), so
   *"publicly exposed stores holding PII"* is a real query.
-- **Malware (`aws_malware.py`)** — ingest the customer's EXISTING malware scan output (GuardDuty
-  Malware Protection, ClamAV, YARA; EICAR-suppressed) → fold as `THREAT_ON` → reachability-ranked
+- **Malware (`aws_malware.py`)**: ingest the customer's EXISTING malware scan output (GuardDuty
+  Malware Protection, ClamAV, YARA; EICAR-suppressed) → add as `THREAT_ON` → reachability-ranked
   **malware incident**: `MAL-01` (on a critical attack path), `MAL-02` (on a reachable workload),
-  **`MAL-03`** (a malicious object IN a Macie-classified crown store — the malware∩DSPM win). It
-  reuses the exact `aws_cdr` incident spine; `aws_correlate` stays byte-frozen. MonitorCloud running
-  its *own* YARA/ClamAV over file bytes is the piece that waits on the filesystem parse.
+  **`MAL-03`** (a malicious object IN a Macie-classified most-sensitive store: the malware∩DSPM
+  case). It reuses the exact `aws_cdr` incident code path. `aws_correlate` stays byte-frozen.
+  MonitorCloud running its *own* YARA/ClamAV over file bytes is the part that waits on the
+  filesystem parse.
 
 ### Web console
 
 A **React 19 + Vite + TypeScript + Tailwind** SPA over
-the hub API — the operator surface, styled to match the exported HTML report. Twelve
-screens over one design system, led by **Overview** (posture dashboard, org ↔ account scope),
-**Attack Paths** (ranked toxic-combination worklist + an interactive graph explorer
-showing each path's gated-multiplicative score breakdown), **Findings** (unified
-deduped queue with source sub-tabs + a risk → business-impact → step-by-step
-remediation detail panel), and **Cloud Accounts** with a keyless 5-step **onboarding
-wizard** (server-minted ExternalId + CloudFormation / Org StackSet) — plus
-**Vulnerabilities**, **Runtime** (EDR sensor coverage + ranked blind-spots + runtime & malware
-incidents), **Data Security** (DSPM sensitive-data inventory — data types, exposure, readers +
-classification gaps), **Supply Chain**, **Inventory**, **Query** (WQL console — guided predicate
-builder + raw JSON + saved Controls), **Projects**, **Identity**, **Compliance**, **Remediation**,
-**Reports**, and **Settings → Integrations**. Every view is a
-**shareable deep link** — scope and each open panel live in the URL, so a pasted
-`/attack-paths?scope=…&path=…` reopens exactly what you were looking at — and an
-**interactive product tour** replays five canned scenarios *over the live console*
-(navigating, setting scope, spotlighting real elements, opening real panels) for a
-zero-AWS guided walkthrough. It runs on engine-shaped sample fixtures with **zero
-AWS**, and a `VITE_DATA_SOURCE=live` build flips every screen to the live hub.
+the hub API. It is the operator's interface, styled to match the exported HTML report. Twelve
+screens over one design system. The leading screens are:
+
+- **Overview** (posture dashboard, org ↔ account scope);
+- **Attack Paths** (ranked toxic-combination worklist + an interactive graph explorer
+  showing each path's gated-multiplicative score breakdown);
+- **Findings** (unified deduped queue with source sub-tabs + a risk → business-impact →
+  step-by-step remediation detail panel);
+- **Cloud Accounts** with a keyless 5-step **onboarding wizard** (server-minted ExternalId +
+  CloudFormation / Org StackSet).
+
+There are also **Vulnerabilities**, **Runtime** (EDR sensor coverage + ranked unmonitored workloads + runtime &
+malware incidents), **Data Security** (DSPM sensitive-data inventory: data types, exposure,
+readers + classification gaps), **Supply Chain**, **Inventory**, **Query** (WQL console: guided
+predicate builder + raw JSON + saved Controls), **Projects**, **Identity**, **Compliance**,
+**Remediation**, **Reports**, and **Settings → Integrations**.
+
+Every view is a **shareable deep link**. Scope and each open panel are stored in the URL, so a
+pasted `/attack-paths?scope=…&path=…` reopens exactly what you were looking at. An
+**interactive product tour** replays five prepared scenarios *over the live console*
+(navigating, setting scope, highlighting real elements, opening real panels) as a guided
+walkthrough that needs no AWS. The console runs on engine-shaped sample fixtures with **zero
+AWS**, and a `VITE_DATA_SOURCE=live` build switches every screen to the live hub.
 `cnapp_api.create_hosted_app(service, static_dir="frontend/dist")` serves the API under
 `/api` and the SPA at `/` (with a history-API fallback) as one deployable. See
 [`frontend/README.md`](frontend/README.md).
@@ -1023,7 +1061,7 @@ Azure China and Alibaba China follow only on customer demand.
 |---|---|
 | Phase −1 · defect fixes | Done and merged (PR #19). Eight defects fixed, each with a regression in `tests/test_phase_minus1_defects.py`:<br>• admission webhook admitted `capabilities.add: [ALL]`<br>• `kubectl debug` bypassed the webhook<br>• org onboarding returned a 500<br>• the estate graph kept one admin terminal<br>• IRSA edges ignored the role's trust policy<br>• denied K8s reads looked clean<br>• MCP redaction knew only AWS identifiers<br>• cloud SDK imports were unguarded |
 | Phase 0 · foundation | Done, apart from the deferrals the roadmap lists under Phase 1.<br>• Slice 1 (merged): decision D15, guard scoping, and the golden AWS parity harness.<br>• Slice 2 (merged): provider-neutral scope and node ids, the provider plugin registry with AWS as the first plugin in a new `providers/` layer, and SDK-aware read-only guards.<br>• Slice 3 (merged): schema v27, so non-AWS cloud connections and scopes can be stored (`/connections`, `/scopes`); check definitions validated per cloud; a provider-neutral finding format.<br>• Slice 4 (merged): the three decisions every cloud shares — attack-path correlation, effective permissions and internet exposure — as provider-neutral engines, with AWS rebuilt on the latter two and differential tests proving it unchanged.<br>• Slice 5 (merged): scan jobs claimed atomically, so several workers can share one Postgres queue; a registry of every cloud's endpoints per sovereign environment, from which NETWORK.md's multi-cloud section is generated; a provider-neutral detection contract; and connection credentials checked against the secret store this hub actually has.<br>• Slice 6 (branch `feat/foundation-slice-6`): a provider filter on the connection and scope lists, with every one of those routes tested for tenant isolation; a conformance suite every provider plugin must pass (read only, a denied read is never a pass, every page is read), which found and fixed five false-cleans in the AWS scanner; a synthetic estate with planted attack paths; and a replay that fails if anything resolves a hostname.<br>• Next: Phase 1, Azure with the Kubernetes core in parallel |
-| Phase 1 · Azure + Kubernetes core | In progress.<br>• Azure slice 1 (branch `feat/phase1-azure-1`): an Azure plugin that reads inventory through Azure Resource Graph with the official SDK and evaluates 15 checks across storage, network security groups, public IPs, Key Vault, App Service, container registries and AKS. A refused, throttled or truncated read is reported as not evaluated, never as a pass.<br>• Azure slice 2 (branch `feat/phase1-azure-2`): the hub scans an Azure connection on request, checks that every token is for the connection's own tenant, and stores the findings per subscription. Scan jobs now carry a lease, so a worker that dies mid-scan no longer stops its account from being scanned again.<br>• Azure slice 4 (branch `feat/phase1-azure-4`): Entra ID posture through Microsoft Graph, nine checks: MFA enforcement, Global Administrator count and kind, application registration, guest invitations and access, long-lived client secrets, service principals that can make themselves Global Administrator, and administrators without MFA.<br>• Azure slice 5 (branch `feat/phase1-azure-5`): the Azure attack-path graph and its first toxic path, an internet-reachable VM whose managed identity can make itself Owner of a subscription, built on the same provider-neutral engines as AWS.<br>• Azure slice 3 (branch `feat/phase1-azure-3`): onboarding. An administrator consents through a single-use link bound to their workspace, the hub signs in without a stored secret, a connection can be validated on demand, and Terraform and Bicep modules grant read-only access. Built and tested offline; not yet run against a real tenant.<br>• Kubernetes slice 1 (branch `feat/phase1-k8s-1`): the Kubernetes posture logic is split from the EKS code so any cluster can use it, and every Kubernetes read is paged and says whether it completed, was refused or failed, so a large or locked-down cluster is never reported as clean.<br>• The console's Cloud Connections page: connect an Azure tenant by admin consent, see exactly which read-only permissions it grants, grant Reader with a copied command, and validate the connection.<br>• Kubernetes slice 2 (branch `feat/phase1-k8s-2`): connect any Kubernetes cluster with a read-only token, and scan it with 31 checks across RBAC, Pod Security, admission control, network policy and secrets, each cited against the CIS Kubernetes Benchmark.<br>• Kubernetes slice 3 (branch `feat/phase1-k8s-3`): Kubernetes identity. MonitorCloud now reports who inside a cluster can become its administrator, and which running workloads carry that power, from the eleven grants that lead there. Where a cluster workload is trusted by an Azure managed identity, it traces the whole path — pod to service account to cloud identity to owner of a subscription — and it draws that path only when the trust is confirmed on the cloud side, never from a label on the pod.<br>• Platform slice 1 (branch `feat/phase1-platform-estate`): the estate-wide attack-path views are computed once and kept, recomputed only when a scan changes them, and refreshed in the background after each scan. They are searched one connected part of the estate at a time, which finds every path on a million-node estate in about a minute: a single search over the whole estate used to stop early and silently return a fraction of them. A view now also says when its list was capped, or when any part of its search could not be finished.<br>• Next: the multi-cloud console |
+| Phase 1 · Azure + Kubernetes core | In progress.<br>• Azure slice 1 (branch `feat/phase1-azure-1`): an Azure plugin that reads inventory through Azure Resource Graph with the official SDK and evaluates 15 checks across storage, network security groups, public IPs, Key Vault, App Service, container registries and AKS. A refused, throttled or truncated read is reported as not evaluated, never as a pass.<br>• Azure slice 2 (branch `feat/phase1-azure-2`): the hub scans an Azure connection on request, checks that every token is for the connection's own tenant, and stores the findings per subscription. Scan jobs now carry a lease, so a worker that dies mid-scan no longer stops its account from being scanned again.<br>• Azure slice 4 (branch `feat/phase1-azure-4`): Entra ID posture through Microsoft Graph, nine checks: MFA enforcement, Global Administrator count and kind, application registration, guest invitations and access, long-lived client secrets, service principals that can make themselves Global Administrator, and administrators without MFA.<br>• Azure slice 5 (branch `feat/phase1-azure-5`): the Azure attack-path graph and its first toxic path, an internet-reachable VM whose managed identity can make itself Owner of a subscription, built on the same provider-neutral engines as AWS.<br>• Azure slice 3 (branch `feat/phase1-azure-3`): onboarding. An administrator consents through a single-use link bound to their workspace, the hub signs in without a stored secret, a connection can be validated on demand, and Terraform and Bicep modules grant read-only access. Built and tested offline; not yet run against a real tenant.<br>• Kubernetes slice 1 (branch `feat/phase1-k8s-1`): the Kubernetes posture logic is split from the EKS code so any cluster can use it, and every Kubernetes read is paged and says whether it completed, was refused or failed, so a large or locked-down cluster is never reported as clean.<br>• The console's Cloud Connections page: connect an Azure tenant by admin consent, see exactly which read-only permissions it grants, grant Reader with a copied command, and validate the connection.<br>• Kubernetes slice 2 (branch `feat/phase1-k8s-2`): connect any Kubernetes cluster with a read-only token, and scan it with 31 checks across RBAC, Pod Security, admission control, network policy and secrets, each cited against the CIS Kubernetes Benchmark.<br>• Kubernetes slice 3 (branch `feat/phase1-k8s-3`): Kubernetes identity. MonitorCloud now reports who inside a cluster can become its administrator, and which running workloads carry that power, from the eleven grants that lead there. Where a cluster workload is trusted by an Azure managed identity, it traces the whole path — pod to service account to cloud identity to owner of a subscription — and it draws that path only when the trust is confirmed on the cloud side, never from a label on the pod.<br>• Platform slice 1 (branch `feat/phase1-platform-estate`): the estate-wide attack-path views are computed once and kept, recomputed only when a scan changes them, and refreshed in the background after each scan. They are searched one connected part of the estate at a time, which finds every path on a million-node estate in about a minute: a single search over the whole estate used to stop early and return a fraction of them without any warning. A view now also says when its list was capped, or when any part of its search could not be finished.<br>• Next: the multi-cloud console |
 | Phase 2–4 · GCP → Oracle Cloud → Alibaba | Not started |
 
 **Guarantees carried to every cloud:**

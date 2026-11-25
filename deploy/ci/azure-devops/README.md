@@ -30,13 +30,13 @@ steps:
 ## The secret
 
 `tokenVariable` names a **secret** pipeline variable, or a variable group linked to Key
-Vault. Azure DevOps never exports a secret variable to a script on its own. The template
+Vault. Azure DevOps never exports a secret variable to a script by itself. The template
 maps the one you name into the step's `env:` as `OW_TOKEN`, and the script passes it to
 the container by name.
 
 If the variable does not exist, Azure DevOps leaves the literal text
 `$(OVERWATCH_INGEST_TOKEN)` in its place. The runner refuses that shape (exit 2, "an
-unresolved CI variable reference") rather than posting it as a token.
+unresolved CI variable reference") and does not post it as a token.
 
 ## What it guarantees
 
@@ -51,7 +51,7 @@ unresolved CI variable reference") rather than posting it as a token.
 ## Why a YAML template and not a Marketplace task
 
 A `task.json` task needs a Node or PowerShell handler, and a publisher on the Visual Studio
-Marketplace. Publishing under a MonitorCloud name is approved (decision D27) and waits on a
+Marketplace. Publishing under a MonitorCloud name is approved (decision D27). It waits for a
 Marketplace publisher identity. The
 template needs neither, and runs the same script as every other host-docker wrapper.
 

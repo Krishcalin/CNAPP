@@ -1,18 +1,19 @@
 # MonitorCloud — product decisions
 
-The decisions in the AI-CNAPP roadmap that were flagged as *"the decisions only you can
-make"*, recorded here with their answers, their reasoning, and — where one exists — the
-test that keeps the answer true.
+The AI-CNAPP roadmap flagged some decisions as *"the decisions only you can make"*. This
+file records each one with its answer, its reasoning and the test that keeps the answer
+true, where such a test exists.
 
-**Why this file exists.** A decision that lives only in a conversation gets re-litigated,
-and worse, gets contradicted by code that nobody checked against it. D4 said it plainly:
+**Why this file exists.** A decision that is recorded only in a conversation gets argued
+again. Worse, code that nobody checked against it can contradict it. D4 said it plainly:
 *answer it in writing now, because it will be asked in every bake-off.* Several of these
-answers are also **sales artifacts** — a sovereign buyer's security review asks exactly
-these questions, and "we decided that deliberately, here is the test that enforces it" is
+answers are also **sales artifacts**. A sovereign buyer's security review asks exactly
+these questions. "We decided that deliberately, here is the test that enforces it" is
 a different answer from "we haven't done that yet."
 
-Where a decision has a testable consequence, `tests/test_decisions.py` enforces it. Prose
-without a guard drifts; that is the whole lesson of this codebase's Phase 0.
+Where a decision has a testable consequence, `tests/test_decisions.py` enforces it. Text
+that no test guards stops being true over time. That is the main lesson of this codebase's
+Phase 0.
 
 > There is no D5. The roadmap numbers D1–D4, D6, D7.
 
@@ -46,15 +47,14 @@ without a guard drifts; that is the whole lesson of this codebase's Phase 0.
 
 None of these decisions left the product in a broken or dishonest state while they were
 open. D2 and D4 were questions about whether to *add* something, and the answer to each
-preserves what the product already does. D3 was the one where adding was the right
-answer, and it was built rather than deferred.
+keeps what the product already does. D3 was the one where adding was the right
+answer, and it was built, not deferred.
 
 **D11–D13 arrived with the Phase II SRS (`OW2-SRS-001 v0.1`) and are now answered.**
-Two of the three turned out not to need the decision they appeared to need: D12
-dissolved once the existing connector plane was read properly, and D13 was an
-architecture choice with two shipped precedents rather than a risk to accept. Only D11
-was a genuine judgement call, and answering it forced a correction to how this product
-describes itself — see below.
+Two of the three did not need the decision they appeared to need. D12 needed no decision
+once the existing connector plane was read properly. D13 was an architecture choice with
+two shipped precedents, not a risk to accept. Only D11 was a real judgement call.
+Answering it forced a correction to how this product describes itself. See below.
 
 ---
 
@@ -66,15 +66,15 @@ results on every account using the documented role.*
 
 **Answer: publish the additive policy.** Taken in slice 1.2 and extended in 2.1 and 2.2.
 
-The promise that had to survive is **read-only-of-CONFIG**, and the additive policy keeps
-it intact — every action in it is `Get`/`List`/`Describe`-shaped, and a test asserts that.
-What makes the ask sellable rather than a policy expansion is the per-action ledger
-(`aws_perm_ledger.py`): for each action, what it buys, and which findings you forfeit by
-declining it.
+The promise that had to stay true is **read-only-of-CONFIG**, and the additive policy keeps
+it. Every action in it is `Get`/`List`/`Describe`-shaped, and a test asserts that.
+The per-action ledger (`aws_perm_ledger.py`) is what makes the request something we can
+sell, and not a policy expansion. For each action it states what the action gives,
+and which findings you lose by declining it.
 
-The gap has grown three times since — 3 → 4 → 13 → 15 actions — and each growth was
-computed from the policy documents rather than estimated. That is the point of the ledger:
-the original estimate for this decision was "~25 actions", and the measured answer was
+The gap has grown three times since: 3 → 4 → 13 → 15 actions. Each growth was
+computed from the policy documents, not estimated. That is the purpose of the ledger.
+The original estimate for this decision was "~25 actions", and the measured answer was
 three.
 
 ---
@@ -85,25 +85,25 @@ three.
 data-handling escalation for a product sold on zero-telemetry, and it crosses the
 config/data line the CloudFormation names explicitly.*
 
-**Answer: no.** MonitorCloud does not read prompt or completion content, and this is now a
-deliberate answer rather than a feature we had not got to.
+**Answer: no.** MonitorCloud does not read prompt or completion content. This is now a
+deliberate answer, not a feature we had not built yet.
 
-**Why.** The wedge is the sovereign, air-gapped and regulated estate, and for that buyer
-the current security review is *one line*: the scanner reads configuration, never workload
-data, and the CloudFormation says so explicitly. Reading prompt text turns that one line
-into a data-processing agreement — a one-day approval traded for a six-week one. The
-capability would also duplicate what a runtime guardrail owns better, and the detection
+**Why.** The target market is the sovereign, air-gapped and regulated estate. For that
+buyer the current security review is *one line*: the scanner reads configuration, never
+workload data, and the CloudFormation says so explicitly. Reading prompt text turns that
+one line into a data-processing agreement. A one-day approval becomes a six-week one. The
+capability would also duplicate what a runtime guardrail does better. The detection
 value we actually want (LLMjacking, control tampering) is already delivered by `AITHR-01`
 and `AITHR-02` from **CloudTrail management events alone**, with no content and no new
 permission.
 
-**What enforces it.** Section F of `tests/test_zero_telemetry.py` — added in slice 0.1
-precisely because the tripwire proved we did not *send* data while saying nothing about
-what we *absorb*. It rejects any ingest module that reads conversation-content keys, and
-it is proven to fire against a deliberately poisoned fixture.
+**What enforces it.** Section F of `tests/test_zero_telemetry.py`. It was added in slice
+0.1 because the guard test proved we did not *send* data, but said nothing about
+what we *absorb*. It rejects any ingest module that reads conversation-content keys.
+It is proven to fire against a fixture that was poisoned on purpose.
 
 **Reversing this is possible and the conditions are known.** If it is ever reversed:
-opt-in per workspace, `FLOW-00` shape only, hashed by default, and **the tripwire ships
+opt-in per workspace, `FLOW-00` shape only, hashed by default, and **the guard test ships
 before the capability**, not after.
 
 ---
@@ -113,34 +113,35 @@ before the capability**, not after.
 *EO 14412 has dated deadlines, a FAR rule in flight, and a buyer segment identical to our
 wedge.*
 
-**Answer: reversed for cryptography only. Built and shipped** — `aws_cbom.py`, emitted on
+**Answer: reversed for cryptography only. Built and shipped** as `aws_cbom.py`, emitted on
 `--cbom FILE`.
 
 **Why it was worth building, and why it was cheap.** The regulatory driver and the
-operational question are the same one: *which of this estate's cryptography does a quantum
-computer break*, and nobody can migrate what they have not enumerated. The cost turned out
-to be small because the scanner **already reads the material** for other checks —
+operational question are the same: *which of this estate's cryptography does a quantum
+computer break*. Nobody can migrate what they have not listed. The cost was small
+because the scanner **already reads the material** for other checks:
 `kms.describe_key` for KMS-02/03/04, `acm.describe_certificate` for ACM-01..05,
 `elb.describe_listeners` for ELB-02/03. The CBOM adds **no API call and no IAM
-permission**; it is those responses projected into a format a regulator and a migration
-team both recognise. A test pins that, so a future edit that introduces a dedicated fetch
-is reminded the decision was approved on that basis.
+permission**. It is those responses put into a format that a regulator and a migration
+team both recognise. A test pins that. If a future edit adds a dedicated fetch, the test
+reminds the author that the decision was approved on that basis.
 
 **It is an inventory, not a verdict.** RSA-2048 and P-256 are the correct choice today and
-the wrong choice eventually. They are not misconfigurations, and a tool that reported them
-as failures would teach operators to dismiss the category. So no check IDs, no severity,
-no posture-score impact — a document plus `quantum_exposure()`, which answers the count
-and the names so a migration can be planned against a horizon the customer chooses.
+the wrong choice eventually. They are not misconfigurations. A tool that reported them
+as failures would teach operators to ignore the category. So there are no check IDs, no
+severity and no posture-score impact. There is a document plus `quantum_exposure()`, which
+gives the count and the names, so a migration can be planned against a date the customer
+chooses.
 
 **CycloneDX 1.6**, because `cryptoProperties` does not exist before it. The rest of the
 product emits 1.5 and that stays correct for those documents.
 
 **The document states its own scope limit.** An agentless scan cannot see cryptography
-inside a workload, so `metadata.properties` says so explicitly rather than implying
-completeness by omission.
+inside a workload. So `metadata.properties` says so explicitly. It does not imply
+completeness by leaving this out.
 
-**AIBOM / HBOM / QBOM stay skipped.** No regulator mandates them, and building a bill of
-materials nobody is required to produce is scope with a story attached.
+**AIBOM / HBOM / QBOM stay skipped.** No regulator mandates them. Building a bill of
+materials that nobody is required to produce adds scope without a need.
 
 ---
 
@@ -148,32 +149,32 @@ materials nobody is required to produce is scope with a story attached.
 
 *Answer it in writing now, because it will be asked in every bake-off.*
 
-**Answer: no — and it is a declared non-goal rather than an unbuilt feature.**
+**Answer: no. It is a declared non-goal, not an unbuilt feature.**
 MonitorCloud will not perform active adversarial probing of a customer's models, agents or
 guardrails, in either of its forms: probing live endpoints, or driving the customer's own
 tool-executing agent. Not behind a flag, not opt-in, not "in a sandbox account".
 
-See **Declared non-goals** below for the scope statement a bake-off question lands on.
+See **Declared non-goals** below for the scope statement that answers a bake-off question.
 
-**Why — four independent reasons, any one of which is sufficient:**
+**Why. There are four independent reasons, and any one of them is enough:**
 
 1. **It spends the customer's money.** Adversarial probing is inference, and inference is
-   billed. A security tool that runs up an unbounded bill on the estate it is auditing is
+   billed. A security tool that creates an unlimited bill on the estate it is auditing is
    a different product with a different contract.
-2. **It is indistinguishable from an attack in the customer's own telemetry.** The
-   CloudTrail signature of a red-team probe is the CloudTrail signature of LLMjacking —
-   which we know precisely, because `AITHR-01` is the rule that detects it. We would be
-   generating the exact events our own detection is built to alarm on.
-3. **It can trip the provider's detections.** GuardDuty and the model providers' own abuse
-   systems do not know our probe is authorised.
-4. **The engine is not the product.** garak is Apache-licensed. Building this buys a
-   scheduler and a report, not a differentiator.
+2. **In the customer's own telemetry it looks the same as an attack.** The
+   CloudTrail signature of a red-team probe is the CloudTrail signature of LLMjacking.
+   We know that signature precisely, because `AITHR-01` is the rule that detects it. We
+   would be generating the exact events that our own detection is built to alert on.
+3. **It can trigger the provider's detections.** GuardDuty and the model providers' own
+   abuse systems do not know our probe is authorised.
+4. **The engine is not the product.** garak is Apache-licensed. Building this gives us a
+   scheduler and a report. It does not make the product different from others.
 
 **What we say instead, and it is a stronger answer:** the question "can this agent be made
-to do something harmful" is answered by **toxic flow** — trace what the execution role
-actually reaches — plus **graph-proven exploitability**, plus **pen-test ingest** for
-customers who do run adversarial exercises. That answer survives a customer asking "and
-what did it cost me to find out?"
+to do something harmful" is answered by **toxic flow**, which traces what the execution
+role actually reaches, plus **graph-proven exploitability**, plus **pen-test ingest** for
+customers who do run adversarial exercises. That answer still holds when a customer asks
+"and what did it cost me to find out?"
 
 **What enforces it.** `tests/test_decisions.py` asserts that no module invokes a model,
 agent or guardrail, and that every action in the permission ledger is read-shaped.
@@ -185,11 +186,11 @@ agent or guardrail, and that every action in the permission ledger is read-shape
 *Slice 4.2 audits the RAG vector store. `s3vectors` exposes `ListVectors` and
 `GetVectors`; `aoss` exposes an index API. Do we use them?*
 
-**Answer: no, and the roadmap's "boundary" label for 4.2 was wrong — not because the
-crossing is hard, but because almost nothing needs it.**
+**Answer: no. The roadmap's "boundary" label for 4.2 was wrong. The reason is not that
+the crossing is hard. The reason is that almost nothing needs it.**
 
 The verification came first. Every security question worth asking about a RAG store
-turned out to be answerable from configuration:
+can be answered from configuration:
 
 | Question | Answered by | Class |
 |---|---|---|
@@ -200,29 +201,29 @@ turned out to be answerable from configuration:
 | Is that bucket on a customer key? | `s3vectors:GetVectorBucket` | config |
 | **What is actually in the corpus?** | **`GetVectors` / `ListVectors`** | **data** |
 
-Only the last row crosses, and what it returns is embeddings — vectors computed from the
-customer's documents, and partially invertible back toward them. That is the escalation
-**D2** declined for prompt text, and the argument transfers without modification: a
-security product that ingests the corpus it is auditing has become a second copy of the
-thing at risk. The blast radius of MonitorCloud being breached would then include the
-customer's document set.
+Only the last row crosses. What it returns is embeddings: vectors computed from the
+customer's documents, which can be partly inverted back toward them. That is the
+escalation that **D2** declined for prompt text, and the same argument applies without
+change. A security product that ingests the corpus it is auditing has become a second copy
+of the thing at risk. If MonitorCloud were breached, the attacker could then also reach
+the customer's document set.
 
-**What we do instead.** The same thing `MCP-04` does with the MCP tool list: say the
-blind spot out loud. Every `VEC-*` finding carries
-`aws_vectorstore.CONTENTS_NOT_READ` — *"this check reads configuration only and does NOT
-read the stored vectors"* — because a vector-store finding silent on contents reads as
-*contents checked, contents clean*, which is a phantom pass produced by omission rather
-than by assertion.
+**What we do instead.** The same thing `MCP-04` does with the MCP tool list: state openly
+what the check does not see. Every `VEC-*` finding carries
+`aws_vectorstore.CONTENTS_NOT_READ`: *"this check reads configuration only and does NOT
+read the stored vectors"*. A vector-store finding that says nothing about contents reads
+as *contents checked, contents clean*. That is a false pass. It comes from leaving
+something out, not from stating something.
 
 **What this costs.** MonitorCloud cannot tell you whether a corpus contains regulated data,
 and cannot classify a vector store the way `DSPM-01` classifies an S3 bucket. That is a
-real gap and it is named rather than hidden. The compensating position is that
+real gap. It is named, not hidden. What we offer in its place is that
 `VEC-01/02/03` tell you who can *reach* and *read* the corpus, which is the question that
 decides whether the contents matter.
 
 **The consequence for the IAM ask.** The additive policy contains nine `aoss:` and
 `s3vectors:` actions, all `Get`/`List`/`BatchGet` of configuration. `s3vectors:GetVectors`
-and `s3vectors:ListVectors` are absent and always will be; a test asserts the module
+and `s3vectors:ListVectors` are absent and always will be. A test asserts the module
 never names them in executable code.
 
 ## D9 · Do we detect third-party AI SaaS from flow logs? — **NO**
@@ -230,10 +231,10 @@ never names them in executable code.
 *Slice 4.4 specified "one CloudTrail query, one flow-log query". The flow-log query was
 meant to catch employees using hosted assistants. Do we build it?*
 
-**Answer: no. The CloudTrail half ships as specified; the flow-log half is refused and
-replaced with the config-only question underneath it.**
+**Answer: no. The CloudTrail half ships as specified. The flow-log half is refused and
+replaced with the config-only question behind it.**
 
-**Why it cannot work from this vantage point.** VPC flow logs record IP addresses, not
+**Why it cannot work from where the scanner sits.** VPC flow logs record IP addresses, not
 hostnames. Detecting `api.openai.com` therefore means matching against a provider IP
 allowlist, and:
 
@@ -241,29 +242,30 @@ allowlist, and:
 |---|---|
 | the major providers front their APIs with | Cloudflare and Fastly **shared** ranges |
 | so an address match fires on | every CDN-fronted site in the estate |
-| and providers rotate addresses | continuously, silently |
-| so a miss looks exactly like | a clean bill of health |
+| and providers rotate addresses | continuously, without any warning |
+| so a miss looks exactly like | a clean result |
 
-That last row is the disqualifying one. It is the same objection slice **3.2** raised
+That last row is the reason to refuse it. It is the same objection slice **3.2** raised
 against shipping injection phrasings for tool-description poisoning: *a detection product
 whose every miss reads as a clean bill of health, and whose every over-match teaches
-operators to skip the category*. Refusing it once is worth nothing if the next slice does
+operators to skip the category*. Refusing it once has no value if the next slice does
 it.
 
-**What ships instead.** `SHAI-03` asks the config-only question underneath: does Bedrock
+**What ships instead.** `SHAI-03` asks the config-only question behind it: does Bedrock
 traffic have a **governed path** at all? A VPC with no Bedrock interface endpoint reaches
-Bedrock over NAT or an internet gateway, where no VPC endpoint policy can bound which
-models are reachable. That is a real control gap, readable from `ec2:DescribeVpcEndpoints`,
-with no false-positive engine attached.
+Bedrock over NAT or an internet gateway, where no VPC endpoint policy can limit which
+models are reachable. That is a real control gap. It can be read from
+`ec2:DescribeVpcEndpoints`, and it does not depend on a rule that produces false
+positives.
 
-**And the gap is declared rather than implied.** `SHAI-00` states, on every scan, that
+**And the gap is declared, not implied.** `SHAI-00` states, on every scan, that
 third-party hosted assistants are not detectable from an AWS account and that answering
 that question needs an egress proxy or a CASB. A reader who sees a shadow-AI section with
-no mention of hosted assistants will otherwise assume they were covered — the same
-phantom-pass-by-omission `MCP-04` and `VEC-*` exist to prevent.
+no mention of hosted assistants will otherwise assume they were covered. That is the same
+false pass by omission that `MCP-04` and `VEC-*` exist to prevent.
 
 **What this costs.** MonitorCloud does not answer the shadow-AI question most organizations
-ask first. That is a real limit, named here rather than papered over with a rule that
+ask first. That is a real limit. It is named here, and not hidden behind a rule that
 would appear to answer it.
 
 ## D10 · Do we read model artifacts? — **YES, OPT-IN, IN THE FLOW-00 SHAPE**
@@ -271,23 +273,23 @@ would appear to answer it.
 *Slice 4.6 scans model artifacts for pickle deserialization payloads. That needs
 `s3:GetObject`. The roadmap labelled it "crossing · D2". Does it ship?*
 
-**Answer: the config half ships in-charter and always on; the artifact read ships opt-in,
+**Answer: the config half ships in-charter and always on. The artifact read ships opt-in,
 behind its own named policy. And the roadmap's label was imprecise.**
 
-**It is a crossing, but not D2's.** D2 concerns *prompt and completion content* — what
+**It is a crossing, but not D2's.** D2 concerns *prompt and completion content*: what
 users typed and what models replied. A model artifact is neither. The actual crossing is
-the **`s3:GetObject` action class**, which `deploy/cnapp-scanner-role.yaml` already
-documents as deliberately excluded from the role, and which VPC flow-log content reads
-crossed first in **FLOW-00**. So this follows the shape FLOW-00 established rather than
-inventing one, and the permission ledger's own guard enforced it: the additive policy
+the **`s3:GetObject` action class**. `deploy/cnapp-scanner-role.yaml` already documents
+that class as deliberately excluded from the role, and VPC flow-log content reads
+crossed it first in **FLOW-00**. So this follows the shape FLOW-00 established and does
+not invent one. The permission ledger's own guard enforced it: the additive policy
 test names `s3:GetObject` as belonging to "the separate opt-in blocks", and rejected the
 first attempt to put `MART-04` in the always-on ask.
 
 **Why the crossing is worth offering at all.** A serialized model is not data. Pickle
-encodes instructions and `REDUCE` calls whatever the stream names, so loading an artifact
-executes code holding the loader's credentials — in a SageMaker endpoint, the execution
-role. The config half establishes that somebody *could* replace the artifact; only reading
-it establishes that somebody *did*.
+encodes instructions, and `REDUCE` calls whatever the stream names. So loading an artifact
+executes code that holds the loader's credentials. In a SageMaker endpoint, that is the
+execution role. The config half shows that somebody *could* replace the artifact. Only
+reading it shows that somebody *did*.
 
 **Why it is safe to offer.** The scan **never unpickles**:
 
@@ -299,30 +301,31 @@ it establishes that somebody *did*.
 | read bound | 8 MB, ranged; a truncated stream is reported as truncated, never as clean |
 | what is read | opcodes and the module/name pairs they reference — no tensor payload |
 
-A scanner that unpickled an artifact to determine whether unpickling it is safe would be
-the vulnerability, wearing a security label.
+A scanner that unpickled an artifact to find out whether unpickling it is safe would
+itself be the vulnerability, even though it is called a security tool.
 
 **What restraint it ships with.** `EXECUTABLE` and `MALICIOUS` are separate verdicts.
-Almost every real PyTorch checkpoint contains `REDUCE` — that is how the format rebuilds
-a tensor — so only a global with no explainable reason to be in a serialized model earns
-the stronger word. Reporting every model as malicious is how a scanner gets switched off.
+Almost every real PyTorch checkpoint contains `REDUCE`, because that is how the format
+rebuilds a tensor. So only a global with no explainable reason to be in a serialized model
+gets the stronger word. A scanner that reports every model as malicious gets switched off.
 
-**A correction worth recording.** The danger table was first authored from memory and
-listed `builtins.open` — a pair pickle **never** emits, because `open` pickles as
-`_io.open`. The commonest payload there is would have been missed by a table that read
-correctly. It is now driven by observation, with a test that pickles each callable and
+**A correction worth recording.** The danger table was first written from memory and
+listed `builtins.open`. Pickle **never** emits that pair, because `open` pickles as
+`_io.open`. A table that looked correct would have missed the most common payload.
+The table is now driven by observation, with a test that pickles each callable and
 asserts the table names what CPython actually emits. `os.system` likewise pickles as
-`posix.system` on Linux and `nt.system` on Windows, and both are listed because the
+`posix.system` on Linux and `nt.system` on Windows. Both are listed because the
 platform that matters is the artifact's, not the scanner's.
 
 **P5.3 widened what reads the bytes, not the read.** The crossing is exactly as above:
 one ranged `s3:GetObject` of at most 8 MB per artifact, behind `--scan-model-artifacts`
 and the `CnappModelArtifactRead` policy, no new action and no new check id. What changed
-is the reader. The bytes now go to `engine/cnapp_modelscan.py`, which reads pickle,
+is the reader. The bytes now go to `engine/cnapp_modelscan.py`. It reads pickle,
 PyTorch (zip, legacy, tar), joblib, Keras, TensorFlow SavedModel, ONNX, safetensors,
-GGUF and NumPy object arrays, and the zip / gzip / tar a SageMaker `model.tar.gz` wraps
-them in, so the commonest SageMaker artifact is no longer "could not be parsed as a
-pickle stream". Three things in the table above moved, and each in the stricter direction:
+GGUF and NumPy object arrays. It also reads the zip / gzip / tar that a SageMaker
+`model.tar.gz` wraps them in. So the most common SageMaker artifact is no longer "could
+not be parsed as a pickle stream". Three things in the table above changed, and each
+became stricter:
 
 | | before | now |
 |---|---|---|
@@ -338,9 +341,9 @@ customer scans their own files and posts SARIF to their own hub.
 
 ## Declared non-goals
 
-Scope statements, not gaps. Each of these is something MonitorCloud will not build, recorded
-here because "we have not done that" and "we will not do that, and here is why" are
-different answers to the same bake-off question — and only one of them lets a buyer plan.
+Scope statements, not gaps. Each of these is something MonitorCloud will not build. It is
+recorded here because "we have not done that" and "we will not do that, and here is why"
+are different answers to the same bake-off question. Only one of them lets a buyer plan.
 
 ### AI red teaming — **out of scope** (D4)
 
@@ -348,38 +351,38 @@ Both forms, and the second is the more important one:
 
 | | Why it is out |
 |---|---|
-| **Active probing of live model endpoints** | `InvokeModel` is not `List`/`Get`/`Describe`. It spends the customer's inference budget, and its CloudTrail signature is *identical* to LLMjacking — we would be generating the exact events `AITHR-01` exists to alarm on. |
-| **Agentic red teaming** (driving the customer's tool-executing agent) | Causes real **writes**, through the customer's own agent, by construction. An agent under test does not know the instruction is a drill, and neither does the system it writes to. This is the highest-consequence item on the list. |
+| **Active probing of live model endpoints** | `InvokeModel` is not `List`/`Get`/`Describe`. It spends the customer's inference budget, and its CloudTrail signature is *identical* to LLMjacking. We would be generating the exact events that `AITHR-01` exists to alert on. |
+| **Agentic red teaming** (driving the customer's tool-executing agent) | Causes real **writes**, through the customer's own agent, by its nature. An agent under test does not know the instruction is a drill, and the system it writes to does not know either. This is the highest-consequence item on the list. |
 
 Not behind a flag, not opt-in, not "in a sandbox account". A flag would make it a
-supported capability with a support burden and an incident path, and the first customer
-outage caused by an authorised probe is indistinguishable — to them — from the attack we
-were hired to prevent.
+supported capability with a support burden and an incident path. To the customer, the
+first outage caused by an authorised probe looks the same as the attack we were hired to
+prevent.
 
 **What we offer instead, and it is a better answer to the underlying question.** "Can this
-agent be made to do something harmful?" is answered by **toxic flow** — trace what the
-execution role actually reaches — plus **graph-proven exploitability**, plus **pen-test
+agent be made to do something harmful?" is answered by **toxic flow**, which traces what
+the execution role actually reaches, plus **graph-proven exploitability**, plus **pen-test
 ingest** for customers who do run adversarial exercises and want the results correlated.
-That answer survives the follow-up question a probe cannot: *and what did it cost me to
-find out?*
+That answer still holds after the follow-up question, and a probe does not: *and what did
+it cost me to find out?*
 
 **Enforced by** `tests/test_decisions.py`, which walks the AST of every module and fails on
 a call to `invoke_model`, `invoke_agent`, `converse`, `apply_guardrail`,
-`retrieve_and_generate`, `invoke_endpoint` or `invoke_agent_runtime` — and separately
+`retrieve_and_generate`, `invoke_endpoint` or `invoke_agent_runtime`. It separately
 asserts every action in the permission ledger is read-shaped, because the first step across
-this line would arrive in a policy document rather than in code.
+this boundary would arrive in a policy document, not in code.
 
 ### Also out of scope
 
-`AIBOM` / `HBOM` / `QBOM` — see D3. No regulator mandates them, and the CBOM reversal
+`AIBOM` / `HBOM` / `QBOM`: see D3. No regulator mandates them, and the CBOM reversal
 covers cryptography only.
 
-The AI-CNAPP roadmap's skip list carries further charter-breaking items — inline prompt
+The AI-CNAPP roadmap's skip list carries further charter-breaking items: inline prompt
 firewalling, eBPF/LSM enforcement and block mode, agent runtime sandboxing, native
 auto-remediation writes, and EU AI Act risk-tier classification. Those are the roadmap's
-recommendations and are **not** recorded as decisions here, because promoting a
-recommendation to a ruling without one having been made is how a scope document stops
-being worth reading. See `docs/AI_CNAPP_ROADMAP.md` § *The skip list*.
+recommendations and are **not** recorded as decisions here. Turning a recommendation into
+a ruling that nobody made is how a scope document stops being worth reading. See
+`docs/AI_CNAPP_ROADMAP.md` § *The skip list*.
 
 ---
 
@@ -387,24 +390,24 @@ being worth reading. See `docs/AI_CNAPP_ROADMAP.md` § *The skip list*.
 
 *The server is inside the boundary; the client — Claude Code, Cursor — is not.*
 
-**Answer: ship it, with the boundary enforced rather than advertised.** Taken in slice 1.5.
+**Answer: ship it, with the boundary enforced, not only advertised.** Taken in slice 1.5.
 
 The roadmap proposed warnings inside the MCP tool descriptions. Those are read by the
-*model*, not by the engineer editing a config file, which makes them a disclaimer rather
-than a boundary. So instead: the server **refuses to start** without an explicit
+*model*, not by the engineer editing a config file. That makes them a disclaimer, not a
+boundary. So instead: the server **refuses to start** without an explicit
 acknowledgement, identifiers are **redacted by default**, and every tool call is
 **audited**.
 
-The reasoning that made this shippable at all: a scan already writes every finding, ARN
-and account ID to a JSON report on disk, so an MCP server is a **convenience** delta, not
-a new capability. What it adds is our name on the path — which is a reason to shape it,
-not a reason to abstain.
+The reasoning that made it possible to ship this at all: a scan already writes every
+finding, ARN and account ID to a JSON report on disk. So an MCP server adds
+**convenience**, not a new capability. What it adds is our name on the path. That is a
+reason to shape it, not a reason to stay out.
 
 **What enforces it.** Section G of `tests/test_zero_telemetry.py` and `tests/test_mcp.py`.
-Section G's header states plainly what it *cannot* prove — that the client kept the data
-inside the boundary — because Sections A–F prove MonitorCloud sends nothing, and a local
-stdio server passes every one of them trivially while being the largest egress decision in
-the product.
+Section G's header states plainly what it *cannot* prove: that the client kept the data
+inside the boundary. It says so because Sections A–F prove MonitorCloud sends nothing, and
+a local stdio server passes every one of them easily while being the largest egress
+decision in the product.
 
 ---
 
@@ -414,7 +417,7 @@ the product.
 
 **Answer: no roadmap dependency on it. Verified, and now enforced.**
 
-**Measured rather than recalled**, in the sibling repo:
+**Measured, not recalled**, in the sibling repo:
 
 | | |
 |---|---|
@@ -425,20 +428,20 @@ the product.
 | console entry point | none |
 | release/publish workflow | none (a `ci.yml` exists — CI, not publishing) |
 
-That is a promising prototype. It is not a platform another product can take a dependency
-on, and treating it as one would make MonitorCloud's roadmap contingent on a repo that
+That is a promising prototype. It is not a platform that another product can depend on.
+Treating it as one would make MonitorCloud's roadmap depend on a repo that
 currently runs from a clone.
 
-**The good news is that nothing does.** MonitorCloud contains **zero** references to it, and
-the AI-detection story already stands alone: slice 1.3 (`aws_airules.py`) derives
+**The good news is that nothing depends on it.** MonitorCloud contains **zero** references
+to it, and the AI detection already works without it: slice 1.3 (`aws_airules.py`) derives
 LLMjacking and control-tampering detections from **CloudTrail management events**,
 importing only `aws_cdr` and `aws_deepplane`. Slice 2.6 (GuardDuty AI Protection ingest)
 likewise consumes an AWS-native source.
 
 **The standing rule:** if the sibling is ever integrated, it is as *an optional detection
-source behind the existing connector plane* — the same contract as any third-party feed,
-with the same tripwire applying to what it sends us. It is never a prerequisite for a
-capability MonitorCloud claims.
+source behind the existing connector plane*. That is the same contract as any third-party
+feed, and the same guard test applies to what it sends us. It is never a prerequisite for
+a capability MonitorCloud claims.
 
 **What enforces it.** `tests/test_decisions.py` asserts no import of, or reference to, the
 sibling product.
@@ -456,27 +459,27 @@ auditable and disableable.
 
 ### What this decision corrected about the product's own description
 
-Answering it required checking what "read-only" actually means here, and the blanket
+Answering it required checking what "read-only" actually means here, and the general
 version is **false**. `aws_sidescan_ebs.py` calls `create_snapshot`, `detach_volume` and
-`delete_snapshot`; `aws_graph_neptune_loader.py` writes to the operator's own S3 and
+`delete_snapshot`. `aws_graph_neptune_loader.py` writes to the operator's own S3 and
 starts a Neptune loader job. A first draft of the guard asserted "MonitorCloud calls no
-mutating AWS API" — it failed immediately, and it was right to.
+mutating AWS API". It failed immediately, and it was right to fail.
 
-The rule the product actually keeps is narrower and sharper:
+The rule the product actually keeps is narrower and more exact:
 
 > **MonitorCloud mutates only resources it created. It never mutates a customer's.**
 
 The side-scan tags everything it creates `cnapp:sidescan=<scan_id>` and its teardown is
 provenance-guarded by `is_owned()`, so a customer's snapshot is never deleted. That guard
-is what makes the narrow rule true rather than aspirational.
+is what makes the narrow rule true, and not only an intention.
 
 **Auto-fix would be the first time MonitorCloud mutates a customer resource.** That is the
-line, and it is a cleaner line than "read-only" ever was.
+boundary, and it is a clearer boundary than "read-only" ever was.
 
 ### The decision
 
-Build everything `AR-010`–`AR-014` specify about **control** — the approved catalogue,
-change-record linkage, before/after capture, the rollback path, the kill switch — and
+Build everything `AR-010`–`AR-014` specify about **control**: the approved catalogue,
+change-record linkage, before/after capture, the rollback path, the kill switch. Then
 ship with the **executing IAM role absent from the deployment**.
 
 A role that exists "but is disabled" is a different decision that nobody made. Absent
@@ -487,10 +490,10 @@ This delivers the governance the SRS asks for in II-B, and leaves the grant of w
 access to a customer resource as its own explicit, dated approval rather than a side
 effect of a sprint.
 
-**What enforces it.** `tests/test_decisions_d11_d13.py` freezes the mutation surface —
-three modules, each with a written reason — and fails when a fourth appears. It also
+**What enforces it.** `tests/test_decisions_d11_d13.py` freezes the mutation surface at
+three modules, each with a written reason, and fails when a fourth appears. It also
 asserts the side-scan's provenance guard still exists, and that `aws_remediate` still
-imports neither `boto3` nor `subprocess`: it generates Terraform, CloudFormation and CLI
+imports neither `boto3` nor `subprocess`. It generates Terraform, CloudFormation and CLI
 and applies none of it.
 
 ---
@@ -502,7 +505,7 @@ enterprise SIEM within five minutes, as JSON over an HTTPS event API and/or CEF/
 
 **Why this looked like a decision.** `tests/test_zero_telemetry.py` enumerates the files
 permitted to open an outbound connection and fails the build when a new one appears. A
-CEF/syslog transport sounded like it needed a fourth.
+CEF/syslog transport seemed to need a fourth.
 
 **It does not.** `cnapp_connectors.py` is *already* in `EGRESS_ALLOWLIST`, and already
 ships a signed, SSRF-guarded `webhook` transport, a Splunk HEC renderer, a `RENDERERS`
@@ -513,9 +516,9 @@ is already allowlisted.** The allowlist stays at three. (D14 later added
 This is the same conclusion the registry work reached, recorded in that file's own
 comment: *"the allowlist does NOT grow: all registry egress stays in this one file."*
 
-**What enforces it.** The allowlist was a plain set that nothing pinned — a fourth entry
+**What enforces it.** The allowlist was a plain set that nothing pinned. A fourth entry
 could be added in the same commit as the code it excused, and every test would still
-pass. `test_d12_the_egress_allowlist_is_pinned` closes that: growing it is
+pass. `test_d12_the_egress_allowlist_is_pinned` closes that gap: growing it is
 now a decision that has to be written down here first.
 
 ---
@@ -534,16 +537,16 @@ produces a connector that compiles and does not work.
 vendor's field names in an **alias map** rather than in the logic.
 
 This is not a new principle. `aws_ingest_aidr.py` and `aws_ingest_credexp.py` both made
-exactly this call when their upstream contracts could not be verified, and both shipped,
-tested, without one. A principle with a precedent gets followed; one without gets
-re-argued.
+exactly this choice when their upstream contracts could not be verified, and both shipped,
+tested, without one. A principle with a precedent gets followed. One without a precedent
+gets argued again.
 
-It keeps `AD-01` off the critical path for the II-A gate — a service account arriving
+It means the II-A gate does not wait for `AD-01`. A service account that arrives
 late then costs an alias map, not a rewrite.
 
 **What enforces it.** The precedents are pinned: neither ingest hardcodes a vendor
-endpoint, and neither performs its own egress. A future connector that does either has
-left the pattern, and the tests say so.
+endpoint, and neither performs its own egress. A future connector that does either no
+longer follows the pattern, and the tests say so.
 
 ## D14 - Add NVD + MITRE CWE to the live signature feeds? -- **YES, SAME FILE, TWO NEW HOSTS**
 
@@ -553,17 +556,17 @@ catalogue an operator expects to see.
 
 **Why it is a decision, not a refactor.** Both are new public-internet INGRESS
 destinations: `services.nvd.nist.gov` (CVE API 2.0) and `cwe.mitre.org` (the CWE list
-`.xml.zip`). The egress allowlist of HOSTS grows, and that growth is fenced on purpose -
+`.xml.zip`). The egress allowlist of HOSTS grows, and that growth is restricted on purpose.
 `tests/test_zero_telemetry.py:_ALLOWED_HOSTS` and `NETWORK.md` both had to be edited, and
-this entry is the review signal those tripwires exist to force.
+this entry is the review signal that those guard tests exist to force.
 
-**What it is NOT.** The egress allowlist of FILES does not grow: both feeds are fetched
+**What it is NOT.** The egress allowlist of FILES does not grow. Both feeds are fetched
 by the one already-allowlisted seam, `aws_vulnfeed_fetch.http_get`, behind the same
 HTTPS-only + per-call host allowlist + SSRF + byte-cap + TLS guards as KEV/EPSS/OSV. No
-new socket-opening module is added, so D12's "exactly the egress files we have" posture is
-untouched.
+new socket-opening module is added, so D12's "exactly the egress files we have" position
+is unchanged.
 
-**Honest consumption, not decorative rows.** Each feed is wired to a real use:
+**Each feed is really used, not only listed.** Each feed is connected to a real use:
   * **NVD** fills a CVSS base score an OSV record lacks on a matched CVE (and the severity
     band then follows it), via `aws_sidescan.enrich_match(..., nvd=...)`.
   * **MITRE CWE** resolves the CWE ids SAST findings already carry to their weakness
@@ -573,7 +576,7 @@ untouched.
 superadmin-gated, public-data ingress only (nothing about the estate leaves), per-feed
 refreshable, and the air-gapped signed-bundle path remains the default. An operator may
 point either feed at an internal mirror (its host is allowlisted + SSRF-checked per call).
-An optional `CNAPP_VULNDB_NVD_API_KEY` lifts the NVD request rate.
+An optional `CNAPP_VULNDB_NVD_API_KEY` raises the NVD request rate.
 ---
 
 ## D15 · How does MonitorCloud talk to Azure, GCP, Oracle Cloud and Alibaba? — **TAKEN: THE OFFICIAL SDKs, CONFINED PER PROVIDER**
@@ -587,10 +590,10 @@ would otherwise be hand-maintained.
 
 **Why it is a decision.** An SDK carries its own HTTP stack (requests/urllib3/aiohttp/
 grpc) inside site-packages. The import check in Section B of `test_zero_telemetry.py`
-cannot see that stack, so an SDK is an egress primitive that check is blind to. Some
+cannot see that stack, so an SDK is an egress primitive that the check cannot see. Some
 SDKs also make calls nobody asked for, such as Entra instance discovery or a GCE
 metadata-server probe from an ambient credential chain. Adopting them widens the egress
-surface, and that widening has to be fenced in the same commit that permits it.
+surface, and that widening has to be restricted in the same commit that permits it.
 
 **The rules.** Each is either enforced today or named for the slice that enforces it.
 
@@ -637,7 +640,7 @@ surface, and that widening has to be fenced in the same commit that permits it.
   `aws_kube.py` stays. The `kubernetes` client stays refused, because it loads
   kubeconfigs and runs exec plugins, and the roadmap refuses both.
 - **No change to boto3.** It remains the sanctioned AWS transport.
-- **No new file in the socket allowlist.** SDK egress is fenced by the confinement
+- **No new file in the socket allowlist.** SDK egress is restricted by the confinement
   rules above, not by `EGRESS_ALLOWLIST`, which stays pinned at four.
 
 **Microsoft Graph goes through azure-core, not msgraph-sdk** (Phase 1, Azure slice 4).
@@ -671,7 +674,7 @@ assume a process, a client or a cached token belongs to one partition:
   in one cannot be served by another's host.
 
 `test_d16_one_hub_serves_every_partition_without_crossing_them` in
-`tests/test_decisions.py` holds the hub to this: Azure clients for all three partitions,
+`tests/test_decisions.py` checks that the hub does this: Azure clients for all three partitions,
 built and used in one process in interleaved order, each reach only their own hosts.
 
 **What the operator now owns.** Where the hub runs decides where every tenant's
@@ -679,7 +682,7 @@ configuration metadata is stored. A US Government or China tenant's posture data
 wherever this one hub is deployed, so an operator whose customers need in-boundary
 processing (FedRAMP or ITAR workloads, or China's PIPL and DSL rules on cross-border
 transfer) must choose the hub's location accordingly, or run a separate hub in-boundary.
-The decision makes one hub possible; it does not stop anyone running more. A hub must
+The decision makes one hub possible. It does not stop anyone running more. A hub must
 also be able to reach every partition it serves: NETWORK.md lists each partition's hosts.
 
 **What it is NOT.**
@@ -700,17 +703,17 @@ needed.*
 **The ask.** P0.3 of `docs/ACCUKNOX_PARITY_PLAN.md`: single sign-on through OIDC *and*
 SAML 2.0. OIDC is built (`hub/cnapp_oidc.py`, `hub/cnapp_sso.py`): authorization-code
 flow with PKCE, signature checks through `cryptography`, explicit group-to-role
-mappings, fail-closed. SAML is not, and should not be until this is decided.
+mappings, fail-closed. SAML is not built, and should not be built until this is decided.
 
 **Why it is a decision and not a slice.** Verifying a SAML response is XML Signature
 over **Exclusive XML Canonicalization 1.0**, with reference URIs and transforms, plus the
-signature-*wrapping* defences: the element the code goes on to read must be the very
+signature-*wrapping* defences: the element that the code reads next must be the same
 element the signature covers. Python's standard library has neither (its
 `ElementTree.canonicalize` is C14N 2.0, a different algorithm), and the hub's wheelhouse
-has `cryptography` (the primitives) but no XML-signature implementation. Writing one
-from scratch is how SAML libraries have historically been broken: XML signature wrapping,
+has `cryptography` (the primitives) but no XML-signature implementation. Writing a new
+one is how SAML libraries have been broken in the past: XML signature wrapping,
 and the 2018 comment-truncation class (one `NameID` read two ways by the verifier and
-the consumer) that hit python-saml, ruby-saml and others. That is not code to write
+the consumer) that affected python-saml, ruby-saml and others. That is not code to write
 without a vetted library, so none was written.
 
 **The options.**
@@ -719,7 +722,7 @@ without a vetted library, so none was written.
 |---|---|---|---|
 | A | Pin **`signxml`** (pure Python over `lxml` + `cryptography`) in `requirements.txt` | `lxml` is a binary wheel (libxml2/libxslt) to add to the offline wheelhouse, per architecture; one more parser in the hub | SAML-only IdPs, directly |
 | B | Pin **`python3-saml` + `xmlsec`** | needs the `libxmlsec1` C library in the runtime image, not just a wheel; heaviest | same as A, with a fuller SAML stack |
-| C | **Stay OIDC-only** | nothing | Okta, Entra ID, Auth0 and Google all speak OIDC. A SAML-only IdP (older ADFS, some Shibboleth and government federations) is bridged on the customer's side by an OIDC broker such as Keycloak or Dex, which this hub then trusts like any other issuer |
+| C | **Stay OIDC-only** | nothing | Okta, Entra ID, Auth0 and Google all support OIDC. A SAML-only IdP (older ADFS, some Shibboleth and government federations) is bridged on the customer's side by an OIDC broker such as Keycloak or Dex, which this hub then trusts like any other issuer |
 
 **Recommendation: C now, A on the first customer who cannot broker.** Option A keeps the
 dependency pure-Python apart from `lxml`, and `signxml.XMLVerifier().verify()` returns the
@@ -730,8 +733,8 @@ what it returns.
 - SP-initiated only; an unsolicited (IdP-initiated) response is refused. HTTP-POST
   binding to `/auth/saml/{idp_id}/acs`.
 - `InResponseTo` must equal the stored request id, and RelayState carries the same
-  single-use, browser-bound state as OIDC. The ACS is a cross-site POST, which a
-  SameSite=Lax cookie does not ride on, so the binding moves to a short-lived
+  single-use, browser-bound state as OIDC. The ACS is a cross-site POST, and a
+  SameSite=Lax cookie is not sent with it, so the binding moves to a short-lived
   `SameSite=None; Secure` cookie used for nothing else.
 - Signature by a certificate **pinned in the IdP configuration**; `KeyInfo` in the
   message is never trusted. RSA-SHA256 or stronger; SHA-1 refused. The *Assertion* must be
@@ -753,11 +756,11 @@ which `requirements.txt` does not pin directly: it arrives as a dependency of th
 `azure-identity`, `msal` and `google-auth`. If those ever stop requiring it, every SSO
 sign-in fails closed (`crypto_unavailable`), and
 `test_cryptography_reaches_the_hub_through_a_pinned_requirement` fails first. Pinning
-`cryptography` directly is a one-line change and is recommended; it was left to the owner
+`cryptography` directly is a one-line change and is recommended. It was left to the owner
 because adding a dependency is a decision here.
 
 **What enforces the current answer.** `sso_idp.protocol` admits `'oidc'` only, by CHECK,
-and `test_saml_is_refused_until_d24_is_decided` in `tests/test_sso.py` holds it.
+and `test_saml_is_refused_until_d24_is_decided` in `tests/test_sso.py` checks it.
 
 ## D25 · Ship Fox-IT's AGPL `dissect` filesystem readers in the hub? — **OPEN: THE OWNER'S CALL (STDLIB READERS SHIPPED MEANWHILE)**
 
@@ -788,8 +791,8 @@ Marketplace listing sells, which is a commercial and legal decision, not a build
 **What was done instead.** Pure-stdlib, read-only readers inside the existing seam:
 `engine/aws_sidescan_ext4.py`, `aws_sidescan_xfs.py`, `aws_sidescan_lvm.py` and
 `aws_sidescan_vfs.py`. They verify every metadata checksum the format carries, refuse by name
-any feature they do not implement, and are held byte-for-byte to golden images the real mkfs
-and LVM tools wrote (`tests/test_sidescan_fs_golden.py`, regenerated by
+any feature they do not implement, and are compared byte for byte with golden images that the
+real mkfs and LVM tools wrote (`tests/test_sidescan_fs_golden.py`, regenerated by
 `scripts/gen_sidescan_fs_fixtures.sh`), plus crafted hostile images and a byte-mutation fuzz
 (`tests/test_sidescan_fs_hostile.py`). Nothing new enters the wheelhouse.
 
@@ -816,12 +819,12 @@ slice.
 
 | Auth mode | What a non-browser client can present | What it cannot do |
 |---|---|---|
-| `CNAPP_AUTH_MODE=local` (`hub/cnapp_authn_api.py`) | The session cookie `overwatch_session`, minted by `POST /api/auth/login` with the password and, when enrolled, the authenticator code. Twelve hours sliding, seven days absolute; the role is read from the directory on every request | Run unattended: a session needs a person to type a password, and dies within a week. An account that must use single sign-on has no password sign-in at all (`sso_required`) |
+| `CNAPP_AUTH_MODE=local` (`hub/cnapp_authn_api.py`) | The session cookie `overwatch_session`, minted by `POST /api/auth/login` with the password and, when enrolled, the authenticator code. Twelve hours sliding, seven days absolute; the role is read from the directory on every request | Run unattended: a session needs a person to type a password, and ends within a week. An account that must use single sign-on has no password sign-in at all (`sso_required`) |
 | `CNAPP_AUTH_MODE=idp` (`hub/cnapp_server.create_app_from_env`) | Whatever the operator's identity proxy, or their injected `current_principal`, accepts: a bearer JWT, a client certificate, a header. The hub validates nothing itself | Anything without that proxy: a self-hosted install with local users has no such component |
 
 The **`ingest` tier is a role, not a credential.** The overwatch-scan runner's "ingest
 token" is the operator's proxy token mapped to a principal that holds `ingest` in one
-workspace; the hub has no route that mints, lists or revokes a token, and no table that
+workspace. The hub has no route that mints, lists or revokes a token, and no table that
 stores one.
 
 **What `overwatchctl` does meanwhile, and nothing more.** In `idp` mode it sends the token
@@ -830,13 +833,13 @@ proxy that wants one), and a client certificate for an mTLS proxy. In `local` mo
 `overwatchctl login` signs in with the password (and the code) and keeps the session in a
 0600 file bound to that hub's URL, which is never sent to another hub. It adds no header
 the hub does not already read: `test_d26_records_the_missing_api_token_and_the_cli_invents_no_auth_scheme`
-holds the CLI to exactly two credential headers.
+limits the CLI to exactly two credential headers.
 
 **The options.**
 
 | | Option | Shape | Cost |
 |---|---|---|---|
-| A | **Personal access tokens** | A user mints a token for one workspace, its role at most their own; stored only as a fingerprint, shown once, a mandatory expiry (90 days at most), revocable, last use recorded. The role is still read from the directory per request, so removing the membership kills the token at once | A table (a schema change), mint/list/revoke routes, a bearer branch beside the cookie in `session_principal_dependency`, a console page |
+| A | **Personal access tokens** | A user mints a token for one workspace, its role at most their own; stored only as a fingerprint, shown once, a mandatory expiry (90 days at most), revocable, last use recorded. The role is still read from the directory per request, so removing the membership ends the token at once | A table (a schema change), mint/list/revoke routes, a bearer branch beside the cookie in `session_principal_dependency`, a console page |
 | B | **Service principals with tokens** | A workspace admin creates a non-human principal (`svc:<name>`) with a role; its tokens are A's tokens. CI and the scan runner stop depending on a person who may leave | A's cost plus a principal kind; the role picker must refuse superadmin and must cap at the creator's role |
 | C | **OAuth 2.0 device authorization** (RFC 8628) through the configured SSO identity provider | Interactive sign-in for a CLI or IDE, single-sign-on accounts included | `cnapp_oidc` refuses access tokens by design (`typ: at+jwt`); this needs a token-exchange path to a hub session. Does nothing for CI |
 | D | **Stay as is** | Local mode is interactive only; automation needs `idp` mode and a proxy that validates tokens | Nothing; the self-hosted local-users install keeps no automation path |
@@ -880,10 +883,10 @@ build step:
 * **A public digest becomes a supply-chain promise.** Someone has to:
   * sign it;
   * rebuild it when an engine ships a fix;
-  * answer for what it contains.
+  * be responsible for what it contains.
 
   Nobody owns that today.
-* **Each channel needs a publisher identity** that speaks for the company: a Marketplace
+* **Each channel needs a publisher identity** that represents the company: a Marketplace
   publisher, an orb namespace, a GitHub organisation listing.
 
 **What was done instead.** No wrapper names a MonitorCloud image:
@@ -898,7 +901,7 @@ build step:
   image.
 
 `tests/test_ci_wrappers.py` (`test_no_wrapper_names_a_movable_image`) and
-`tests/test_decisions.py` (`test_d26_*`) keep it so.
+`tests/test_decisions.py` (`test_d26_*`) keep it that way.
 
 **The options.**
 
@@ -923,8 +926,8 @@ and will list the CI wrappers in their channels under a MonitorCloud publisher.
 **What the decision does not change.** The first publication waits for the preconditions
 this entry already names, because each one is a duty the decision accepts, not a detail:
 
-* **a release owner** who signs the image, rebuilds it on an engine fix and answers for
-  what it contains;
+* **a release owner** who signs the image, rebuilds it on an engine fix and is responsible
+  for what it contains;
 * **a signing key** (cosign) held by that owner. Keyless verification is D30, still open;
 * **the redistribution review** in `docs/SCAN_RUNNER_LICENSES.md`, redone for public
   distribution: the image carries Opengrep (LGPL-2.1), Gitleaks (MIT), and Trivy, Syft
@@ -938,9 +941,9 @@ public name and the publisher accounts are the owner's to name when they exist.
 **The wrappers do not change, now or after publication.** Option (b) keeps the image a
 required input with no default, pinned by digest: a digest exists only once an image is
 published, and a wrapper that defaulted to a tag would follow whatever the tag later
-pointed at. A customer who prefers the published image passes its digest; one who builds
-their own (`deploy/scan-runner/build.sh`, offline too) keeps doing so.
-`tests/test_decisions.py` (`test_d27_*`) and `tests/test_ci_wrappers.py` hold both.
+pointed at. A customer who prefers the published image passes its digest. A customer who
+builds their own (`deploy/scan-runner/build.sh`, offline too) keeps doing so.
+`tests/test_decisions.py` (`test_d27_*`) and `tests/test_ci_wrappers.py` check both.
 
 ## D28 · Host CIS benchmarks from a snapshot: what a disk image may claim, and which editions to map — **TAKEN (AL2); UBUNTU AND RHEL DEFERRED**
 
@@ -973,16 +976,16 @@ login.defs(5), journald.conf(5), auditd.conf(5), sudoers(5)). Where the default 
 releases and the installed version is not known (OpenSSH's cipher/MAC/KEX lists, libpwquality's
 `difok`, sudo's `use_pty` before 1.9.14), the row is a WARN that says "not established". A file
 that exists and cannot be read, a directory that cannot be listed, and a path under an
-`/etc/fstab` mount the snapshot does not hold decide nothing (WARN) — never "absent", never
-"not installed".
+`/etc/fstab` mount the snapshot does not hold decide nothing (WARN). They are never "absent"
+and never "not installed".
 
 **Decision 3 — few check ids.** Nine (`AL2-FS-01..09`), grouped by what an operator fixes
 together, each emitting one row per recommendation with the recommendation number and its fix.
-Registering 221 ids would have been length without information. Their compliance tags reuse
-controls the catalogue already cites, so the native scorecard universes — and the AWS goldens —
-do not move. Each declares `ec2:DescribeSnapshots`, already in SecurityAudit; the disk-content
+Registering 221 ids would have added length without information. Their compliance tags reuse
+controls the catalogue already cites, so the native scorecard universes and the AWS goldens
+do not change. Each declares `ec2:DescribeSnapshots`, already in SecurityAudit. The disk-content
 read (`ebs:GetSnapshotBlock`) stays the opt-in side-scan grant and never enters the additive
-policy, the line MART-04 and FLOW-00 already hold.
+policy. That is the same boundary MART-04 and FLOW-00 already keep.
 
 **Decision 4 — the numbering rule, and why Ubuntu and RHEL are not mapped.** No recommendation
 title is reproduced. The v4.0.0 AL2 numbering was verified from two independent public sources,
@@ -990,9 +993,9 @@ neither of them the CIS document: Tenable's published audit listings for "CIS Am
 v4.0.0 L1 Server" and "L2 Server", and the ansible-lockdown AMAZON2-CIS role (devel branch,
 "Based on CIS Amazon 2 Linux Benchmark v4.0.0"), whose 287 rule numbers are identical to this
 repository's mapping. For CIS Ubuntu 22.04 / 24.04 and RHEL 9 this slice did NOT perform that
-two-source verification of a specific edition's numbering, so **nothing is mapped for them** —
-the same rule `CLAUDE.md` applies to every CIS edition. The engine's parsers (sshd, sysctl,
-modprobe, fstab, PAM, auditd, journald, account files) are distribution-neutral; what a
+two-source verification of a specific edition's numbering, so **nothing is mapped for them**.
+That is the same rule `CLAUDE.md` applies to every CIS edition. The engine's parsers (sshd, sysctl,
+modprobe, fstab, PAM, auditd, journald, account files) are distribution-neutral. What a
 follow-up needs is the verified numbering per edition, the Debian-family file locations
 (`/etc/pam.d/common-*`, `/etc/default/grub`, AppArmor instead of SELinux) and an `os-release`
 gate per benchmark. A host that is not Amazon Linux 2 is reported per host as not assessed
@@ -1014,7 +1017,7 @@ that every customer installs from a marketplace listing:
 * a GitLab OAuth application or a listed integration;
 * an Atlassian Marketplace (Forge or Connect) app for Bitbucket Cloud.
 
-**Why it is not engineering's to decide.** It is the D27 question again, with sharper
+**Why it is not engineering's to decide.** It is the D27 question again, with more serious
 consequences:
 
 * **A public app's private key and webhook secret are one key for every customer.** Who
@@ -1022,7 +1025,7 @@ consequences:
   A self-hosted hub cannot hold it at all without every customer's hub holding the same
   key, so a public app implies a MonitorCloud-run relay, which is egress the zero-telemetry
   charter forbids (D12, NETWORK.md).
-* **Each listing needs a publisher identity** that speaks for the company, and Atlassian
+* **Each listing needs a publisher identity** that represents the company, and Atlassian
   and GitHub both put terms on it.
 * **A shared app is a shared routing key.** Every installation's events reach the same
   webhook URL, and the hub must then decide which tenant an installation belongs to from
@@ -1043,7 +1046,7 @@ consequences:
 * The webhook URL names the connection (`/api/scm/{provider}/webhook?connection=…`), and
   the hub verifies each delivery with that connection's own secret.
 
-`tests/test_decisions.py` (`test_d29_*`) and `tests/test_scm_hub.py` keep it so.
+`tests/test_decisions.py` (`test_d29_*`) and `tests/test_scm_hub.py` keep it that way.
 
 **The options.**
 
@@ -1063,13 +1066,13 @@ described above. The reasons are the ones this entry records: one public app is 
 private key and webhook secret for every customer, a self-hosted hub cannot hold that key
 without a MonitorCloud-run relay, and a relay is egress the zero-telemetry charter does
 not allow (D12, `NETWORK.md`). Reopening this needs a key-custody owner and a D12-style
-egress decision first. `tests/test_decisions.py` (`test_d29_*`) holds it.
+egress decision first. `tests/test_decisions.py` (`test_d29_*`) checks it.
 ---
 
 ## D30 · Keyless (Sigstore / Fulcio) build attestations: verify them in the hub, or configured keys only? — **OPEN**
 
 **The ask.** P1.8 of `docs/ACCUKNOX_PARITY_PLAN.md` ranks a code finding by whether the image
-built from its commit is running, and that join rests on build provenance (in-toto / SLSA).
+built from its commit is running, and that join depends on build provenance (in-toto / SLSA).
 `engine/cnapp_attest.py` verifies a DSSE envelope, bare or inside a Sigstore bundle, against
 public keys the operator configures (`CNAPP_ATTESTATION_TRUST`: ECDSA P-256/384/521, Ed25519,
 RSA of at least 2048 bits, each optionally restricted to repository and builder globs). A
@@ -1123,7 +1126,7 @@ host is a fixed SaaS name rather than something the operator types. D12 pins the
 allowlist; D13 says an inbound connector is built against a neutral record and performs no
 egress of its own.
 
-**What D12 and D13 already decide.** Neither holds a pull for the owner.
+**What D12 and D13 already decide.** Neither one makes a pull a decision for the owner.
 - **D12** pins the FILES that may open a connection. `hub/cnapp_scanner_pull.py` opens none:
   every request is a GET through `cnapp_connectors.default_http_post`, the file D12 already
   lists, with its https-only rule, its metadata/private-address guard and its refusal of a
@@ -1139,7 +1142,7 @@ that did not before: `sonarcloud.io` and Snyk's four regional API hosts. They ar
 in `tests/test_zero_telemetry.py` and in `NETWORK.md`, and `test_inbound_scanner_hosts_are_declared`
 fails when the set changes. A Snyk connector takes a REGION, never a URL, so a Snyk token
 can only ever be sent to Snyk. Snyk's government region is absent: Snyk documents its web
-login there and not its API host, and a guessed host is a host the product phones.
+login there and not its API host, and a guessed host is a host the product connects to.
 
 **The decision.**
 1. **Pull is built for SonarQube and Snyk only.** Their read APIs were written against the
@@ -1171,7 +1174,7 @@ The first live run should confirm `api/components/show` (SonarQube 9.9 LTA, 10.x
 and the Snyk REST version pinned in `cnapp_connectors.SNYK_API_VERSION`.
 
 **The owner may still reverse it.** Deleting the two types from `INBOUND_TYPES` and the five
-hosts from the allowlist removes the pull and leaves the SARIF path whole.
+hosts from the allowlist removes the pull and leaves the SARIF path complete.
 
 **What enforces it.** `tests/test_scanner_pull.py` (read-only, the token in a header only,
 the false-clean guards, coverage-gated resolution, tenancy, the byte cap),
@@ -1197,7 +1200,7 @@ further.**
   and metadata addresses are refused before any packet (`engine/k8s_probe`). The TLS probe is
   a handshake and nothing after it. An AI inference server gets at most two GETs, to the
   version and model-listing paths its own documentation names: never a prompt, never a POST,
-  never a redirect followed, so D4 (no adversarial probing, no inference spend) is untouched.
+  never a redirect followed, so D4 (no adversarial probing, no inference spend) is not affected.
   Bounded concurrency, per-connection timeouts and a run deadline. The chart's NetworkPolicy
   confines the pod to the hub, DNS, the API server and the cluster's own ranges.
 * **The node scan is opt-in** (`nodeScan.enabled`), and its ask is stated exactly: read-only
@@ -1249,14 +1252,14 @@ not opted in.
     allowlist re-checked on every redirect, byte cap, timeout, TLS verified).
     `engine/cnapp_threatfeed_fetch.py` and `engine/cnapp_threatfeed.py` import no network
     primitive.
-  * **A question goes out; nothing about the estate does.** A MISP feed is read with plain
+  * **A question is sent. Nothing about the estate is sent.** A MISP feed is read with plain
     GETs. OpenCTI is asked two fixed GraphQL queries (relationships whose target is a
     Vulnerability; indicators) that name no account, resource or finding. Matching against
     the estate happens in the hub.
   * **Refresh is a platform administrator's act** (`POST /org/threatintel/refresh`), or a
     timer the operator sets (`CNAPP_THREATINTEL_REFRESH_MINUTES`, never under 15). Any
     authenticated reader may see the sources and their freshness.
-  * **The OpenCTI token** is read from the environment, travels only in the request's
+  * **The OpenCTI token** is read from the environment, is sent only in the request's
     `Authorization` header, and is in no status, log line or error.
 
 **Never a false statement from a feed.**

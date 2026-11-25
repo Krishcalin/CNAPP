@@ -20,7 +20,7 @@ include:
       fail-on: HIGH
 ```
 
-Or straight from a checkout of the MonitorCloud repository, pinned to a commit:
+Or directly from a checkout of the MonitorCloud repository, pinned to a commit:
 
 ```yaml
 include:
@@ -35,11 +35,11 @@ include:
 
 ## The secret
 
-The token is **not** an input: inputs are visible in the merged pipeline configuration.
-Define a CI/CD variable named `OW_TOKEN`, masked and protected, in the project or group
-settings. Add `OW_SECRET_SALT` the same way to keep secret fingerprints stable across
-runs. The job inherits both. The runner reads them and removes them before any engine
-starts.
+The token is **not** an input, because inputs are visible in the merged pipeline
+configuration. Define a CI/CD variable named `OW_TOKEN`, masked and protected, in the
+project or group settings. Add `OW_SECRET_SALT` the same way to keep secret fingerprints
+stable across runs. The job inherits both. The runner reads them and removes them before
+any engine starts.
 
 ## What it guarantees
 
@@ -48,15 +48,15 @@ starts.
   unpinned reference.
 * `hub-url` (`https://` only) and `account-id` (12 digits) are required. With no hub, a job
   would write its artifacts, post nothing, and pass. `fail-on` is one of the listed options.
-* Every input reaches the script as a job variable expanded by the shell, never spliced
-  into it.
+* Every input reaches the script as a job variable that the shell expands. It is never
+  inserted into the script text.
 * **No `allow_failure`.** The job fails with the runner's exit code:
   * `1` findings at or above `fail-on`;
   * `2` incomplete, never a pass.
 
-  To let findings through, set `fail-on: none`. Do not use `allow_failure: exit_codes: [1]`:
-  a run that found something and also failed to deliver exits 1 (D5: a breach takes
-  precedence), so allowing 1 would pass it. See `../README.md`.
+  To let findings through, set `fail-on: none`. Do not use `allow_failure: exit_codes: [1]`.
+  A run that found something and also failed to deliver exits 1 (D5: a breach comes
+  first), so allowing 1 would pass it. See `../README.md`.
 * Offline: `offline: true` with `trivy-cache-dir`, or `trivy-db-repository`.
   `image-archive` scans a tarball without a pull.
 

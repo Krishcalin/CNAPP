@@ -1,11 +1,11 @@
 # Air-gapped deployment runbook
 
-MonitorCloud runs fully **air-gapped** — no public-internet egress, no telemetry, no
-build-time or run-time package fetch. This runbook takes you from a connected build host
-to a sealed hub scanning your accounts over AWS VPC endpoints.
+MonitorCloud runs fully **air-gapped**: no public-internet egress, no telemetry, and no
+package fetch at build time or at run time. This runbook starts at a connected build host.
+It ends with a sealed hub that scans your accounts over AWS VPC endpoints.
 
-See [`NETWORK.md`](../NETWORK.md) for the complete egress inventory (the zero-telemetry
-guarantee is enforced by `tests/test_zero_telemetry.py`).
+See [`NETWORK.md`](../NETWORK.md) for the complete egress inventory. The zero-telemetry
+guarantee is enforced by `tests/test_zero_telemetry.py`.
 
 ## What crosses the air-gap
 
@@ -21,9 +21,10 @@ Nothing in the bundle needs the internet on the sealed side.
 
 ## The signed vulnerability feed (optional, recommended)
 
-MonitorCloud's CVE-matching engine is best-in-class but ships **without a catalog** — the feed is
-BYO so nothing is stale-by-build. Build a **signed** feed on the connected host and carry it
-across the air-gap; the sealed hub verifies it with only a public key.
+MonitorCloud's CVE-matching engine is the best in its class, but it ships **without a
+catalog**. You bring the feed yourself, so no catalog goes out of date inside a build. Build
+a **signed** feed on the connected host and carry it across the air-gap. The sealed hub
+verifies it with only a public key.
 
 ```bash
 # Once, on the connected host: generate a signing keypair. Keep the .key OFFLINE.
@@ -35,8 +36,8 @@ scripts/build_vulndb_bundle.sh overwatch-vulndb-key.key vulndb-out
 ```
 
 Carry `overwatch-vulndb.json` + `overwatch-vulndb.json.sig` (and pin the `.pub` in the image).
-On the sealed side, run the scanner with the feed **and** the public key so a tampered or
-unsigned feed is **rejected fail-closed**:
+On the sealed side, run the scanner with the feed **and** the public key, so that a feed
+that was changed or is not signed is **rejected fail-closed**:
 
 ```bash
 python -m engine.aws_live_scanner ... --side-scan \
@@ -44,10 +45,10 @@ python -m engine.aws_live_scanner ... --side-scan \
     --vuln-db-pubkey overwatch-vulndb-key.pub
 ```
 
-The fetch is `curl` in bash on the *connected* host only; the runtime never reaches out — it
-loads a local file and verifies the detached Ed25519 signature entirely in-boundary. Omit
-`--vuln-db-pubkey` to load an unsigned feed (back-compat); signed-and-verified is the
-recommended posture.
+The fetch is `curl` in bash, on the *connected* host only. The runtime never connects out.
+It loads a local file and verifies the detached Ed25519 signature entirely inside the
+boundary. Omit `--vuln-db-pubkey` to load an unsigned feed (kept for backward
+compatibility). A signed and verified feed is the recommended setup.
 
 ## On the air-gapped hub
 
@@ -59,27 +60,29 @@ recommended posture.
    ```
 
 2. **Provision AWS VPC endpoints** (Interface, in the hub's private subnet) so the hub
-   reaches AWS with no internet: `sts`, `ec2`, `iam` (global — via the `iam` interface
+   reaches AWS with no internet: `sts`, `ec2`, `iam` (global: use the `iam` interface
    endpoint or an egress-controlled NAT to the IAM global endpoint), `s3` (Gateway),
    `logs`, `secretsmanager`, `ssm`, `cloudtrail`, `guardduty`, `securityhub`,
    `access-analyzer`, `eks`, `config`, and `kms`. Add `marketplacemetering` **only** if
-   you use the metered Marketplace SKU (the air-gap SKU is contract-based — no metering
-   egress; see `deploy/marketplace/`). An air-gapped hub sets **no** marketplace value at
-   all (no `CNAPP_MARKETPLACE*` variable, no Azure/Google billing values in the chart), so
-   neither the Azure Marketplace nor the Google Cloud Marketplace metering host is ever
-   reached; `deploy/marketplace/README.md` lists what each metered listing sends.
+   you use the metered Marketplace SKU. The air-gap SKU is contract-based and has no
+   metering egress; see `deploy/marketplace/`. An air-gapped hub sets **no** marketplace
+   value at all (no `CNAPP_MARKETPLACE*` variable, no Azure/Google billing values in the
+   chart). So neither the Azure Marketplace nor the Google Cloud Marketplace metering host
+   is ever reached. `deploy/marketplace/README.md` lists what each metered listing sends.
 
-3. **Mount the vuln bundle** (optional; enrichment is honest-empty without it) read-only:
+3. **Mount the vuln bundle** read-only. This is optional. Without it, enrichment is empty
+   and says so:
 
    ```
    -v /secure/vuln/osv-epss-kev.json:/data/vuln/osv-epss-kev.json:ro
    -e CNAPP_VULN_DB=/data/vuln/osv-epss-kev.json
    ```
 
-4. **Run the hub** (sqlite single-node shown; point `CNAPP_DB_URL` at an in-VPC Postgres
-   for HA). **Wire real auth + a secret store before exposing it** — the image ships
-   fail-closed (every route 403) and refuses onboarding until `current_principal` and a
-   Secrets-Manager/SSM resolver are injected (see `cnapp_server.py`).
+4. **Run the hub.** The example shows a single node with sqlite. For HA, set
+   `CNAPP_DB_URL` to a Postgres inside the VPC. **Connect real auth and a secret store
+   before you expose it.** The image ships fail-closed (every route 403). It refuses
+   onboarding until `current_principal` and a Secrets-Manager/SSM resolver are injected
+   (see `cnapp_server.py`).
 
    ```bash
    docker run -d --name overwatch-hub \
@@ -93,10 +96,10 @@ recommended posture.
    ```
 
 5. **Onboard spokes** with Terraform (`deploy/terraform/scanner-role/`) or the CFN role
-   (`deploy/cnapp-scanner-role.yaml`) — both produce the identical read-only
-   `CnappScannerRole` (SecurityAudit + ViewOnlyAccess under your ExternalId). In air-gap,
-   pre-seed the Terraform provider mirror (`terraform providers mirror ./tf-mirror`) so
-   `terraform init` needs no registry.
+   (`deploy/cnapp-scanner-role.yaml`). Both produce the identical read-only
+   `CnappScannerRole` (SecurityAudit + ViewOnlyAccess under your ExternalId). In an
+   air-gap, fill the Terraform provider mirror in advance
+   (`terraform providers mirror ./tf-mirror`) so that `terraform init` needs no registry.
 
 ## Verify (no `curl` needed)
 
@@ -113,9 +116,11 @@ docker run --rm overwatch-hub:<version> python -m pytest tests/test_zero_telemet
 
 - AWS reached **only** via VPC endpoints.
 - Every optional egress seam (connectors, copilot LLM, K8s, image/Lambda fetch) is left at
-  its safe default (`enabled=0` / `None`) → nothing reaches out.
-- The vuln bundle is a local file — never fetched.
-- Dependencies come from the wheelhouse (`--no-index`); the SPA from the prebuilt dist.
+  its safe default (`enabled=0` / `None`), so nothing connects out.
+- The vuln bundle is a local file. It is never fetched.
+- Dependencies come from the wheelhouse (`--no-index`). The SPA comes from the prebuilt
+  dist.
 
-`OVERWATCH_AIRGAP=1` is a documentation/assertion flag — there is deliberately no
-`if AIRGAPPED` branch in the scan logic; air-gap is a deployment mode of the same code.
+`OVERWATCH_AIRGAP=1` is a flag for documentation and assertion only. The scan logic has no
+`if AIRGAPPED` branch, and this is deliberate. Air-gap is a deployment mode of the same
+code.
