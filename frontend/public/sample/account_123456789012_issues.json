@@ -4,10 +4,9 @@
     "check_id": "EXPOSURE-03",
     "section": "EXPOSURE",
     "resource": "prod-api-alb",
-    "message": "Internet-facing ALB prod-api-alb fronts 1 reachable workload: i-0app01server | prod-api-alb",
+    "message": "Internet-facing ALB prod-api-alb (prod-api-alb-123456.eu-west-1.elb.amazonaws.com) on port(s) [443] is in front of 1 reachable workload(s): i-0app01server | prod-api-alb",
     "severity": "MEDIUM",
     "compliance": {
-      "CIS": "5.2",
       "PCI-DSS": "1.3.1",
       "HIPAA": "164.312(e)(1)",
       "SOC2": "CC6.6",
@@ -20,10 +19,9 @@
     "check_id": "ATTACK-01",
     "section": "EXPOSURE",
     "resource": "i-0app01server",
-    "message": "ATTACK PATH: Internet -> exposed EC2 i-0app01server -> role prod-app-server-role -> privesc to admin | i-0app01server",
+    "message": "ATTACK PATH: Internet -> exposed EC2 i-0app01server -> instance-profile role prod-app-server-role -> privilege escalation to admin. An attacker who reaches this host gets a role that can become account administrator. | i-0app01server",
     "severity": "CRITICAL",
     "compliance": {
-      "CIS": "5.2",
       "PCI-DSS": "1.3.1",
       "HIPAA": "164.312(a)(1)",
       "SOC2": "CC6.6",
@@ -36,7 +34,7 @@
     "check_id": "VULN-02",
     "section": "VULN",
     "resource": "i-0app01server",
-    "message": "KEV/in-the-wild CRITICAL CVE-2021-44228 (EPSS 0.975, exploit=YES) on ec2_instance i-0app01server | i-0app01server",
+    "message": "KEV/in-the-wild CRITICAL CVE-2021-44228 (EPSS 0.975, exploit=YES, fix=YES) on ec2_instance i-0app01server | i-0app01server",
     "severity": "CRITICAL",
     "compliance": {
       "PCI-DSS": "6.3.3",
@@ -51,7 +49,7 @@
     "check_id": "VULN-03",
     "section": "VULN",
     "resource": "payments-api@sha256:9f2c",
-    "message": "container-image CRITICAL CVE-2024-3094 (EPSS 0.94, exploit=YES) on ecr image payments-api | payments-api",
+    "message": "container-image CRITICAL CVE-2024-3094 (EPSS 0.94, exploit=YES, fix=YES) on ecr_container_image payments-api | payments-api",
     "severity": "HIGH",
     "compliance": {
       "PCI-DSS": "6.3.3",
@@ -66,10 +64,10 @@
     "check_id": "IDENTITY-01",
     "section": "EXPOSURE",
     "resource": "ci-deploy",
-    "message": "Admin-capable IAM user ci-deploy holds an ACTIVE long-lived access key unrotated 412d - pre-auth account-takeover | ci-deploy",
+    "message": "IAM user ci-deploy can become admin and holds an ACTIVE long-lived access key (not rotated for 412 days). A static key for an administrator identity is a path to take over the account: the key alone is enough to get in | ci-deploy",
     "severity": "HIGH",
     "compliance": {
-      "CIS": "1.14",
+      "CIS": "2.14",
       "PCI-DSS": "8.6.3",
       "HIPAA": "164.312(a)(1)",
       "SOC2": "CC6.2",
@@ -82,7 +80,7 @@
     "check_id": "DSPM-01",
     "section": "DATA",
     "resource": "customers-db",
-    "message": "Crown-jewel RDSInstance (tag DataClassification=PII) holds sensitive data - UNENCRYPTED | customers-db",
+    "message": "RDSInstance marked as most sensitive (tag DataClassification=PII) holds sensitive data. It is UNENCRYPTED | customers-db",
     "severity": "MEDIUM",
     "compliance": {
       "PCI-DSS": "3.4",
@@ -97,7 +95,7 @@
     "check_id": "DSPM-02",
     "section": "DATA",
     "resource": "customers-db",
-    "message": "Crown-jewel RDSInstance customers-db is publicly reachable | customers-db",
+    "message": "RDSInstance customers-db is marked as most sensitive and is publicly reachable | customers-db",
     "severity": "HIGH",
     "compliance": {
       "PCI-DSS": "1.3.1",
@@ -112,7 +110,7 @@
     "check_id": "DSPM-01",
     "section": "DATA",
     "resource": "payments-ledger",
-    "message": "Crown-jewel DynamoDBTable (tag Compliance=PCI) holds sensitive data | payments-ledger",
+    "message": "DynamoDBTable marked as most sensitive (tag Compliance=PCI) holds sensitive data | payments-ledger",
     "severity": "MEDIUM",
     "compliance": {
       "PCI-DSS": "3.4",
@@ -127,10 +125,9 @@
     "check_id": "THREAT-01",
     "section": "THREAT",
     "resource": "i-0app01server",
-    "message": "GuardDuty: CryptoCurrency:EC2/BitcoinTool.B (severity 8.0) on i-0app01server | i-0app01server",
+    "message": "Active GuardDuty finding CryptoCurrency:EC2/BitcoinTool.B (severity 8.0, HIGH) on EC2Instance i-0app01server | i-0app01server",
     "severity": "HIGH",
     "compliance": {
-      "CIS": "4.15",
       "PCI-DSS": "11.4",
       "HIPAA": "164.312(b)",
       "SOC2": "CC7.3",
@@ -143,10 +140,10 @@
     "check_id": "VPC-01",
     "section": "VPC",
     "resource": "sg-0admin",
-    "message": "Security group sg-0admin allows 0.0.0.0/0 to tcp/22 (SSH) | sg-0admin",
+    "message": "Exposes port 22/SSH to 0.0.0.0/0",
     "severity": "HIGH",
     "compliance": {
-      "CIS": "5.2",
+      "CIS": "6.3",
       "PCI-DSS": "1.3.2",
       "HIPAA": "164.312(e)(1)",
       "SOC2": "CC6.6",
@@ -159,10 +156,10 @@
     "check_id": "IAM-02",
     "section": "IAM",
     "resource": "root",
-    "message": "Root account has an active access key | root",
+    "message": "Root access keys EXIST. This is CRITICAL. Remove them now",
     "severity": "CRITICAL",
     "compliance": {
-      "CIS": "1.4",
+      "CIS": "2.4",
       "PCI-DSS": "8.2.2",
       "HIPAA": "164.312(a)(1)",
       "SOC2": "CC6.1",
@@ -175,10 +172,9 @@
     "check_id": "S3-05",
     "section": "S3",
     "resource": "public-assets",
-    "message": "Bucket public-assets is publicly readable | public-assets",
+    "message": "Access logging disabled | public-assets",
     "severity": "MEDIUM",
     "compliance": {
-      "CIS": "3.6",
       "PCI-DSS": "10.2",
       "HIPAA": "164.312(b)",
       "SOC2": "CC7.2",
@@ -191,40 +187,38 @@
     "check_id": "EXPOSURE-02",
     "section": "EXPOSURE",
     "resource": "all-enis",
-    "message": "L7 enumeration DENIED/incomplete in eu-west-1 (UNDETERMINED)",
+    "message": "No workload is DIRECTLY reachable from the internet across 4 interface(s). But the L7 (load-balancer / CloudFront / API-Gateway) listing was DENIED or incomplete. Internet-facing fronts could not be evaluated (UNDETERMINED)",
     "severity": "LOW",
     "compliance": {
-      "CIS": "5.2",
       "PCI-DSS": "1.3.1",
       "HIPAA": "164.312(e)(1)",
       "SOC2": "CC6.6",
       "NIST": "SC-7"
     },
-    "remediation_cmd": ""
+    "remediation_cmd": "Restrict the security group ingress from 0.0.0.0/0 to known source ranges or place the workload behind a load balancer/WAF: aws ec2 revoke-security-group-ingress --group-id <SG_ID> --protocol tcp --port <PORT> --cidr 0.0.0.0/0"
   },
   {
     "status": "WARN",
     "check_id": "KMS-03",
     "section": "KMS",
     "resource": "cmk-legacy",
-    "message": "CMK cmk-legacy pending deletion in 7 days | cmk-legacy",
+    "message": "CMK is scheduled for deletion (2026-12-02). If it is still in use, the data cannot be recovered | cmk-legacy",
     "severity": "LOW",
     "compliance": {
       "NIST": "SC-12",
       "SOC2": "CC6.1",
       "HIPAA": "164.312(a)(2)(iv)"
     },
-    "remediation_cmd": ""
+    "remediation_cmd": "Cancel deletion if the CMK is still in use, or re-enable a disabled key: aws kms cancel-key-deletion --key-id <KEY_ID> ; aws kms enable-key --key-id <KEY_ID>"
   },
   {
     "status": "FAIL",
     "check_id": "ATTACK-02",
     "section": "DATA",
     "resource": "i-0app01server",
-    "message": "FLAGSHIP ATTACK PATH: Internet -> exposed EC2 -> KEV CVE-2021-44228 -> role -> crown-jewel data customers-db. [ACTIVE THREAT - TOP priority] | i-0app01server",
+    "message": "FLAGSHIP ATTACK PATH: Internet -> exposed EC2 i-0app01server -> exploitable/KEV CVE-2021-44228 -> instance-profile role -> reads the most sensitive data customers-db. [ACTIVE THREAT on the path \u2014 TOP priority] | i-0app01server",
     "severity": "CRITICAL",
     "compliance": {
-      "CIS": "5.2",
       "PCI-DSS": "1.3.1",
       "HIPAA": "164.312(a)(1)",
       "SOC2": "CC6.6",
@@ -237,10 +231,9 @@
     "check_id": "CHOKEPOINT-01",
     "section": "CORRELATE",
     "resource": "prod-api-alb",
-    "message": "CHOKE POINT: fixing LoadBalancer prod-api-alb severs 2/3 path(s) | prod-api-alb",
+    "message": "CHOKE POINT: fixing LoadBalancer prod-api-alb cuts 2/3 attack path(s) (2 CRITICAL/HIGH). Make this load balancer internal or scope its front-end security group so the internet cannot reach the workloads behind it (aws elbv2 set-security-groups / aws ec2 revoke-security-group-ingress ...). | prod-api-alb",
     "severity": "HIGH",
     "compliance": {
-      "CIS": "5.2",
       "PCI-DSS": "1.3.1",
       "HIPAA": "164.312(a)(1)",
       "SOC2": "CC6.6",
@@ -253,10 +246,9 @@
     "check_id": "CHOKEPOINT-01",
     "section": "CORRELATE",
     "resource": "prod-app-server-role",
-    "message": "CHOKE POINT: fixing IAMRole prod-app-server-role severs 2/3 path(s) | prod-app-server-role",
+    "message": "CHOKE POINT: fixing IAMRole prod-app-server-role cuts 2/3 attack path(s) (2 CRITICAL/HIGH). Scope this role to least privilege / apply a permissions boundary (aws iam put-role-permissions-boundary ...). | prod-app-server-role",
     "severity": "HIGH",
     "compliance": {
-      "CIS": "5.2",
       "PCI-DSS": "1.3.1",
       "HIPAA": "164.312(a)(1)",
       "SOC2": "CC6.6",

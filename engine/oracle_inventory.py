@@ -1,13 +1,24 @@
 """Oracle Cloud (OCI) inventory, first slice (docs/MULTICLOUD_ROADMAP.md, provider order
 step 5): what one scan reads through the OCI Identity API, and how a refusal is recorded.
 
-Three reads, each declared once in ``READS`` with the permission Oracle's IAM policy
-reference gives the operation:
+Each read is declared once in ``READS`` with the grant Oracle's policy references give
+the operation:
 
-* ``compartments``: ListCompartments over the tenancy's whole subtree (COMPARTMENT_INSPECT,
-  granted by ``inspect compartments``);
-* ``users``: ListUsers at the tenancy (USER_INSPECT, ``inspect users``);
-* ``api_keys``: ListApiKeys for each active user (USER_READ, ``read users``).
+* ``compartments``: ListCompartments over the tenancy's whole subtree (``inspect
+  compartments``);
+* ``users``: ListUsers at the tenancy (``inspect users``);
+* ``api_keys``: ListApiKeys for each active user (``read users``);
+* ``regions``: ListRegionSubscriptions (``inspect tenancies``), the READY regions every
+  regional read below runs in;
+* ``security_lists``: ListSecurityLists in each region and compartment (``inspect
+  security-lists``);
+* ``buckets``: ListBuckets in each region and compartment (``inspect buckets``), then
+  ``bucket_details``: GetBucket for each one (``read buckets``), which holds
+  ``public_access_type``. GetNamespace needs no permission without a compartment.
+
+The audit retention setting is not read: Oracle's Audit policy reference names its
+permission (AUDIT_CONFIGURATION) but no verb and resource type that grant it, so no check
+could say which grant it needs.
 
 OCI Search is not read in this slice. Oracle says what Search returns "depend[s] on the
 permissions you have in place for the resource type", so a Search inventory is whole only
@@ -19,7 +30,11 @@ THE INVARIANTS, shared with ``engine/gcp_inventory``:
   with the permission in ``denied``. A list that really is empty says so.
 * **One user's failed key read is that user's gap.** A read that failed for every user is a
   gap; one that failed for some says how many in ``partial``.
-* **More users than ``MAX_USERS`` makes the key read a gap**, never a partial answer.
+* **More users than ``MAX_USERS`` makes the key read a gap**, never a partial answer, and
+  more than ``MAX_TARGETS`` region-and-compartment pairs makes a regional read a gap.
+* **A regional read is per target.** One region, compartment or bucket that fails is that
+  target's gap; the read says how many it missed. Compartments that could not be listed
+  leave the root compartment the only one read, and the read says so.
 * **Freshness is recorded.** ``collected_at`` is stamped, so a key's age is judged against
   the scan, never against today; 0 leaves the age check NOT EVALUATED.
 
@@ -28,15 +43,45 @@ times), so a recorded snapshot replays offline. Pure: no SDK, no I/O.
 """
 from __future__ import annotations
 
+import re
 import time
 from dataclasses import dataclass, field
-from typing import Callable, Dict, List, Mapping, Protocol
+from typing import Callable, Dict, List, Mapping, Protocol, Tuple
 
 from engine import cnapp_ref
 from engine.cnapp_collect import ReadDenied, ReadThrottled, ReadUnavailable
 
+#: An API-key connection's fields, checked by the hub before anything is stored and by
+#: the client before any request (one definition, so the two cannot disagree).
+OCID = re.compile(r"^ocid1\.[a-z0-9]+\.[a-z0-9-]+\.[a-z0-9-]*\.[a-z0-9]+$")
+FINGERPRINT = re.compile(r"^([0-9a-f]{2}:){15}[0-9a-f]{2}$")
+REGION = re.compile(r"^[a-z]+(-[a-z]+)+-[0-9]+$")
+
+
+def connection_problem(tenancy: str, user: str, fingerprint: str, region: str,
+                       private_key: str) -> str:
+    """Why an API-key connection cannot be used as given, or ''."""
+    if not OCID.match(tenancy or "") or not (tenancy or "").startswith("ocid1.tenancy."):
+        return "the tenancy must be a tenancy OCID (ocid1.tenancy...)"
+    if not OCID.match(user or "") or not (user or "").startswith("ocid1.user."):
+        return "the user must be a user OCID (ocid1.user...)"
+    if not FINGERPRINT.match((fingerprint or "").lower()):
+        return "the fingerprint must be the API key's fingerprint (16 pairs, aa:bb:...)"
+    if not REGION.match(region or ""):
+        return "the region must be an OCI region name, such as us-ashburn-1"
+    key = private_key or ""
+    if "PRIVATE KEY-----" not in key:
+        return "the private key must be the API key's PEM file"
+    if "ENCRYPTED" in key:
+        return ("the private key is protected by a passphrase; this release needs a key "
+                "without one")
+    return ""
+
+
 #: More active users than this makes the API-key read a gap.
 MAX_USERS = 5000
+#: More region-and-compartment pairs (or buckets) than this makes a regional read a gap.
+MAX_TARGETS = 5000
 
 
 @dataclass(frozen=True)
@@ -51,6 +96,10 @@ READS: Dict[str, Read] = {r.name: r for r in (
     Read("compartments", "ListCompartments", "inspect compartments", "compartments"),
     Read("users", "ListUsers", "inspect users", "IAM users"),
     Read("api_keys", "ListApiKeys", "read users", "API keys"),
+    Read("regions", "ListRegionSubscriptions", "inspect tenancies", "subscribed regions"),
+    Read("security_lists", "ListSecurityLists", "inspect security-lists", "security lists"),
+    Read("buckets", "ListBuckets", "inspect buckets", "buckets"),
+    Read("bucket_details", "GetBucket", "read buckets", "bucket settings"),
 )}
 
 
@@ -64,6 +113,16 @@ class IdentitySource(Protocol):
     def list_users(self, tenancy: str) -> List[dict]: ...
 
     def list_api_keys(self, user_id: str) -> List[dict]: ...
+
+    def list_region_subscriptions(self, tenancy: str) -> List[dict]: ...
+
+    def list_security_lists(self, region: str, compartment: str) -> List[dict]: ...
+
+    def get_namespace(self, region: str) -> str: ...
+
+    def list_buckets(self, region: str, namespace: str, compartment: str) -> List[dict]: ...
+
+    def get_bucket(self, region: str, namespace: str, name: str) -> dict: ...
 
 
 def tenancy_of(scope_uid: str) -> str:
@@ -124,6 +183,86 @@ def _active(user: Mapping) -> bool:
     return str(user.get("lifecycle_state") or "").upper() == "ACTIVE"
 
 
+def _per_target(snap: Snapshot, name: str, targets: List[Tuple[str, Callable[[], object]]],
+                key: str = "items") -> None:
+    """Run one read over its targets, one row each; a failed target is its own gap."""
+    if len(targets) > MAX_TARGETS:
+        snap.rows[name] = []
+        snap.gaps[name] = (f"{len(targets)} targets exceed the limit of {MAX_TARGETS}; none "
+                           f"was read, rather than some")
+        return
+    rows, failed = [], 0
+    for target, call in targets:
+        row: Dict[str, object] = {"target": target}
+        try:
+            row[key] = call()
+        except (ReadDenied, ReadThrottled, ReadUnavailable) as e:
+            row["gap"] = _outcome(snap, name, e)
+            failed += 1
+        snap.calls += 1
+        rows.append(row)
+    snap.rows[name] = rows
+    if targets and failed == len(targets):
+        snap.gaps[name] = (f"the {READS[name].noun} of none of the {len(targets)} target(s) "
+                           f"could be read")
+    elif failed:
+        snap.partial[name] = (f"the {READS[name].noun} of {failed} of {len(targets)} "
+                              f"target(s) could not be read")
+
+
+def _regional(source: IdentitySource, snap: Snapshot) -> None:
+    """The regional reads: security lists, and buckets with their settings."""
+    try:
+        snap.rows["regions"] = list(source.list_region_subscriptions(snap.tenancy))
+    except (ReadDenied, ReadThrottled, ReadUnavailable) as e:
+        snap.rows["regions"] = []
+        snap.gaps["regions"] = _outcome(snap, "regions", e)
+    snap.calls += 1
+    if "regions" in snap.gaps:
+        why = "the subscribed regions were not listed, so no regional read ran"
+        for name in ("security_lists", "buckets", "bucket_details"):
+            snap.rows[name], snap.gaps[name] = [], why
+        return
+    regions = sorted({str(r.get("region_name")) for r in snap.rows["regions"]
+                      if str(r.get("status") or "").upper() == "READY" and r.get("region_name")})
+    compartments = [snap.tenancy]
+    if "compartments" in snap.gaps:
+        for name in ("security_lists", "buckets"):
+            snap.partial[name] = ("the compartments were not listed, so only the root "
+                                  "compartment was read")
+    else:
+        compartments += sorted(str(c["id"]) for c in snap.rows["compartments"]
+                               if str(c.get("lifecycle_state") or "").upper() == "ACTIVE"
+                               and c.get("id"))
+    pairs = [(r, c) for r in regions for c in compartments]
+    _per_target(snap, "security_lists", [
+        (f"{r}/{c}", (lambda r=r, c=c: list(source.list_security_lists(r, c))))
+        for r, c in pairs])
+    namespace = ""
+    if regions:
+        try:
+            namespace = str(source.get_namespace(regions[0]))
+        except (ReadDenied, ReadThrottled, ReadUnavailable) as e:
+            snap.rows["buckets"], snap.rows["bucket_details"] = [], []
+            snap.gaps["buckets"] = snap.gaps["bucket_details"] = (
+                f"the Object Storage namespace was not read ({e})")
+            return
+        snap.calls += 1
+    _per_target(snap, "buckets", [
+        (f"{r}/{c}", (lambda r=r, c=c: list(source.list_buckets(r, namespace, c))))
+        for r, c in pairs])
+    if "buckets" in snap.gaps:
+        snap.rows["bucket_details"] = []
+        snap.gaps["bucket_details"] = "the buckets were not listed"
+        return
+    named = [(str(row["target"]).split("/", 1)[0], str(b.get("name")))
+             for row in snap.rows["buckets"] for b in row.get("items") or ()
+             if b.get("name")]
+    _per_target(snap, "bucket_details", [
+        (f"{r}/{n}", (lambda r=r, n=n: source.get_bucket(r, namespace, n))) for r, n in named],
+        key="item")
+
+
 def collect(source: IdentitySource, scope_uid: str, *,
             clock: Callable[[], float] = time.time) -> Snapshot:
     """Every declared read for the tenancy ``scope_uid`` names."""
@@ -140,16 +279,22 @@ def collect(source: IdentitySource, scope_uid: str, *,
     if "compartments" not in snap.gaps:
         snap.caveats.append(f"covers the tenancy and the {len(snap.rows['compartments'])} "
                             f"compartment(s) under it that this identity can list")
+    _identity_keys(source, snap)
+    _regional(source, snap)
+    return snap
+
+
+def _identity_keys(source: IdentitySource, snap: Snapshot) -> None:
     if "users" in snap.gaps:
         snap.rows["api_keys"] = []
         snap.gaps["api_keys"] = "the users were not listed, so no user's API keys were read"
-        return snap
+        return
     users = [u for u in snap.rows["users"] if _active(u) and u.get("id")]
     if len(users) > MAX_USERS:
         snap.rows["api_keys"] = []
         snap.gaps["api_keys"] = (f"{len(users)} active users exceed the limit of {MAX_USERS}; "
                                  f"no user's keys were read, rather than some")
-        return snap
+        return
     rows, failed = [], 0
     for u in users:
         row: Dict[str, object] = {"user_id": u["id"]}
@@ -166,4 +311,3 @@ def collect(source: IdentitySource, scope_uid: str, *,
     elif failed:
         snap.partial["api_keys"] = (f"the API keys of {failed} of {len(users)} active user(s) "
                                     f"could not be read")
-    return snap

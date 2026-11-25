@@ -13,9 +13,9 @@
       },
       "severity_counts": {
         "CRITICAL": 4,
-        "HIGH": 18,
-        "MEDIUM": 9,
-        "LOW": 6
+        "HIGH": 20,
+        "MEDIUM": 11,
+        "LOW": 2
       },
       "attack_paths": 4,
       "critical_attack_paths": 3,

@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { createPortal } from 'react-dom'
-import { useTour } from '../../lib/tour/TourProvider'
+import { useTour } from '../../lib/tour/context'
 import { Spotlight } from './Spotlight'
 import { Coachmark } from './Coachmark'
 

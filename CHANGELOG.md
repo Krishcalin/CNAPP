@@ -45,6 +45,56 @@ What changes for a user:
 - **API errors.** Some error details are worded differently. A client that matches
   on the text of an error, rather than on its status code, may need to change.
 
+### Added — Oracle Cloud second slice, console onboarding, live-validation sandboxes
+
+- **Oracle Cloud reads every subscribed region.** New reads, each with the grant Oracle's
+  policy references give it: subscribed regions (`inspect tenancies`), security lists
+  (`inspect security-lists`), buckets (`inspect buckets`) and each bucket's settings
+  (`read buckets`), in every READY region and active compartment. A region, compartment or
+  bucket that cannot be read is its own gap, never a clean result.
+- **Three new HIGH checks:** `OCI-NET-01` and `OCI-NET-02`, a security list admits the whole
+  internet to SSH (22) or RDP (3389), and `OCI-OBJ-01`, a bucket allows public reads. A TCP
+  rule with no port options covers every port, as the SDK documents.
+- **Not read:** the audit retention setting (Oracle names no grant for it), network
+  security groups, and OCI Search.
+- **Connect Oracle Cloud from the console** (Cloud Accounts > Connections) or with
+  `POST /connections/oracle`. The hub checks the fields, refuses a key with a passphrase,
+  and stores the private key behind a secret reference that is never returned.
+  `deploy/oracle/README.md` lists the seven policy statements; a test keeps the guide, the
+  console and the scan's reads in agreement. Re-apply the policy on a tenancy connected
+  before this change, or the new reads are reported as refused.
+- **Live validation for Azure and Oracle Cloud.** `scripts/validate_live.py --provider
+  azure` and `--provider oracle` read a sandbox with an explicit credential, print what was
+  read, refused and empty, and can save a snapshot to replay offline.
+- **Sandboxes to validate against.** `deploy/sandboxes/` holds Terraform for a
+  deliberately misconfigured Google Cloud project, Azure subscription and Oracle Cloud
+  compartment, each planting one defect per listed check. Nothing applies them: that is the
+  owner's step, in a throwaway account. The DNS zones must not be delegated, so the planted
+  dangling records can never be taken over.
+- **Kubernetes:** a cluster whose reader role predates the Services and Ingresses grant now
+  shows a notice in the console that names the missing reads and the file to apply.
+
+### Changed — the AWS demo samples agree with the real checks; console lint is clean
+
+- The console's hand-written AWS demo findings had drifted from the scanner: 26 messages in
+  old wording, six wrong severities, four old risk texts, and three messages describing a
+  different check than their id (`IAM-05`, `S3-05`, `ACM-04`). Every demo entry now carries
+  its check's real severity, compliance, remediation and risk, and each message is in the
+  scanner's own wording. `tests/test_demo_samples_agree.py` stops them drifting again.
+- The console's 16 lint warnings are fixed (0 now). The scope and tour hooks moved to
+  `state/scope.ts` and `lib/tour/context.ts`, so their providers reload cleanly in
+  development.
+
+### Changed — faster tests
+
+- The sign-in throttle tests no longer run the production password hash (600,000 PBKDF2
+  iterations) on every attempt: they lower the cost for themselves only, and a new test
+  pins the production cost. Together they took about 160 seconds; now a few.
+- The decision and zero-telemetry guards parse each source file once per run instead of
+  once per test.
+- A timing-sensitive assertion (`Retry-After` could read 899 when a second passed) now
+  accepts either whole second.
+
 ### Decided — no active testing (D20) and no DNS lookups (D34); Kubernetes reader widened (D35)
 
 The owner decided three open questions on 2026-11-25. Each is recorded in

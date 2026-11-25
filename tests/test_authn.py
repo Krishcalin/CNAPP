@@ -243,3 +243,10 @@ def test_changing_a_password_works_without_a_session():
     assert c.post("/api/auth/login",
                   json={"username": "admin",
                         "password": "a-new-long-password"}).status_code == 200
+
+def test_the_production_hashing_cost_is_pinned():
+    """A test may lower PBKDF2_ITERATIONS for speed (tests/test_auth_throttle.py); the
+    shipped cost is 600,000 and a new hash uses it."""
+    assert aws_authn.PBKDF2_ITERATIONS == 600_000
+    assert aws_authn.hash_password("x" * 16).split("$")[1] == "600000"
+    assert aws_authn.needs_rehash(aws_authn.hash_password("x" * 16, iterations=1000))

@@ -5,7 +5,6 @@
     "severity": "CRITICAL",
     "status": "FAIL",
     "compliance": {
-      "CIS": "5.2",
       "PCI-DSS": "1.3.1",
       "HIPAA": "164.312(a)(1)",
       "SOC2": "CC6.6",
@@ -29,7 +28,7 @@
       {
         "resource": "i-0app01server",
         "status": "FAIL",
-        "message": "ATTACK PATH: Internet -> exposed EC2 i-0app01server -> role prod-app-server-role -> privesc to admin | i-0app01server"
+        "message": "ATTACK PATH: Internet -> exposed EC2 i-0app01server -> instance-profile role prod-app-server-role -> privilege escalation to admin. An attacker who reaches this host gets a role that can become account administrator. | i-0app01server"
       }
     ],
     "count": 1,
@@ -42,7 +41,6 @@
     "severity": "CRITICAL",
     "status": "FAIL",
     "compliance": {
-      "CIS": "5.2",
       "PCI-DSS": "1.3.1",
       "HIPAA": "164.312(a)(1)",
       "SOC2": "CC6.6",
@@ -66,7 +64,7 @@
       {
         "resource": "i-0app01server",
         "status": "FAIL",
-        "message": "FLAGSHIP ATTACK PATH: Internet -> exposed EC2 -> KEV CVE-2021-44228 -> role -> crown-jewel data customers-db. [ACTIVE THREAT - TOP priority] | i-0app01server"
+        "message": "FLAGSHIP ATTACK PATH: Internet -> exposed EC2 i-0app01server -> exploitable/KEV CVE-2021-44228 -> instance-profile role -> reads the most sensitive data customers-db. [ACTIVE THREAT on the path \u2014 TOP priority] | i-0app01server"
       }
     ],
     "count": 1,
@@ -79,14 +77,14 @@
     "severity": "CRITICAL",
     "status": "FAIL",
     "compliance": {
-      "CIS": "1.4",
+      "CIS": "2.4",
       "PCI-DSS": "8.2.2",
       "HIPAA": "164.312(a)(1)",
       "SOC2": "CC6.1",
       "NIST": "IA-2"
     },
     "remediation_cmd": "Delete root access keys: aws iam delete-access-key --access-key-id <KEY_ID>",
-    "risk": "This check flags that programmatic access keys exist for the root user (get-account-summary returns AccountAccessKeysPresent=1). Root access keys are long-lived static credentials that grant the same unrestricted power as the root password but with no login prompt and no MFA challenge. If such a key leaks into a git repo, CI log, backup, or an SSRF-reachable location, an attacker gains instant, permanent, unconditional administrator control. CIS 1.4 requires the root account to have zero access keys.",
+    "risk": "This check flags that programmatic access keys exist for the root user (get-account-summary returns AccountAccessKeysPresent=1). Root access keys are long-lived static credentials. They give the same unrestricted power as the root password, but with no login prompt and no MFA challenge. If such a key leaks into a git repo, CI log, backup, or an SSRF-reachable location, an attacker gains instant, permanent, unconditional administrator control. CIS 2.4 requires the root account to have zero access keys.",
     "impact": "One leaked root key string means immediate, total account compromise that no MFA or policy can stop.",
     "steps": [
       "Confirm presence: aws iam get-account-summary --query 'SummaryMap.AccountAccessKeysPresent' (1 = root keys exist); list them from the root console under My Security Credentials.",
@@ -102,7 +100,7 @@
       {
         "resource": "root",
         "status": "FAIL",
-        "message": "Root account has an active access key | root"
+        "message": "Root access keys EXIST. This is CRITICAL. Remove them now"
       }
     ],
     "count": 1,
@@ -138,7 +136,7 @@
       {
         "resource": "i-0app01server",
         "status": "FAIL",
-        "message": "KEV/in-the-wild CRITICAL CVE-2021-44228 (EPSS 0.975, exploit=YES) on ec2_instance i-0app01server | i-0app01server"
+        "message": "KEV/in-the-wild CRITICAL CVE-2021-44228 (EPSS 0.975, exploit=YES, fix=YES) on ec2_instance i-0app01server | i-0app01server"
       }
     ],
     "count": 1,
@@ -151,7 +149,6 @@
     "severity": "HIGH",
     "status": "FAIL",
     "compliance": {
-      "CIS": "5.2",
       "PCI-DSS": "1.3.1",
       "HIPAA": "164.312(a)(1)",
       "SOC2": "CC6.6",
@@ -176,12 +173,12 @@
       {
         "resource": "prod-api-alb",
         "status": "FAIL",
-        "message": "CHOKE POINT: fixing LoadBalancer prod-api-alb severs 2/3 path(s) | prod-api-alb"
+        "message": "CHOKE POINT: fixing LoadBalancer prod-api-alb cuts 2/3 attack path(s) (2 CRITICAL/HIGH). Make this load balancer internal or scope its front-end security group so the internet cannot reach the workloads behind it (aws elbv2 set-security-groups / aws ec2 revoke-security-group-ingress ...). | prod-api-alb"
       },
       {
         "resource": "prod-app-server-role",
         "status": "FAIL",
-        "message": "CHOKE POINT: fixing IAMRole prod-app-server-role severs 2/3 path(s) | prod-app-server-role"
+        "message": "CHOKE POINT: fixing IAMRole prod-app-server-role cuts 2/3 attack path(s) (2 CRITICAL/HIGH). Scope this role to least privilege / apply a permissions boundary (aws iam put-role-permissions-boundary ...). | prod-app-server-role"
       }
     ],
     "count": 2,
@@ -217,7 +214,7 @@
       {
         "resource": "customers-db",
         "status": "FAIL",
-        "message": "Crown-jewel RDSInstance customers-db is publicly reachable | customers-db"
+        "message": "RDSInstance customers-db is marked as most sensitive and is publicly reachable | customers-db"
       }
     ],
     "count": 1,
@@ -230,7 +227,6 @@
     "severity": "HIGH",
     "status": "FAIL",
     "compliance": {
-      "CIS": "5.2",
       "PCI-DSS": "1.3.1",
       "HIPAA": "164.312(e)(1)",
       "SOC2": "CC6.6",
@@ -254,7 +250,7 @@
       {
         "resource": "i-0webfront01",
         "status": "FAIL",
-        "message": "EC2 i-0webfront01 internet-reachable on tcp/443 | i-0webfront01"
+        "message": "Sensitive port(s) SSH(tcp/22) can be reached from the internet over ipv4 [tcp/22, tcp/443] (public IP: eip) | i-0webfront01"
       }
     ],
     "count": 1,
@@ -267,7 +263,7 @@
     "severity": "HIGH",
     "status": "FAIL",
     "compliance": {
-      "CIS": "1.14",
+      "CIS": "2.14",
       "PCI-DSS": "8.6.3",
       "HIPAA": "164.312(a)(1)",
       "SOC2": "CC6.2",
@@ -291,7 +287,7 @@
       {
         "resource": "ci-deploy",
         "status": "FAIL",
-        "message": "Admin-capable IAM user ci-deploy holds an ACTIVE long-lived access key unrotated 412d - pre-auth account-takeover | ci-deploy"
+        "message": "IAM user ci-deploy can become admin and holds an ACTIVE long-lived access key (not rotated for 412 days). A static key for an administrator identity is a path to take over the account: the key alone is enough to get in | ci-deploy"
       }
     ],
     "count": 1,
@@ -304,7 +300,6 @@
     "severity": "HIGH",
     "status": "FAIL",
     "compliance": {
-      "CIS": "4.15",
       "PCI-DSS": "11.4",
       "HIPAA": "164.312(b)",
       "SOC2": "CC7.3",
@@ -328,7 +323,7 @@
       {
         "resource": "i-0app01server",
         "status": "FAIL",
-        "message": "GuardDuty: CryptoCurrency:EC2/BitcoinTool.B (severity 8.0) on i-0app01server | i-0app01server"
+        "message": "Active GuardDuty finding CryptoCurrency:EC2/BitcoinTool.B (severity 8.0, HIGH) on EC2Instance i-0app01server | i-0app01server"
       }
     ],
     "count": 1,
@@ -341,7 +336,7 @@
     "severity": "HIGH",
     "status": "FAIL",
     "compliance": {
-      "CIS": "5.2",
+      "CIS": "6.3",
       "PCI-DSS": "1.3.2",
       "HIPAA": "164.312(e)(1)",
       "SOC2": "CC6.6",
@@ -365,7 +360,7 @@
       {
         "resource": "sg-0admin",
         "status": "FAIL",
-        "message": "Security group sg-0admin allows 0.0.0.0/0 to tcp/22 (SSH) | sg-0admin"
+        "message": "Exposes port 22/SSH to 0.0.0.0/0"
       }
     ],
     "count": 1,
@@ -401,7 +396,7 @@
       {
         "resource": "i-0webfront01",
         "status": "FAIL",
-        "message": "HIGH CVE-2023-4911 (EPSS 0.42, PoC) on ec2_instance i-0webfront01 | i-0webfront01"
+        "message": "exploitable HIGH CVE-2023-4911 (EPSS 0.42, exploit=YES, fix=YES) on ec2_instance i-0webfront01 | i-0webfront01"
       }
     ],
     "count": 1,
@@ -437,7 +432,7 @@
       {
         "resource": "payments-api@sha256:9f2c",
         "status": "FAIL",
-        "message": "container-image CRITICAL CVE-2024-3094 (EPSS 0.94, exploit=YES) on ecr image payments-api | payments-api"
+        "message": "container-image CRITICAL CVE-2024-3094 (EPSS 0.94, exploit=YES, fix=YES) on ecr_container_image payments-api | payments-api"
       }
     ],
     "count": 1,
@@ -474,12 +469,12 @@
       {
         "resource": "customers-db",
         "status": "FAIL",
-        "message": "Crown-jewel RDSInstance (tag DataClassification=PII) holds sensitive data - UNENCRYPTED | customers-db"
+        "message": "RDSInstance marked as most sensitive (tag DataClassification=PII) holds sensitive data. It is UNENCRYPTED | customers-db"
       },
       {
         "resource": "payments-ledger",
         "status": "FAIL",
-        "message": "Crown-jewel DynamoDBTable (tag Compliance=PCI) holds sensitive data | payments-ledger"
+        "message": "DynamoDBTable marked as most sensitive (tag Compliance=PCI) holds sensitive data | payments-ledger"
       }
     ],
     "count": 2,
@@ -492,7 +487,6 @@
     "severity": "MEDIUM",
     "status": "FAIL",
     "compliance": {
-      "CIS": "5.2",
       "PCI-DSS": "1.3.1",
       "HIPAA": "164.312(e)(1)",
       "SOC2": "CC6.6",
@@ -516,7 +510,7 @@
       {
         "resource": "prod-api-alb",
         "status": "FAIL",
-        "message": "Internet-facing ALB prod-api-alb fronts 1 reachable workload: i-0app01server | prod-api-alb"
+        "message": "Internet-facing ALB prod-api-alb (prod-api-alb-123456.eu-west-1.elb.amazonaws.com) on port(s) [443] is in front of 1 reachable workload(s): i-0app01server | prod-api-alb"
       }
     ],
     "count": 1,
@@ -529,14 +523,14 @@
     "severity": "MEDIUM",
     "status": "FAIL",
     "compliance": {
-      "CIS": "1.8",
+      "CIS": "2.8",
       "PCI-DSS": "8.3.6",
       "HIPAA": "164.312(a)(2)(i)",
       "SOC2": "CC6.1",
       "NIST": "IA-5(1)"
     },
     "remediation_cmd": "Update password policy: aws iam update-account-password-policy --minimum-password-length 14 --require-symbols --require-numbers --require-uppercase-characters --max-password-age 90 --password-reuse-prevention 24",
-    "risk": "This check flags an account password policy that is weaker than CIS 1.8 or absent entirely: minimum length under 14, missing symbol/number/uppercase requirements, maximum age over 90 days, or password-reuse prevention under 24. Weak policies let users choose short, simple, or recycled passwords that fall quickly to dictionary, brute-force, and credential-stuffing attacks, and a long max-age keeps a compromised password valid for months.",
+    "risk": "This check flags an account password policy that is weaker than CIS 2.8 or is not set at all: minimum length under 14, missing symbol/number/uppercase requirements, maximum age over 90 days, or password-reuse prevention under 24. Weak policies let users choose short, simple, or reused passwords. Dictionary, brute-force, and credential-stuffing attacks break such passwords quickly. A long max-age keeps a compromised password valid for months.",
     "impact": "Console credential compromise becomes more likely for all IAM users. It is also a direct compliance failure against CIS, PCI-DSS, and NIST password controls.",
     "steps": [
       "Review the current policy: aws iam get-account-password-policy (a NoSuchEntity error means no policy is set).",
@@ -546,13 +540,13 @@
       "Prevent recurrence: enforce the AWS Config managed rule IAM_PASSWORD_POLICY and consider centralizing authentication in IAM Identity Center."
     ],
     "affected": [
-      "web-server-role"
+      "password-policy"
     ],
     "evidence": [
       {
         "resource": "web-server-role",
         "status": "FAIL",
-        "message": "Role web-server-role can escalate to admin (conditioned) | web-server-role"
+        "message": "Password policy issues: MinLength=8 (need \u226514), RequireSymbols=false, PasswordReuse<24"
       }
     ],
     "count": 1,
@@ -565,14 +559,14 @@
     "severity": "MEDIUM",
     "status": "FAIL",
     "compliance": {
-      "CIS": "1.12",
+      "CIS": "2.11",
       "PCI-DSS": "8.2.6",
       "HIPAA": "164.312(a)(2)(i)",
       "SOC2": "CC6.1",
       "NIST": "AC-2(3)"
     },
     "remediation_cmd": "Disable credentials unused for 45+ days: aws iam update-access-key --access-key-id <KEY_ID> --status Inactive --user-name <USER> (and remove console access if the password is unused)",
-    "risk": "This check flags IAM credentials that are still active but have gone unused for more than 45 days: a console password unused >45 days, or an access key unused >45 days (credential report idle-days computation). Dormant-but-enabled credentials expand the attack surface for no benefit; nobody is watching them, yet they still work if stolen, and they commonly belong to departed employees or decommissioned scripts. CIS 1.12 requires disabling credentials unused for 45 or more days.",
+    "risk": "This check flags IAM credentials that are still active but have not been used for more than 45 days: a console password unused >45 days, or an access key unused >45 days (credential report idle-days computation). Unused credentials that are still enabled give attackers more to attack and bring no benefit. Nobody is watching them, but they still work if stolen. They commonly belong to departed employees or decommissioned scripts. CIS 2.11 requires disabling credentials unused for 45 or more days.",
     "impact": "Forgotten credentials that still work are a hidden, unmonitored way in for attackers or former staff. Each one is an unwatched path into the account.",
     "steps": [
       "Identify idle credentials: aws iam generate-credential-report then decode aws iam get-credential-report and review last-used dates beyond 45 days.",
@@ -583,13 +577,13 @@
       "Prevent recurrence: enforce the AWS Config rule IAM_USER_UNUSED_CREDENTIALS_CHECK (maxCredentialUsageAge=45) and review IAM Access Analyzer unused-access findings on a schedule."
     ],
     "affected": [
-      "svc-old"
+      "svc-old/access_key_1"
     ],
     "evidence": [
       {
         "resource": "svc-old",
         "status": "FAIL",
-        "message": "IAM user svc-old has an unused access key (67 days) | svc-old"
+        "message": "access_key_1 unused 67d (>45). Deactivate it | svc-old"
       }
     ],
     "count": 1,
@@ -602,7 +596,6 @@
     "severity": "MEDIUM",
     "status": "FAIL",
     "compliance": {
-      "CIS": "3.6",
       "PCI-DSS": "10.2",
       "HIPAA": "164.312(b)",
       "SOC2": "CC7.2",
@@ -626,7 +619,7 @@
       {
         "resource": "public-assets",
         "status": "FAIL",
-        "message": "Bucket public-assets is publicly readable | public-assets"
+        "message": "Access logging disabled | public-assets"
       }
     ],
     "count": 1,
@@ -639,14 +632,14 @@
     "severity": "MEDIUM",
     "status": "FAIL",
     "compliance": {
-      "CIS": "5.4",
+      "CIS": "6.5",
       "PCI-DSS": "1.3.1",
       "HIPAA": "164.312(e)(1)",
       "SOC2": "CC6.6",
       "NIST": "SC-7"
     },
-    "remediation_cmd": "Strip all rules from each default SG so it denies all traffic (CIS 5.4): aws ec2 revoke-security-group-ingress --group-id <SG_ID> --ip-permissions ... and aws ec2 revoke-security-group-egress --group-id <SG_ID> --ip-permissions ... ; migrate workloads to purpose-built SGs",
-    "risk": "A default security group still has inbound and/or outbound rules, violating CIS 5.4, which requires the default SG to restrict all traffic. Any ENI or instance launched without an explicitly assigned security group silently inherits the default SG, so leftover permissive rules grant network access to resources whose owners never intended to expose them. Because the default SG is easy to forget and applies implicitly, it becomes an invisible allow-path that quietly widens the attack surface.",
+    "remediation_cmd": "Remove all rules from each default SG so it denies all traffic (CIS 6.5): aws ec2 revoke-security-group-ingress --group-id <SG_ID> --ip-permissions ... and aws ec2 revoke-security-group-egress --group-id <SG_ID> --ip-permissions ... ; migrate workloads to purpose-built SGs",
+    "risk": "A default security group still has inbound and/or outbound rules, violating CIS 6.5, which requires the default SG to restrict all traffic. Any ENI or instance launched without an explicitly assigned security group gets the default SG without any warning. So permissive rules that were left in it grant network access to resources whose owners never intended to expose them. The default SG is easy to forget and applies implicitly, so it becomes an allow rule that nobody sees and that increases the attack surface.",
     "impact": "Resources accidentally attached to a permissive default security group gain unintended network reachability, creating unmanaged exposure and a CIS benchmark failure.",
     "steps": [
       "Inspect the default SG's remaining rules: aws ec2 describe-security-groups --filters Name=group-name,Values=default --query \"SecurityGroups[].{Id:GroupId,Vpc:VpcId,In:IpPermissions,Out:IpPermissionsEgress}\"",
@@ -663,7 +656,7 @@
       {
         "resource": "sg-default",
         "status": "FAIL",
-        "message": "Default security group sg-default is not locked down | sg-default"
+        "message": "Default SG has 1 inbound / 1 outbound rule(s). CIS 6.5 requires it to restrict ALL traffic | sg-default"
       }
     ],
     "count": 1,
@@ -673,7 +666,7 @@
   {
     "check_id": "ACM-04",
     "section": "ACM",
-    "severity": "LOW",
+    "severity": "HIGH",
     "status": "WARN",
     "compliance": {
       "PCI-DSS": "4.1",
@@ -693,13 +686,13 @@
       "Verify end-to-end: aws acm describe-certificate --certificate-arn <NEW_ARN> --query 'Certificate.Status'  returns ISSUED and the endpoint serves a valid chain."
     ],
     "affected": [
-      "cert-expiring"
+      "legacy.example.com"
     ],
     "evidence": [
       {
         "resource": "cert-expiring",
         "status": "WARN",
-        "message": "ACM certificate cert-expiring renews in 21 days | cert-expiring"
+        "message": "Certificate status is VALIDATION_TIMED_OUT. TLS does not work for this domain | legacy.example.com"
       }
     ],
     "count": 1,
@@ -709,10 +702,9 @@
   {
     "check_id": "EXPOSURE-02",
     "section": "EXPOSURE",
-    "severity": "LOW",
+    "severity": "MEDIUM",
     "status": "WARN",
     "compliance": {
-      "CIS": "5.2",
       "PCI-DSS": "1.3.1",
       "HIPAA": "164.312(e)(1)",
       "SOC2": "CC6.6",
@@ -736,7 +728,7 @@
       {
         "resource": "all-enis",
         "status": "WARN",
-        "message": "L7 enumeration DENIED/incomplete in eu-west-1 (UNDETERMINED)"
+        "message": "No workload is DIRECTLY reachable from the internet across 4 interface(s). But the L7 (load-balancer / CloudFront / API-Gateway) listing was DENIED or incomplete. Internet-facing fronts could not be evaluated (UNDETERMINED)"
       }
     ],
     "count": 1,
@@ -746,7 +738,7 @@
   {
     "check_id": "KMS-03",
     "section": "KMS",
-    "severity": "LOW",
+    "severity": "HIGH",
     "status": "WARN",
     "compliance": {
       "NIST": "SC-12",
@@ -771,7 +763,7 @@
       {
         "resource": "cmk-legacy",
         "status": "WARN",
-        "message": "CMK cmk-legacy pending deletion in 7 days | cmk-legacy"
+        "message": "CMK is scheduled for deletion (2026-12-02). If it is still in use, the data cannot be recovered | cmk-legacy"
       }
     ],
     "count": 1,
@@ -781,9 +773,10 @@
   {
     "check_id": "RDS-08",
     "section": "RDS",
-    "severity": "LOW",
+    "severity": "MEDIUM",
     "status": "WARN",
     "compliance": {
+      "CIS-DB": "3.13",
       "PCI-DSS": "8.3.1",
       "HIPAA": "164.312(d)",
       "SOC2": "CC6.1",
@@ -806,7 +799,7 @@
       {
         "resource": "sessions-db",
         "status": "WARN",
-        "message": "RDS sessions-db has IAM DB auth disabled | sessions-db"
+        "message": "IAM DB authentication=OFF. Logins depend on static DB passwords | sessions-db (postgres)"
       }
     ],
     "count": 1,
@@ -816,10 +809,10 @@
   {
     "check_id": "S3-07",
     "section": "S3",
-    "severity": "LOW",
+    "severity": "MEDIUM",
     "status": "WARN",
     "compliance": {
-      "CIS": "2.1.2",
+      "CIS": "3.1.1",
       "PCI-DSS": "4.1",
       "HIPAA": "164.312(e)(1)",
       "SOC2": "CC6.7",
@@ -843,7 +836,7 @@
       {
         "resource": "web-uploads",
         "status": "WARN",
-        "message": "Bucket web-uploads has no TLS-only policy | web-uploads"
+        "message": "Bucket policy does NOT enforce TLS (no aws:SecureTransport deny) | web-uploads"
       }
     ],
     "count": 1,
@@ -853,10 +846,9 @@
   {
     "check_id": "S3-08",
     "section": "S3",
-    "severity": "LOW",
+    "severity": "MEDIUM",
     "status": "WARN",
     "compliance": {
-      "CIS": "2.1.3",
       "PCI-DSS": "10.5.3",
       "HIPAA": "164.312(c)(1)",
       "SOC2": "A1.2",
@@ -880,7 +872,7 @@
       {
         "resource": "logs-archive",
         "status": "WARN",
-        "message": "Bucket logs-archive has versioning disabled | logs-archive"
+        "message": "Versioning not enabled. Objects cannot be restored after an overwrite or ransomware | logs-archive"
       }
     ],
     "count": 1,

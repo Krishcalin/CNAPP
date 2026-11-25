@@ -4,10 +4,9 @@
     "check_id": "EXPOSURE-01",
     "section": "EXPOSURE",
     "resource": "i-0webfront01",
-    "message": "EC2 i-0webfront01 internet-reachable on tcp/443 | i-0webfront01",
+    "message": "Sensitive port(s) SSH(tcp/22) can be reached from the internet over ipv4 [tcp/22, tcp/443] (public IP: eip) | i-0webfront01",
     "severity": "HIGH",
     "compliance": {
-      "CIS": "5.2",
       "PCI-DSS": "1.3.1",
       "HIPAA": "164.312(e)(1)",
       "SOC2": "CC6.6",
@@ -20,7 +19,7 @@
     "check_id": "VULN-01",
     "section": "VULN",
     "resource": "i-0webfront01",
-    "message": "HIGH CVE-2023-4911 (EPSS 0.42, PoC) on ec2_instance i-0webfront01 | i-0webfront01",
+    "message": "exploitable HIGH CVE-2023-4911 (EPSS 0.42, exploit=YES, fix=YES) on ec2_instance i-0webfront01 | i-0webfront01",
     "severity": "HIGH",
     "compliance": {
       "PCI-DSS": "6.3.3",
@@ -34,11 +33,11 @@
     "status": "FAIL",
     "check_id": "IAM-05",
     "section": "IAM",
-    "resource": "web-server-role",
-    "message": "Role web-server-role can escalate to admin (conditioned) | web-server-role",
+    "resource": "password-policy",
+    "message": "Password policy issues: MinLength=8 (need \u226514), RequireSymbols=false, PasswordReuse<24",
     "severity": "MEDIUM",
     "compliance": {
-      "CIS": "1.8",
+      "CIS": "2.8",
       "PCI-DSS": "8.3.6",
       "HIPAA": "164.312(a)(2)(i)",
       "SOC2": "CC6.1",
@@ -51,46 +50,47 @@
     "check_id": "S3-07",
     "section": "S3",
     "resource": "web-uploads",
-    "message": "Bucket web-uploads has no TLS-only policy | web-uploads",
+    "message": "Bucket policy does NOT enforce TLS (no aws:SecureTransport deny) | web-uploads",
     "severity": "LOW",
     "compliance": {
-      "CIS": "2.1.2",
+      "CIS": "3.1.1",
       "PCI-DSS": "4.1",
       "HIPAA": "164.312(e)(1)",
       "SOC2": "CC6.7",
       "NIST": "SC-8"
     },
-    "remediation_cmd": ""
+    "remediation_cmd": "Attach a bucket policy that denies non-TLS requests (Effect=Deny, Condition Bool aws:SecureTransport=false) and apply it: aws s3api put-bucket-policy --bucket <BUCKET> --policy file://tls-only.json"
   },
   {
     "status": "WARN",
     "check_id": "RDS-08",
     "section": "RDS",
     "resource": "sessions-db",
-    "message": "RDS sessions-db has IAM DB auth disabled | sessions-db",
+    "message": "IAM DB authentication=OFF. Logins depend on static DB passwords | sessions-db (postgres)",
     "severity": "LOW",
     "compliance": {
+      "CIS-DB": "3.13",
       "PCI-DSS": "8.3.1",
       "HIPAA": "164.312(d)",
       "SOC2": "CC6.1",
       "NIST": "IA-2"
     },
-    "remediation_cmd": ""
+    "remediation_cmd": "Enable IAM database authentication so short-lived IAM tokens replace static passwords: aws rds modify-db-instance --db-instance-identifier <DB_ID> --enable-iam-database-authentication --apply-immediately"
   },
   {
     "status": "FAIL",
     "check_id": "VPC-04",
     "section": "VPC",
     "resource": "sg-default",
-    "message": "Default security group sg-default is not locked down | sg-default",
+    "message": "Default SG has 1 inbound / 1 outbound rule(s). CIS 6.5 requires it to restrict ALL traffic | sg-default",
     "severity": "MEDIUM",
     "compliance": {
-      "CIS": "5.4",
+      "CIS": "6.5",
       "PCI-DSS": "1.3.1",
       "HIPAA": "164.312(e)(1)",
       "SOC2": "CC6.6",
       "NIST": "SC-7"
     },
-    "remediation_cmd": "Strip all rules from each default SG so it denies all traffic (CIS 5.4): aws ec2 revoke-security-group-ingress --group-id <SG_ID> --ip-permissions ... and aws ec2 revoke-security-group-egress --group-id <SG_ID> --ip-permissions ... ; migrate workloads to purpose-built SGs"
+    "remediation_cmd": "Remove all rules from each default SG so it denies all traffic (CIS 6.5): aws ec2 revoke-security-group-ingress --group-id <SG_ID> --ip-permissions ... and aws ec2 revoke-security-group-egress --group-id <SG_ID> --ip-permissions ... ; migrate workloads to purpose-built SGs"
   }
 ]

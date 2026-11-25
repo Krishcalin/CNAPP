@@ -67,7 +67,7 @@ def check_password_policy(password: str) -> None:
         raise WeakPassword("a password cannot be only whitespace")
 
 
-def hash_password(password: str, *, iterations: int = PBKDF2_ITERATIONS) -> str:
+def hash_password(password: str, *, iterations: Optional[int] = None) -> str:
     """`pbkdf2_sha256$<iterations>$<salt-hex>$<derived-hex>`.
 
     Self-describing on purpose: the algorithm and cost travel WITH the hash, so the
@@ -75,6 +75,7 @@ def hash_password(password: str, *, iterations: int = PBKDF2_ITERATIONS) -> str:
     not a migration.
     """
     check_password_policy(password)
+    iterations = PBKDF2_ITERATIONS if iterations is None else iterations
     salt = os.urandom(_SALT_BYTES)
     dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
     return f"{_ALGO}${iterations}${salt.hex()}${dk.hex()}"
@@ -97,7 +98,7 @@ def verify_password(password: str, stored: str) -> bool:
     return hmac.compare_digest(dk.hex(), want_hex)
 
 
-def needs_rehash(stored: str, *, iterations: int = PBKDF2_ITERATIONS) -> bool:
+def needs_rehash(stored: str, *, iterations: Optional[int] = None) -> bool:
     """True when a stored hash is below the current cost, so a successful login can
     transparently upgrade it. Without this, raising the cost only protects accounts
     created afterwards."""
@@ -105,7 +106,8 @@ def needs_rehash(stored: str, *, iterations: int = PBKDF2_ITERATIONS) -> bool:
         algo, iters, _salt, _dk = stored.split("$", 3)
     except (ValueError, AttributeError):
         return True
-    return algo != _ALGO or int(iters) < iterations
+    want = PBKDF2_ITERATIONS if iterations is None else iterations
+    return algo != _ALGO or int(iters) < want
 
 
 # ── session tokens ───────────────────────────────────────────────────────────

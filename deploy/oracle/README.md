@@ -1,14 +1,20 @@
 # Connecting an Oracle Cloud (OCI) tenancy to MonitorCloud
 
-This is the first Oracle Cloud slice. MonitorCloud reads the tenancy's Identity API with an
-API key and runs two checks:
+MonitorCloud reads an Oracle Cloud tenancy with an API key: the Identity API in the home
+region, and the Networking and Object Storage APIs in every subscribed region. It runs five
+checks:
 
 | Check | Severity | What it finds |
 |---|---|---|
 | `OCI-IAM-01` | HIGH | An active user who can sign in to the Console with a password has no MFA |
 | `OCI-IAM-02` | MEDIUM | An active API signing key is older than 90 days |
+| `OCI-NET-01` | HIGH | A security list admits the whole internet to TCP 22 (SSH) |
+| `OCI-NET-02` | HIGH | A security list admits the whole internet to TCP 3389 (RDP) |
+| `OCI-OBJ-01` | HIGH | An Object Storage bucket allows public reads |
 
-It reads nothing else yet: no networks, no buckets, no OCI Search. A later slice adds them.
+It does not read network security groups, OCI Search or the audit retention setting yet.
+Oracle's Audit policy reference names no grant for the retention setting, so it is left out
+rather than guessed.
 
 ## What it reads, and the grant each read needs
 
@@ -19,6 +25,13 @@ The permissions are the ones Oracle's IAM policy reference gives each operation.
 | Compartments (the whole tree) | `ListCompartments` | `COMPARTMENT_INSPECT` | `inspect compartments` |
 | Users | `ListUsers` | `USER_INSPECT` | `inspect users` |
 | Each active user's API keys | `ListApiKeys` | `USER_READ` | `read users` |
+| Subscribed regions | `ListRegionSubscriptions` | `TENANCY_INSPECT` | `inspect tenancies` |
+| Security lists, per region and compartment | `ListSecurityLists` | `SECURITY_LIST_READ` | `inspect security-lists` |
+| Buckets, per region and compartment | `ListBuckets` | `BUCKET_INSPECT` | `inspect buckets` |
+| Each bucket's settings | `GetBucket` | `BUCKET_READ` | `read buckets` |
+
+The Object Storage namespace is read with `GetNamespace`, which needs no permission.
+`read buckets` returns a bucket's settings, never its objects.
 
 Every read is a list. MonitorCloud never creates, changes or deletes anything in the tenancy.
 
@@ -31,30 +44,38 @@ Every read is a list. MonitorCloud never creates, changes or deletes anything in
    Allow group monitorcloud-readers to inspect compartments in tenancy
    Allow group monitorcloud-readers to inspect users in tenancy
    Allow group monitorcloud-readers to read users in tenancy
+   Allow group monitorcloud-readers to inspect tenancies in tenancy
+   Allow group monitorcloud-readers to inspect security-lists in tenancy
+   Allow group monitorcloud-readers to inspect buckets in tenancy
+   Allow group monitorcloud-readers to read buckets in tenancy
    ```
 
    If the group is not in the Default identity domain, write it as
    `<domain name>/monitorcloud-readers`. Oracle: the subject "is prefixed by the name of
    the identity domain unless the default identity domain is used".
 
-2. **Give the user an API signing key.** Generate a key pair, upload the public key to the
-   user, and note the key's fingerprint. Store the private key (PEM) in the hub's secret
-   store, so the connection holds only a reference to it.
+2. **Give the user an API signing key.** Generate a key pair without a passphrase, upload
+   the public key to the user, and note the key's fingerprint.
 
-3. **Create the connection** (`POST /connections`):
+3. **Create the connection**: in the console, Cloud Accounts > Connections > Connect
+   Oracle Cloud, or `POST /connections/oracle` with these fields:
 
    | Field | Value |
    |---|---|
-   | `provider` | `oracle` |
+   | `tenancy_ocid` | the tenancy OCID |
+   | `user_ocid` | the user's OCID |
+   | `fingerprint` | the API key's fingerprint (`aa:bb:...`) |
+   | `region` | the home region, for example `us-ashburn-1` |
    | `environment` | the realm: `oc1` (commercial), `oc2` or `oc3` (US Government), `oc4` (UK Government) |
-   | `root_scope_kind` | `tenancy` |
-   | `root_scope_native_id` | the tenancy OCID |
-   | `auth_method` | `api_key` |
-   | `credential_ref` | the secret reference of the private key |
-   | `trust_binding` | `{"user_ocid": "...", "fingerprint": "aa:bb:...", "region": "us-ashburn-1"}` |
+   | `private_key_pem` | the private key; the hub stores it behind a secret reference and never returns it |
+   | `display_name` | optional |
 
-   The hub calls only the Identity host of the connection's realm and home region,
-   `identity.<region>.oci.<realm domain>` (NETWORK.md). An API key signs each request, so
+   Then validate the connection: the hub lists the compartments the key can see.
+
+   The hub calls the Identity host of the connection's realm and home region,
+   `identity.<region>.oci.<realm domain>`, and in each subscribed region the Networking
+   (`iaas.<region>.<realm domain>`) and Object Storage (`objectstorage.<region>.<realm
+   domain>`) hosts (NETWORK.md). An API key signs each request, so
    no token host is reached.
 
 ## What a scan says when it cannot read

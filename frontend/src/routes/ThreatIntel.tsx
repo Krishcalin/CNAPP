@@ -125,7 +125,7 @@ export function ThreatIntel() {
   const [q, setQ] = useState('')
   const [activeOnly, setActiveOnly] = useState(false)
 
-  const cves = data?.cves ?? []
+  const cves = useMemo(() => data?.cves ?? [], [data])
   const visible = useMemo(() => cves.filter((v) => {
     if (activeOnly && !v.ti_actively_exploited) return false
     if (q) {

@@ -3,12 +3,14 @@ import { Network, Plus, RefreshCw, Loader2, TriangleAlert, ChevronDown, ChevronR
 import { Card, Chip, Loader, ErrorNote, Empty } from '../components/ui'
 import { AzureConnectWizard, GrantReader, Problem, WorkspacePicker } from '../components/AzureOnboarding'
 import { GcpConnectWizard } from '../components/GcpOnboarding'
+import { OracleConnectWizard } from '../components/OracleOnboarding'
 import { LIVE, errorText, listConnections, validateConnection, type Connection } from '../api/connections'
 import { useFetch } from '../lib/useFetch'
 import { useWorkspaceChoice } from '../lib/useWorkspace'
 import { TONE_STYLE, connectionTone, type AzureCloud } from '../lib/azureOnboarding'
 import { relTime } from '../lib/format'
 import { PROVIDER_LABEL, type Provider } from '../lib/scopes'
+import { READER_FILE, missingClusterReads } from '../lib/clusterReader'
 
 /**
  * Cloud connections: the second tab of Cloud Accounts (routes/CloudAccounts.tsx), for every
@@ -37,6 +39,7 @@ function Row({ c, workspace, onChanged }: { c: Connection; workspace: string; on
   const tenant = c.trust_binding?.tenant_id ?? ''
   const client = c.trust_binding?.client_id ?? ''
   const azureRoot = c.provider === 'azure' && c.root_scope_uid.startsWith('azure.tenant.') && tenant && client
+  const staleReads = missingClusterReads(c)
 
   const validate = async () => {
     setBusy(true); setErr(null)
@@ -63,7 +66,18 @@ function Row({ c, workspace, onChanged }: { c: Connection; workspace: string; on
           {busy ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
         </button>
       </div>
-      {c.health_detail && (
+      {staleReads !== null && (
+        <div className="mx-4 mb-3 rounded-lg border border-line bg-panel2 px-3 py-2.5 text-xs text-ink2">
+          <div className="font-semibold text-ink flex items-center gap-1.5" style={{ color: style.fg }}>
+            <TriangleAlert size={13} className="shrink-0" /> This cluster's reader role is out of date.
+          </div>
+          <div className="mt-1">
+            {staleReads.length > 0 && <>The token cannot list {staleReads.join(', ')}. </>}
+            Apply the file again: <span className="font-mono">kubectl apply -f {READER_FILE}</span>. Scans still run, and these lists are reported as not read.
+          </div>
+        </div>
+      )}
+      {c.health_detail && staleReads === null && (
         <div className="flex items-start gap-2 px-4 pb-3 text-xs" style={{ color: style.fg }}>
           <TriangleAlert size={13} className="mt-0.5 shrink-0" /> {c.health_detail}
         </div>
@@ -104,6 +118,7 @@ export function CloudConnections() {
   const { options, workspace, setWorkspace, ready } = useWorkspaceChoice(LIVE)
   const [wizard, setWizard] = useState(false)
   const [gcp, setGcp] = useState(false)
+  const [oracle, setOracle] = useState(false)
   const [added, setAdded] = useState<Connection[]>([])
   const [changed, setChanged] = useState<Record<string, Connection>>({})
   const { data, loading, error } = useFetch<Connection[]>(
@@ -118,7 +133,7 @@ export function CloudConnections() {
     <div>
       <div className="flex items-center justify-between gap-4 mb-5 flex-wrap">
         <p className="text-ink2 text-sm">
-          {LIVE && !loading && !error && ready ? `${rows.length} connection${rows.length === 1 ? '' : 's'} in ${workspace} · ` : ''}Azure tenants and Google Cloud · keyless, read-only
+          {LIVE && !loading && !error && ready ? `${rows.length} connection${rows.length === 1 ? '' : 's'} in ${workspace} · ` : ''}Azure tenants, Google Cloud and Oracle Cloud · read-only
         </p>
         {LIVE && (
           <div className="flex items-center gap-3">
@@ -131,12 +146,16 @@ export function CloudConnections() {
               className="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-ink border border-line bg-panel hover:bg-panel2 disabled:opacity-50">
               <Plus size={16} /> Connect Google Cloud
             </button>
+            <button onClick={() => setOracle(true)} disabled={!ready}
+              className="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-ink border border-line bg-panel hover:bg-panel2 disabled:opacity-50">
+              <Plus size={16} /> Connect Oracle Cloud
+            </button>
           </div>
         )}
       </div>
 
       {!LIVE ? <SampleMode /> : loading || !ready ? <Loader /> : error ? <ErrorNote msg={error} /> : rows.length === 0 ? (
-        <Card><Empty icon={<Cloud size={28} />}>No cloud connections in <span className="font-mono">{workspace}</span> yet. Connect an Azure tenant or Google Cloud to add one.</Empty></Card>
+        <Card><Empty icon={<Cloud size={28} />}>No cloud connections in <span className="font-mono">{workspace}</span> yet. Connect an Azure tenant, Google Cloud or Oracle Cloud to add one.</Empty></Card>
       ) : (
         <div className="flex flex-col gap-2">
           {rows.map((c) => (
@@ -153,6 +172,14 @@ export function CloudConnections() {
       {gcp && (
         <GcpConnectWizard workspace={workspace} options={options} onWorkspace={setWorkspace}
           onClose={() => setGcp(false)}
+          onConnected={(c) => {
+            setAdded((a) => [...a.filter((x) => x.connection_id !== c.connection_id), c])
+            setChanged((m) => ({ ...m, [c.connection_id]: c }))
+          }} />
+      )}
+      {oracle && (
+        <OracleConnectWizard workspace={workspace} options={options} onWorkspace={setWorkspace}
+          onClose={() => setOracle(false)}
           onConnected={(c) => {
             setAdded((a) => [...a.filter((x) => x.connection_id !== c.connection_id), c])
             setChanged((m) => ({ ...m, [c.connection_id]: c }))

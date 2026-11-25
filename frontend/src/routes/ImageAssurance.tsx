@@ -113,7 +113,7 @@ export function ImageAssurance() {
   const [q, setQ] = useState('')
   const [failingOnly, setFailingOnly] = useState(false)
 
-  const images = data?.images ?? []
+  const images = useMemo(() => data?.images ?? [], [data])
   const visible = useMemo(() => images.filter((i) => {
     if (failingOnly && i.passed) return false
     if (q) {

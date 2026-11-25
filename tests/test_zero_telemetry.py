@@ -40,6 +40,7 @@ _EXCLUDE_DIRS = ("tests", "frontend", "deploy", "docs", "scratchpad", "reports",
                  "evidence", "__pycache__", ".venv", ".git", ".pytest_cache")
 
 
+@functools.lru_cache(maxsize=None)
 def _app_modules():
     """Every application module MonitorCloud ships — recursively, so a telemetry call cannot
     hide in a subpackage (e.g. scripts/) or a future package layout. Only genuinely non-app
@@ -53,8 +54,15 @@ def _app_modules():
     return sorted(out)
 
 
+@functools.lru_cache(maxsize=None)
 def _src(path):
     return open(path, encoding="utf-8").read()
+
+@functools.lru_cache(maxsize=None)
+def _tree(path):
+    """Each source file parsed once per run and shared by every test here: the tests only
+    walk the tree, and re-parsing the whole repository per test was most of their time."""
+    return ast.parse(_src(path), str(path))
 
 
 # ── A. no telemetry / analytics / crash-reporter SDKs ─────────────────────────
@@ -66,7 +74,7 @@ _TELEMETRY_SDKS = ("sentry_sdk", "sentry", "posthog", "mixpanel", "segment",
 def test_no_telemetry_sdk_imports():
     offenders = []
     for f in _app_modules():
-        for node in ast.walk(ast.parse(_src(f), f)):
+        for node in ast.walk(_tree(f)):
             # _imported_modules sees importlib.import_module("sentry_sdk") as well (R-59)
             for n in {m.split(".")[0] for m in _imported_modules(node)}:
                 if n in _TELEMETRY_SDKS:
@@ -333,7 +341,7 @@ def _may_import(provider: str, path: str) -> bool:
 def test_cloud_sdk_imports_are_confined():
     offenders = []
     for f in _app_modules():
-        for node in ast.walk(ast.parse(_src(f), f)):
+        for node in ast.walk(_tree(f)):
             for m in _imported_modules(node):
                 owner = _sdk_owner(m.split(".")[0])
                 if owner and not _may_import(owner, f):
@@ -385,7 +393,7 @@ _AMBIENT_CREDENTIALS = {"DefaultAzureCredential", "AzureCliCredential",
 def test_no_ambient_cloud_credentials():
     offenders = []
     for f in _app_modules():
-        for node in ast.walk(ast.parse(_src(f), f)):
+        for node in ast.walk(_tree(f)):
             name = (node.id if isinstance(node, ast.Name) else
                     node.attr if isinstance(node, ast.Attribute) else None)
             if name in _AMBIENT_CREDENTIALS:
@@ -916,7 +924,7 @@ def test_registry_modules_are_pure():
     test_network_primitives_are_allowlisted also enforces this; this pins the intent by name.)"""
     for mod in ("aws_registry_oci.py", "aws_registry_connectors.py", "aws_registry_kinds.py"):
         assert mod not in EGRESS_ALLOWLIST                  # they are NOT egress files
-        for node in ast.walk(ast.parse(_src(module_path(mod)), mod)):
+        for node in ast.walk(_tree(module_path(mod))):
             for m in _imported_modules(node):
                 assert m not in _EGRESS_MODULES, f"{mod} imported the network primitive {m!r}"
 
@@ -1327,7 +1335,7 @@ def test_g2_the_mcp_server_never_imports_the_scanner():
     Importing the scanner would give the server a path to AWS and put its stdout prints
     in the middle of a protocol stream the spec says must carry MCP messages only."""
     forbidden = {"aws_live_scanner", "boto3", "botocore", "cnapp_service", "cnapp_store"}
-    for node in ast.walk(ast.parse(_src(_MCP), _MCP)):
+    for node in ast.walk(_tree(_MCP)):
         for m in _imported_modules(node):
             root = m.split(".")[0]
             assert root not in forbidden, (
@@ -1349,7 +1357,7 @@ def test_g4_the_server_writes_diagnostics_to_stderr_only():
     """The MCP spec: "The server MUST NOT write anything to its stdout that is not a
     valid MCP message." A print() added for debugging would break every client, and
     silently — the client just sees a parse error."""
-    tree = ast.parse(_src(_MCP), _MCP)
+    tree = _tree(_MCP)
     for node in ast.walk(tree):
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) \
                 and node.func.id == "print":
@@ -1467,7 +1475,7 @@ def test_h4_nothing_the_hub_runs_imports_a_plane_b_process():
     for f in _app_modules():
         if os.path.basename(f) in PLANE_B_PROCESSES:
             continue
-        for node in ast.walk(ast.parse(_src(f))):
+        for node in ast.walk(_tree(f)):
             hit = [m for m in _imported_modules(node) if m.split(".")[-1] in stems]
             if isinstance(node, ast.ImportFrom):
                 hit += [a.name for a in node.names if a.name in stems]

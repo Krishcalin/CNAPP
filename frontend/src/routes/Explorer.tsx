@@ -222,7 +222,7 @@ function ExplorerInner() {
   const selected = params.get('node')
   const focus = params.get('focus')
   const setParam = (k: string, v: string | null) =>
-    setParams((prev) => { const p = new URLSearchParams(prev); v ? p.set(k, v) : p.delete(k); return p }, { replace: false })
+    setParams((prev) => { const p = new URLSearchParams(prev); if (v) p.set(k, v); else p.delete(k); return p }, { replace: false })
 
   // reset transient state when the account changes
   useEffect(() => { setKindFilter(new Set()); setWqlIds(null); setWqlLabel(null); setFocusOnly(false) }, [account])
@@ -272,7 +272,7 @@ function ExplorerInner() {
   })), [lay, focus])
 
   const toggleKind = (k: string) =>
-    setKindFilter((prev) => { const n = new Set(prev); n.has(k) ? n.delete(k) : n.add(k); return n })
+    setKindFilter((prev) => { const n = new Set(prev); if (n.has(k)) n.delete(k); else n.add(k); return n })
 
   const runQuick = async (label: string, predKey: string) => {
     if (!account) return

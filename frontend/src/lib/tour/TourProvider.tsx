@@ -1,18 +1,7 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Ctx, type TourCtx } from './context'
 import { useTourController } from './useTourController'
 import { runDevValidation } from './validate'
-import type { RunnerStatus, TourApi, TourState } from './types'
-
-interface TourCtx {
-  state: TourState
-  status: RunnerStatus
-  api: TourApi
-  galleryOpen: boolean
-  openGallery: () => void
-  closeGallery: () => void
-}
-
-const Ctx = createContext<TourCtx | null>(null)
 
 export function TourProvider({ children }: { children: ReactNode }) {
   const ctrl = useTourController()
@@ -56,10 +45,4 @@ export function TourProvider({ children }: { children: ReactNode }) {
   }, [status, api])
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
-}
-
-export function useTour(): TourCtx {
-  const c = useContext(Ctx)
-  if (!c) throw new Error('useTour must be used within a TourProvider')
-  return c
 }

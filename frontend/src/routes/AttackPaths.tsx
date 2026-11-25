@@ -286,7 +286,7 @@ export function AttackPaths() {
   // click on one of those cards used to set the URL and open nothing.
   const open = matchPath(paths, openId, xacct.data?.paths ?? [])
 
-  const toggleSev = (s: string) => setSev((cur) => { const n = new Set(cur); n.has(s) ? n.delete(s) : n.add(s); return n })
+  const toggleSev = (s: string) => setSev((cur) => { const n = new Set(cur); if (n.has(s)) n.delete(s); else n.add(s); return n })
   const filtered = paths.filter((p) => {
     if (sev.size && !sev.has(p.severity)) return false
     if (kevOnly && !p.kev) return false

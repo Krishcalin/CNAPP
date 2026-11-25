@@ -214,7 +214,7 @@ describe('R-61 a scope read from the URL is validated against the grammar', () =
   })
 
   it('ScopeProvider reads ?scope= through resolveScopeParam, never raw', () => {
-    const src = fs.readFileSync(path.resolve(__dirname, '../state/scope.tsx'), 'utf8')
+    const src = fs.readFileSync(path.resolve(__dirname, '../state/ScopeProvider.tsx'), 'utf8')
     expect(src).toMatch(/resolveScopeParam\(params\.get\('scope'\)\)/)
     expect(src).not.toMatch(/params\.get\('scope'\)\s*\|\|/)
   })

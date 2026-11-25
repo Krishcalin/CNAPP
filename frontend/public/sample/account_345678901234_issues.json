@@ -3,8 +3,8 @@
     "status": "WARN",
     "check_id": "ACM-04",
     "section": "ACM",
-    "resource": "cert-expiring",
-    "message": "ACM certificate cert-expiring renews in 21 days | cert-expiring",
+    "resource": "legacy.example.com",
+    "message": "Certificate status is VALIDATION_TIMED_OUT. TLS does not work for this domain | legacy.example.com",
     "severity": "LOW",
     "compliance": {
       "PCI-DSS": "4.1",
@@ -12,33 +12,32 @@
       "SOC2": "CC6.7",
       "NIST": "SC-12"
     },
-    "remediation_cmd": ""
+    "remediation_cmd": "Re-request the failed/revoked certificate: aws acm request-certificate --domain-name <DOMAIN> --validation-method DNS"
   },
   {
     "status": "WARN",
     "check_id": "S3-08",
     "section": "S3",
     "resource": "logs-archive",
-    "message": "Bucket logs-archive has versioning disabled | logs-archive",
+    "message": "Versioning not enabled. Objects cannot be restored after an overwrite or ransomware | logs-archive",
     "severity": "LOW",
     "compliance": {
-      "CIS": "2.1.3",
       "PCI-DSS": "10.5.3",
       "HIPAA": "164.312(c)(1)",
       "SOC2": "A1.2",
       "NIST": "CP-9"
     },
-    "remediation_cmd": ""
+    "remediation_cmd": "Enable versioning for rollback protection against overwrite/ransomware: aws s3api put-bucket-versioning --bucket <BUCKET> --versioning-configuration Status=Enabled"
   },
   {
     "status": "FAIL",
     "check_id": "IAM-08",
     "section": "IAM",
-    "resource": "svc-old",
-    "message": "IAM user svc-old has an unused access key (67 days) | svc-old",
+    "resource": "svc-old/access_key_1",
+    "message": "access_key_1 unused 67d (>45). Deactivate it | svc-old",
     "severity": "MEDIUM",
     "compliance": {
-      "CIS": "1.12",
+      "CIS": "2.11",
       "PCI-DSS": "8.2.6",
       "HIPAA": "164.312(a)(2)(i)",
       "SOC2": "CC6.1",

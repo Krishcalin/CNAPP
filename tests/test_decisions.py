@@ -21,6 +21,7 @@ API call or permission, which is the basis the slice was approved on.
 from __future__ import annotations
 
 import ast
+import functools
 import glob
 import os
 import pathlib
@@ -39,6 +40,7 @@ _EXCLUDE = {".git", "node_modules", "frontend", "venv", ".venv", "__pycache__",
             "build", "dist", "htmlcov"}
 
 
+@functools.lru_cache(maxsize=None)
 def _app_modules():
     out = []
     for f in glob.glob(str(ROOT / "**" / "*.py"), recursive=True):
@@ -49,8 +51,15 @@ def _app_modules():
     return sorted(out)
 
 
+@functools.lru_cache(maxsize=None)
 def _src(path):
     return open(path, encoding="utf-8").read()
+
+@functools.lru_cache(maxsize=None)
+def _tree(path):
+    """Each source file parsed once per run and shared by every test here: the tests only
+    walk the tree, and re-parsing the whole repository per test was most of their time."""
+    return ast.parse(_src(path), str(path))
 
 
 # ── the record itself ───────────────────────────────────────────────────────
@@ -110,7 +119,7 @@ def test_d4_no_module_invokes_a_model_agent_or_guardrail():
         if os.path.basename(f).startswith("test_"):
             continue
         try:
-            tree = ast.parse(_src(f), f)
+            tree = _tree(f)
         except SyntaxError:
             continue
         for node in ast.walk(tree):
@@ -178,7 +187,7 @@ def _sdk_probing_calls(tree):
 def test_d4_no_provider_module_runs_a_model():
     offenders = []
     for f in sorted(glob.glob(str(ROOT / "providers" / "*.py"))):
-        for name, line in _sdk_probing_calls(ast.parse(_src(f), f)):
+        for name, line in _sdk_probing_calls(_tree(f)):
             offenders.append(f"{os.path.relpath(f, ROOT)}:{line} -> .{name}()")
     assert not offenders, (
         "a provider plugin runs a model/agent instead of reading its configuration, "
@@ -353,7 +362,7 @@ def test_d25_no_agpl_dissect_in_the_shipped_tree():
     or pins them, and the side-scan's filesystem readers stay stdlib-only."""
     offenders = []
     for f in _app_modules():
-        for node in ast.walk(ast.parse(_src(f), f)):
+        for node in ast.walk(_tree(f)):
             names = []
             if isinstance(node, ast.Import):
                 names = [a.name for a in node.names]
@@ -438,7 +447,7 @@ def test_d20_no_active_testing_tool_is_shipped():
     """The owner kept D4 (2026-11-25): no DAST or red-team tool runs from the hub or the
     runner. Results the customer runs are still ingested."""
     for f in _app_modules():
-        for node in ast.walk(ast.parse(_src(f), f)):
+        for node in ast.walk(_tree(f)):
             if isinstance(node, ast.Import):
                 names = [a.name for a in node.names]
             elif isinstance(node, ast.ImportFrom):
@@ -469,7 +478,7 @@ def test_d34_the_outward_modules_send_no_dns_query():
         assert not imported & {"socket", "dns"}, rel
         assert "getaddrinfo" not in src and "gethostbyname" not in src, rel
     for f in _app_modules():
-        for node in ast.walk(ast.parse(_src(f), f)):
+        for node in ast.walk(_tree(f)):
             if isinstance(node, ast.Import):
                 assert not [a for a in node.names if a.name.split(".")[0] == "dns"], f
             elif isinstance(node, ast.ImportFrom):

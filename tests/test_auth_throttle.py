@@ -28,6 +28,18 @@ from engine import aws_totp                                                     
 from hub import cnapp_authn                                                     # noqa: E402
 from store import cnapp_backend                                                 # noqa: E402
 
+
+@pytest.fixture(autouse=True)
+def _cheap_hashing(monkeypatch):
+    """These tests are about locking and counting, not hash strength, and each sign-in ran
+    real PBKDF2 at the production cost (600,000 iterations), dummy hash included. The cost
+    is lowered here only, and restored after each test;
+    tests/test_authn.py::test_the_production_hashing_cost_is_pinned pins the production
+    cost."""
+    from engine import aws_authn
+    monkeypatch.setattr(aws_authn, "PBKDF2_ITERATIONS", 1000)
+    monkeypatch.setattr(cnapp_authn, "_DUMMY_HASH", None)
+
 GOOD = "correct-horse-battery"
 BAD = "wrong-horse-battery"
 T0 = 1_800_000_000
@@ -301,7 +313,9 @@ def test_login_answers_429_with_retry_after_and_the_same_body_for_right_and_wron
     right, wrong = _login(client, GOOD), _login(client, BAD)
     assert right.status_code == wrong.status_code == 429
     assert right.json() == wrong.json()
-    assert int(right.headers["Retry-After"]) == cnapp_authn.LOCK_SECONDS
+    # the lock is in whole seconds: one may pass between locking and asking
+    assert int(right.headers["Retry-After"]) in (cnapp_authn.LOCK_SECONDS - 1,
+                                                 cnapp_authn.LOCK_SECONDS)
     assert "Set-Cookie" not in right.headers
 
 

@@ -1,6 +1,6 @@
 # Multi-cloud: Oracle Cloud (OCI)
 
-- **First slice (2026-11-25).** The Identity API only, through an API key.
+- **First slice (2026-11-25).** The Identity API, through an API key.
   - **Reads** (`engine/oracle_inventory.READS`): `compartments` (ListCompartments, the
     whole subtree, `inspect compartments`), `users` (ListUsers, `inspect users`) and
     `api_keys` (ListApiKeys per active user, `read users`). The permissions are the ones
@@ -27,3 +27,32 @@
     networking, storage and compute reads, the policy-statement parser, CIS OCI mapping,
     the access graph, console onboarding. Onboarding is `deploy/oracle/README.md`.
   - **Tests:** `tests/test_oracle.py`.
+- **Second slice (2026-11-25).** Regional reads and console onboarding.
+  - **Reads:** `regions` (ListRegionSubscriptions, `inspect tenancies`), then in each READY
+    region and each active compartment (the root included) `security_lists`
+    (ListSecurityLists, `inspect security-lists`) and `buckets` (ListBuckets, `inspect
+    buckets`), then `bucket_details` (GetBucket per bucket, `read buckets`). GetNamespace
+    needs no permission. `oracle_inventory._per_target` makes one row per target; a failed
+    target is its own gap; more than `MAX_TARGETS` pairs is a gap. Unlisted compartments
+    leave the root compartment the only one read, recorded in `partial`.
+  - **Checks:** `OCI-NET-01` / `OCI-NET-02` (HIGH): a security list admits `0.0.0.0/0` or
+    `::/0` to TCP 22 / 3389. `protocol` "all", or "6" with no `tcp_options` or no
+    destination range, is every port (the SDK's TcpOptions: "If you specify TCP as the
+    protocol but omit this object, then all destination ports are allowed"); a
+    SERVICE_CIDR_BLOCK source is not the internet. `OCI-OBJ-01` (HIGH): a bucket's
+    `public_access_type` is `ObjectRead` or `ObjectReadWithoutList`.
+  - **Not read, and why:** network security groups (next slice); the audit retention
+    setting (Oracle names its permission, AUDIT_CONFIGURATION, but no verb and resource
+    type grant it, so no check could name its grant); OCI Search.
+  - **Endpoints:** the Networking (`iaas.{region}.<domain>`) and Object Storage
+    (`objectstorage.{region}.<domain>`) hosts are in `cnapp_endpoints` (`inventory` role),
+    as the SDK's own endpoint templates give them. `oracle_client.endpoint(env, region,
+    service)` picks the host; one SDK client per service and region.
+  - **Onboarding:** `POST /connections/oracle` (`hub/cnapp_service.connect_oracle`) checks
+    the fields with `oracle_inventory.connection_problem` (one definition for the hub and
+    the client), refuses an encrypted key, and stores the key behind a secret reference.
+    The console's form is `frontend/src/components/OracleOnboarding.tsx`.
+    `tests/test_oracle.py` keeps the console's and the guide's policy statements equal to
+    `READS`.
+  - **Live validation:** `scripts/validate_live.py --provider oracle` (explicit API key) and
+    `--oci-replay`; the sandbox is `deploy/sandboxes/oracle`.

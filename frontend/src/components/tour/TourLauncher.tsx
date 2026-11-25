@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Compass, X, Play, Sparkles } from 'lucide-react'
-import { useTour } from '../../lib/tour/TourProvider'
+import { useTour } from '../../lib/tour/context'
 import { hasSeenTour, markTourSeen } from '../../lib/tour/storage'
 import { Gallery } from './Gallery'
 
