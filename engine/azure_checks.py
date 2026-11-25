@@ -492,7 +492,8 @@ def _def_of(cid: str) -> D.CheckDef:
     """A resource check's, an Entra check's, a public-data check's, an AI posture check's
     or an attack-path check's declaration."""
     return (DEFS.get(cid) or azure_entra.DEFS.get(cid) or azure_public_data.DEFS.get(cid)
-            or azure_cis.DEFS.get(cid) or azure_ai.DEFS.get(cid) or azure_graph.DEFS[cid])
+            or azure_cis.DEFS.get(cid) or azure_ai.DEFS.get(cid)
+            or azure_dns.DEFS.get(cid) or azure_graph.DEFS[cid])
 
 
 @dataclass
@@ -642,7 +643,8 @@ def evaluate(snap: Snapshot, *, environment: str = "public",
     # The CIS Foundations checks, then the AI posture checks (engine/azure_ai) through the
     # same driver and the same gap rules.
     for rows, not_evaluated, denied, partial in (azure_cis.evaluate(snap, directory),
-                                                 azure_ai.evaluate(snap)):
+                                                 azure_ai.evaluate(snap),
+                                                 azure_dns.evaluate(snap, inv)):
         for cid, why in not_evaluated.items():
             if cid in denied:
                 # A read refused for some resources only names the surface it cost, so the

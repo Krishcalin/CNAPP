@@ -25,6 +25,7 @@ Pure: no I/O.
 """
 from __future__ import annotations
 
+import ipaddress
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Mapping, Optional, Set, Tuple
 
@@ -604,6 +605,36 @@ class K8sScan:
     #: audit-mode KubeArmor policies proposed against the proven paths
     #: (engine/k8s_kubearmor.py). MonitorCloud applies none of them.
     runtime_policies: Tuple[dict, ...] = ()
+
+    @property
+    def held_public(self) -> Optional[dict]:
+        """The public addresses and host names of the cluster's LoadBalancer Services and
+        Ingresses, for the outward view (engine/cnapp_outward). Read from
+        status.loadBalancer.ingress[].ip and .hostname, the fields Kubernetes' OpenAPI model
+        gives both kinds. Whole only when both lists were read."""
+        if self.collection is None:
+            return None
+        gaps = [f"the {n} were not listed ({self.collection.not_evaluated[n]})"
+                for n in ("services", "ingresses") if n in self.collection.not_evaluated]
+        addresses, hosts = set(), set()
+        for n in ("services", "ingresses"):
+            for obj in self.collection.items.get(n) or ():
+                lb = ((obj.get("status") or {}).get("loadBalancer") or {}) \
+                    if isinstance(obj, dict) else {}
+                for point in lb.get("ingress") or ():
+                    if not isinstance(point, dict):
+                        continue
+                    try:
+                        ip = ipaddress.ip_address(str(point.get("ip") or "").strip())
+                        if ip.is_global:
+                            addresses.add(str(ip))
+                    except ValueError:
+                        pass
+                    h = str(point.get("hostname") or "").strip().rstrip(".").lower()
+                    if h:
+                        hosts.add(h)
+        return {"provider": "kubernetes", "read": not gaps, "gaps": gaps,
+                "addresses": sorted(addresses), "hosts": sorted(hosts), "ids": []}
 
     def _build_finding_catalog(self) -> List[dict]:
         seen: Dict[str, dict] = {}

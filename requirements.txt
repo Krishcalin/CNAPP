@@ -39,6 +39,12 @@ msal==1.39.0
 # on its behaviour.
 google-cloud-asset==4.5.0
 google-auth==2.62.1
+# ORACLE CLOUD (provider order step 5, docs/MULTICLOUD_ROADMAP.md). The official SDK, per D15:
+# imported ONLY by providers/oracle_*.py (tests/test_zero_telemetry.py Section B2), built ONLY
+# by providers/oracle_client.py, with an explicit API key behind a secret ref (no config file,
+# no instance principal) and the Identity host pinned from engine/cnapp_endpoints. The first
+# slice reads the Identity API only.
+oci==2.192.0
 # The agentless EBS side-scan reads ext2/3/4, XFS v4/v5, linear LVM and GPT/MBR with its own
 # stdlib readers (engine/aws_sidescan_{ext4,xfs,lvm,vfs}.py); it needs NO package here.
 # Fox-IT's dissect.extfs / dissect.xfs / dissect.volume are AGPL-3.0-or-later: adding them is

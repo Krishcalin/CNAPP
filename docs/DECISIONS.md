@@ -44,6 +44,9 @@ Phase 0.
 | **D31** | May the hub PULL findings from a commercial code scanner's API? | **Taken** for SonarQube and Snyk, through the existing connector seam, off by default; Checkmarx, Veracode and Fortify by their SARIF only | `tests/test_scanner_pull.py`, `tests/test_scanner_ingest.py`, `tests/test_zero_telemetry.py` |
 | **D32** | May the in-cluster runner connect to the customer's services and read a node's files? | **Taken** — yes, from inside their cluster, bounded; the node scan opt-in | Section H, `tests/test_zero_telemetry.py`; `tests/test_cluster_runner.py` |
 | **D33** | May the hub pull threat intelligence from MISP feeds and an OpenCTI platform? | **Taken** — yes, opt-in, the operator's own sources, through the existing fetch seam | `tests/test_threatfeed.py`; `tests/test_zero_telemetry.py` (unchanged) |
+| **D20** | Active testing: DAST and AI red teaming? | **No** — D4 stands; results the customer runs are ingested | `tests/test_decisions.py` |
+| **D34** | May MonitorCloud resolve the customer's DNS names (passive lookups)? | **No** — the outward view is record-only | `tests/test_decisions.py` |
+| **D35** | Widen the Kubernetes reader to Services and Ingresses? | **Taken** — yes, `get`/`list` only, for the attack surface | `tests/test_k8s_plugin.py`, `tests/test_k8s_outward.py` |
 
 None of these decisions left the product in a broken or dishonest state while they were
 open. D2 and D4 were questions about whether to *add* something, and the answer to each
@@ -1291,3 +1294,76 @@ reads; unlike the vulnerability bundle they are not signed.
 **What enforces it.** `tests/test_threatfeed.py` (parsers, the pulls over fakes, the
 refresher's stale and persisted states, the token never appearing, the API's roles) and the
 unchanged `tests/test_zero_telemetry.py`.
+
+---
+
+## D20 · Active testing: DAST and AI red teaming? — **NO: D4 STANDS**
+
+**The ask.** `docs/ACCUKNOX_PARITY_PLAN.md` opened D20: should MonitorCloud run DAST (ZAP,
+Burp, Nuclei) and AI red teaming against targets the customer registers, in the
+customer-operated runner? It reopened D4 ("no, and out of scope").
+
+**What was decided (the owner, 2026-11-25).** No. D4 stands, and it now covers DAST as
+well as AI red teaming. MonitorCloud runs no active test from the hub or from the
+in-cluster runner: no ZAP or Nuclei scan, no authenticated scan, no prompt-injection or
+jailbreak probe.
+
+**What stays.** Results the customer produces with their own tools are ingested, as
+before: pen-test findings (`aws_ingest_pentest`), garak reports, and nmap, nuclei and httpx
+output in the outside-in lane. The parity plan's P1.11 (DAST), P5.5 (AI red teaming) and
+P6.4 (API DAST) are not built.
+
+**What enforces it.** `tests/test_decisions.py::test_d20_no_active_testing_tool_is_shipped`
+(no app module imports a ZAP client; no deploy file names a ZAP or Nuclei image), and the
+D4 tests, unchanged.
+
+---
+
+## D34 · May MonitorCloud resolve the customer's DNS names (passive lookups)? — **NO: THE OUTWARD VIEW IS RECORD-ONLY**
+
+**The ask.** The outward view and the takeover checks could resolve a customer's record
+names, or ask whether a CNAME target still exists, to tell a dangling record from a live
+one. Roadmap decision #16 (no active probing of customer estates) and the zero-telemetry
+rule both bear on it.
+
+**What was decided (the owner, 2026-11-25).** No. MonitorCloud sends no DNS query for a
+customer's names and makes no existence probe of a target. It reads only what the clouds'
+own APIs return.
+
+**What follows.**
+  * A takeover check FAILs only on facts the scan read: the record is in a public zone, it
+    points at a name anyone may claim once it is free, and nothing in the scope holds that
+    name, read whole (`AZ-DNS-01`, `GCP-NET-44`). It never says the name is unclaimed.
+  * A target no scan holds stays "not established" or "cloud not held" in the outward view.
+  * The hub's SSRF guard (`hub/cnapp_connectors`) still resolves a connector host the
+    operator configured, to refuse an internal address. It never resolves a customer's
+    record names.
+
+**What enforces it.** `tests/test_decisions.py::test_d34_the_outward_modules_send_no_dns_query`.
+
+---
+
+## D35 · Widen the Kubernetes reader to Services and Ingresses? — **TAKEN: YES, GET AND LIST ONLY, FOR THE ATTACK SURFACE**
+
+**The ask.** A public DNS record often points at a cluster's load balancer. The cluster
+reader did not list Services or Ingresses, so the outward view could not match those
+records.
+
+**What was decided (the owner, 2026-11-25).** Yes. `deploy/kubernetes/overwatch-reader.yaml`
+grants `get` and `list` on `services` (core) and `ingresses` (`networking.k8s.io`), and
+nothing more.
+
+**What follows.**
+  * The cluster scan reads each load balancer's `status.loadBalancer.ingress[].ip` and
+    `.hostname`. The field names are from Kubernetes' OpenAPI model, for Service and
+    Ingress alike.
+  * A cluster whose role was applied before this change shows "degraded" with "apply
+    overwatch-reader.yaml" until it is re-applied. Its scans still run, and the two unread
+    lists are named gaps, never an empty cluster.
+  * Ingress routes, gateways and HTTP routes are still not read as API front doors. The API
+    inventory's statement says so; it is in the AWS golden output, which was regenerated for
+    that one sentence.
+  * The EKS path inside the AWS scanner names its own reads, so it is unchanged.
+
+**What enforces it.** `tests/test_k8s_plugin.py` (the role grants exactly the reads a
+scan makes, and only reads) and `tests/test_k8s_outward.py`.

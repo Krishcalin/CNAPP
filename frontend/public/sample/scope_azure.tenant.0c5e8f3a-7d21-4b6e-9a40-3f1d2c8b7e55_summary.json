@@ -14,7 +14,7 @@
     "PASS": 112,
     "FAIL": 1223,
     "WARN": 669,
-    "INFO": 44
+    "INFO": 45
   },
   "severity_counts": {
     "CRITICAL": 8,
@@ -126,10 +126,10 @@
       ]
     },
     "PCI-DSS": {
-      "controls_total": 27,
+      "controls_total": 28,
       "controls_passed": 1,
       "controls_failed": 20,
-      "controls_not_evaluated": 6,
+      "controls_not_evaluated": 7,
       "pass_rate": 4.8,
       "failed_controls": [
         "1.3.1",
@@ -156,6 +156,7 @@
       "not_evaluated_controls": [
         "10.5.1",
         "11.5.2",
+        "2.4",
         "3.4",
         "6.4.1",
         "6.6",
@@ -205,10 +206,10 @@
       ]
     },
     "NIST": {
-      "controls_total": 29,
+      "controls_total": 30,
       "controls_passed": 1,
       "controls_failed": 21,
-      "controls_not_evaluated": 7,
+      "controls_not_evaluated": 8,
       "pass_rate": 4.5,
       "failed_controls": [
         "AC-2",
@@ -236,6 +237,7 @@
       "not_evaluated_controls": [
         "AU-9",
         "SC-12(1)",
+        "SC-20",
         "SC-28",
         "SC-7(8)",
         "SC-8",
@@ -1090,14 +1092,14 @@
     "posture_grade": null,
     "posture_grade_provisional": false,
     "posture_grade_withheld": true,
-    "checks_evaluated": 122,
+    "checks_evaluated": 123,
     "checks_not_evaluated": 19,
-    "coverage_pct": 86.5,
+    "coverage_pct": 86.6,
     "unassessed_penalty": 38.0,
     "unassessed_penalty_is_lower_bound": false,
     "unassessed_unknown_severity": 0,
     "worst_case_score": 0.0,
-    "caveat": "19 of 141 checks were not evaluated (87% coverage). Had they all failed the score would be 0.0, so this posture is a ceiling rather than a measurement. Grade withheld: too much of the estate was not evaluated for a letter to mean anything. The score is still shown because it is a true statement about what was read \u2014 but it is a ceiling, not a verdict. Largest gaps: AZ-DEF-01 (NOT EVALUATED \u2014 the subscription's Defender plans do not list CloudPosture), AZ-DEF-02 (NOT EVALUATED \u2014 the subscription's Defender plans do not list Api), AZ-DEF-03 (NOT EVALUATED \u2014 the subscription's Defender plans do not list VirtualMachines)."
+    "caveat": "19 of 142 checks were not evaluated (87% coverage). Had they all failed the score would be 0.0, so this posture is a ceiling rather than a measurement. Grade withheld: too much of the estate was not evaluated for a letter to mean anything. The score is still shown because it is a true statement about what was read \u2014 but it is a ceiling, not a verdict. Largest gaps: AZ-DEF-01 (NOT EVALUATED \u2014 the subscription's Defender plans do not list CloudPosture), AZ-DEF-02 (NOT EVALUATED \u2014 the subscription's Defender plans do not list Api), AZ-DEF-03 (NOT EVALUATED \u2014 the subscription's Defender plans do not list VirtualMachines)."
   },
   "capabilities": [
     {

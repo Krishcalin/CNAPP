@@ -433,11 +433,12 @@ def provider_registry() -> cnapp_provider.ProviderRegistry:
     hub never imports a provider (or boto3) — tests that inject a scan_runner never do."""
     global _PROVIDERS
     if _PROVIDERS is None:
-        from providers import aws_plugin, azure_plugin, gcp_plugin, k8s_plugin
+        from providers import aws_plugin, azure_plugin, gcp_plugin, k8s_plugin, oracle_plugin
         _PROVIDERS = cnapp_provider.ProviderRegistry([aws_plugin.PROVIDER,
                                                       azure_plugin.PROVIDER,
                                                       gcp_plugin.PROVIDER,
-                                                      k8s_plugin.PROVIDER])
+                                                      k8s_plugin.PROVIDER,
+                                                      oracle_plugin.PROVIDER])
     return _PROVIDERS
 
 
@@ -2146,10 +2147,11 @@ class PlatformService(AspmService):
             if p:
                 payloads[a["account_id"]] = p
         # feature 6, Azure and Google Cloud: each scope's own scan (a connection's root,
-        # or a scope scanned on its own).
+        # or a scope scanned on its own). A Kubernetes cluster adds what its load
+        # balancers hold, so a record at a Service or Ingress is matched.
         scoped = {}
         for s in self._ws_scopes(workspace_id, visible):
-            if s.get("provider") not in ("azure", "gcp"):
+            if s.get("provider") not in ("azure", "gcp", "kubernetes"):
                 continue
             p = self.results.get_latest(s["scope_uid"])
             if p:

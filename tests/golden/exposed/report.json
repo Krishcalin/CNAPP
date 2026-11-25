@@ -16796,7 +16796,7 @@
     "not_read": [
       {
         "surface": "Kubernetes Ingress and Gateway API objects",
-        "why": "the cluster reader does not list ingresses, gateways or HTTP routes (engine/k8s_source.RESOURCES); reading them is a new grant on the overwatch-reader ClusterRole"
+        "why": "the cluster scan lists Ingresses only for the addresses and host names of their load balancers (the attack surface), not their routes, and does not list gateways or HTTP routes; reading routes is a new grant on the overwatch-reader ClusterRole"
       }
     ]
   }
