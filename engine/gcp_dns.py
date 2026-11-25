@@ -8,8 +8,8 @@ records against what the scans hold; this module gives a Google Cloud scan both:
   record sets both come from Cloud Asset Inventory (families ``dns_zones`` and
   ``dns_record_sets``), under the scan's existing cloudasset.viewer grant.
 * ``held_public``: the external addresses the scan read (and whether that list is whole),
-  and the host names of its Cloud Run services, Cloud Functions, API gateways and App
-  Engine apps.
+  the host names of its Cloud Run services, Cloud Functions, API gateways and App Engine
+  apps, and the names of its Cloud Storage buckets (and whether that list is whole).
 
 A record set is tied to its zone by number, never by DNS name. Cloud Asset Inventory names
 a record set ``//dns.googleapis.com/projects/PROJECT_NUMBER/locations/LOCATION/
@@ -26,13 +26,13 @@ read. The held fields: an address's ``address``; an instance's ``natIP`` and
 ``externalIpv6``; a forwarding rule's ``IPAddress``; a Cloud SQL instance's
 ``ipAddresses[].ipAddress``; a GKE cluster's ``endpoint``; a Cloud Run service's
 ``status.url``; a function's ``serviceConfig.uri`` (2nd gen) or ``httpsTrigger.url`` (1st
-gen); a gateway's and an App Engine app's ``defaultHostname``.
+gen); a gateway's and an App Engine app's ``defaultHostname``; a bucket's ``name``.
 
 NEVER A FALSE CLEAN. A public zone Cloud Asset Inventory listed no record set for is a gap
 that names it. The address list is whole only when every family it is read from listed
-without a gap. A host name no scan holds is NOT called "not held": Cloud Storage and other
-services are not read for their host names, so ``cnapp_outward`` reports it as not
-established.
+without a gap, and the bucket list only when the bucket listing had none. A host name no
+scan holds is NOT called "not held": Cloud Run domain mappings and other services are not
+read for their host names, so ``cnapp_outward`` reports it as not established.
 
 Pure: no SDK, no I/O.
 """
@@ -200,5 +200,7 @@ def held_public(snap: Snapshot, inv: Optional[Mapping[str, List[AssetRecord]]] =
         if ip.is_global:
             addresses.add(str(ip))
     hosts = {h.strip().rstrip(".").lower() for h in _hosts_of(inv) if h and h.strip()}
+    buckets = {str(G.prop(r, "name") or "").strip().lower() for r in inv.get("buckets", [])}
     return {"provider": "gcp", "read": not gaps, "gaps": gaps,
-            "addresses": sorted(addresses), "hosts": sorted(hosts), "ids": []}
+            "addresses": sorted(addresses), "hosts": sorted(hosts), "ids": [],
+            "buckets": sorted(buckets - {""}), "buckets_read": "buckets" not in snap.gaps}

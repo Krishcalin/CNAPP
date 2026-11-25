@@ -15,14 +15,15 @@ WHAT A ROW MEANS, AND NO MORE
 * ``scanned`` / ``own_zone``: the target is held by a scanned resource, or is another
   name in one of the estate's own public zones. Counted, not listed.
 * ``cloud_not_held``: the target is a hostname of a kind MonitorCloud records exactly (an
-  Elastic Load Balancer's DNS name, a CloudFront domain or alternate domain, an S3 bucket)
-  and no scan in the set holds it. It may be in an account that is not onboarded, or no
+  Elastic Load Balancer's DNS name, a CloudFront domain or alternate domain, an S3 bucket,
+  a Cloud Storage bucket when every Google Cloud scan listed its buckets whole) and no
+  scan in the set holds it. It may be in an account that is not onboarded, or no
   longer exist (feature 6 / R53-06 decides takeover; this does not).
 * ``cloud_unmatched``: a cloud service hostname of a kind MonitorCloud does not record
   (API Gateway, Lambda function URLs, Elastic Beanstalk, another cloud's services), an
-  Azure or Google Cloud host name no scan of that cloud holds (deployment slots, Cloud
-  Storage and most other services are not read for their host names), or an Azure alias
-  to a resource no scan read. Whether a
+  Azure or Google Cloud host name no scan of that cloud holds (most other services are
+  not read for their host names), a Cloud Storage bucket when the bucket lists were not
+  read whole, or an Azure alias to a resource no scan read. Whether a
   scan holds it is NOT ESTABLISHED, never "outside".
 * ``address_not_held``: an A / AAAA address no scan in the set holds, claimed only when
   every account's address index and Elastic IP list was read whole; otherwise
@@ -51,6 +52,11 @@ _CLOUDFRONT = (".cloudfront.net", ".cloudfront.cn")
 _S3_HOST = re.compile(r"^(?P<bucket>[a-z0-9][a-z0-9.\-]*?)\.s3([.-][a-z0-9.\-]*)?\.amazonaws\.com(\.cn)?$")
 #: an alias straight at a regional website endpoint (the bucket is the record's name)
 _S3_WEBSITE_ENDPOINT = re.compile(r"^s3-website[.-][a-z0-9\-]+(\.[a-z0-9\-]+)?\.amazonaws\.com(\.cn)?$")
+
+#: Google Cloud Storage behind a custom domain: a CNAME to c.storage.googleapis.com, where
+#: the record's name IS the bucket's, or the virtual-hosted BUCKET.storage.googleapis.com.
+_GCS_CNAME = "c.storage.googleapis.com"
+_GCS_HOST = re.compile(r"^(?P<bucket>[a-z0-9][a-z0-9._\-]*)\.storage\.googleapis\.com$")
 
 #: Cloud service hostname suffixes whose resources MonitorCloud does not record by
 #: hostname: (suffix, provider, service). A target under one of them is not established.
@@ -82,13 +88,15 @@ ROW_CAP = 1000
 LIMITS = ("AWS Route 53, Azure DNS and Google Cloud DNS public zones are read. Cloud DNS "
           "records come from Cloud Asset Inventory, which updates on its own schedule, so a "
           "change made shortly before a scan may not show yet.",
-          "An Azure host name is matched against the App Service apps and storage accounts "
-          "the scans read. When none holds it, whether it exists is not established: "
-          "deployment slots and other Azure services are not read for their host names.",
+          "An Azure host name is matched against the App Service apps, their deployment "
+          "slots and the storage accounts the scans read. When none holds it, whether it "
+          "exists is not established: other Azure services are not read for their host "
+          "names.",
           "A Google Cloud host name is matched against the Cloud Run services, Cloud "
-          "Functions, API gateways and App Engine apps the scans read. When none holds it, "
-          "whether it exists is not established: Cloud Storage and other Google Cloud "
-          "services are not read for their host names.",
+          "Functions, API gateways and App Engine apps the scans read, and a Cloud Storage "
+          "host against their buckets. When none holds it, whether it exists is not "
+          "established: Cloud Run domain mappings and other Google Cloud services are not "
+          "read for their host names.",
           "A Google Cloud scan's address list holds the external addresses of its reserved "
           "addresses, VM instances, forwarding rules, Cloud SQL instances and GKE cluster "
           "endpoints.")
@@ -174,6 +182,8 @@ def held(payloads: Mapping[str, Mapping]) -> Dict[str, object]:
     other_hosts: Dict[str, str] = {}
     ids: Set[str] = set()
     complete = True
+    gcp_buckets: Set[str] = set()
+    gcp_seen, gcp_whole = False, True
     for p in payloads.values():
         hp = p.get("held_public")
         if isinstance(hp, Mapping):
@@ -187,6 +197,11 @@ def held(payloads: Mapping[str, Mapping]) -> Dict[str, object]:
             ids |= {str(x).lower() for x in hp.get("ids") or () if x}
             if not hp.get("read") or hp.get("gaps"):
                 complete = False
+            if prov == "gcp":
+                # an older scan stored no bucket list: not whole, so never "not held"
+                gcp_buckets |= {_host(b) for b in hp.get("buckets") or () if b}
+                gcp_seen = True
+                gcp_whole = gcp_whole and bool(hp.get("buckets_read"))
             continue
         for n in _nodes(p.get("graph_full")):
             kind = n.get("kind")
@@ -221,7 +236,8 @@ def held(payloads: Mapping[str, Mapping]) -> Dict[str, object]:
         else:
             complete = False
     return {"hosts": hosts, "buckets": buckets, "addresses": addresses,
-            "addresses_complete": complete, "other_hosts": other_hosts, "ids": ids}
+            "addresses_complete": complete, "other_hosts": other_hosts, "ids": ids,
+            "gcp_buckets": gcp_buckets, "gcp_buckets_complete": gcp_seen and gcp_whole}
 
 
 #: How many own-zone names one record is followed through before the walk stops.
@@ -321,6 +337,17 @@ def classify(name: str, target: str, zones: Set[str], h: Mapping) -> Tuple[str, 
     if t in h.get("other_hosts", {}):
         prov = h["other_hosts"][t]
         return "scanned", prov, _HELD_BY.get(prov, "a scanned resource holds it")
+    gcs = None if t == _GCS_CNAME else _GCS_HOST.match(t)
+    if t == _GCS_CNAME or gcs:
+        bucket = _host(name) if gcs is None else gcs.group("bucket")
+        if bucket in h.get("gcp_buckets", ()):
+            return "scanned", "gcp", f"a scanned project holds the Cloud Storage bucket {bucket}"
+        if h.get("gcp_buckets_complete"):
+            return ("cloud_not_held", "gcp",
+                    f"no scanned project holds a Cloud Storage bucket named {bucket}")
+        return ("cloud_unmatched", "gcp",
+                f"Cloud Storage: no Google Cloud scan in this set listed its buckets whole, "
+                f"so whether a scanned project holds the bucket {bucket} is not established")
     m = _S3_HOST.match(t)
     bucket = m.group("bucket") if m else (_host(name) if _S3_WEBSITE_ENDPOINT.match(t) else "")
     if bucket:

@@ -409,6 +409,7 @@ FLOORS = {
     "test_openapi_spec.py": 33,
     "test_outside_estate.py": 12,
     "test_outside_in.py": 14,
+    "test_outward_host_names.py": 6,
     "test_owned_sensor.py": 10,
     "test_ownership.py": 27,
     "test_packaging_server.py": 7,

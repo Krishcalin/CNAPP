@@ -45,6 +45,24 @@ What changes for a user:
 - **API errors.** Some error details are worded differently. A client that matches
   on the text of an error, rather than on its status code, may need to change.
 
+### Added — more host names in the outward view (attack surface feature 6)
+
+- Azure: App Service deployment slots are read (Resource Graph, type
+  `microsoft.web/sites/slots`, `Microsoft.Web/sites/slots/read`; Reader already allows
+  it). A record that points at a slot's host name is now counted as scanned. Slots are a
+  query of their own, so the App Service checks do not judge them and no check result
+  changes.
+- Google Cloud: a record for a Cloud Storage bucket behind a custom domain (a CNAME to
+  `c.storage.googleapis.com`, whose name is the bucket's name, or to
+  `BUCKET.storage.googleapis.com`) is matched against the buckets the scans list. A
+  bucket a scan holds is counted as scanned. A bucket no scan holds is "cloud not held"
+  only when every Google Cloud scan listed its buckets whole; otherwise it is "not
+  established".
+- Cloud Run domain mappings are not read yet. Google's reference does not say that a
+  mapping's name is its domain, and matching on the record's short name alone could
+  call a dangling record scanned.
+- No new check ID, so the published figures are unchanged.
+
 ### Fixed — a scope scanned under a wider scan is counted once
 
 An organisation's or tenant's scan already reads the projects or subscriptions under

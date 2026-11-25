@@ -86,6 +86,11 @@ QUERIES: Dict[str, Query] = {q.name: q for q in (
           "Microsoft.KeyVault/vaults/read", "key vaults"),
     Query("webapp", ("microsoft.web/sites",), "Microsoft.Web/sites/read",
           "App Service apps"),
+    # Attack surface feature 6 (engine/azure_dns): deployment slots, read only for the
+    # host names they serve. A query of its own, so the App Service checks do not judge
+    # slots.
+    Query("webapp_slots", ("microsoft.web/sites/slots",), "Microsoft.Web/sites/slots/read",
+          "App Service deployment slots"),
     Query("acr", ("microsoft.containerregistry/registries",),
           "Microsoft.ContainerRegistry/registries/read", "container registries"),
     Query("aks", ("microsoft.containerservice/managedclusters",),
