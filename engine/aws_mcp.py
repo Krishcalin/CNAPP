@@ -366,34 +366,34 @@ CHECKS = _cd.register(
            "--registry-identifier <REG> --record-id <ID> to advance it, or aws "
            "bedrock-agentcore-control delete-registry-record --registry-identifier "
            "<REG> --record-id <ID> to withdraw it. A REJECTED record left in place is "
-           "the one worth asking about"),
+           "the one to ask about"),
        risk=(
            "This AgentCore registry record is not in APPROVED status. A registry exists "
-           "for one reason: to put a review between an agent component -- a tool, a "
-           "gateway target, an MCP server -- and the fleet of agents that will act on "
-           "what it returns. A record sitting in DRAFT or PENDING_APPROVAL is a "
-           "component whose review never finished, and one in REJECTED is a component "
-           "somebody actively turned down and which is still catalogued. Either way the "
-           "registry is reporting a governance step that did not complete, and the "
-           "danger is what a reviewer concludes from the registry's existence: that "
-           "components are vetted. Worth noting what this check does NOT establish -- "
+           "for one reason: to put a review between an agent component (a tool, a "
+           "gateway target, an MCP server) and the fleet of agents that will act on "
+           "what it returns. A record in DRAFT or PENDING_APPROVAL is a "
+           "component whose review never finished. A record in REJECTED is a component "
+           "somebody refused and which is still catalogued. In both cases the "
+           "registry is reporting a governance step that did not complete. The "
+           "danger is what a reviewer concludes from the fact that the registry exists: "
+           "that components are reviewed. Note what this check does NOT establish: "
            "whether an unapproved record is actually in use by a running agent. The "
-           "registry records the approval state, not the consumption, so treat this as "
-           "a governance gap to resolve rather than as evidence that something "
+           "registry records the approval state, not the consumption. So treat this as "
+           "a governance gap to resolve, not as evidence that something "
            "unreviewed is live. This check was not possible before the SDK pin moved to "
            "botocore 1.43.51, where the Registry and its lifecycle first appear."),
-       impact=("A component that never cleared review, or was rejected, remains "
-               "catalogued in a registry whose existence implies components are vetted."),
+       impact=("A component that never passed review, or was rejected, remains "
+               "catalogued in a registry whose existence suggests components are reviewed."),
        steps=(
            "Read why the record is held: aws bedrock-agentcore-control "
            "get-registry-record --registry-identifier <REG> --record-id <ID>",
-           "Advance it if the review simply stalled: aws bedrock-agentcore-control "
+           "Advance it if the review only stopped without a decision: aws bedrock-agentcore-control "
            "submit-registry-record-for-approval --registry-identifier <REG> --record-id "
            "<ID>",
            "Withdraw it if it should not be catalogued: aws bedrock-agentcore-control "
            "delete-registry-record --registry-identifier <REG> --record-id <ID>",
-           "Treat a REJECTED record left in place as the one worth asking about -- "
-           "somebody looked at that component and said no.",
-           "Check separately whether any agent actually consumes it; the registry "
+           "Ask about any REJECTED record left in place. "
+           "Somebody looked at that component and refused it.",
+           "Check separately whether any agent actually consumes it. The registry "
            "records approval state, not consumption.")),
 )

@@ -276,19 +276,20 @@ CHECKS = _cd.register(
                      "<PORT> --cidr <WIDE_RANGE> then aws ec2 authorize-security-group-ingress "
                      "--group-id <SG_ID> --protocol tcp --port <PORT> --cidr <KNOWN_SOURCE_RANGE>"),
         risk=("A network interface with a public address and a route to an internet gateway "
-              "sits behind a security group that admits a wide public range: not the whole "
-              "internet, but a block of more than 65,536 addresses (an IPv4 prefix shorter "
-              "than /16, or an IPv6 prefix shorter than /32). Rules like this are usually "
-              "written to look restricted, or left behind when a provider's whole range was "
+              "is behind a security group that admits a wide public range. The range is not "
+              "the whole internet, but it is a block of more than 65,536 addresses (an IPv4 "
+              "prefix shorter than /16, or an IPv6 prefix shorter than /32). Rules like this "
+              "are usually written to look restricted, or remain from a time when a "
+              "provider's whole range was "
               "allowed instead of the few addresses in use. Everyone who can obtain an "
               "address inside the range, including any other customer of the same cloud or "
               "hosting provider, can reach the open ports. The whole-internet checks "
               "(EXPOSURE-01 and EXPOSURE-02) do not report it, because the rule is not "
-              "0.0.0.0/0. This finding reads the address, the route and the security group; "
-              "it does not evaluate the subnet's network ACL for the range."),
+              "0.0.0.0/0. This finding reads the address, the route and the security group. "
+              "It does not evaluate the subnet's network ACL for the range."),
         impact=("A service believed to be restricted is reachable by a large, uncontrolled "
-                "population, with the same consequences as an internet-facing port for "
-                "anyone inside the range."),
+                "group. For anyone inside the range, the consequences are the same as for "
+                "an internet-facing port."),
         steps=("Find the rule: aws ec2 describe-security-groups --group-ids <SG_ID> --query "
                "'SecurityGroups[].IpPermissions'",
                "Establish which sources really connect. VPC Flow Logs for the interface show "

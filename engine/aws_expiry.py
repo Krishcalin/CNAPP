@@ -66,26 +66,26 @@ CHECKS = _cd.register(
                      "enable-domain-auto-renew --domain-name <DOMAIN>"),
         risk=("A domain registered through Route 53 Domains has passed its expiry date, or "
               "is within 30 days of it with automatic renewal turned off. When a "
-              "registration lapses the registry first stops resolving the domain, then "
-              "releases it, and anyone can register it. The new holder controls every name "
-              "under it: they receive mail sent to its addresses (including password-reset "
-              "mail for accounts registered with them), can obtain TLS certificates for it, "
-              "and can serve content on hostnames that applications, partners and old "
-              "links still trust. This finding reads the registration record; it does not "
-              "resolve the domain."),
-        impact=("Loss of the domain: an outage for everything served under it, and, if it is "
-                "re-registered by someone else, interception of its mail and impersonation "
-                "of its sites."),
+              "registration ends, the registry first stops resolving the domain. Then it "
+              "releases the domain, and anyone can register it. The new holder controls "
+              "every name under it. They receive mail sent to its addresses, including "
+              "password-reset mail for accounts registered with those addresses. They can "
+              "obtain TLS certificates for it. They can serve content on hostnames that "
+              "applications, partners and old links still trust. This finding reads the "
+              "registration record. It does not resolve the domain."),
+        impact=("The domain is lost. Everything served under it stops working. If someone "
+                "else registers it, they can read its mail and pretend to be its sites."),
         steps=("Read the registration: aws route53domains get-domain-detail --domain-name "
                "<DOMAIN> --query '[ExpirationDate,AutoRenew,StatusList]'",
                "If the domain is still needed, renew it now: aws route53domains renew-domain "
                "--domain-name <DOMAIN> --duration-in-years 1 --current-expiry-year <YEAR>",
-               "Turn on automatic renewal so it cannot lapse again: aws route53domains "
+               "Turn on automatic renewal so it cannot expire again: aws route53domains "
                "enable-domain-auto-renew --domain-name <DOMAIN>",
-               "Confirm the account's billing contact and payment method are current: a "
-               "failed renewal charge lapses the domain as surely as auto-renew being off.",
+               "Confirm the account's billing contact and payment method are current. A "
+               "failed renewal charge ends the registration in the same way as auto-renew "
+               "being off.",
                "If the domain is being retired on purpose, first remove every DNS record, "
-               "mail route and login that depends on it, and record the decision.",
+               "mail route and login that depends on it. Record the decision.",
                "Re-scan and confirm R53-07 passes for the domain."),
         permissions=(_cd.Perm("route53domains:ListDomains",
                               "lists the domains registered in the account; without it no "
@@ -100,16 +100,16 @@ CHECKS = _cd.register(
                      "to a current certificate (ACM renews its own), then aws iam "
                      "delete-server-certificate --server-certificate-name <NAME>"),
         risk=("A TLS certificate stored in IAM has passed its expiry date or is within 30 "
-              "days of it. IAM is a store only: it never renews a certificate and raises no "
-              "alarm when one lapses. If a load balancer listener or a CloudFront "
+              "days of it. IAM only stores a certificate. It never renews one and raises no "
+              "alarm when one expires. If a load balancer listener or a CloudFront "
               "distribution still serves it, every client is shown a certificate error on "
-              "the day it expires; users who are trained to click through such errors are "
-              "then easier to intercept. An expired certificate nothing uses is clutter "
-              "that hides the ones that matter. This finding reads the certificate's "
-              "record, not what an endpoint serves."),
-        impact=("TLS failures for every client of an endpoint that still serves the "
-                "certificate, and weaker protection against interception where users "
-                "bypass the error."),
+              "the day it expires. Users who have learned to click through such errors are "
+              "then easier to intercept. An expired certificate that nothing uses makes "
+              "the certificates that matter harder to find. This finding reads the "
+              "certificate's record, not what an endpoint serves."),
+        impact=("TLS fails for every client of an endpoint that still serves the "
+                "certificate. Where users bypass the error, protection against "
+                "interception is weaker."),
         steps=("List the certificates and their expiry: aws iam list-server-certificates "
                "--query 'ServerCertificateMetadataList[].[ServerCertificateName,Expiration,Arn]'",
                "Find what still serves it: aws elbv2 describe-listeners --load-balancer-arn "

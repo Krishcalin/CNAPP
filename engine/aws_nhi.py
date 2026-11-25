@@ -441,35 +441,35 @@ CHECKS = _cd.register(
        permissions=_IAM_READ,
        remediation=(
            "Remove the console password from the machine identity: aws iam "
-           "delete-login-profile --user-name <USER>. Check first whether anything "
-           "depended on it -- a person using a shared service account is the usual "
-           "reason one exists, and that is its own finding worth resolving separately"),
+           "delete-login-profile --user-name <USER>. First check whether anything "
+           "depended on it. The usual reason one exists is a person using a shared "
+           "service account. That is a separate finding and should be resolved separately"),
        risk=(
            "This identity is assumed by a workload and also carries a console password. "
-           "A machine cannot use one, so the password exists for a person -- meaning "
-           "either a human is operating a shared service account, or the credential is "
-           "simply left over. Both are worth ending. A console password widens the "
-           "identity to exactly the techniques automation is otherwise immune to: "
+           "A machine cannot use one, so the password exists for a person. Either a "
+           "human is operating a shared service account, or the credential is "
+           "left over. Both should be ended. A console password exposes the "
+           "identity to exactly the techniques that do not work against automation: "
            "phishing, password reuse, and credential stuffing against the sign-in page. "
-           "It also destroys attribution, because console actions and workload actions "
+           "It also removes attribution, because console actions and workload actions "
            "then arrive under the same principal and cannot be told apart afterwards. "
-           "Note what this rests on: the finding is raised only when STRUCTURAL evidence "
-           "-- a service-principal trust, a workload-identity issuer, or an instance "
-           "profile -- established the identity as a machine. A naming convention alone "
-           "never triggers it, because acting on a name is how a tool ends up telling "
-           "somebody to delete a colleague access."),
-       impact=("A workload identity carries a human-usable credential, widening its "
-               "attack surface and destroying attribution between console and machine "
-               "activity."),
+           "Note what this is based on. The finding is raised only when STRUCTURAL "
+           "evidence established the identity as a machine: a service-principal trust, "
+           "a workload-identity issuer, or an instance profile. A naming convention "
+           "alone never triggers it, because a tool that acts on a name can end up "
+           "telling somebody to delete a colleague access."),
+       impact=("A workload identity carries a credential that a person can use. This "
+               "widens its attack surface and removes attribution between console and "
+               "machine activity."),
        steps=(
            "Confirm it really is a machine: aws iam get-role --role-name <ROLE> --query "
            "Role.AssumeRolePolicyDocument should name a service principal or a workload "
            "issuer.",
-           "Check whether the password is in use before removing it -- the credential "
-           "report password_last_used column tells you.",
+           "Check whether the password is in use before removing it. The credential "
+           "report password_last_used column shows this.",
            "Remove it: aws iam delete-login-profile --user-name <USER>",
-           "If a person was using it, give them their own identity rather than "
-           "re-adding the password to the shared one.",
+           "If a person was using it, give them their own identity. Do not add the "
+           "password back to the shared one.",
            "Prevent recurrence: an SCP denying iam:CreateLoginProfile on principals "
            "tagged as machine identities.")),
 
@@ -478,37 +478,37 @@ CHECKS = _cd.register(
                    "SOC2": "CC6.1", "NIST": "IA-5"},
        permissions=_IAM_READ,
        remediation=(
-           "Rotate without an outage by overlapping: aws iam create-access-key "
+           "Rotate without an outage by overlapping the keys: aws iam create-access-key "
            "--user-name <USER>, deploy the new key, confirm the old key LastUsedDate "
-           "stops advancing, then aws iam update-access-key --user-name <USER> "
+           "stops changing, then aws iam update-access-key --user-name <USER> "
            "--access-key-id <OLD> --status Inactive and delete once sure. Better: give "
-           "the workload a role it assumes, which removes the rotation problem rather "
-           "than rescheduling it"),
+           "the workload a role it assumes. That removes the rotation problem instead "
+           "of delaying it"),
        risk=(
            "The oldest access key on this machine identity is past the rotation "
-           "threshold. Machine credentials are the ones that do not get rotated, and the "
-           "reason is structural rather than negligent: nothing prompts anybody. A "
-           "person password expires and they are told; a service account key simply "
-           "keeps working, often long after the engineer who created it has moved on, "
-           "and after the key has been copied into a CI variable, a laptop, a runbook "
-           "and a backup. Age is not compromise, but it is a fair proxy for how many "
-           "places a secret has had time to reach, and long-lived static keys are the "
-           "credential class most often named in breach post-mortems. The durable fix is "
-           "not a faster schedule but removing the static key: a role issues short-lived "
-           "credentials and has nothing to rotate."),
+           "threshold. Machine credentials are the ones that do not get rotated. The "
+           "cause is structural, not negligence: nothing reminds anybody. A "
+           "person password expires and they are told. A service account key "
+           "keeps working, often long after the engineer who created it has moved "
+           "on, and after the key has been copied into a CI variable, a laptop, "
+           "a runbook and a backup. Age is not compromise. But it is a fair indication "
+           "of how many places a secret has had time to reach, and long-lived static "
+           "keys are the credential class most often named in breach post-mortems. The "
+           "lasting fix is not a faster schedule. It is removing the static key: a role "
+           "issues short-lived credentials and has nothing to rotate."),
        impact=("A long-lived static credential has had time to spread into logs, CI "
                "configuration and developer machines, and nothing revokes it when the "
                "person who created it leaves."),
        steps=(
            "Find the key and its last use: aws iam list-access-keys --user-name <USER> "
            "then aws iam get-access-key-last-used --access-key-id <KEY>",
-           "Prefer elimination: if the workload runs on AWS, give it a role and drop the "
-           "static key entirely.",
-           "If a key is genuinely required, overlap the rotation rather than swapping in "
-           "place.",
-           "Deactivate before deleting, so a missed consumer fails loudly and "
-           "reversibly: aws iam update-access-key --access-key-id <OLD> --status Inactive",
-           "Prevent recurrence: the AWS Config rule access-keys-rotated, rather than a "
+           "Prefer removing the key. If the workload runs on AWS, give it a role and "
+           "delete the static key.",
+           "If a key is really required, overlap the rotation. Do not replace the key "
+           "in place.",
+           "Deactivate before deleting, so a consumer you missed fails clearly and the "
+           "change can be reversed: aws iam update-access-key --access-key-id <OLD> --status Inactive",
+           "Prevent recurrence: use the AWS Config rule access-keys-rotated, not a "
            "calendar reminder.")),
 
     _C(id="NHI-03", section="NHI", severity="LOW",
@@ -518,28 +518,29 @@ CHECKS = _cd.register(
        remediation=(
            "Tag the identity so somebody is accountable for it: aws iam tag-role "
            "--role-name <ROLE> --tags Key=Owner,Value=<team-or-email>. If nobody can be "
-           "found to own it, that is the more useful finding -- an identity with no "
+           "found to own it, that is the more useful finding. An identity with no "
            "owner and no known consumer is a candidate for removal"),
        risk=(
            "This machine identity carries no owner, team, contact or maintainer tag. "
-           "Ownership is the control that makes every other identity control work: an "
-           "unowned identity is the one nobody rotates, nobody reviews, and above all "
-           "nobody revokes when the system it served is decommissioned. That is how an "
-           "estate accumulates live credentials for services that no longer exist -- not "
-           "through a decision, but because deletion needs somebody who knows it is safe "
-           "and there is nobody to ask. This is deliberately LOW: a missing tag is not "
-           "itself exploitable. Its value is as the input to the question that is, which "
-           "is whether anything still uses this identity at all."),
-       impact=("Nobody is accountable for the identity, so it survives the decommission "
-               "of whatever it was created for and keeps its permissions indefinitely."),
+           "Ownership is the control that makes every other identity control work. An "
+           "identity with no owner is the one nobody rotates and nobody reviews. Most "
+           "important, nobody revokes it when the system it served is decommissioned. "
+           "That is how an estate collects live credentials for services that no longer "
+           "exist. Nobody decides to keep them. Deletion needs somebody who knows it is "
+           "safe, and there is nobody to ask. This is LOW on purpose: a missing tag "
+           "cannot itself be exploited. Its value is that it leads to the question that "
+           "can matter: whether anything still uses this identity at all."),
+       impact=("Nobody is accountable for the identity. It remains after the system it "
+               "was created for is decommissioned, and it keeps its permissions "
+               "indefinitely."),
        steps=(
            "Establish whether anything still uses it: aws iam get-role --role-name "
            "<ROLE> --query Role.RoleLastUsed, plus CloudTrail for recent AssumeRole "
            "calls.",
            "If it is in use, record the owner: aws iam tag-role --role-name <ROLE> "
            "--tags Key=Owner,Value=<team>",
-           "If nobody claims it, detach policies before deleting so a missed consumer "
-           "fails reversibly.",
+           "If nobody claims it, detach policies before deleting. Then, if a consumer "
+           "was missed, its failure can be reversed.",
            "Prevent recurrence: require the tag at creation with an SCP condition on "
            "aws:RequestTag/Owner for iam:CreateRole.")),
 
@@ -556,32 +557,32 @@ CHECKS = _cd.register(
            "Add an external id so the vendor must present a secret only you and they "
            "know: aws iam update-assume-role-policy --role-name <ROLE> "
            "--policy-document with a Condition of {\"StringEquals\":{\"sts:ExternalId\":\"<unguessable-value>\"}}, then give that "
-           "value to the vendor through their console. GENERATE IT YOURSELF -- a "
-           "vendor-supplied value identical across their customers restores the problem "
-           "it was meant to solve"),
+           "value to the vendor through their console. GENERATE IT YOURSELF. A value "
+           "supplied by the vendor that is the same for all their customers brings back "
+           "the problem it was meant to solve"),
        risk=(
            "An AWS account outside this estate can assume this role, and no "
-           "sts:ExternalId condition guards it. This is the confused-deputy problem and "
-           "it is specific to third-party access: the vendor you granted access to holds "
-           "role ARNs for many customers, so anyone who learns YOUR role ARN and can "
-           "induce that vendor to act on their behalf reaches your account. A role ARN "
-           "is not a secret -- it appears in documentation, tickets, Terraform state and "
+           "sts:ExternalId condition protects it. This is the confused-deputy problem, "
+           "and it is specific to third-party access. The vendor you granted access to "
+           "holds role ARNs for many customers. So anyone who learns YOUR role ARN and "
+           "can make that vendor act for them reaches your account. A role ARN "
+           "is not a secret. It appears in documentation, tickets, Terraform state and "
            "support threads. The external id closes the gap by requiring a value the "
            "caller must also present, so knowing the ARN is no longer enough."),
-       impact=("A third party compromise, or anyone who can induce them to act, reaches "
-               "into this account with whatever the role grants."),
+       impact=("A compromise of the third party, or anyone who can make them act, "
+               "reaches into this account with whatever the role grants."),
        steps=(
            "Identify who can assume it: aws iam get-role --role-name <ROLE> --query "
            "Role.AssumeRolePolicyDocument",
-           "Confirm the external account is a vendor you deliberately integrated with, "
-           "not a leftover from an evaluation.",
-           "Generate an unguessable external id yourself rather than accepting one the "
-           "vendor issues to every customer.",
+           "Confirm the external account is a vendor you integrated with on purpose, "
+           "not one left over from an evaluation.",
+           "Generate an external id yourself that cannot be guessed. Do not accept one "
+           "the vendor issues to every customer.",
            "Apply it: aws iam update-assume-role-policy --role-name <ROLE> "
            "--policy-document file://trust.json",
            "Give the value to the vendor, then confirm their integration still works.",
-           "Separately, scope the role permissions to what the vendor actually needs -- "
-           "external access and least privilege are different controls.")),
+           "Separately, limit the role permissions to what the vendor really needs. "
+           "External access and least privilege are different controls.")),
 
     # IA-8: a workload authenticated by an external issuer is a non-organizational
     # principal, and the subject condition is its unique identification (IA-8(2), external
@@ -591,34 +592,34 @@ CHECKS = _cd.register(
                    "SOC2": "CC6.3", "NIST": "IA-8"},
        permissions=_IAM_READ,
        remediation=(
-           "Pin the subject claim so only your workload can assume the role: aws iam "
+           "Fix the subject claim to one value so only your workload can assume the role: aws iam "
            "update-assume-role-policy --role-name <ROLE> --policy-document "
            "file://trust.json, where the federated statement carries a Condition. For "
            "GitHub "
-           "Actions, a Condition of {\"StringEquals\":{\"token.actions.githubusercontent.com:aud\":\"sts.amazonaws.com\",\"token.actions.githubusercontent.com:sub\":\"repo:<ORG>/<REPO>:ref:refs/heads/main\"}}. Use StringEquals rather than "
-           "StringLike wherever the value is fully known -- a trailing wildcard in :sub "
+           "Actions, a Condition of {\"StringEquals\":{\"token.actions.githubusercontent.com:aud\":\"sts.amazonaws.com\",\"token.actions.githubusercontent.com:sub\":\"repo:<ORG>/<REPO>:ref:refs/heads/main\"}}. Use StringEquals instead of "
+           "StringLike wherever the value is fully known. A trailing wildcard in :sub "
            "is how an org-wide trust gets written by accident"),
        risk=(
            "This role trusts a public workload-identity issuer with no subject (:sub) "
-           "condition, so any workload that issuer will mint a token for can assume it "
-           "-- not only yours. For GitHub Actions that means any repository on "
-           "github.com; for a shared CI provider it means any customer of that provider. "
-           "This is a well-exercised supply-chain entry point precisely because it looks "
-           "configured: the trust names a specific issuer, and an :aud condition is "
-           "often present, which reads like scoping. It is not. Every workflow on the "
-           "issuer shares the audience; only the subject claim identifies WHICH one. "
+           "condition. Any workload that the issuer will issue a token for can assume "
+           "it, not only yours. For GitHub Actions that means any repository on "
+           "github.com. For a shared CI provider it means any customer of that provider. "
+           "This is a commonly used supply-chain entry point because it looks "
+           "configured. The trust names a specific issuer, and an :aud condition is "
+           "often present, which looks like a restriction. It is not. Every workflow on "
+           "the issuer shares the audience. Only the subject claim identifies WHICH one. "
            "Nothing appears wrong until somebody else pipeline assumes your role."),
-       impact=("Any workload on the trusted issuer -- including repositories and "
-               "pipelines belonging to other organisations -- can assume this role."),
+       impact=("Any workload on the trusted issuer can assume this role, including "
+               "repositories and pipelines belonging to other organisations."),
        steps=(
            "Read the current trust: aws iam get-role --role-name <ROLE> --query "
            "Role.AssumeRolePolicyDocument",
            "Identify the exact subject your workload presents. For GitHub Actions it is "
            "repo:<ORG>/<REPO>:ref:refs/heads/<BRANCH> or "
            "repo:<ORG>/<REPO>:environment:<ENV>.",
-           "Add a StringEquals condition on the issuer :sub claim alongside the existing "
-           ":aud condition -- :aud alone narrows nothing.",
-           "Avoid a trailing wildcard unless you genuinely need every branch: "
+           "Add a StringEquals condition on the issuer :sub claim next to the existing "
+           ":aud condition. :aud alone restricts nothing.",
+           "Avoid a trailing wildcard unless you really need every branch: "
            ":ref:refs/heads/* trusts any branch, including one a contributor opens.",
            "Verify from the pipeline that the assume still succeeds, and from a "
            "different repo that it now fails.",

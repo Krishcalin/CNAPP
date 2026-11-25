@@ -212,19 +212,20 @@ CHECKS = _cd.register(
                      "stage to a usage plan with a throttle: aws apigateway create-usage-plan "
                      "--name <PLAN> --throttle burstLimit=<BURST>,rateLimit=<RPS> "
                      "--api-stages apiId=<API_ID>,stage=<STAGE>)"),
-        risk=("This internet-facing REST API stage has no throttling of its own: no stage-wide "
-              "method setting caps the request rate or burst, and no usage plan attached to "
+        risk=("This internet-facing REST API stage has no throttling of its own. No stage-wide "
+              "method setting limits the request rate or burst, and no usage plan attached to "
               "the stage carries a throttle. Its only limit is the account-level API Gateway "
-              "quota, which every API in the region shares. One caller, whether a runaway "
-              "client, a scraper or a deliberate flood, can then exhaust that shared quota "
-              "and take unrelated APIs down with it, drive the backend (Lambda concurrency, a "
-              "database connection pool, a downstream vendor) past its capacity, and iterate "
+              "quota, which every API in the region shares. One caller, whether a faulty "
+              "client, a scraper or a deliberate flood, can then do three things. It can use "
+              "up that shared quota and take unrelated APIs down with it. It can push the "
+              "backend (Lambda concurrency, a database connection pool, a downstream vendor) "
+              "past its capacity. It can repeat "
               "credential-stuffing or enumeration attempts as fast as the account allows. "
-              "This is the REST counterpart of AGW2-03; throttling bounds how many valid "
-              "requests arrive, it does not stop any one of them."),
-        impact=("A single client can exhaust the region's shared API Gateway quota, starve "
-                "other APIs and run up backend cost, and brute-force attempts are bounded "
-                "only by the account limit."),
+              "This is the REST counterpart of AGW2-03. Throttling limits how many valid "
+              "requests arrive. It does not stop any one of them."),
+        impact=("A single client can use up the region's shared API Gateway quota, leave "
+                "other APIs without capacity and increase backend cost. Brute-force attempts "
+                "are limited only by the account limit."),
         steps=("Find the stage's current method settings: aws apigateway get-stage "
                "--rest-api-id <API_ID> --stage-name <STAGE> --query methodSettings",
                "Set a stage-wide rate and burst sized to the backend's real capacity: aws "
@@ -232,7 +233,7 @@ CHECKS = _cd.register(
                "--patch-operations op=replace,path=/*/*/throttling/rateLimit,value=<RPS> "
                "op=replace,path=/*/*/throttling/burstLimit,value=<BURST>",
                "For per-client limits, attach the stage to a usage plan with a throttle and "
-               "issue API keys per client (usage plans meter; they are not authentication).",
+               "issue API keys per client (usage plans measure use; they are not authentication).",
                "Re-scan and confirm APIGW-06 passes for the stage."),
         permissions=(_cd.Perm("apigateway:GetStages", "reads each stage's stage-wide throttling method setting"),
                      _cd.Perm("apigateway:GetUsagePlans", "reads the usage plans that can throttle a stage its own settings leave open; without it an unthrottled stage is not evaluated"))),
@@ -244,17 +245,17 @@ CHECKS = _cd.register(
                      "whose own securityPolicy is TLS_1_0 a TLS 1.2+ policy)"),
         risk=("An API Gateway custom domain name, or a REST API's own endpoint, uses the "
               "TLS_1_0 security policy, so the endpoint negotiates TLS 1.0 and TLS 1.1 with "
-              "any client that asks. Both versions are deprecated (RFC 8996): they rely on "
-              "cipher constructions with known weaknesses, and an attacker positioned on the "
+              "any client that asks. Both versions are deprecated (RFC 8996). They rely on "
+              "cipher constructions with known weaknesses. An attacker on the "
               "network path can force a downgrade and attack the weaker session. PCI DSS has "
               "required their removal since 2018. Every token, API key and payload sent to "
-              "the API travels under whatever the weakest client negotiates."),
+              "the API is protected only by whatever the weakest client negotiates."),
         impact=("Credentials and data sent to the API can be exposed by a downgrade to a "
-                "deprecated protocol, and the endpoint fails PCI DSS and similar "
+                "deprecated protocol. The endpoint also fails PCI DSS and similar "
                 "transport-encryption requirements."),
         steps=("List the domain names and their policies: aws apigateway get-domain-names "
                "--query items[].[domainName,securityPolicy]",
-               "Check client compatibility: anything that cannot negotiate TLS 1.2 will stop "
+               "Check client compatibility. Anything that cannot negotiate TLS 1.2 will stop "
                "connecting once the policy changes.",
                "Switch the domain to TLS 1.2: aws apigateway update-domain-name --domain-name "
                "<DOMAIN> --patch-operations op=replace,path=/securityPolicy,value=TLS_1_2",
@@ -271,26 +272,26 @@ CHECKS = _cd.register(
                      "<API_ID> --stage-name <STAGE>"),
         risk=("An internet-facing REST API method requires an API key and nothing else "
               "(authorizationType NONE with apiKeyRequired), and the backend it invokes runs "
-              "with an identity that reaches crown-jewel data or an admin capability. AWS "
+              "with an identity that reaches the most sensitive data or an admin capability. AWS "
               "documents that API keys are for usage plans and metering, not for "
-              "authentication or authorization: a key identifies a client, it does not prove "
-              "who is calling, it is a long-lived shared secret that is pasted into mobile "
-              "apps, front-end bundles and partner scripts, and it carries no expiry, MFA or "
+              "authentication or authorization. A key identifies a client. It does not prove "
+              "who is calling. It is a long-lived shared secret that is copied into mobile "
+              "apps, front-end bundles and partner scripts. It has no expiry, MFA or "
               "per-user revocation. Whoever holds a copy can invoke the method, and through "
-              "it the backend's role, from anywhere on the internet."),
-        impact=("Anyone who obtains the key can drive a backend whose identity reads "
+              "it use the backend's role, from anywhere on the internet."),
+        impact=("Anyone who obtains the key can use a backend whose identity reads "
                 "sensitive data or escalates to administrator."),
         steps=("Find the key-only methods: aws apigateway get-resources --rest-api-id "
                "<API_ID> --embed methods and look for authorizationType NONE with "
                "apiKeyRequired true",
                "Put an authorizer on each one (AWS_IAM, a Cognito user pool or a Lambda "
-               "authorizer); keep the API key only for the usage plan: aws apigateway "
+               "authorizer). Keep the API key only for the usage plan: aws apigateway "
                "update-method --rest-api-id <API_ID> --resource-id <RES_ID> --http-method "
                "<METHOD> --patch-operations op=replace,path=/authorizationType,value=AWS_IAM",
                "Redeploy the stage: aws apigateway create-deployment --rest-api-id <API_ID> "
                "--stage-name <STAGE>",
-               "Scope the backend's execution role so the API cannot reach the crown data "
-               "even with a valid caller, then re-scan and confirm APIGW-08 passes."),
+               "Limit the backend's execution role so the API cannot reach the most sensitive "
+               "data even with a valid caller. Then re-scan and confirm APIGW-08 passes."),
         permissions=(_cd.Perm("apigateway:GetResources", "reads which methods accept an API key alone and the backend each invokes"),
                      _cd.Perm("lambda:ListFunctions", "joins a backend function to its execution role, without which what the key reaches is not established"))),
 )

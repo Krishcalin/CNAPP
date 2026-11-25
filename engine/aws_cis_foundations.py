@@ -612,25 +612,26 @@ CHECKS = _cd.register(
        remediation=(
            "Enable centralized root access from the management account: "
            "aws iam enable-organizations-root-credentials-management ; then "
-           "aws iam enable-organizations-root-sessions to keep a supported path for the "
+           "aws iam enable-organizations-root-sessions to keep a supported way to do the "
            "few actions that still require root. Confirm with "
-           "aws iam list-organizations-features . Removing the credential is the control; "
-           "guarding a credential that still exists in 300 accounts is not"),
+           "aws iam list-organizations-features . The control is to remove the "
+           "credential. Protecting a credential that still exists in 300 accounts is not "
+           "the control"),
        risk=("Every member account in an AWS Organization is created with its own root "
-             "user. That credential is outside the reach of every service-control policy, "
-             "has its own password and its own MFA state, is not inventoried anywhere "
-             "central, and cannot be rotated by any mechanism the organisation controls. "
-             "Centralized root access removes the password and access keys from member "
-             "accounts outright, so there is no longer a credential to guard, phish or "
-             "forget. Root sessions then provide the narrow, logged, time-bound path for "
-             "the handful of operations that genuinely require root."),
-       impact=("Every member account keeps a standing privileged credential that no "
-               "organisation-level control can restrict, monitor or rotate."),
+             "user. No service-control policy applies to that credential. It has its own "
+             "password and its own MFA state. It is not listed in any central inventory. "
+             "The organisation controls no mechanism that can rotate it. Centralized root "
+             "access removes the password and access keys from member accounts "
+             "completely. After that, there is no credential to protect, to steal by "
+             "phishing, or to forget. Root sessions then give a narrow, logged, "
+             "time-limited way to do the few operations that really require root."),
+       impact=("Every member account keeps a permanent privileged credential. No "
+               "organisation-level control can restrict, monitor or rotate it."),
        steps=("Sign in to the management account and confirm the organisation has all "
               "features enabled: aws organizations describe-organization",
               "Enable centralized management: aws iam "
               "enable-organizations-root-credentials-management",
-              "Enable privileged sessions so genuine root tasks stay possible: aws iam "
+              "Enable privileged sessions so that real root tasks are still possible: aws iam "
               "enable-organizations-root-sessions",
               "Verify both are listed: aws iam list-organizations-features"),
        permissions=(_P("iam:ListOrganizationsFeatures",
@@ -646,28 +647,28 @@ CHECKS = _cd.register(
            "aws organizations create-policy --type SERVICE_CONTROL_POLICY --name "
            "baseline-guardrails --content file://scp.json , then "
            "aws organizations attach-policy --policy-id <POLICY_ID> --target-id "
-           "<OU_OR_ACCOUNT_ID> . List what actually reaches an account with "
+           "<OU_OR_ACCOUNT_ID> . List the policies that really apply to an account with "
            "aws organizations list-policies-for-target --target-id <ACCOUNT_ID> --filter "
-           "SERVICE_CONTROL_POLICY -- FullAWSAccess alone is not a guardrail"),
+           "SERVICE_CONTROL_POLICY . FullAWSAccess alone is not a restriction"),
        risk=("AWS Organizations attaches the FullAWSAccess policy to every root, "
-             "organizational unit and account, and does not allow the last policy to be "
-             "detached. Every account therefore always has a service-control policy "
-             "attached, and an audit that checks for the presence of one passes "
-             "universally while measuring nothing. An account whose entire inherited "
-             "policy set is FullAWSAccess is governed by no organisational control at "
-             "all: nothing prevents a principal there from disabling CloudTrail, leaving "
-             "the approved regions, or removing the account from the organisation."),
-       impact=("Nothing at the organisation level constrains what principals in the "
-               "account may do, including disabling the controls that would report it."),
+             "organizational unit and account. It does not allow the last policy to be "
+             "detached. So every account always has a service-control policy attached. "
+             "An audit that only checks that one is present always passes and measures "
+             "nothing. An account whose whole inherited policy set is FullAWSAccess is "
+             "governed by no organisational control at all. Nothing stops a principal "
+             "there from disabling CloudTrail, leaving the approved regions, or removing "
+             "the account from the organisation."),
+       impact=("Nothing at the organisation level limits what principals in the account "
+               "may do. This includes disabling the controls that would report it."),
        steps=("List the policies that actually reach each account: aws organizations "
               "list-policies-for-target --target-id <ACCOUNT_ID> --filter "
               "SERVICE_CONTROL_POLICY",
-              "Author a baseline denying region escape, CloudTrail tampering and root "
-              "usage, and create it: aws organizations create-policy --type "
+              "Write a baseline policy that denies leaving the approved regions, changing "
+              "CloudTrail and using root. Then create it: aws organizations create-policy --type "
               "SERVICE_CONTROL_POLICY --name baseline-guardrails --content file://scp.json",
               "Attach it to the OU rather than to each account: aws organizations "
               "attach-policy --policy-id <POLICY_ID> --target-id <OU_ID>",
-              "Re-list the target's policies and confirm something other than "
+              "List the target's policies again. Confirm that a policy other than "
               "FullAWSAccess is now returned"),
        permissions=(_P("organizations:ListPolicies",
                        "enumerates the service-control and resource-control policies in "
@@ -685,23 +686,23 @@ CHECKS = _cd.register(
        compliance={"CIS": "2.1.3", "PCI-DSS": "7.2.1", "HIPAA": "164.312(a)(1)",
                    "SOC2": "CC6.1", "NIST": "AC-6"},
        remediation=(
-           "Move the workloads out of the management account into a member account: "
-           "create one with aws organizations create-account --email <EMAIL> "
-           "--account-name <NAME> , migrate the resources, and keep the management "
-           "account for organisation administration only. Inventory what is there first: "
+           "Move the workloads out of the management account into a member account. "
+           "Create one with aws organizations create-account --email <EMAIL> "
+           "--account-name <NAME> , move the resources, and keep the management "
+           "account for organisation administration only. First list what is there: "
            "aws ec2 describe-instances --query 'Reservations[].Instances[].InstanceId' "
            "and aws lambda list-functions --query 'Functions[].FunctionName'"),
        risk=("The management account can create, attach and detach policies for every "
              "member account, close accounts, and change the organisation's structure. No "
-             "service-control policy applies to it, so the usual organisational guardrails "
-             "do not constrain a principal that reaches it. Any workload running there "
-             "adds attack surface to the one account whose compromise is the compromise of "
-             "every other: an exploitable instance, an over-permissive Lambda execution "
-             "role or a public bucket in the management account is not a contained "
-             "incident."),
-       impact=("A workload compromise in the management account escalates directly to "
-               "control of every account in the organisation."),
-       steps=("Inventory the workload resources currently in the management account "
+             "service-control policy applies to it. So the usual organisational "
+             "restrictions do not limit a principal that gets access to it. If this one "
+             "account is compromised, every other account is compromised. Any workload "
+             "running there gives an attacker more ways into it. An exploitable instance, "
+             "an over-permissive Lambda execution role or a public bucket in the "
+             "management account is not an incident that stays in one account."),
+       impact=("If a workload in the management account is compromised, the attacker can "
+               "go directly to control of every account in the organisation."),
+       steps=("List the workload resources that are now in the management account "
               "(instances, functions, databases, buckets holding application data)",
               "Create or choose a member account to host them: aws organizations "
               "create-account --email <EMAIL> --account-name <NAME>",
@@ -717,29 +718,29 @@ CHECKS = _cd.register(
        compliance={"CIS": "2.1.4", "PCI-DSS": "7.2.1", "HIPAA": "164.312(a)(1)",
                    "SOC2": "CC6.3", "NIST": "AC-3"},
        remediation=(
-           "Create organizational units that reflect environment and sensitivity and move "
-           "the stray accounts into them: aws organizations create-organizational-unit "
+           "Create organizational units that match environment and sensitivity. Move the "
+           "accounts that are in no OU into them: aws organizations create-organizational-unit "
            "--parent-id <ROOT_ID> --name Production , then "
            "aws organizations move-account --account-id <ACCOUNT_ID> --source-parent-id "
-           "<ROOT_ID> --destination-parent-id <OU_ID> . Attach the tier's guardrails to "
-           "the OU rather than to each account"),
-       risk=("An account parented directly to the organisation root is in no "
-             "organizational unit, so no OU-scoped service-control policy can reach it. "
-             "Every guardrail intended for its tier has to be attached to that account "
-             "individually, which is the step that gets skipped when an account is created "
-             "in a hurry or by a different team. The result is an account that looks like "
-             "part of the organisation on every inventory and is governed like a "
-             "standalone one. Note that this check decides only whether accounts are in "
-             "an OU; whether the OU structure genuinely reflects environment and "
-             "sensitivity is a judgement about names that no API can settle."),
-       impact=("OU-scoped guardrails do not reach the account, so its governance depends "
-               "on somebody remembering to attach policies by hand."),
-       steps=("List what sits directly under the root: aws organizations "
+           "<ROOT_ID> --destination-parent-id <OU_ID> . Attach the tier's restrictive "
+           "policies to the OU, not to each account"),
+       risk=("An account attached directly to the organisation root is in no "
+             "organizational unit. So no service-control policy attached to an OU can "
+             "apply to it. Every restriction meant for its tier must be attached to that "
+             "account separately. People skip that step when an account is created "
+             "quickly or by a different team. The result is an account that every "
+             "inventory shows as part of the organisation, but that is governed like a "
+             "standalone account. Note that this check decides only whether accounts are "
+             "in an OU. Whether the OU structure really matches environment and "
+             "sensitivity is a judgement about names. No API can decide it."),
+       impact=("Restrictions attached to OUs do not apply to the account. Its governance "
+               "depends on somebody remembering to attach policies by hand."),
+       steps=("List what is directly under the root: aws organizations "
               "list-accounts-for-parent --parent-id <ROOT_ID>",
               "Create OUs for the environment and sensitivity tiers you actually operate: "
               "aws organizations create-organizational-unit --parent-id <ROOT_ID> --name "
               "<TIER>",
-              "Move each stray account: aws organizations move-account --account-id "
+              "Move each account that is in no OU: aws organizations move-account --account-id "
               "<ACCOUNT_ID> --source-parent-id <ROOT_ID> --destination-parent-id <OU_ID>",
               "Confirm the tier's policies now reach it: aws organizations "
               "list-policies-for-target --target-id <ACCOUNT_ID> --filter "
@@ -765,18 +766,19 @@ CHECKS = _cd.register(
            "--content file://delegation.json , naming the member account and the "
            "organizations: policy actions it may perform. Verify with "
            "aws organizations describe-resource-policy"),
-       risk=("Without a delegation resource policy, every routine governance action — "
-             "creating a service-control policy, attaching one to an OU, reviewing what "
-             "reaches an account — can only be performed while signed in to the "
-             "management account. That is the account with the largest blast radius in "
-             "the organisation, and the effect is to make people work in it regularly for "
-             "ordinary tasks. Sessions there become normal, monitoring of them becomes "
-             "noise, and the separation between organisation administration and "
-             "organisation governance is lost."),
-       impact=("Routine policy work must be done from the management account, normalising "
-               "sign-in to the highest-privilege account in the organisation."),
+       risk=("Without a delegation resource policy, every routine governance action can "
+             "only be done while signed in to the management account. Examples are "
+             "creating a service-control policy, attaching one to an OU, and reviewing "
+             "what applies to an account. From the management account an attacker can "
+             "reach more than from any other account in the organisation. The effect is "
+             "that people work in it regularly for ordinary tasks. Sessions there become "
+             "normal. Monitoring of them becomes a source of unimportant alerts. The "
+             "separation between organisation administration and organisation governance "
+             "is lost."),
+       impact=("Routine policy work must be done from the management account. Sign-in to "
+               "the highest-privilege account in the organisation becomes a normal event."),
        steps=("Choose or create a member account to own policy administration",
-              "Author a delegation policy naming that account and the organizations: "
+              "Write a delegation policy that names that account and the organizations: "
               "actions it may perform",
               "Apply it: aws organizations put-resource-policy --content "
               "file://delegation.json",
@@ -802,14 +804,14 @@ CHECKS = _cd.register(
            "aws organizations list-delegated-administrators"),
        risk=("A service with organisation-wide trusted access but no delegated "
              "administrator can only be administered from the management account. In "
-             "practice that means the team that runs CloudTrail, GuardDuty, Security Hub "
-             "or Config for the organisation is given access to the account that controls "
-             "every other account, in order to do work that has nothing to do with "
-             "organisation administration. Delegation moves that work into a member "
-             "account, where a service-control policy can constrain it and where a "
-             "compromise is contained."),
-       impact=("Operating organisation-wide services requires access to the management "
-               "account, widening who can reach it and why."),
+             "practice, the team that runs CloudTrail, GuardDuty, Security Hub or Config "
+             "for the organisation is given access to the account that controls every "
+             "other account. They get it to do work that is not organisation "
+             "administration. Delegation moves that work into a member account. There, a "
+             "service-control policy can limit it, and a compromise stays in that "
+             "account."),
+       impact=("To operate organisation-wide services, people need access to the "
+               "management account. More people can reach it, for more reasons."),
        steps=("List the services with trusted access: aws organizations "
               "list-aws-service-access-for-organization",
               "List the ones already delegated: aws organizations "
@@ -831,28 +833,28 @@ CHECKS = _cd.register(
        compliance={"CIS": "2.2", "PCI-DSS": "12.5.1", "HIPAA": "164.308(a)(2)",
                    "SOC2": "CC2.2", "NIST": "CM-8"},
        remediation=(
-           "Populate the account's primary contact record: aws account "
+           "Fill in the account's primary contact record: aws account "
            "put-contact-information --contact-information "
            "'{\"FullName\":\"<NAME>\",\"AddressLine1\":\"<ADDRESS>\",\"City\":\"<CITY>\","
            "\"PostalCode\":\"<POSTCODE>\",\"CountryCode\":\"<CC>\","
            "\"PhoneNumber\":\"<PHONE>\"}' . Read it back with "
            "aws account get-contact-information"),
-       risk=("The primary contact record is how AWS reaches an account owner about "
+       risk=("AWS uses the primary contact record to reach an account owner about "
              "suspected compromise, service disruption, billing enforcement and account "
-             "recovery. An incomplete record fails at exactly the moment it is needed, "
-             "and the failure is silent: nothing in the console warns that a missing "
+             "recovery. An incomplete record fails at the time it is needed, and it "
+             "fails without any warning. Nothing in the console warns that a missing "
              "phone number means a recovery request cannot be verified. This check "
-             "decides completeness only. Whether the details are still current — whether "
-             "the named person still works here, whether the number still rings — is not "
-             "exposed by any API and is not claimed."),
-       impact=("AWS cannot reach an owner about compromise or recovery, and account "
-               "ownership is not recorded anywhere authoritative."),
+             "decides completeness only. It does not decide whether the details are "
+             "still current: whether the named person still works here, or whether the "
+             "phone number still works. No API exposes that, and it is not claimed."),
+       impact=("AWS cannot reach an owner about compromise or recovery. Account ownership "
+               "is not recorded in any authoritative place."),
        steps=("Read the current record: aws account get-contact-information",
-              "Populate every field, naming a role or team rather than an individual "
-              "where possible: aws account put-contact-information --contact-information "
+              "Fill in every field. Where possible, name a role or team, not one "
+              "person: aws account put-contact-information --contact-information "
               "'{...}'",
-              "Add a calendar reminder to re-verify the details, since completeness is "
-              "all this check can measure"),
+              "Add a calendar reminder to check the details again, because this check "
+              "can measure completeness only"),
        permissions=(_P("account:GetContactInformation",
                        "reads the account's primary contact record; without it ACCT-01 "
                        "cannot distinguish an unpopulated record from an unreadable one"),)),
@@ -861,28 +863,28 @@ CHECKS = _cd.register(
        compliance={"CIS": "2.3", "PCI-DSS": "12.10.1", "HIPAA": "164.308(a)(6)(ii)",
                    "SOC2": "CC7.3", "NIST": "SI-4"},
        remediation=(
-           "Register a monitored security contact, ideally a team distribution list "
-           "rather than a person: aws account put-alternate-contact "
+           "Register a security contact that someone monitors. A team distribution list "
+           "is better than one person: aws account put-alternate-contact "
            "--alternate-contact-type SECURITY --email-address <TEAM_EMAIL> --name "
            "<TEAM_NAME> --title 'Security Team' --phone-number <PHONE> . Verify with "
            "aws account get-alternate-contact --alternate-contact-type SECURITY"),
        risk=("The SECURITY alternate contact is the address AWS uses to report abuse "
-             "originating from the account, credentials it has found exposed in public "
+             "that comes from the account, credentials it has found exposed in public "
              "repositories, and security bulletins that require action. With no alternate "
-             "contact set, those notices go to the root user's email address — typically "
-             "an individual's mailbox, often created when the account was opened, and "
-             "frequently no longer monitored by anyone. AWS detecting a leaked key and "
-             "telling nobody who is listening is the worst possible outcome of a control "
-             "that costs one API call to set."),
-       impact=("AWS security notices about this account, including exposed credentials it "
-               "has detected, go to an address nobody is monitoring."),
+             "contact set, those notices go to the root user's email address. That is "
+             "typically one person's mailbox. It was often created when the account was "
+             "opened, and frequently nobody monitors it now. The worst possible result is "
+             "that AWS detects a leaked key and the notice reaches nobody who reads it. "
+             "Setting this control costs one API call."),
+       impact=("AWS security notices about this account go to an address nobody is "
+               "monitoring. This includes exposed credentials that AWS has detected."),
        steps=("Check the current setting: aws account get-alternate-contact "
               "--alternate-contact-type SECURITY",
               "Set a monitored team address: aws account put-alternate-contact "
               "--alternate-contact-type SECURITY --email-address <TEAM_EMAIL> --name "
               "<TEAM_NAME> --title 'Security Team' --phone-number <PHONE>",
-              "Confirm the mailbox is monitored and routes to an on-call rota, not to a "
-              "folder"),
+              "Confirm that someone monitors the mailbox and that it sends to an on-call "
+              "rota, not to a folder"),
        permissions=(_P("account:GetAlternateContact",
                        "reads the SECURITY alternate contact; the API raises "
                        "ResourceNotFound when none is set, so the read is also how "
@@ -895,28 +897,28 @@ CHECKS = _cd.register(
        remediation=(
            "Replace the root user's virtual MFA with a hardware device. Confirm what is "
            "registered: aws iam list-virtual-mfa-devices --assignment-status Assigned "
-           "(a virtual device's SerialNumber is an arn:aws:iam:: ARN; a hardware one's is "
-           "not). Then register the hardware key in the console under Security "
-           "credentials, and deregister the virtual device only after the hardware key is "
-           "confirmed working"),
+           "(the SerialNumber of a virtual device is an arn:aws:iam:: ARN. The "
+           "SerialNumber of a hardware device is not). Then register the hardware key in "
+           "the console under Security credentials. Deregister the virtual device only "
+           "after you confirm that the hardware key works"),
        risk=("A virtual MFA device is a shared secret held in an authenticator app. That "
-             "app sits on a phone protected by a screen lock and, in most configurations, "
-             "backed up to a cloud account — so the second factor can be restored onto "
-             "another device by anyone who compromises that cloud account, and it can be "
-             "phished in real time by a relay site. A hardware security key cannot be "
-             "copied, cannot be restored elsewhere, and is bound to the origin it was "
-             "registered against, so it does not authenticate to a phishing proxy. For "
-             "the root user, whose credential cannot be restricted by any policy, that "
+             "app is on a phone protected by a screen lock. In most configurations it is "
+             "backed up to a cloud account. So anyone who compromises that cloud account "
+             "can restore the second factor onto another device. A relay site can also "
+             "steal it by phishing in real time. A hardware security key cannot be copied "
+             "and cannot be restored on another device. It is bound to the origin it was "
+             "registered against, so it does not authenticate to a phishing proxy. No "
+             "policy can restrict the root user's credential, so for the root user that "
              "difference is the whole control."),
-       impact=("The root user's second factor can be phished or restored onto an "
-               "attacker's device, leaving no policy able to restrict what follows."),
+       impact=("The root user's second factor can be stolen by phishing or restored onto "
+               "an attacker's device. No policy can then restrict what the attacker does."),
        steps=("Confirm the root device is virtual: aws iam list-virtual-mfa-devices "
               "--assignment-status Assigned and look for a SerialNumber ending in "
               ":mfa/root-account-mfa-device",
               "Obtain a FIDO2 security key and register it on the root user in the "
               "console under My Security Credentials",
               "Test a root sign-in with the hardware key before removing anything",
-              "Deregister the virtual device once the hardware key is proven"),
+              "Deregister the virtual device after the hardware key is proven to work"),
        permissions=(_P("iam:ListVirtualMFADevices",
                        "returns the assigned virtual MFA devices; the presence of the "
                        "root user in that list is precisely what distinguishes a virtual "
@@ -933,16 +935,16 @@ CHECKS = _cd.register(
            "--policy-name <NAME> . Confirm with aws iam list-attached-user-policies "
            "--user-name <USER>"),
        risk=("Permissions attached directly to a user do not appear in any group-based "
-             "access review, are not removed when the user is taken out of a group, and "
-             "drift away from the peers the user is nominally equivalent to. The practical "
-             "consequence shows up during a leaver or role-change process: removing "
-             "someone from every group looks like removing their access, and the direct "
-             "grants survive it. This is a governance finding rather than an access one — "
-             "whether the permissions themselves are excessive is a separate question that "
-             "the privilege-escalation checks answer directly, which is why this is rated "
-             "LOW."),
+             "access review. They are not removed when the user is taken out of a group. "
+             "Over time they become different from the permissions of the users who are "
+             "supposed to have the same access. The practical result appears during a "
+             "leaver or role-change process. Removing someone from every group looks like "
+             "removing their access, but the direct grants remain. This is a governance "
+             "finding, not an access finding. Whether the permissions themselves are "
+             "excessive is a separate question. The privilege-escalation checks answer it "
+             "directly, which is why this is rated LOW."),
        impact=("Access reviews and leaver processes that work through group membership "
-               "silently miss these grants."),
+               "miss these grants without any warning."),
        steps=("List what the user holds directly: aws iam list-attached-user-policies "
               "--user-name <USER> and aws iam list-user-policies --user-name <USER>",
               "Create or identify a group that represents the user's actual role and "
@@ -950,7 +952,7 @@ CHECKS = _cd.register(
               "--policy-arn <POLICY_ARN>",
               "Add the user to the group: aws iam add-user-to-group --group-name <GROUP> "
               "--user-name <USER>",
-              "Detach the direct grants and re-list to confirm nothing remains"),
+              "Detach the direct grants. List again to confirm that nothing remains"),
        permissions=(_P("iam:ListAttachedUserPolicies",
                        "returns the managed policies attached straight to a user, which "
                        "is half of what 2.13 asks about and is invisible from group "
@@ -963,21 +965,22 @@ CHECKS = _cd.register(
        compliance={"CIS": "2.15", "PCI-DSS": "12.10.1", "HIPAA": "164.308(a)(6)(ii)",
                    "SOC2": "CC7.3", "NIST": "AC-6"},
        remediation=(
-           "Create a role that can raise support cases and nothing else: "
+           "Create a role that can open support cases and nothing else: "
            "aws iam create-role --role-name AWSSupportRole --assume-role-policy-document "
            "file://trust.json ; aws iam attach-role-policy --role-name AWSSupportRole "
            "--policy-arn arn:aws:iam::aws:policy/AWSSupportAccess . Verify with "
            "aws iam list-entities-for-policy --policy-arn "
            "arn:aws:iam::aws:policy/AWSSupportAccess"),
-       risk=("With nobody holding AWSSupportAccess, opening a support case requires an "
-             "administrator. That constraint bites hardest during an incident, when the "
-             "people triaging are the people who most need a case open with AWS and the "
-             "only way to give them one is to grant administrator access under time "
-             "pressure. The policy itself is narrow — it permits support case operations "
-             "and nothing else — so the role is a genuinely least-privileged way to make "
-             "escalation to AWS possible without widening anyone's access."),
-       impact=("Raising a support case during an incident requires granting somebody "
-               "administrator access to do it."),
+       risk=("When nobody holds AWSSupportAccess, only an administrator can open a "
+             "support case. This limit causes the most trouble during an incident. The "
+             "people who handle the incident are the people who most need a case open "
+             "with AWS. The only way to let them open one is to grant administrator "
+             "access when there is little time. The policy itself is narrow. It permits "
+             "support case operations and nothing else. So the role is a real "
+             "least-privilege way to make escalation to AWS possible without giving "
+             "anyone wider access."),
+       impact=("To open a support case during an incident, somebody must be granted "
+               "administrator access."),
        steps=("Check whether anything holds the policy: aws iam list-entities-for-policy "
               "--policy-arn arn:aws:iam::aws:policy/AWSSupportAccess",
               "Create a role trusted by the responders who need it: aws iam create-role "
@@ -997,19 +1000,20 @@ CHECKS = _cd.register(
            "Move human sign-in to IAM Identity Center or an existing federation, then "
            "remove the console passwords: aws sso-admin list-instances to find or confirm "
            "an Identity Center instance, and aws iam delete-login-profile --user-name "
-           "<USER> once the person can sign in through the directory. Leave "
-           "password-less service users alone — they are not the subject of this control"),
-       risk=("An IAM user with a console password is a local credential with its own "
-             "password, its own MFA state and its own lifecycle, none of which the "
-             "corporate directory governs. When someone leaves, they are disabled in the "
-             "directory and this account keeps working until somebody remembers it exists. "
-             "Federation makes the directory the single point of both grant and revocation, "
-             "so joiner, mover and leaver processes reach AWS automatically. This check is "
-             "deliberately scoped to users that have a console password: an IAM user "
-             "without one is a service account, not a person bypassing federation, and "
-             "failing it would push operators toward a migration that improves nothing."),
-       impact=("Human access to AWS survives removal from the corporate directory, "
-               "because it does not depend on it."),
+           "<USER> after the person can sign in through the directory. Do not change "
+           "service users that have no password. This control is not about them"),
+       risk=("An IAM user with a console password is a local credential. It has its own "
+             "password, its own MFA state and its own lifecycle. The corporate directory "
+             "governs none of them. When someone leaves, they are disabled in the "
+             "directory, and this account keeps working until somebody remembers it "
+             "exists. With federation, the directory is the single place where access is "
+             "both granted and revoked. Joiner, mover and leaver processes then apply to "
+             "AWS automatically. This check covers only users that have a console "
+             "password, and this is intended. An IAM user without one is a service "
+             "account, not a person bypassing federation. Failing it would push operators "
+             "toward a migration that improves nothing."),
+       impact=("Human access to AWS continues after the person is removed from the "
+               "corporate directory, because it does not depend on the directory."),
        steps=("List the users with console passwords from the credential report: aws iam "
               "generate-credential-report then aws iam get-credential-report",
               "Confirm or create an identity source: aws sso-admin list-instances , or "
@@ -1038,16 +1042,16 @@ CHECKS = _cd.register(
            "detach-group-policy). Where CloudShell is required without file transfer, "
            "attach a custom policy that denies cloudshell:GetFileDownloadUrls and "
            "cloudshell:GetFileUploadUrls"),
-       risk=("AWSCloudShellFullAccess grants every CloudShell action, and two of them — "
-             "GetFileUploadUrls and GetFileDownloadUrls — together form a bidirectional "
-             "file transfer channel between an operator's workstation and the AWS "
-             "environment. That channel does not traverse a VPC, so it appears in no flow "
-             "log; it is not subject to any VPC endpoint policy; and it is attributed only "
-             "in CloudTrail, where it looks like ordinary console activity. A principal "
-             "with this policy and read access to sensitive data has an egress path that "
-             "none of the network controls in the account can see or stop."),
-       impact=("Holders gain a two-way file transfer path in and out of the account that "
-               "no network control observes."),
+       risk=("AWSCloudShellFullAccess grants every CloudShell action. Two of them, "
+             "GetFileUploadUrls and GetFileDownloadUrls, together make a two-way file "
+             "transfer channel between an operator's workstation and the AWS "
+             "environment. That channel does not go through a VPC, so it appears in no "
+             "flow log. No VPC endpoint policy applies to it. It is recorded only in "
+             "CloudTrail, where it looks like ordinary console activity. A principal "
+             "with this policy and read access to sensitive data has a way to send data "
+             "out that none of the network controls in the account can see or stop."),
+       impact=("Holders get a two-way file transfer path in and out of the account that "
+               "no network control sees."),
        steps=("List who holds it: aws iam list-entities-for-policy --policy-arn "
               "arn:aws:iam::aws:policy/AWSCloudShellFullAccess",
               "For each principal that does not need CloudShell, detach it: aws iam "
@@ -1074,20 +1078,20 @@ CHECKS = _cd.register(
            "static key from the host and its AMI, and deactivate it: aws iam "
            "update-access-key --user-name <USER> --access-key-id <KEY_ID> --status "
            "Inactive"),
-       risk=("An EC2 instance with no instance profile that nonetheless calls AWS APIs is "
-             "using a long-lived access key that had to be placed on the host by some "
-             "means — baked into the AMI, passed through user data, or written by a "
-             "configuration tool. Such a key does not rotate, is readable by any process "
-             "or person on the instance, and outlives the instance itself: it persists in "
-             "the AMI it was baked into and in every snapshot taken from that volume. An "
+       risk=("An EC2 instance that has no instance profile but still calls AWS APIs is "
+             "using a long-lived access key. That key had to be put on the host in some "
+             "way: built into the AMI, passed through user data, or written by a "
+             "configuration tool. Such a key does not rotate. Any process or person on "
+             "the instance can read it. It exists longer than the instance: it stays in "
+             "the AMI it was built into and in every snapshot taken from that volume. An "
              "instance role issues short-lived credentials that AWS rotates automatically "
-             "and that cannot be exported off the instance. This check reports the absence "
-             "of a profile, not the presence of a key — EC2-07 finds keys in user data, "
-             "and neither can see one written to the filesystem."),
-       impact=("Any AWS access this instance has is backed by a static credential that "
-               "does not rotate and survives in every image taken of the host."),
-       steps=("Determine whether the instance calls AWS APIs at all; if not, no profile "
-              "is needed and the finding can be accepted",
+             "and that cannot be exported off the instance. This check reports that a "
+             "profile is absent, not that a key is present. EC2-07 finds keys in user "
+             "data, and neither check can see a key written to the filesystem."),
+       impact=("Any AWS access this instance has uses a static credential. It does not "
+               "rotate and it remains in every image taken of the host."),
+       steps=("Find out whether the instance calls AWS APIs at all. If it does not, no "
+              "profile is needed and the finding can be accepted",
               "Create a least-privilege role for what it does call, and an instance "
               "profile for it: aws iam create-instance-profile --instance-profile-name "
               "<PROFILE_NAME>",
@@ -1104,20 +1108,20 @@ CHECKS = _cd.register(
        compliance={"CIS": "3.1.2", "PCI-DSS": "10.3.2", "HIPAA": "164.312(c)(1)",
                    "SOC2": "CC6.1", "NIST": "CP-9"},
        remediation=(
-           "Enable versioning and MFA Delete together — MFA Delete requires root "
+           "Enable versioning and MFA Delete together. MFA Delete requires root "
            "credentials and an MFA code, so this cannot be done with a role: "
            "aws s3api put-bucket-versioning --bucket <BUCKET> --versioning-configuration "
            "Status=Enabled,MFADelete=Enabled --mfa '<MFA_SERIAL> <CODE>' . Verify with "
            "aws s3api get-bucket-versioning --bucket <BUCKET>"),
        risk=("Without MFA Delete, any principal holding s3:DeleteObjectVersion can "
-             "permanently remove individual object versions, and one holding "
+             "permanently remove individual object versions. A principal holding "
              "s3:PutBucketVersioning can suspend versioning first and then delete freely. "
-             "Both are ordinary permissions that a compromised application role plausibly "
-             "carries. MFA Delete requires the root user's physical second factor for "
-             "exactly those two operations, which makes it a control that an attacker "
-             "holding a stolen role credential cannot satisfy — the rare case where a "
-             "bucket setting defends against an already-authenticated adversary rather "
-             "than an unauthenticated one."),
+             "Both are ordinary permissions that a compromised application role could "
+             "plausibly have. MFA Delete requires the root user's physical second factor "
+             "for exactly those two operations. An attacker who holds a stolen role "
+             "credential cannot meet that requirement. This is a rare case where a "
+             "bucket setting protects against an attacker who is already authenticated, "
+             "not against one who is unauthenticated."),
        impact=("Object versions and the versioning setting itself can be destroyed by any "
                "principal with routine S3 write permissions."),
        steps=("Confirm versioning state: aws s3api get-bucket-versioning --bucket <BUCKET>",
@@ -1140,12 +1144,12 @@ CHECKS = _cd.register(
            "get-trail-status --name <TRAIL_NAME> and validate a range later with "
            "aws cloudtrail validate-logs --trail-arn <TRAIL_ARN> --start-time <TIME>"),
        risk=("Log file validation makes CloudTrail write a signed digest file for each "
-             "hour of delivered logs, hash-chained to the previous one. Without it, a log "
-             "file that has been altered or removed from the bucket is indistinguishable "
-             "from an hour in which nothing happened — there is no record of what should "
-             "have been there. That is precisely the state an intruder wants the audit "
-             "trail left in, and it is also the property that separates an audit trail "
-             "usable as evidence from one that merely describes activity. Enabling it "
+             "hour of delivered logs. Each digest is hash-chained to the previous one. "
+             "Without it, a log file that has been altered or removed from the bucket "
+             "looks the same as an hour in which nothing happened. There is no record of "
+             "what should have been there. An intruder wants to leave the audit trail in "
+             "exactly that state. Validation is also what separates an audit trail that "
+             "can be used as evidence from one that only describes activity. Enabling it "
              "costs nothing and is a single API call."),
        impact=("Deletion or alteration of CloudTrail log files cannot be detected, so the "
                "audit record cannot be shown to be complete."),
@@ -1155,7 +1159,7 @@ CHECKS = _cd.register(
               "--enable-log-file-validation",
               "Confirm digest files begin appearing under the CloudTrail-Digest prefix in "
               "the bucket",
-              "Spot-check a period: aws cloudtrail validate-logs --trail-arn <TRAIL_ARN> "
+              "Check one period as a sample: aws cloudtrail validate-logs --trail-arn <TRAIL_ARN> "
               "--start-time <TIME>"),
        permissions=(_P("cloudtrail:DescribeTrails",
                        "returns LogFileValidationEnabled on each trail, and the bucket "
@@ -1166,22 +1170,22 @@ CHECKS = _cd.register(
        compliance={"CIS": "4.4", "PCI-DSS": "10.3.1", "HIPAA": "164.312(b)",
                    "SOC2": "CC7.2", "NIST": "AU-9"},
        remediation=(
-           "Enable S3 server access logging on the trail's bucket, targeting a DIFFERENT "
-           "bucket so the logs cannot be edited by whoever can reach the originals: "
+           "Enable S3 server access logging on the trail's bucket. Send the access logs to "
+           "a DIFFERENT bucket, so that a person who can reach the originals cannot edit them: "
            "aws s3api put-bucket-logging --bucket <TRAIL_BUCKET> "
            "--bucket-logging-status '{\"LoggingEnabled\":{\"TargetBucket\":"
            "\"<LOG_BUCKET>\",\"TargetPrefix\":\"cloudtrail-access/\"}}' . Verify with "
            "aws s3api get-bucket-logging --bucket <TRAIL_BUCKET>"),
        risk=("The bucket holding CloudTrail logs contains the record of everything anyone "
-             "did in the account. Reading it is how an intruder learns what was captured "
-             "about them and decides what to remove or how to proceed, and a GetObject "
-             "against that bucket is not itself a management event — so without S3 server "
-             "access logging it leaves no trace at all. Enabling access logging on this "
-             "one bucket turns reads of the audit trail into evidence in their own right. "
-             "The target must be a different bucket, or an attacker who can reach the logs "
-             "can also edit the record of having reached them."),
-       impact=("Reads and downloads of the CloudTrail logs are unrecorded, so "
-               "reconnaissance of the audit trail is invisible."),
+             "did in the account. An intruder reads it to learn what was recorded about "
+             "them, and then decides what to remove or what to do next. A GetObject "
+             "against that bucket is not itself a management event. So without S3 server "
+             "access logging it leaves no record at all. Enabling access logging on this "
+             "one bucket makes reads of the audit trail into evidence themselves. The "
+             "target must be a different bucket. If it is not, an attacker who can reach "
+             "the logs can also edit the record that shows they reached them."),
+       impact=("Reads and downloads of the CloudTrail logs are not recorded, so nobody "
+               "can see an intruder studying the audit trail."),
        steps=("Find the trail's bucket: aws cloudtrail describe-trails --query "
               "'trailList[].[Name,S3BucketName]'",
               "Check the current setting: aws s3api get-bucket-logging --bucket "
@@ -1204,17 +1208,17 @@ CHECKS = _cd.register(
            "--route-table-id <RTB_ID> --destination-cidr-block <SUBNET_CIDR> "
            "--vpc-peering-connection-id <PCX_ID> for each one. Review what is there with "
            "aws ec2 describe-route-tables --route-table-ids <RTB_ID>"),
-       risk=("A VPC peering connection carries no filtering of its own: whatever a route "
-             "points at it becomes reachable, and the far side's security groups are the "
-             "only remaining control over who answers. A route for the peer's entire VPC "
-             "CIDR therefore makes every host in that VPC reachable from this one, when "
-             "the intent is almost always a specific shared service in a few subnets. The "
-             "practical effect is that a compromise on either side of the peering has the "
-             "whole of the other side available to scan, and neither team's security group "
-             "review shows the exposure, because the route is in a table nobody thinks of "
-             "as a firewall."),
-       impact=("Every host in the peer VPC is reachable across the peering connection "
-               "rather than only the intended service."),
+       risk=("A VPC peering connection does no filtering of its own. Whatever a route "
+             "points at it becomes reachable. The security groups on the other side are "
+             "the only remaining control over which hosts answer. So a route for the "
+             "peer's entire VPC CIDR makes every host in that VPC reachable from this "
+             "one. The intent is almost always a specific shared service in a few "
+             "subnets. In practice, after a compromise on either side of the peering, the "
+             "attacker can scan the whole of the other side. Neither team's security "
+             "group review shows the exposure, because the route is in a table nobody "
+             "thinks of as a firewall."),
+       impact=("Every host in the peer VPC is reachable across the peering connection, "
+               "not only the intended service."),
        steps=("List the peering routes: aws ec2 describe-route-tables --route-table-ids "
               "<RTB_ID>",
               "Identify the subnets that actually host the shared service on the far side",
@@ -1239,19 +1243,19 @@ CHECKS = _cd.register(
            "--subnet-ids <SUBNETS> --security-group-ids <SG>"),
        risk=("Without VPC endpoints, every call a workload makes to S3, DynamoDB, KMS, "
              "Secrets Manager or any other AWS service leaves the VPC through its internet "
-             "gateway or NAT and reaches AWS over the public network. Two things follow. "
-             "The traffic is exposed to whatever sits on that path, and — the part that is "
-             "a security control rather than a routing preference — there is no endpoint "
-             "policy, so nothing constrains WHICH buckets, keys or secrets the workload "
-             "may reach. An endpoint policy is the only mechanism that can say 'this VPC "
-             "may reach these buckets and no others', independently of what the instance's "
-             "role permits."),
-       impact=("AWS service traffic traverses the public network and cannot be restricted "
+             "gateway or NAT and reaches AWS over the public network. This has two "
+             "results. First, the traffic is exposed to anything on that path. Second, "
+             "there is no endpoint policy, so nothing limits WHICH buckets, keys or "
+             "secrets the workload may reach. The second result concerns a security "
+             "control, not a routing preference. An endpoint policy is the only mechanism "
+             "that can say 'this VPC may reach these buckets and no others', "
+             "independently of what the instance's role permits."),
+       impact=("AWS service traffic crosses the public network and cannot be restricted "
                "to specific resources by an endpoint policy."),
        steps=("List the VPC's endpoints: aws ec2 describe-vpc-endpoints --filters "
               "Name=vpc-id,Values=<VPC_ID>",
               "Identify the AWS services the workloads in the VPC actually call",
-              "Create gateway endpoints for S3 and DynamoDB first — they are free and "
+              "Create gateway endpoints for S3 and DynamoDB first. They are free and "
               "cover the highest-volume traffic",
               "Add interface endpoints for the remaining services, then attach endpoint "
               "policies restricting which resources may be reached"),

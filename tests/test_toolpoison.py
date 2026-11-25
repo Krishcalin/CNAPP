@@ -304,5 +304,5 @@ def test_the_detail_states_the_no_authored_patterns_position():
     read TPOIS-03 will assume the pattern set was simply forgotten."""
     from engine import aws_finding_detail as D
     risk = D.FINDING_DETAIL["TPOIS-03"]["risk"]
-    assert "deliberate product position" in risk
-    assert "adversarially" in risk or "adversarial" in risk
+    assert "deliberate product decision" in risk
+    assert "adversary" in risk or "adversarial" in risk

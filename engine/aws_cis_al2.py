@@ -297,27 +297,26 @@ CHECKS = _cd.register(
                    "HIPAA": "164.308(a)(5)(ii)(B)",
                    "SOC2": "CC6.8", "NIST": "CM-7"},
        remediation=(
-           "Remove the package rather than disabling its service — a disabled daemon is "
-           "one systemctl away from running, and it still has to be patched: "
+           "Remove the package. Do not only disable its service. One systemctl command "
+           "starts a disabled daemon again, and it still has to be patched: "
            "aws ssm send-command --document-name AWS-RunShellScript --instance-ids "
            "<INSTANCE_ID> --parameters 'commands=[\"yum -y remove <PACKAGE>\"]' . "
            "Confirm with aws ssm list-inventory-entries --instance-id <INSTANCE_ID> "
            "--type-name AWS:Application"),
        risk=("The benchmark's position on a server is that these packages should not be "
-             "present, not merely that their services should be stopped. An installed "
-             "package is a patching obligation whether or not anything uses it, it can "
-             "be started by anything that reaches root, and several of them speak "
-             "protocols that authenticate in cleartext — telnet, FTP, TFTP and NIS all "
-             "put credentials on the wire in the clear. Removing the package removes the "
-             "surface; disabling the unit only removes it until somebody, or something, "
-             "starts it again."),
-       impact=("The host carries network-facing software it does not need, which must be "
-               "patched forever and can be started by anything with root."),
+             "present. It is not enough that their services are stopped. An installed "
+             "package must be patched whether or not anything uses it. Anything that "
+             "gets root can start it. Several of them use protocols that authenticate in "
+             "cleartext: telnet, FTP, TFTP and NIS all send credentials over the network "
+             "unencrypted. Removing the package removes the exposure. Disabling the unit "
+             "removes it only until somebody, or something, starts it again."),
+       impact=("The host has network-facing software it does not need. That software "
+               "must always be patched, and anything with root can start it."),
        steps=("Confirm what is installed: aws ssm list-inventory-entries --instance-id "
               "<INSTANCE_ID> --type-name AWS:Application",
               "Check nothing depends on the package before removing it: yum deplist "
               "<PACKAGE>",
-              "Remove it: yum -y remove <PACKAGE>, or bake a golden AMI without it so "
+              "Remove it: yum -y remove <PACKAGE>, or build a golden AMI without it so "
               "the finding does not return at the next scale-out",
               "Re-collect inventory and confirm the package is gone"),
        permissions=(_SSM_INVENTORY,)),
@@ -329,26 +328,26 @@ CHECKS = _cd.register(
            "Install the missing package and enable its service: aws ssm send-command "
            "--document-name AWS-RunShellScript --instance-ids <INSTANCE_ID> "
            "--parameters 'commands=[\"yum -y install <PACKAGE>\",\"systemctl enable "
-           "--now <UNIT>\"]' . Better, bake it into the AMI so new instances start "
+           "--now <UNIT>\"]' . It is better to build it into the AMI so new instances start "
            "compliant. Verify with aws ssm list-inventory-entries --instance-id "
            "<INSTANCE_ID> --type-name AWS:Application"),
-       risk=("These packages are not hardening settings that can be tuned — they are the "
-             "controls themselves. Without auditd the host produces no kernel audit "
+       risk=("These packages are not hardening settings that can be adjusted. They are "
+             "the controls themselves. Without auditd the host produces no kernel audit "
              "trail, so the record every detective control assumes exists is not there. "
-             "Without rsyslog nothing is forwarded off the host and the logs die with "
-             "it, which is exactly what an intruder wants. Without AIDE a replaced "
-             "system binary leaves no trace. Without sudo, privilege elevation is a "
-             "shared root password and is unattributable. The distinction from a "
-             "misconfiguration matters: there is nothing here to review or tighten, "
-             "because there is nothing there."),
-       impact=("A control the benchmark relies on is absent rather than weak — there is "
+             "Without rsyslog nothing is forwarded off the host and the logs are lost "
+             "with it, which is exactly what an intruder wants. Without AIDE a replaced "
+             "system binary leaves no record. Without sudo, privilege elevation is a "
+             "shared root password and cannot be attributed to a person. The difference "
+             "from a misconfiguration matters: there is nothing here to review or "
+             "tighten, because there is nothing there."),
+       impact=("A control the benchmark relies on is absent, not weak. There is "
                "nothing to misconfigure and nothing to audit."),
        steps=("List what is installed: aws ssm list-inventory-entries --instance-id "
               "<INSTANCE_ID> --type-name AWS:Application",
               "Install the package: yum -y install <PACKAGE>",
               "Enable and start its service where it has one: systemctl enable --now "
               "<UNIT>",
-              "Add it to the golden AMI so replacement instances do not regress"),
+              "Add it to the golden AMI so replacement instances are not missing it"),
        permissions=(_SSM_INVENTORY,)),
 
     _C(id="AL2-03", section="AMAZONLINUX", severity="HIGH",
@@ -356,27 +355,27 @@ CHECKS = _cd.register(
                    "HIPAA": "164.308(a)(5)(ii)(B)", "SOC2": "CC6.6", "NIST": "CM-7"},
        remediation=(
            "Stop and disable the unit, then remove the package that provides it so it "
-           "cannot come back: aws ssm send-command --document-name AWS-RunShellScript "
+           "cannot return: aws ssm send-command --document-name AWS-RunShellScript "
            "--instance-ids <INSTANCE_ID> --parameters 'commands=[\"systemctl disable "
            "--now <UNIT>\",\"yum -y remove <PACKAGE>\"]' . Confirm the listening socket "
-           "is gone and re-check the instance's security group, which is what was "
-           "admitting traffic to it"),
-       risk=("An enabled unit is materially worse than an installed package, which is "
-             "why this is rated above AL2-01. The package is latent; the unit is a "
-             "listening socket right now, reachable by anything the instance's security "
-             "group admits, and it does not wait for anybody to start it. Several of "
-             "these speak protocols with no usable authentication — a telnet or TFTP "
-             "daemon on a host with a permissive security group is a direct path in, and "
-             "rpcbind will enumerate the host's RPC services to anyone who asks. Where "
-             "AL2-01 also fires for the same software the operator has one job, remove "
-             "the package, and two findings telling them so at different strengths."),
-       impact=("A network service the host should not run is listening now and reachable "
-               "by whatever the security group admits."),
+           "is gone. Check the instance's security group again, because it was "
+           "allowing traffic to the socket"),
+       risk=("An enabled unit is clearly worse than an installed package, which is "
+             "why this is rated above AL2-01. The package is installed but not active. "
+             "The unit is a listening socket now. Anything the instance's security "
+             "group allows can reach it, and it does not wait for anybody to start it. "
+             "Several of these use protocols with no usable authentication. A telnet or "
+             "TFTP daemon on a host with a permissive security group is a direct way in, "
+             "and rpcbind will list the host's RPC services to anyone who asks. Where "
+             "AL2-01 also reports the same software, the operator has one task: remove "
+             "the package. Two findings then say so at different severities."),
+       impact=("A network service the host should not run is listening now. Anything "
+               "the security group allows can reach it."),
        steps=("Confirm what is running: aws ssm list-inventory-entries --instance-id "
               "<INSTANCE_ID> --type-name AWS:Service",
               "Stop and disable it: systemctl disable --now <UNIT>",
               "Remove the package that provides it, or it can be restarted: yum -y "
               "remove <PACKAGE>",
-              "Re-check the security group that was admitting traffic to the port"),
+              "Check again the security group that was allowing traffic to the port"),
        permissions=(_SSM_INVENTORY,)),
 )

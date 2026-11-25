@@ -24,11 +24,11 @@ which is the distinction that whole document exists to keep.
 
 | Check | Severity | Proven to FAIL | What it asserts |
 |---|---|---|---|
-| `AUR-01` | HIGH | yes | Full disclosure of the entire cluster's data if any storage artifact is exposed, and a data-at-rest compliance failure spanning the whole cluster. |
-| `AUR-02` | MEDIUM | yes | Irreversible loss of the entire cluster and its data from one API call -- a catastrophic availability and data-loss event. |
+| `AUR-01` | HIGH | yes | All of the cluster's data is disclosed if any stored copy is exposed. The whole cluster also fails data-at-rest compliance. |
+| `AUR-02` | MEDIUM | yes | One API call can cause irreversible loss of the entire cluster and its data. This is a very severe availability and data-loss event. |
 | `AUR-03` | HIGH | yes | Exploitation of known, unpatched engine vulnerabilities across the cluster leading to data compromise or takeover, plus forced extended-support costs. |
-| `AUR-04` | CRITICAL | yes | The entire cluster database contents disclosed to any AWS customer worldwide -- an immediate, authentication-free data breach. |
-| `AUR-05` | HIGH | yes | Plaintext cluster data exposed on share, copy, or leak -- a data breach and an encryption-at-rest compliance failure. |
+| `AUR-04` | CRITICAL | yes | The entire cluster database contents are disclosed to any AWS customer worldwide. This is an immediate data breach that needs no authentication. |
+| `AUR-05` | HIGH | yes | Plaintext cluster data is exposed when the snapshot is shared, copied, or leaked. This is a data breach and an encryption-at-rest compliance failure. |
 | `AUR-06` | HIGH | yes | Any client configured without TLS connects to the cluster in cleartext, exposing credentials and query results to anything on the network path. |
 | `AUR-07` | MEDIUM | yes | Anything discovered later than the retention window cannot be restored, and for a cluster left at the default that window is one day. |
 | `AUR-08` | MEDIUM | yes | Access depends on long-lived static passwords that are copied into application configuration, rarely rotated, and revocable only by rotating them everywhere. |
@@ -40,16 +40,16 @@ which is the distinction that whole document exists to keep.
 
 | Check | Severity | Proven to FAIL | What it asserts |
 |---|---|---|---|
-| `RDS-01` | HIGH | yes | Full disclosure of database contents (PII, credentials, financial records) if any storage artifact is exposed, and a direct failure of encryption-at-rest… |
-| `RDS-02` | CRITICAL | yes | A directly internet-facing database attack surface enabling brute force and DB-engine exploitation, leading to full data exfiltration if authentication is… |
-| `RDS-03` | MEDIUM | yes | Without retention, a destructive event or corruption is unrecoverable; without Multi-AZ, an availability-zone failure takes the database offline until it is… |
-| `RDS-04` | MEDIUM | yes | Irreversible data and availability loss from a single delete call, compounded by lingering exposure to already-patched DB-engine CVEs. |
-| `RDS-05` | LOW | yes | Database-level activity is unrecorded and lost when the instance is replaced, so a compromise cannot be scoped to what was actually queried or read. |
-| `RDS-06` | CRITICAL | yes | Complete database contents disclosed to any AWS customer worldwide -- an immediate, authentication-free data breach. |
-| `RDS-08` | MEDIUM | yes | A larger blast radius from credential leakage -- a single exposed static DB password grants durable, poorly-audited access to the database. |
-| `RDS-11` | HIGH | yes | Plaintext database contents exposed if the snapshot is shared, copied, or leaked -- a data breach and an encryption-at-rest compliance failure. |
+| `RDS-01` | HIGH | yes | Full disclosure of database contents (PII, credentials, financial records) if any storage artifact is exposed. It is also a direct failure of… |
+| `RDS-02` | CRITICAL | yes | The database can be attacked directly from the internet by brute force and DB-engine exploitation. This leads to full data exfiltration if authentication is… |
+| `RDS-03` | MEDIUM | yes | Without retention, a destructive event or corruption cannot be recovered. Without Multi-AZ, an availability-zone failure takes the database offline until it… |
+| `RDS-04` | MEDIUM | yes | Data and availability loss from a single delete call that cannot be reversed. It is made worse by continued exposure to DB-engine CVEs that already have… |
+| `RDS-05` | LOW | yes | Database-level activity is not recorded and is lost when the instance is replaced. So an investigation cannot determine what was actually queried or read in… |
+| `RDS-06` | CRITICAL | yes | Complete database contents are disclosed to any AWS customer worldwide. This is an immediate data breach that needs no authentication. |
+| `RDS-08` | MEDIUM | yes | A leaked credential lets an attacker reach more. A single exposed static DB password grants long-lasting, poorly-audited access to the database. |
+| `RDS-11` | HIGH | yes | Plaintext database contents exposed if the snapshot is shared, copied, or leaked. This is a data breach and an encryption-at-rest compliance failure. |
 | `RDS-12` | HIGH | yes | Exploitation of unpatched, publicly-known database-engine vulnerabilities leading to data compromise or takeover, plus forced and expensive extended-support… |
-| `RDS-13` | LOW | yes | Continuous cost for an unused instance that nonetheless holds live data, accepts connections, and accumulates unpatched vulnerabilities with no one… |
+| `RDS-13` | LOW | yes | Continuous cost for an unused instance that still holds live data, accepts connections, and collects unpatched vulnerabilities with no one monitoring it. |
 | `RDS-14` | HIGH | yes | Any client configured without TLS connects in cleartext, exposing credentials and every row it reads to anything with a position on the network. |
 
 
@@ -59,11 +59,11 @@ which is the distinction that whole document exists to keep.
 
 | Check | Severity | Proven to FAIL | What it asserts |
 |---|---|---|---|
-| `DDB-01` | LOW | yes | Sensitive records (PII, cardholder, PHI) sit behind a key you cannot audit, rotate, or revoke, weakening PCI-DSS 3.4 / HIPAA / SOC2 CC6.1… |
-| `DDB-02` | HIGH | yes | A single malicious or accidental write/delete event causes permanent, unrecoverable loss of production data with no rollback window, breaching PCI-DSS… |
-| `DDB-03` | LOW | yes | A provisioned table without auto scaling throttles under a demand spike, turning a traffic flood into an application outage rather than a cost event. |
-| `DDB-04` | MEDIUM | yes | One accidental or malicious API call can wipe an entire production table irreversibly, causing outage and permanent data loss (mapped to PCI-DSS 12.10.1 /… |
-| `DDB-05` | CRITICAL | yes | This is a direct data-exposure path: an unauthorized external or public principal can read, tamper with, or destroy the table's contents, causing a data… |
+| `DDB-01` | LOW | yes | Sensitive records (PII, cardholder, PHI) are protected by a key you cannot audit, rotate, or revoke. This weakens PCI-DSS 3.4 / HIPAA / SOC2 CC6.1… |
+| `DDB-02` | HIGH | yes | A single malicious or accidental write/delete event causes permanent loss of production data. The data cannot be recovered and there is no point to restore… |
+| `DDB-03` | LOW | yes | A provisioned table without auto scaling throttles when demand rises suddenly. A traffic flood then causes an application outage instead of a cost increase. |
+| `DDB-04` | MEDIUM | yes | One accidental or malicious API call can delete an entire production table, and this cannot be undone. It causes an outage and permanent data loss (mapped… |
+| `DDB-05` | CRITICAL | yes | This is a direct data-exposure path. An unauthorized external or public principal can read, change, or destroy the table's contents. This causes a data… |
 | `DDB-06` | MEDIUM | yes | Anything assuming this identity can read and write every row of every DynamoDB table in the account, including tables created later. |
 | `DDB-07` | LOW | yes | DynamoDB traffic crosses the public network and cannot be restricted to specific tables by an endpoint policy. |
 
@@ -74,13 +74,13 @@ which is the distinction that whole document exists to keep.
 
 | Check | Severity | Proven to FAIL | What it asserts |
 |---|---|---|---|
-| `ELC-01` | HIGH | yes | Cached secrets and regulated data are recoverable in plaintext from disk or snapshots, producing a reportable breach and failing PCI-DSS 3.4 / HIPAA… |
-| `ELC-02` | HIGH | yes | Network-adjacent attackers can eavesdrop on or manipulate cached data and credentials in real time, leading to session hijacking and data disclosure, and… |
+| `ELC-01` | HIGH | yes | Cached secrets and regulated data can be recovered in plaintext from disk or snapshots. This produces a reportable breach and fails PCI-DSS 3.4 / HIPAA… |
+| `ELC-02` | HIGH | yes | Network-adjacent attackers can read or change cached data and credentials in real time. This leads to session hijacking and data disclosure, and fails… |
 | `ELC-03` | HIGH | yes | Any client with network reachability can read and write the cache, including session tokens and cached user data. |
-| `ELC-04` | MEDIUM | yes | Loss of the primary takes the cache down until manual intervention, which can fail rate limiting open and collapse the backing database under the uncached load. |
-| `ELC-05` | HIGH | yes | The cluster is permanently vulnerable to known, unpatched CVEs, exposing it to remote crash, data theft, or code execution and failing PCI-DSS 6.3.3 / HIPAA… |
-| `ELC-06` | MEDIUM | yes | A single leaked AUTH token or one compromised in-VPC client grants full, unrestricted command access to all cached data with no per-application… |
-| `ELC-07` | MEDIUM | yes | A flushed, corrupted or lost cache cannot be restored -- and where Redis holds data that exists nowhere else, that is permanent loss. |
+| `ELC-04` | MEDIUM | yes | Loss of the primary takes the cache down until someone acts manually. That can make rate limiting fail open, and the uncached load can bring down the… |
+| `ELC-05` | HIGH | yes | The cluster is permanently vulnerable to known, unpatched CVEs. This exposes it to remote crash, data theft, or code execution, and fails PCI-DSS 6.3.3 /… |
+| `ELC-06` | MEDIUM | yes | A single leaked AUTH token or one compromised in-VPC client grants full, unrestricted command access to all cached data, with no separation between… |
+| `ELC-07` | MEDIUM | yes | A flushed, corrupted or lost cache cannot be restored. Where Redis holds data that exists nowhere else, that is permanent loss. |
 | `ELC-08` | MEDIUM | yes | An availability-zone failure removes the entire cache, and the uncached load then arrives at the origin database at once. |
 | `ELC-09` | LOW | yes | The slow and engine logs are lost with the node, so cache incidents cannot be reconstructed afterwards. |
 
@@ -93,11 +93,11 @@ which is the distinction that whole document exists to keep.
 |---|---|---|---|
 | `MDB-01` | HIGH | yes | Credentials and authoritative data cross the network in cleartext, readable with ordinary packet capture by anything with a network position. |
 | `MDB-02` | CRITICAL | yes | Anything that can reach the endpoint can read, modify and delete the entire datastore without presenting any credential. |
-| `MDB-03` | MEDIUM | yes | There is no recovery from an accidental flush, a bad write or a destructive action -- and no way to rebuild the cluster with different settings. |
+| `MDB-03` | MEDIUM | yes | There is no recovery from an accidental flush, a bad write or a destructive action. There is also no way to rebuild the cluster with different settings. |
 | `MDB-04` | LOW | yes | No key policy to audit, no attributable key-usage trail, and no way to revoke access to the data by disabling the key. |
 | `MDB-05` | MEDIUM | yes | Published engine vulnerabilities remain unpatched indefinitely, because nothing prompts anybody to apply them. |
 | `MDB-06` | MEDIUM | yes | An availability-zone failure removes the whole datastore, and without cross-AZ replicas that is potential data loss rather than downtime. |
-| `MDB-07` | LOW | yes | Failovers and maintenance on a primary datastore happen unannounced. |
+| `MDB-07` | LOW | yes | Failovers and maintenance on a primary datastore happen and nobody is told. |
 
 
 ## 7 — DocumentDB
@@ -110,12 +110,12 @@ which is the distinction that whole document exists to keep.
 | `DOCDB-02` | HIGH | yes | Cluster storage and every snapshot taken from it are unencrypted, so copies that leave production carry readable data with them. |
 | `DOCDB-03` | MEDIUM | yes | No record exists of database connections or queries, so an incident cannot be scoped and must be assessed against the entire dataset. |
 | `DOCDB-04` | MEDIUM | yes | One API call permanently destroys the cluster and its automated backups, with recovery possible only from a manual snapshot that may not exist. |
-| `DOCDB-05` | HIGH | yes | A complete plaintext copy of the database persists independently of the cluster and can be copied or restored into environments with weaker controls. |
+| `DOCDB-05` | HIGH | yes | A complete plaintext copy of the database continues to exist independently of the cluster and can be copied or restored into environments with weaker controls. |
 | `DOCDB-06` | HIGH | yes | Client connections carry credentials and document contents in cleartext across the VPC, readable by anything with a position on the network. |
 | `DOCDB-07` | CRITICAL | yes | A document store holding complete records is reachable from the internet, with a static database password as the only authentication. |
-| `DOCDB-08` | MEDIUM | yes | Anything discovered more than a day late cannot be restored, and a document store gives no schema errors to make bad writes surface early. |
-| `DOCDB-09` | MEDIUM | yes | The cluster may be running a known-vulnerable engine version with the fix already queued and unapplied. |
-| `DOCDB-10` | LOW | yes | Failover, deletion and configuration events on the cluster are recorded but never announced. |
+| `DOCDB-08` | MEDIUM | yes | Anything discovered more than a day late cannot be restored, and a document store gives no schema errors that would show bad writes early. |
+| `DOCDB-09` | MEDIUM | yes | The cluster may be running an engine version with known vulnerabilities while the fix is already queued and not applied. |
+| `DOCDB-10` | LOW | yes | Failover, deletion and configuration events on the cluster are recorded, but nobody is told about them. |
 
 
 ## 8 — Keyspaces
@@ -134,14 +134,14 @@ which is the distinction that whole document exists to keep.
 | `NEP-01` | HIGH | yes | Cluster storage and every snapshot taken from it are unencrypted, so copies that leave production carry the full graph with them. |
 | `NEP-02` | MEDIUM | yes | One API call permanently destroys the graph and its automated backups, and recovery typically means a full re-ingest rather than a restore. |
 | `NEP-03` | CRITICAL | yes | Any AWS account can restore this snapshot and traverse the entire graph, with no trace in your account because the restore happens in theirs. |
-| `NEP-04` | HIGH | yes | A complete plaintext copy of the graph persists independently of the cluster and can be copied or restored into weaker environments. |
+| `NEP-04` | HIGH | yes | A complete plaintext copy of the graph continues to exist independently of the cluster and can be copied or restored into weaker environments. |
 | `NEP-05` | HIGH | yes | Query traffic and results cross the network in cleartext, exposing both the graph contents and the traversals being run against it. |
-| `NEP-06` | CRITICAL | yes | The graph endpoint is reachable from the internet, and with IAM authentication off the security group is the only thing standing between an attacker and a… |
+| `NEP-06` | CRITICAL | yes | The graph endpoint is reachable from the internet, and with IAM authentication off the security group is the only control between an attacker and a full… |
 | `NEP-07` | MEDIUM | yes | Anything discovered later than the retention window cannot be rolled back, and rebuilding a graph without a restore means a full re-ingest from source. |
 | `NEP-08` | HIGH | yes | Anything that can reach the endpoint is authorised, and no connection can be attributed to a principal. |
 | `NEP-09` | MEDIUM | yes | No record of queries or connections survives the cluster, so an incident cannot be scoped to what was actually traversed. |
-| `NEP-10` | MEDIUM | yes | An availability-zone failure leaves the graph with no instance to serve it, and recovery is bounded by the backup window rather than by failover. |
-| `NEP-11` | LOW | yes | Failover, deletion and configuration events on the graph cluster are recorded but never announced. |
+| `NEP-10` | MEDIUM | yes | An availability-zone failure leaves the graph with no instance to serve it, and recovery is limited by the backup window and not by failover. |
+| `NEP-11` | LOW | yes | Failover, deletion and configuration events on the graph cluster are recorded, but nobody is told about them. |
 
 
 ## 10 — Timestream
@@ -150,10 +150,10 @@ which is the distinction that whole document exists to keep.
 
 | Check | Severity | Proven to FAIL | What it asserts |
 |---|---|---|---|
-| `TS-01` | LOW | yes | Rejected customer records accumulate in an S3 bucket under a key you neither control nor can audit. |
-| `TS-02` | MEDIUM | yes | Records that fail validation are dropped silently, leaving gaps in telemetry that cannot be distinguished from periods of no activity. |
+| `TS-01` | LOW | yes | Rejected customer records accumulate in an S3 bucket under a key that you do not control and cannot audit. |
+| `TS-02` | MEDIUM | yes | Records that fail validation are dropped without any warning, leaving gaps in telemetry that cannot be distinguished from periods of no activity. |
 | `TS-03` | MEDIUM | yes | Anything assuming this identity can query every time series in the account, including the telemetry that would reveal it. |
-| `TS-04` | MEDIUM | yes | The table has no recovery path whatsoever; a delete or a bad ingest is unrecoverable. |
+| `TS-04` | MEDIUM | yes | The table has no recovery path at all. A delete or a bad ingest cannot be recovered. |
 
 
 ## 11 — QLDB

@@ -310,23 +310,23 @@ CHECKS = _cd.register(
            "lakeformation put-data-lake-settings --data-lake-settings "
            "file://settings.json with both CreateDatabaseDefaultPermissions and "
            "CreateTableDefaultPermissions set to an empty list. Existing resources keep "
-           "their grants -- fix those separately (see LF-02)"),
+           "their grants. Fix those separately (see LF-02)"),
        risk=(
            "Lake Formation's default permissions for new databases or tables grant the "
-           "IAM_ALLOWED_PRINCIPALS principal. That sentinel does something more drastic "
-           "than it reads: where it is present, Lake Formation does not evaluate its own "
-           "permissions for that resource AT ALL, and access falls back entirely to IAM. "
-           "Every fine-grained grant the data team believes they configured -- "
-           "column-level, row-level, tag-based -- is simply not consulted. The reason "
-           "this is worth a check rather than a note is that nothing looks wrong: the "
+           "IAM_ALLOWED_PRINCIPALS principal. This special principal has a larger effect "
+           "than its name suggests. Where it is present, Lake Formation does not evaluate "
+           "its own permissions for that resource AT ALL, and only IAM decides access. "
+           "Every fine-grained grant the data team believes they configured "
+           "(column-level, row-level, tag-based) is not consulted. "
+           "This is a check and not only a note because nothing looks wrong. The "
            "Lake Formation console shows the databases, the permissions pages show the "
            "grants, and queries succeed for the people who should be able to run them. "
-           "It is only when somebody who should NOT have access runs a query and it also "
-           "succeeds that the setting becomes visible, and by then the data has been "
+           "The setting becomes visible only when somebody who should NOT have access "
+           "runs a query and it also succeeds. By then the data has been "
            "read. This is the default Lake Formation ships with for backwards "
            "compatibility, so an estate reaches this state by not changing anything."),
-       impact=("Lake Formation grants are bypassed for affected resources and plain IAM "
-               "governs the data, so column-, row- and tag-level controls are not "
+       impact=("Lake Formation grants are not applied to affected resources, and plain "
+               "IAM governs the data. Column-, row- and tag-level controls are not "
                "evaluated."),
        steps=(
            "Read the current settings: aws lakeformation get-data-lake-settings",
@@ -334,11 +334,12 @@ CHECKS = _cd.register(
            "--data-lake-settings file://settings.json with "
            "CreateDatabaseDefaultPermissions and CreateTableDefaultPermissions empty.",
            "Confirm Lake Formation administrators are actually set in DataLakeAdmins "
-           "before tightening, or nobody will be able to grant anything afterwards.",
-           "Fix existing resources separately -- clearing the default does not revoke "
+           "before you tighten the defaults. If they are not, nobody will be able to "
+           "grant anything afterwards.",
+           "Fix existing resources separately. Clearing the default does not revoke "
            "grants already made (see LF-02).",
-           "Re-run queries for a representative set of roles: this change makes Lake "
-           "Formation authoritative, so anything that relied on the IAM fallback will "
+           "Run queries again for a representative set of roles. This change makes Lake "
+           "Formation the authority, so anything that relied on the IAM fallback will "
            "start failing.")),
 
     _C(id="LF-02", section="LAKEFORMATION", severity="HIGH", compliance=_ACC,
@@ -357,31 +358,31 @@ CHECKS = _cd.register(
            "access stops"),
        risk=(
            "One or more existing Lake Formation resources carry a grant to "
-           "IAM_ALLOWED_PRINCIPALS, which means Lake Formation permissions are not "
-           "consulted for them and IAM alone decides who reads the data. This is the "
+           "IAM_ALLOWED_PRINCIPALS. This means Lake Formation permissions are not "
+           "consulted for them, and IAM alone decides who reads the data. This is the "
            "same bypass as the default-permissions setting, but for resources that "
-           "already exist -- and clearing the default does nothing about them, which is "
-           "the part most often missed: an estate can correct the setting, believe the "
-           "problem solved, and leave every table created before that day still "
-           "bypassed. The practical consequence is that a broad IAM policy such as "
+           "already exist. Clearing the default does nothing about them. This is "
+           "the part most often missed. An estate can correct the setting, believe the "
+           "problem is solved, and leave every table created before that day still "
+           "bypassed. In practice, a broad IAM policy such as "
            "glue:GetTable plus s3:GetObject on the data location is sufficient to read "
-           "the table, regardless of what Lake Formation was told. Revoking needs care "
-           "in the other direction: real principals must be granted before the sentinel "
-           "is removed, or queries that worked yesterday stop."),
+           "the table, whatever Lake Formation was told. Revoking also needs care. "
+           "Real principals must be granted before the sentinel "
+           "is removed, or queries that worked before will stop."),
        impact=("For the affected resources, Lake Formation grants are not evaluated and "
                "broad IAM permissions are sufficient to read the data."),
        steps=(
            "Find every affected resource: aws lakeformation list-permissions --principal "
            "DataLakePrincipalIdentifier=IAM_ALLOWED_PRINCIPALS",
-           "Grant the real principals FIRST -- revoking before granting stops access: "
+           "Grant the real principals FIRST. Revoking before granting stops access: "
            "aws lakeformation grant-permissions --principal "
            "DataLakePrincipalIdentifier=<ROLE_ARN> --resource file://resource.json "
            "--permissions SELECT",
            "Then revoke the sentinel: aws lakeformation revoke-permissions --principal "
            "DataLakePrincipalIdentifier=IAM_ALLOWED_PRINCIPALS --resource "
            "file://resource.json --permissions ALL",
-           "Work through it table by table with the data owners; this changes who can "
-           "read what, which is not a change to make in bulk unattended.")),
+           "Work through it table by table with the data owners. This changes who can "
+           "read what, so do not make this change in bulk without supervision.")),
 
     _C(id="WSW-01", section="WORKSPACESWEB", severity="MEDIUM", compliance=_NET,
        permissions=(
@@ -399,28 +400,28 @@ CHECKS = _cd.register(
            "--ip-access-settings-arn <ARN>"),
        risk=(
            "This WorkSpaces Web portal has no IP access settings, so the managed browser "
-           "can be opened from any network. What makes that matter more than it would "
-           "for an ordinary web application is what the service is FOR: WorkSpaces Web "
-           "exists to give users a browser that sits inside your network and can reach "
-           "internal applications -- intranet sites, admin consoles, line-of-business "
+           "can be opened from any network. This matters more than it would "
+           "for an ordinary web application because of what the service is FOR. WorkSpaces "
+           "Web exists to give users a browser that runs inside your network and can reach "
+           "internal applications: intranet sites, admin consoles, line-of-business "
            "systems that were never meant to be internet-facing. The portal is therefore "
-           "a deliberate, sanctioned path from outside to inside, and the IP access "
+           "a deliberate, approved path from outside to inside. The IP access "
            "settings are the control that decides where that path may be opened from. "
            "Without them, an authenticated user, or anyone holding their credentials, "
-           "reaches the internal estate from an internet cafe as readily as from the "
-           "office. The browser is doing exactly what it was built to do."),
-       impact=("The managed browser -- a sanctioned path to internal applications -- can "
+           "reaches the internal estate from an internet cafe as easily as from the "
+           "office. The browser is doing what it was built to do."),
+       impact=("The managed browser is an approved path to internal applications. It can "
                "be opened from any network by anyone holding valid credentials."),
        steps=(
-           "Establish the networks users should legitimately connect from before "
-           "writing rules; this control fails closed.",
+           "Find out which networks users should legitimately connect from before "
+           "writing rules. This control denies anything that is not listed.",
            "Create the settings: aws workspaces-web create-ip-access-settings --ip-rules "
            "ipRange=<CIDR> --display-name <NAME>",
            "Associate them with the portal: aws workspaces-web "
            "associate-ip-access-settings --portal-arn <PORTAL_ARN> "
            "--ip-access-settings-arn <ARN>",
-           "Pair this with the identity provider: IP restriction bounds where, "
-           "authentication bounds who, and neither substitutes for the other.")),
+           "Use this together with the identity provider. IP restriction limits where, "
+           "authentication limits who, and neither replaces the other.")),
 
     # CIS-EUC 3.1 is the ONLY recommendation in that benchmark's WorkSpaces Web
     # section, and this check already answered it before the benchmark was read.
@@ -444,26 +445,26 @@ CHECKS = _cd.register(
        risk=(
            "This WorkSpaces Web portal has neither user access logging nor a session "
            "logger, so there is no record of who used the managed browser or what they "
-           "reached through it. The gap is specific and awkward: because the browser "
-           "runs inside AWS and reaches internal applications from there, the traffic it "
-           "generates does not appear where an investigator would normally look. It is "
+           "reached through it. The gap is specific and hard to work around. The browser "
+           "runs inside AWS and reaches internal applications from there, so the traffic "
+           "it generates does not appear where an investigator would normally look. It is "
            "not on a corporate proxy, it is not in an endpoint agent's history, and the "
            "internal application's own logs record a connection from the WorkSpaces Web "
-           "fleet rather than from a person. The portal's logging is therefore the only "
-           "place the association between a named user and what they browsed exists at "
+           "fleet, not from a person. The portal's logging is therefore the only "
+           "place where the link between a named user and what they browsed exists at "
            "all. Without it, an investigation into misuse of internal systems through "
-           "the portal has nothing to work with beyond the fact that the portal exists."),
+           "the portal has no evidence except the fact that the portal exists."),
        impact=("No record exists linking a named user to what they reached through the "
-               "managed browser, and internal application logs show only the service "
+               "managed browser. Internal application logs show only the service "
                "fleet."),
        steps=(
            "Create user access logging against a Kinesis stream: aws workspaces-web "
            "create-user-access-logging-settings --kinesis-stream-arn <STREAM_ARN>",
            "Associate it: aws workspaces-web associate-user-access-logging-settings "
            "--portal-arn <PORTAL_ARN> --user-access-logging-settings-arn <ARN>",
-           "Consider a session logger as well if session-level detail is required; the "
+           "Consider a session logger as well if session-level detail is required. The "
            "two answer different questions.",
-           "Confirm records actually arrive rather than assuming, and set retention to "
+           "Confirm that records actually arrive. Do not assume it. Set retention to "
            "match your investigation window.")),
 
     _C(id="SGW-01", section="STORAGEGATEWAY", severity="HIGH", compliance=_NET,
@@ -475,34 +476,36 @@ CHECKS = _cd.register(
               "able to route to the gateway"),
        ),
        remediation=(
-           "Replace the world-open NFS client list with the specific clients that should "
-           "mount the share: aws storagegateway update-nfs-file-share --file-share-arn "
+           "Replace the NFS client list that is open to everyone with the specific "
+           "clients that should mount the share: aws storagegateway update-nfs-file-share --file-share-arn "
            "<ARN> --client-list <CIDR_1> <CIDR_2> . Confirm afterwards with aws "
            "storagegateway describe-nfs-file-shares --file-share-arn-list <ARN>"),
        risk=(
            "This Storage Gateway NFS file share allows clients from 0.0.0.0/0, so "
            "anything able to route to the gateway can mount it. The consequence is "
-           "larger than a single misconfigured share because of what a file gateway IS: "
-           "it presents an S3 bucket as an NFS mount, so mounting the share is reading "
-           "and, unless the share is read-only, writing the bucket behind it -- through "
-           "a path where none of S3's own controls apply. There is no bucket policy "
-           "evaluation, no IAM principal, and no CloudTrail data event naming a caller; "
-           "the gateway uses its own role and the NFS client list is the entire access "
-           "control. NFS also authenticates by network position rather than identity, so "
-           "the allow-list is not one control among several, it is the control."),
-       impact=("Anything able to route to the gateway can mount the share and read -- "
-               "and usually write -- the S3 bucket behind it, bypassing bucket policy "
-               "and IAM entirely."),
+           "larger than a single misconfigured share because of what a file gateway IS. "
+           "It presents an S3 bucket as an NFS mount. So mounting the share means reading "
+           "the bucket behind it and, unless the share is read-only, writing it. This "
+           "happens through a path where none of S3's own controls apply. There is no "
+           "bucket policy evaluation, no IAM principal, and no CloudTrail data event "
+           "naming a caller. The gateway uses its own role, and the NFS client list is "
+           "the entire access control. NFS also authenticates by network position, not "
+           "identity. So the allow-list is not one control among several. It is the only "
+           "control."),
+       impact=("Anything able to route to the gateway can mount the share and read the "
+               "S3 bucket behind it, and usually write it. Bucket policy and IAM are "
+               "not applied at all."),
        steps=(
-           "Establish which clients legitimately mount the share before narrowing it.",
+           "Find out which clients legitimately mount the share before narrowing it.",
            "Replace the allow-list: aws storagegateway update-nfs-file-share "
            "--file-share-arn <ARN> --client-list <CIDR_1> <CIDR_2>",
            "Consider whether the share should be read-only: aws storagegateway "
            "update-nfs-file-share --file-share-arn <ARN> --read-only",
-           "Check the gateway's own network position too -- an allow-list is only as "
-           "meaningful as the set of things that can reach the gateway at all.",
-           "Review the bucket the share fronts: access through the gateway leaves no "
-           "per-caller trail, so treat the exposure window as unbounded.")),
+           "Check the gateway's own network position too. An allow-list is only as "
+           "useful as the set of things that can reach the gateway at all.",
+           "Review the bucket behind the share. Access through the gateway leaves no "
+           "record of each caller, so treat the exposure period as having no known "
+           "limit.")),
 
     _C(id="SGW-02", section="STORAGEGATEWAY", severity="MEDIUM", compliance=_ENC,
        permissions=(
@@ -511,33 +514,33 @@ CHECKS = _cd.register(
               "through the gateway are under a customer-managed key"),
        ),
        remediation=(
-           "Point the share at a customer-managed key so there is a separately "
+           "Set the share to use a customer-managed key so there is a separately "
            "administered control over the objects it writes: aws storagegateway "
            "update-smb-file-share --file-share-arn <ARN> --kms-encrypted --kms-key "
            "<KEY_ARN> (use update-nfs-file-share for NFS shares)"),
        risk=(
            "This Storage Gateway file share does not use a customer-managed key, so "
-           "objects it writes to S3 sit under the service default. As with other "
-           "default-encryption findings the data is encrypted either way and the "
-           "question is how many independent controls exist -- but a file gateway is a "
-           "case where the second control is worth more than usual. Access through the "
+           "objects it writes to S3 are under the service default. As with other "
+           "default-encryption findings, the data is encrypted in both cases, and the "
+           "question is how many independent controls exist. But for a file gateway "
+           "the second control is worth more than usual. Access through the "
            "gateway does not carry an IAM principal and does not produce a per-caller "
-           "CloudTrail data event, so the usual ways of establishing who read an object "
+           "CloudTrail data event. So the usual ways of establishing who read an object "
            "do not apply to anything that came through the mount. A customer-managed key "
-           "at least gives a separately administered gate that can be revoked without "
-           "touching the gateway or the bucket, and its grants are auditable in a place "
-           "the gateway's own configuration is not."),
-       impact=("Objects written through the gateway are under the service default key, "
-               "with no separately-administered control over them and no per-caller "
-               "trail for access through the mount."),
+           "at least gives a separately administered control that can be revoked without "
+           "changing the gateway or the bucket. Its grants can be audited in a place "
+           "where the gateway's own configuration cannot."),
+       impact=("Objects written through the gateway are under the service default key. "
+               "There is no separately administered control over them and no per-caller "
+               "record for access through the mount."),
        steps=(
            "Create or choose a CMK whose key policy names the gateway role and the "
            "roles that legitimately read the bucket.",
            "Apply it: aws storagegateway update-smb-file-share --file-share-arn <ARN> "
            "--kms-encrypted --kms-key <KEY_ARN>",
-           "Use update-nfs-file-share for NFS shares -- the flag is the same but the "
+           "Use update-nfs-file-share for NFS shares. The flag is the same but the "
            "command differs.",
-           "Note this governs objects written from now on; existing objects keep the "
+           "Note this governs objects written from now on. Existing objects keep the "
            "key they were written with.")),
 
     _C(id="PAY-01", section="PAYMENTCRYPTO", severity="HIGH", compliance=_KEY,
@@ -557,21 +560,22 @@ CHECKS = _cd.register(
            "<OLD_ARN>"),
        risk=(
            "This AWS Payment Cryptography key is marked exportable, meaning its key "
-           "material can be taken out of the service. The whole reason this service "
-           "exists rather than KMS is the hardware boundary: keys used for PIN "
+           "material can be taken out of the service. The reason this service "
+           "exists separately from KMS is the hardware boundary. Keys used for PIN "
            "translation, card verification and data encryption under PCI PIN and PCI DSS "
-           "are expected to live inside an HSM and never appear in the clear outside it. "
-           "An exportable key makes that boundary optional -- the material can be "
-           "wrapped out under another key and moved somewhere with weaker controls, and "
-           "from a compliance standpoint the assurance the HSM was providing no longer "
-           "holds in the same way. There are legitimate uses for exportability, chiefly "
-           "key exchange with an acquirer or processor under a documented key ceremony, "
-           "so this is worth reviewing rather than assuming wrong. What it should not be "
-           "is incidental, and exportability cannot be revoked after creation."),
+           "are expected to stay inside an HSM and never appear in the clear outside it. "
+           "An exportable key makes that boundary optional. The material can be "
+           "wrapped out under another key and moved somewhere with weaker controls. "
+           "For compliance, the assurance the HSM was providing no longer "
+           "holds in the same way. There are legitimate uses for exportability, mainly "
+           "key exchange with an acquirer or processor under a documented key ceremony. "
+           "So review this and do not assume it is wrong. But it should not happen by "
+           "accident, and exportability cannot be revoked after creation."),
        impact=("The key material can be moved outside the HSM boundary that the service "
-               "exists to provide, weakening the assurance behind card-data protection."),
+               "exists to provide. This weakens the assurance behind card-data "
+               "protection."),
        steps=(
-           "Establish whether exportability is deliberate -- key exchange with an "
+           "Find out whether exportability is deliberate. Key exchange with an "
            "acquirer under a documented ceremony is a legitimate reason.",
            "If it is not, create a non-exportable replacement: aws payment-cryptography "
            "create-key --exportable false --key-attributes file://attrs.json "
@@ -580,7 +584,7 @@ CHECKS = _cd.register(
            "old key.",
            "Delete the old key once nothing uses it: aws payment-cryptography delete-key "
            "--key-identifier <OLD_ARN>",
-           "Record the decision either way; a PCI assessor will ask why an exportable "
+           "Record the decision in both cases. A PCI assessor will ask why an exportable "
            "key exists, and 'nobody chose it' is the answer that costs time.")),
 
     _C(id="MBC-01", section="MANAGEDBLOCKCHAIN", severity="MEDIUM", compliance=_LOG,
@@ -600,28 +604,28 @@ CHECKS = _cd.register(
        risk=(
            "This Managed Blockchain member does not publish certificate-authority logs. "
            "In a Hyperledger Fabric network the member's CA is the component that "
-           "enrols identities: every user and every application that transacts on the "
-           "network holds a certificate the CA issued, and enrolment is therefore the "
-           "moment at which access to the ledger is granted. Without CA logs there is no "
-           "record of which identities were enrolled, when, or by whom -- which matters "
+           "enrols identities. Every user and every application that transacts on the "
+           "network holds a certificate the CA issued. Enrolment is therefore the "
+           "moment when access to the ledger is granted. Without CA logs there is no "
+           "record of which identities were enrolled, when, or by whom. This matters "
            "more here than for an ordinary audit trail, because a blockchain network is "
-           "usually shared with other organisations and the ledger itself is immutable. "
-           "A transaction written by an identity that should never have been enrolled "
-           "cannot be undone, and without the enrolment record you cannot establish when "
-           "the unauthorised identity appeared or what else it did. The ledger tells you "
-           "what happened; the CA log is what tells you who was allowed to."),
+           "usually shared with other organisations and the ledger itself cannot be "
+           "changed. A transaction written by an identity that should never have been "
+           "enrolled cannot be undone. Without the enrolment record you cannot establish "
+           "when the unauthorised identity appeared or what else it did. The ledger tells "
+           "you what happened. The CA log tells you who was allowed to do it."),
        impact=("No record exists of which identities were enrolled on the network or by "
-               "whom, and ledger entries written by an unauthorised identity cannot be "
+               "whom. Ledger entries written by an unauthorised identity cannot be "
                "traced back to its enrolment."),
        steps=(
            "Enable CA log publishing: aws managedblockchain update-member --network-id "
            "<NETWORK_ID> --member-id <MEMBER_ID> --log-publishing-configuration "
            "'{\"Fabric\":{\"CaLogs\":{\"Cloudwatch\":{\"Enabled\":true}}}}'",
-           "Enable peer node logs as well for the transaction side of the picture: aws "
+           "Enable peer node logs as well, to record the transaction side: aws "
            "managedblockchain update-node --network-id <NETWORK_ID> --member-id "
            "<MEMBER_ID> --node-id <NODE_ID> --log-publishing-configuration file://cfg.json",
            "Set a retention period on the log groups that matches the network's "
-           "governance agreement, not just your own policy.",
-           "Reconcile currently-enrolled identities against your own records now, since "
+           "governance agreement, not only your own policy.",
+           "Compare currently enrolled identities with your own records now, because "
            "the log will only cover enrolments from this point forward.")),
 )

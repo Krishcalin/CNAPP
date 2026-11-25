@@ -364,34 +364,34 @@ CHECKS = _cd.register(
               "read LogDestinationConfigs -- whether the firewall records any of what it inspects, which is the only artefact an investigation can use"),
        ),
        remediation=(
-           "Give the firewall somewhere to log, or it is inspecting traffic and keeping "
-           "none of it: aws network-firewall update-logging-configuration --firewall-name "
+           "Give the firewall a log destination. Without one it inspects traffic and keeps "
+           "no record of it: aws network-firewall update-logging-configuration --firewall-name "
            "<NAME> --logging-configuration "
            "LogDestinationConfigs=[{LogType=FLOW,LogDestinationType=S3,"
-           "LogDestination={bucketName=<BUCKET>}}] . Configure ALERT as well as FLOW — "
+           "LogDestination={bucketName=<BUCKET>}}] . Configure ALERT as well as FLOW. "
            "FLOW alone records that traffic passed, not that a rule matched it"),
        risk=(
-           "This AWS Network Firewall has no logging destination configured, so it is "
-           "inspecting traffic and recording none of what it sees. That is an expensive "
-           "way to have no evidence: the firewall is doing the work of examining every "
-           "packet and then discarding the one artefact an investigation would want. "
-           "Network Firewall produces two log types and they answer different questions "
-           "-- FLOW records the connections that traversed the firewall, and ALERT "
+           "This AWS Network Firewall has no logging destination configured. It "
+           "inspects traffic and records none of what it sees. This costs money and "
+           "gives no evidence. The firewall does the work of examining every packet, "
+           "and then keeps no record, which is the one thing an investigation would need. "
+           "Network Firewall produces two log types, and they answer different questions. "
+           "FLOW records the connections that passed through the firewall. ALERT "
            "records the rule matches. Without ALERT you cannot tell whether a rule ever "
-           "fired; without FLOW you cannot reconstruct what talked to what. In an "
-           "incident this is usually the difference between scoping an intrusion to a "
-           "handful of hosts and having to assume the whole VPC."),
-       impact=("The firewall inspects traffic and retains no record of it, so neither "
-               "connections nor rule matches can be reconstructed after an incident."),
+           "matched. Without FLOW you cannot work out what talked to what. In an "
+           "incident this usually decides whether you can limit the intrusion to a "
+           "few hosts or must assume the whole VPC is affected."),
+       impact=("The firewall inspects traffic and keeps no record of it. After an "
+               "incident, neither connections nor rule matches can be reconstructed."),
        steps=(
-           "Create or choose a destination -- S3 for retention, CloudWatch Logs for "
-           "alerting, Kinesis Data Firehose for onward delivery.",
+           "Create or choose a destination. Use S3 for retention, CloudWatch Logs for "
+           "alerting, or Kinesis Data Firehose for onward delivery.",
            "Attach it: aws network-firewall update-logging-configuration --firewall-name "
            "<NAME> --logging-configuration LogDestinationConfigs=[...]",
-           "Configure BOTH FLOW and ALERT types -- they answer different questions and "
+           "Configure BOTH FLOW and ALERT types. They answer different questions, and "
            "FLOW alone will not tell you whether a rule matched.",
-           "Confirm records are arriving rather than assuming they are, then set a "
-           "retention period matching your investigation window.")),
+           "Confirm that records are arriving. Do not assume they are. Then set a "
+           "retention period that matches your investigation window.")),
 
     _C(id="NFW-02", section="NETWORKFIREWALL", severity="HIGH", compliance=_NET,
        permissions=(
@@ -401,26 +401,27 @@ CHECKS = _cd.register(
               "read StatelessDefaultActions -- aws:pass forwards unmatched packets, so the firewall fails open and the stateful rules are never consulted"),
        ),
        remediation=(
-           "Change the stateless default so unmatched packets are not simply forwarded. "
+           "Change the stateless default so that unmatched packets are not forwarded "
+           "unexamined. "
            "Inspect the policy first: aws network-firewall describe-firewall-policy "
            "--firewall-policy-name <NAME>. Then set the default to aws:drop or "
-           "aws:forward_to_sfe so unmatched traffic reaches the stateful engine rather "
-           "than passing unexamined: aws network-firewall update-firewall-policy "
+           "aws:forward_to_sfe so that unmatched traffic reaches the stateful engine and "
+           "does not pass unexamined: aws network-firewall update-firewall-policy "
            "--firewall-policy-name <NAME> --firewall-policy file://policy.json"),
        risk=(
-           "The stateless default action on this firewall policy is aws:pass, which "
-           "means a packet matching no stateless rule is FORWARDED without further "
-           "examination. The firewall fails open rather than closed. This is worth "
-           "checking rather than assuming because it inverts what most people believe "
-           "they deployed: a firewall is generally understood to deny what it was not "
-           "told to allow, and this configuration does the opposite. The usual correct "
-           "value is aws:forward_to_sfe, which hands unmatched packets to the stateful "
-           "engine where the real rule groups live -- with aws:pass they bypass that "
-           "engine entirely, so every stateful rule you wrote is simply not consulted "
+           "The stateless default action on this firewall policy is aws:pass. A packet "
+           "that matches no stateless rule is FORWARDED without further "
+           "examination. The firewall fails open, not closed. Check this and do not "
+           "assume it, because it is the opposite of what most people believe "
+           "they deployed. People generally expect a firewall to deny what it was not "
+           "told to allow. This configuration does the opposite. The usual correct "
+           "value is aws:forward_to_sfe, which sends unmatched packets to the stateful "
+           "engine, where the real rule groups are. With aws:pass the packets skip that "
+           "engine completely. Every stateful rule you wrote is not consulted "
            "for traffic the stateless rules did not match. The result is a firewall that "
            "appears configured, passes review, and inspects far less than intended."),
-       impact=("Packets matching no stateless rule are forwarded without reaching the "
-               "stateful engine, so the stateful rule groups are never consulted for "
+       impact=("Packets that match no stateless rule are forwarded without reaching the "
+               "stateful engine. The stateful rule groups are never consulted for "
                "them."),
        steps=(
            "Read the current policy: aws network-firewall describe-firewall-policy "
@@ -429,8 +430,8 @@ CHECKS = _cd.register(
            "stateful engine) and aws:drop (strict).",
            "Apply it: aws network-firewall update-firewall-policy --firewall-policy-name "
            "<NAME> --firewall-policy file://policy.json",
-           "Watch FLOW and ALERT logs after the change -- tightening a default action is "
-           "exactly the change that surfaces traffic nobody knew about.")),
+           "Watch FLOW and ALERT logs after the change. Tightening a default action is "
+           "the kind of change that reveals traffic nobody knew about.")),
 
     _C(id="NFW-03", section="NETWORKFIREWALL", severity="MEDIUM", compliance=_NET,
        permissions=(
@@ -438,8 +439,8 @@ CHECKS = _cd.register(
               "read DeleteProtection and the change-protection flags -- removing an inspection point is quieter than defeating it"),
        ),
        remediation=(
-           "Turn the protections back on so the firewall cannot be removed or routed "
-           "around in one call: aws network-firewall update-firewall-delete-protection "
+           "Turn the protections back on so the firewall cannot be removed or "
+           "bypassed in one call: aws network-firewall update-firewall-delete-protection "
            "--firewall-name <NAME> --delete-protection, then aws network-firewall "
            "update-subnet-change-protection --firewall-name <NAME> "
            "--subnet-change-protection, then aws network-firewall "
@@ -448,22 +449,22 @@ CHECKS = _cd.register(
        risk=(
            "This firewall has one or more of its protection flags disabled: delete "
            "protection, subnet change protection, or firewall policy change protection. "
-           "These are not security controls in the sense of blocking traffic -- they are "
-           "controls on the firewall itself, and they matter because removing an "
-           "inspection point is quieter and quicker than defeating it. An intruder who "
-           "reaches the console does not need to find a way through a firewall that can "
-           "simply be deleted, or whose subnet associations can be edited so traffic no "
-           "longer traverses it at all. Subnet change protection is the subtle one: "
-           "detaching the firewall from a subnet leaves the firewall present and "
-           "healthy-looking in every inventory while traffic quietly stops being "
-           "inspected, which is considerably harder to notice than a deletion."),
-       impact=("The firewall can be deleted, detached from its subnets, or have its "
-               "policy swapped in a single API call, removing inspection without "
+           "These flags do not block traffic. They protect the firewall itself. "
+           "They matter because removing an "
+           "inspection point is quicker and less visible than defeating it. An intruder "
+           "who reaches the console does not need to find a way through a firewall that "
+           "can be deleted, or whose subnet associations can be edited so that traffic no "
+           "longer passes through it at all. Subnet change protection is the less obvious "
+           "one. Detaching the firewall from a subnet leaves the firewall present and "
+           "looking healthy in every inventory, while traffic stops being inspected "
+           "without any warning. That is much harder to notice than a deletion."),
+       impact=("The firewall can be deleted, detached from its subnets, or given a "
+               "different policy in a single API call. This removes inspection without "
                "defeating it."),
        steps=(
            "Enable delete protection: aws network-firewall "
            "update-firewall-delete-protection --firewall-name <NAME> --delete-protection",
-           "Enable subnet change protection -- detaching a firewall is quieter than "
+           "Enable subnet change protection. Detaching a firewall is less visible than "
            "deleting it: aws network-firewall update-subnet-change-protection "
            "--firewall-name <NAME> --subnet-change-protection",
            "Enable policy change protection: aws network-firewall "
@@ -480,39 +481,40 @@ CHECKS = _cd.register(
               "read the Lightsail per-instance firewall, which is NOT a security group and so is invisible to an EC2 security-group audit"),
        ),
        remediation=(
-           "Close the world-open ports on the Lightsail instance firewall, which is "
+           "Close the ports that are open to the whole internet on the Lightsail "
+           "instance firewall, which is "
            "separate from EC2 security groups: aws lightsail "
            "get-instance-port-states --instance-name <NAME> to see them, then aws "
            "lightsail close-instance-public-ports --instance-name <NAME> "
            "--port-info fromPort=<PORT>,toPort=<PORT>,protocol=tcp . Re-open scoped to "
-           "known CIDRs with open-instance-public-ports if the service is genuinely "
+           "known CIDRs with open-instance-public-ports if the service is really "
            "needed"),
        risk=(
            "This Lightsail instance accepts traffic from the entire internet on one or "
-           "more ports. Lightsail deserves separate attention rather than being treated "
-           "as small EC2, because it is the part of AWS most likely to sit outside "
-           "whatever governs the rest of the estate: it has its own console, its own "
-           "firewall model that is not security groups, and it is frequently created by "
-           "people who would not otherwise provision infrastructure. The practical "
-           "consequence is that an EC2 security-group audit -- including MonitorCloud's own "
-           "SEG and EXPOSURE checks -- does not see these rules at all, so a Lightsail "
+           "more ports. Lightsail needs separate attention and should not be treated "
+           "as small EC2. It is the part of AWS most likely to be outside "
+           "the rules that govern the rest of the estate. It has its own console and its "
+           "own firewall model, which is not security groups. It is often created by "
+           "people who would not otherwise provision infrastructure. In practice, "
+           "an EC2 security-group audit does not see these rules at all. This includes "
+           "MonitorCloud's own SEG and EXPOSURE checks. So a Lightsail "
            "instance can be the one internet-facing host in an otherwise carefully "
-           "segmented account and never appear in the review that was supposed to catch "
+           "segmented account, and never appear in the review that was meant to find "
            "it. Lightsail instances also commonly run stacks installed from a blueprint "
            "and then left unpatched."),
        impact=("The instance is directly reachable from the internet on the listed "
-               "ports, and the rules permitting it are invisible to any EC2 "
-               "security-group audit."),
+               "ports. An EC2 security-group audit does not see the rules that "
+               "permit it."),
        steps=(
            "List the current rules: aws lightsail get-instance-port-states "
            "--instance-name <NAME>",
            "Close what is not needed: aws lightsail close-instance-public-ports "
            "--instance-name <NAME> --port-info fromPort=<PORT>,toPort=<PORT>,protocol=tcp",
-           "Where a service must stay reachable, re-open it scoped to known CIDRs rather "
-           "than 0.0.0.0/0: aws lightsail open-instance-public-ports --instance-name "
+           "Where a service must stay reachable, re-open it scoped to known CIDRs, "
+           "not 0.0.0.0/0: aws lightsail open-instance-public-ports --instance-name "
            "<NAME> --port-info fromPort=<PORT>,toPort=<PORT>,protocol=tcp,cidrs=<CIDR>",
-           "Ask whether the workload belongs in Lightsail at all -- if it is production "
-           "and internet-facing, it likely wants the controls the main estate has.")),
+           "Ask whether the workload belongs in Lightsail at all. If it is production "
+           "and internet-facing, it probably needs the controls the main estate has.")),
 
     _C(id="LSAIL-02", section="LIGHTSAIL", severity="HIGH", compliance=_NET,
        permissions=(
@@ -526,26 +528,26 @@ CHECKS = _cd.register(
            "your instances over the private endpoint instead, and rotate the master "
            "password afterwards"),
        risk=(
-           "This Lightsail managed database is publicly accessible: its endpoint "
-           "resolves to a public address and the only thing standing between the "
-           "internet and the data is the database password. There is no security group, "
-           "no VPC boundary and no network ACL in front of it in the way there would be "
-           "for RDS -- Lightsail databases are reached directly. That makes the exposure "
-           "quite different in character from an RDS instance marked publicly "
-           "accessible, where several other controls usually still apply. Internet-"
-           "reachable database endpoints are continuously scanned and subjected to "
-           "credential stuffing against default and weak master usernames, and because "
-           "Lightsail is often used for smaller or older projects, those credentials are "
-           "frequently the ones least likely to have been rotated."),
-       impact=("The database endpoint is reachable from the internet, with the master "
-               "password as the only control in front of the data."),
+           "This Lightsail managed database is publicly accessible. Its endpoint "
+           "resolves to a public address, and the database password is the only control "
+           "between the internet and the data. There is no security group, "
+           "no VPC boundary and no network ACL in front of it, as there would be "
+           "for RDS. Lightsail databases are reached directly. That makes the exposure "
+           "different in kind from an RDS instance marked publicly "
+           "accessible, where several other controls usually still apply. Database "
+           "endpoints that are reachable from the internet are scanned all the time. "
+           "Attackers try credential stuffing against default and weak master usernames. "
+           "Lightsail is often used for smaller or older projects, so those credentials "
+           "are often the ones least likely to have been rotated."),
+       impact=("The database endpoint is reachable from the internet. The master "
+               "password is the only control in front of the data."),
        steps=(
            "Make it private: aws lightsail update-relational-database "
            "--relational-database-name <NAME> --no-publicly-accessible",
            "Reach it from your Lightsail instances over the private endpoint instead.",
-           "Rotate the master password, treating it as exposed to credential stuffing "
+           "Rotate the master password. Treat it as exposed to credential stuffing "
            "for as long as the endpoint was public.",
-           "Confirm backups are on while you are here: aws lightsail "
+           "Confirm that backups are on at the same time: aws lightsail "
            "get-relational-database --relational-database-name <NAME>")),
 
     _C(id="PCA-01", section="PRIVATECA", severity="HIGH", compliance=_ACC,
@@ -556,7 +558,7 @@ CHECKS = _cd.register(
               "read the CA resource policy -- a private CA is a trust root, so sharing it shares the ability to mint certificates the estate believes"),
        ),
        remediation=(
-           "Remove the wildcard principal from the private CA resource policy -- a CA is "
+           "Remove the wildcard principal from the private CA resource policy. A CA is "
            "a trust root, not an ordinary shared resource: aws acm-pca get-policy "
            "--resource-arn <CA_ARN> to read it, then aws acm-pca put-policy "
            "--resource-arn <CA_ARN> --policy file://scoped-policy.json naming specific "
@@ -566,32 +568,33 @@ CHECKS = _cd.register(
            "--audit-report-response-format JSON"),
        risk=(
            "This AWS Private CA has a resource policy granting a wildcard principal. A "
-           "private CA is not an ordinary resource being shared -- it is a TRUST ROOT. "
-           "Anyone able to issue certificates from it can mint credentials that every "
-           "system configured to trust this CA will accept as legitimate, which in most "
-           "estates means internal service-to-service TLS, mutual TLS between "
+           "private CA is not an ordinary shared resource. It is a TRUST ROOT. "
+           "Anyone able to issue certificates from it can create credentials that every "
+           "system configured to trust this CA will accept as legitimate. In most "
+           "estates that means internal service-to-service TLS, mutual TLS between "
            "microservices, VPN client authentication, and sometimes device identity. The "
-           "attacker does not need to break any of those systems: they ask your CA for a "
-           "certificate with whatever subject they like and are then trusted by "
-           "construction. This is also very hard to detect after the fact, because the "
-           "resulting certificates are genuine -- they validate correctly, chain to a CA "
+           "attacker does not need to break any of those systems. The attacker asks your "
+           "CA for a certificate with any subject, and those systems then trust it "
+           "automatically. This is also very hard to detect afterwards, because the "
+           "resulting certificates are genuine. They validate correctly, chain to a CA "
            "you deliberately deployed, and appear in no list of compromised material."),
-       impact=("Anyone matching the wildcard can issue certificates your estate trusts "
-               "by construction, enabling impersonation of internal services with "
-               "genuine, correctly-chaining credentials."),
+       impact=("Anyone matching the wildcard can issue certificates that your estate "
+               "trusts automatically. This allows impersonation of internal services "
+               "with genuine credentials that chain correctly."),
        steps=(
            "Read the policy: aws acm-pca get-policy --resource-arn <CA_ARN>",
-           "Replace it with one naming specific accounts, or gated on aws:PrincipalOrgID: "
+           "Replace it with one naming specific accounts, or one that requires "
+           "aws:PrincipalOrgID: "
            "aws acm-pca put-policy --resource-arn <CA_ARN> --policy "
            "file://scoped-policy.json",
            # ACM PCA has no list-certificates operation; an audit report IS how the
            # service enumerates what a CA has issued.
-           "Audit what has already been issued -- the certificates are genuine and will "
-           "not look anomalous: aws acm-pca create-certificate-authority-audit-report "
+           "Audit what has already been issued. The certificates are genuine and will "
+           "not look unusual: aws acm-pca create-certificate-authority-audit-report "
            "--certificate-authority-arn <CA_ARN> --s3-bucket-name <BUCKET> "
            "--audit-report-response-format JSON, then read the report from that bucket",
-           "Revoke anything unexpected and consider whether the CA itself should be "
-           "rotated, since you cannot distinguish attacker-requested certificates from "
+           "Revoke anything unexpected. Consider whether the CA itself should be "
+           "rotated, because you cannot tell attacker-requested certificates from "
            "legitimate ones by inspection.")),
 
     _C(id="QS-01", section="QUICKSIGHT", severity="HIGH", compliance=_ACC,
@@ -601,26 +604,26 @@ CHECKS = _cd.register(
        ),
        remediation=(
            "Turn off account-level public sharing unless you deliberately publish "
-           "dashboards to the world: aws quicksight update-public-sharing-settings "
+           "dashboards to the public: aws quicksight update-public-sharing-settings "
            "--aws-account-id <ACCOUNT_ID> --no-public-sharing-enabled . Then audit which "
            "dashboards were shared while it was on: aws quicksight list-dashboards "
            "--aws-account-id <ACCOUNT_ID>"),
        risk=(
-           "QuickSight public sharing is enabled at the account level, which permits any "
+           "QuickSight public sharing is enabled at the account level. This permits any "
            "dashboard in the account to be published so that anyone with the link can "
-           "read it, with no AWS credential required. The reason this matters more than "
-           "a comparable setting elsewhere is where QuickSight sits: it is layered ON TOP "
-           "of your warehouses and lakes -- Redshift, Athena, S3, RDS -- and it reads "
+           "read it, with no AWS credential required. This matters more than "
+           "a similar setting elsewhere because of where QuickSight sits. It works ON TOP "
+           "of your warehouses and lakes (Redshift, Athena, S3, RDS) and it reads "
            "them using its own service credentials. A dashboard published to the "
-           "internet is therefore a data export path that bypasses the underlying "
-           "datastore's access controls entirely. Every control you placed on the "
-           "warehouse is still in force and still irrelevant, because the data has "
-           "already been read on QuickSight's behalf and rendered. Enabling the account "
-           "switch does not publish anything by itself, which is precisely why it drifts "
-           "on and stays on."),
-       impact=("Any dashboard in the account can be published to anonymous readers, "
-               "exposing warehouse data through a path that bypasses the datastore's own "
-               "access controls."),
+           "internet is therefore a data export path that does not go through the "
+           "underlying datastore's access controls at all. Every control you placed on "
+           "the warehouse is still in force but has no effect here, because the data has "
+           "already been read for QuickSight and displayed. Enabling the account "
+           "switch does not publish anything by itself. That is why it gets turned "
+           "on and then stays on."),
+       impact=("Any dashboard in the account can be published to anonymous readers. "
+               "This exposes warehouse data through a path that does not go through the "
+               "datastore's own access controls."),
        steps=(
            "Disable it unless public dashboards are a deliberate product decision: aws "
            "quicksight update-public-sharing-settings --aws-account-id <ACCOUNT_ID> "
@@ -630,7 +633,7 @@ CHECKS = _cd.register(
            "For each, read the permissions: aws quicksight describe-dashboard-permissions "
            "--aws-account-id <ACCOUNT_ID> --dashboard-id <ID>",
            "Treat data behind any dashboard that was publicly shared as disclosed for "
-           "that window -- anonymous reads leave no per-viewer trail.")),
+           "that period. Anonymous reads leave no record of each viewer.")),
 
     # CIS AWS Foundations v7.0.0 2.14 asks that no policy granting Action:* on Resource:*
     # be attached to anything. An Identity Center permission set with that inline is the
@@ -657,19 +660,19 @@ CHECKS = _cd.register(
            "accounts keep the old policy"),
        risk=(
            "This IAM Identity Center permission set has an inline policy allowing every "
-           "action on every resource. Permission sets are how humans actually obtain "
-           "access in a multi-account organisation, so this is not one over-privileged "
-           "role -- it is administrator in every account the set is provisioned into, "
-           "for everyone assigned it, including whatever groups are synced from your "
-           "identity provider. The part that makes it genuinely hard to catch is that it "
-           "is close to invisible from below: Identity Center provisions an ordinary IAM "
-           "role into each target account, so a per-account IAM review sees a role with "
+           "action on every resource. Permission sets are how people actually get "
+           "access in a multi-account organisation. So this is not one over-privileged "
+           "role. It is administrator in every account the set is provisioned into, "
+           "for everyone assigned it, including any groups that are synced from your "
+           "identity provider. It is hard to find because it is almost invisible from "
+           "inside each account. Identity Center provisions an ordinary IAM "
+           "role into each target account. A per-account IAM review sees a role with "
            "broad permissions and no indication of who can assume it or that the grant "
-           "originates centrally. Assignment also happens in the identity provider, so "
-           "the population holding this can grow without any change in AWS at all."),
+           "comes from a central place. Assignment also happens in the identity provider, "
+           "so the number of people holding this can grow without any change in AWS."),
        impact=("Everyone assigned this permission set holds administrator in every "
-               "account it is provisioned into, and a per-account IAM review does not "
-               "reveal where the grant came from or who holds it."),
+               "account it is provisioned into. A per-account IAM review does not "
+               "show where the grant came from or who holds it."),
        steps=(
            "Read the policy: aws sso-admin get-inline-policy-for-permission-set "
            "--instance-arn <INSTANCE_ARN> --permission-set-arn <PS_ARN>",
@@ -682,8 +685,9 @@ CHECKS = _cd.register(
            "Re-provision, or target accounts keep the old policy: aws sso-admin "
            "provision-permission-set --instance-arn <INSTANCE_ARN> --permission-set-arn "
            "<PS_ARN> --target-type ALL_PROVISIONED_ACCOUNTS",
-           "Keep a genuine break-glass administrator set, assigned to very few people "
-           "and alarmed on use, rather than removing administrative access entirely.")),
+           "Keep a real emergency (break-glass) administrator set, assigned to very few "
+           "people and with an alarm on its use. Do not remove administrative access "
+           "completely.")),
 
     _C(id="GLUE-01", section="GLUE", severity="HIGH", compliance=_ENC,
        permissions=(
@@ -691,7 +695,7 @@ CHECKS = _cd.register(
               "read ReturnConnectionPasswordEncrypted -- when false the catalog hands back stored database passwords in cleartext to any GetConnection caller"),
        ),
        remediation=(
-           "Stop the Data Catalog handing back connection passwords in cleartext: aws "
+           "Stop the Data Catalog returning connection passwords in cleartext: aws "
            "glue put-data-catalog-encryption-settings --data-catalog-encryption-settings "
            "'{\"ConnectionPasswordEncryption\":{\"ReturnConnectionPasswordEncrypted\":true,"
            "\"AwsKmsKeyId\":\"<KEY_ARN>\"},\"EncryptionAtRest\":"
@@ -699,18 +703,18 @@ CHECKS = _cd.register(
            "Then rotate every credential stored in a Glue connection"),
        risk=(
            "The Glue Data Catalog is configured to return connection passwords in "
-           "cleartext, and separately may hold the catalog itself unencrypted. The "
-           "password half is the sharper problem and is easy to miss because it is not a "
-           "storage setting -- it governs what the API HANDS BACK. With "
+           "cleartext. Separately, it may hold the catalog itself unencrypted. The "
+           "password setting is the more serious problem. It is easy to miss because it "
+           "is not a storage setting. It controls what the API RETURNS. With "
            "ReturnConnectionPasswordEncrypted set to false, any principal able to call "
-           "glue:GetConnection receives the stored credential in the clear, for every "
+           "glue:GetConnection receives the stored credential in cleartext, for every "
            "JDBC connection the catalog knows about. In a typical data platform those "
            "connections point at the production databases: the warehouse, the "
-           "operational replicas, the reporting stores. So a permission that reads like "
-           "metadata access -- looking up how to connect to something -- is in practice "
-           "a credential dispenser for the estate's most valuable datastores. The "
-           "catalog encryption half matters for a different reason: the catalog is a map "
-           "of where all the data lives, which is exactly what reconnaissance wants."),
+           "operational replicas, the reporting stores. So a permission that looks like "
+           "metadata access (looking up how to connect to something) in practice "
+           "gives out credentials for the estate's most valuable datastores. "
+           "Catalog encryption matters for a different reason. The catalog shows where "
+           "all the data is stored, which is what an attacker doing reconnaissance wants."),
        impact=("Any principal able to call glue:GetConnection reads stored database "
                "credentials in cleartext, typically for the production data stores."),
        steps=(
@@ -720,10 +724,10 @@ CHECKS = _cd.register(
            "'{\"ConnectionPasswordEncryption\":{\"ReturnConnectionPasswordEncrypted\":"
            "true,\"AwsKmsKeyId\":\"<KEY_ARN>\"},\"EncryptionAtRest\":"
            "{\"CatalogEncryptionMode\":\"SSE-KMS\",\"SseAwsKmsKeyId\":\"<KEY_ARN>\"}}'",
-           "Rotate every credential stored in a Glue connection -- they were retrievable "
-           "in cleartext by anyone holding glue:GetConnection.",
-           "Audit who holds glue:GetConnection and narrow it; it reads like a metadata "
-           "permission and is not one.")),
+           "Rotate every credential stored in a Glue connection. Anyone holding "
+           "glue:GetConnection could retrieve them in cleartext.",
+           "Audit who holds glue:GetConnection and reduce that list. It looks like a "
+           "metadata permission, but it is not one.")),
 
     _C(id="GLUE-02", section="GLUE", severity="MEDIUM", compliance=_NET,
        permissions=(
@@ -731,35 +735,36 @@ CHECKS = _cd.register(
               "read PublicAddress on Glue development endpoints, which are interactive shells holding the endpoint IAM role"),
        ),
        remediation=(
-           "Glue development endpoints cannot be made private in place -- delete the "
+           "Glue development endpoints cannot be made private in place. Delete the "
            "endpoint and use an interactive session or a VPC-attached endpoint instead: "
            "aws glue delete-dev-endpoint --endpoint-name <NAME>. If interactive "
-           "development is genuinely needed, recreate it inside a VPC subnet with a "
+           "development is really needed, recreate it inside a VPC subnet with a "
            "security group: aws glue create-dev-endpoint --endpoint-name <NAME> "
            "--role-arn <ROLE_ARN> --subnet-id <SUBNET> --security-group-ids <SG>"),
        risk=(
            "This Glue development endpoint has a public address. A development endpoint "
-           "is an interactive environment -- typically reached over SSH or through a "
-           "notebook -- that runs holding the endpoint's IAM role, and that role is "
-           "usually generous, because the whole purpose of the endpoint is exploratory "
-           "work against the data estate. A publicly addressed one is therefore an "
-           "internet-reachable interactive shell attached to a role with broad data "
-           "access. Development endpoints are also unusually likely to be forgotten: "
-           "they are created for a specific piece of work, they are billed hourly, and "
-           "they persist quietly long after the person who created them has moved on. "
-           "They are worth checking specifically because they are neither a workload nor "
-           "a datastore, so they tend not to appear in either inventory."),
-       impact=("An internet-reachable interactive endpoint runs with the Glue role's "
-               "data access, and such endpoints commonly outlive the work that created "
-               "them."),
+           "is an interactive environment, usually reached over SSH or through a "
+           "notebook. It runs with the endpoint's IAM role, and that role "
+           "usually has broad permissions, because the purpose of the endpoint is "
+           "exploratory work against the data estate. One with a public address is "
+           "therefore an interactive shell that is reachable from the internet and "
+           "attached to a role with broad data access. Development endpoints are also "
+           "very likely to be forgotten. "
+           "They are created for a specific piece of work, they are billed hourly, and "
+           "they stay in place long after the person who created them has moved to other "
+           "work. Check them specifically, because they are neither a workload nor "
+           "a datastore, so they often do not appear in either inventory."),
+       impact=("An interactive endpoint that is reachable from the internet runs with "
+               "the Glue role's data access. Such endpoints commonly remain after the "
+               "work that created them has ended."),
        steps=(
-           "Establish whether it is still in use: aws glue get-dev-endpoint "
+           "Find out whether it is still in use: aws glue get-dev-endpoint "
            "--endpoint-name <NAME>",
-           "Prefer deleting it -- interactive sessions have largely replaced development "
+           "Prefer deleting it. Interactive sessions have largely replaced development "
            "endpoints: aws glue delete-dev-endpoint --endpoint-name <NAME>",
-           "If interactive development is genuinely required, recreate it inside a VPC "
+           "If interactive development is really required, recreate it inside a VPC "
            "subnet with a security group: aws glue create-dev-endpoint --endpoint-name "
            "<NAME> --role-arn <ROLE_ARN> --subnet-id <SUBNET> --security-group-ids <SG>",
-           "Review what the endpoint's role can reach, since anyone who got to the "
-           "endpoint held it.")),
+           "Review what the endpoint's role can reach, because anyone who reached the "
+           "endpoint had that role.")),
 )
