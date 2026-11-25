@@ -67,7 +67,7 @@ TABLE: Tuple[Disposition, ...] = (
        ("GCP-IAM-07", "GCP-IAM-08", "GCP-IAM-27", "GCP-IAM-28", "GCP-PATH-05"),
        "Service accounts that hold a user-managed key, keys older than 90 days, a "
        "privileged account with a key, an account with more than one key, and a workload "
-       "identity provider that admits anyone.",
+       "identity provider that accepts anyone.",
        "Whether a service account has an owner is not judged: no check reads an owner "
        "label. Whether a key is still used is not read."),
     _d("machine_identity", "azure", PARTIAL,
@@ -91,7 +91,7 @@ TABLE: Tuple[Disposition, ...] = (
        "holds none.",
        "When a principal or a permission was last used is not read (it needs Google's "
        "activity or recommender data, which Cloud Asset Inventory does not hold). No "
-       "identity is called dormant, and no attack path is ranked lower for it."),
+       "identity is called inactive, and no attack path is ranked lower for it."),
     _d("unused_access", "azure", NOT_ESTABLISHED, (),
        "",
        "Sign-in activity is not read, so no identity is called unused and no attack "
@@ -116,16 +116,16 @@ TABLE: Tuple[Disposition, ...] = (
     # ── end of life ──
     _d("end_of_life", "gcp", PARTIAL,
        ("GCP-COMPOSER-06", "GCP-DATAPROC-07", "GCP-GAE-03", "GCP-REDIS-03"),
-       "Cloud Composer 1 environments, Dataproc 1.x images, App Engine runtimes past "
-       "support, and Redis below version 6.",
+       "Cloud Composer 1 environments, Dataproc 1.x images, App Engine runtimes that are "
+       "no longer supported, and Redis below version 6.",
        "Cloud SQL, GKE and other managed engine versions are not judged against an "
-       "end-of-life date: no dated end-of-life data for them is bundled."),
+       "end-of-life date: no dated end-of-life data for them is included."),
     _d("end_of_life", "azure", NOT_ESTABLISHED, (), "",
        "No Azure check judges a managed database, runtime or cluster version against "
-       "an end-of-life date: no dated end-of-life data for Azure is bundled."),
+       "an end-of-life date: no dated end-of-life data for Azure is included."),
     _d("end_of_life", "kubernetes", NOT_ESTABLISHED, (), "",
        "The cluster's Kubernetes version is recorded and is not judged against an "
-       "end-of-life date: no dated end-of-life data for it is bundled."),
+       "end-of-life date: no dated end-of-life data for it is included."),
 )
 
 _BY_KEY: Dict[Tuple[str, str], Disposition] = {(d.module, d.provider): d for d in TABLE}

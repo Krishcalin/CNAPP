@@ -22,24 +22,24 @@ _D = [
              "gcloud container clusters create <CLUSTER> --enable-private-nodes "
              "--enable-ip-alias --master-ipv4-cidr=<CIDR>",
              "The GKE cluster's nodes have public IP addresses (private nodes are off). Every "
-             "node is then a VM on the internet with the kubelet, the node's metadata server "
-             "and whatever NodePorts exist reachable from outside, and a container escape "
-             "on any pod lands on a host the internet can see. Private nodes keep the worker "
+             "node is then a VM on the internet. The kubelet, the node's metadata server and "
+             "any NodePorts that exist can be reached from outside. A container escape on any "
+             "pod reaches a host that the internet can reach. Private nodes keep the worker "
              "VMs on internal addresses and reach the internet through Cloud NAT.",
              "Every worker node is directly reachable from the internet.",
-             ("Private nodes cannot be enabled on an existing cluster: create a replacement "
-              "with --enable-private-nodes and migrate workloads.",
-              "Provide egress with Cloud NAT on the cluster's subnet.",
+             ("Private nodes cannot be enabled on an existing cluster. Create a replacement "
+              "with --enable-private-nodes and move the workloads to it.",
+              "Give the nodes outbound internet access with Cloud NAT on the cluster's subnet.",
               "Enforce the organization policy compute.vmExternalIpAccess."),
              "gke_clusters", "list GKE clusters"),
     G.define("GCP-GKE-02", SECTION, "HIGH", G.BOUNDARY,
              "gcloud container clusters update <CLUSTER> --enable-master-authorized-networks "
              "--master-authorized-networks=<CIDR>",
-             "The GKE control plane's public endpoint is reachable from any address: master "
+             "The GKE control plane's public endpoint is reachable from any address. Master "
              "authorized networks are disabled and the private endpoint is not the only one. "
-             "The Kubernetes API server is then an internet-facing authentication surface for "
-             "every stolen kubeconfig, leaked service-account token and API-server "
-             "vulnerability. Authorized networks or a private-only endpoint keep it to the "
+             "Anyone on the internet can then try the Kubernetes API server with every stolen "
+             "kubeconfig, every leaked service-account token and every API-server "
+             "vulnerability. Authorized networks or a private-only endpoint limit it to the "
              "ranges that administer it.",
              "The Kubernetes API is reachable from the whole internet.",
              ("Enable authorized networks with the administrators' ranges: gcloud container "
@@ -52,10 +52,10 @@ _D = [
     G.define("GCP-GKE-03", SECTION, "HIGH", G.AUTHZ,
              "gcloud container clusters update <CLUSTER> --no-enable-legacy-authorization",
              "Legacy attribute-based access control (ABAC) is enabled on the cluster. ABAC "
-             "grants broad permissions to every authenticated principal and cannot express "
-             "the per-namespace, per-verb rules RBAC can; Kubernetes deprecated it years "
+             "gives broad permissions to every authenticated principal. It cannot express "
+             "the per-namespace, per-verb rules that RBAC can. Kubernetes deprecated it years "
              "ago and GKE disables it by default. With it on, any pod's service-account "
-             "token is effectively cluster-admin.",
+             "token is in practice cluster-admin.",
              "Every authenticated identity in the cluster holds broad permissions.",
              ("Disable it: gcloud container clusters update <CLUSTER> "
               "--no-enable-legacy-authorization.",
@@ -65,12 +65,12 @@ _D = [
     G.define("GCP-GKE-04", SECTION, "HIGH", G.SHARED_CRED,
              "gcloud container clusters update <CLUSTER> --no-issue-client-certificate",
              "The cluster issues a client certificate or has basic (username/password) "
-             "authentication configured. Both are static, non-expiring, non-revocable "
-             "cluster-admin credentials: a leaked client certificate works until the "
-             "cluster's CA is rotated, and basic auth is a password with no MFA, no lockout "
-             "and no audit identity. Google and Kubernetes have removed basic auth; client "
+             "authentication configured. Both are static cluster-admin credentials that do "
+             "not expire and cannot be revoked. A leaked client certificate works until the "
+             "cluster's CA is rotated. Basic auth is a password with no MFA, no lockout "
+             "and no audit identity. Google and Kubernetes have removed basic auth. Client "
              "certificates remain only for legacy clients.",
-             "A static, non-revocable cluster-admin credential exists.",
+             "A static cluster-admin credential that cannot be revoked exists.",
              ("Disable client certificate issuance (requires recreation on older versions): "
               "--no-issue-client-certificate.",
               "Remove any basic-auth username: gcloud container clusters update <CLUSTER> "
@@ -79,10 +79,10 @@ _D = [
              "gke_clusters", "list GKE clusters"),
     G.define("GCP-GKE-05", SECTION, "HIGH", G.LEAST_PRIV,
              "gcloud container clusters update <CLUSTER> --workload-pool=<PROJECT>.svc.id.goog",
-             "Workload Identity is not enabled on the cluster, so pods authenticate to "
+             "Workload Identity is not enabled on the cluster. Pods therefore authenticate to "
              "Google APIs with the node's service account token from the metadata server. "
-             "Every pod on the node then holds whatever the node's account holds, which on "
-             "a default node pool is the Compute Engine default account with roles/editor. "
+             "Every pod on the node then has whatever the node's account has. On a default "
+             "node pool that is the Compute Engine default account with roles/editor. "
              "Workload Identity gives each Kubernetes service account its own Google "
              "identity and blocks the node token from pods.",
              "Any pod can use the node's service account against the project.",
@@ -95,12 +95,12 @@ _D = [
     G.define("GCP-GKE-06", SECTION, "HIGH", G.LEAST_PRIV,
              "gcloud container node-pools create <POOL> --cluster=<CLUSTER> "
              "--service-account=<DEDICATED_SA> --scopes=gke-default",
-             "A node pool runs its nodes as the Compute Engine default service account. The "
-             "node's token is reachable from every pod on it unless Workload Identity blocks "
-             "the metadata server, and the default account carries roles/editor on the "
-             "project by Google's default; a single compromised container is then a project "
-             "editor. Node pools should run as a dedicated, minimally-privileged account "
-             "with the gke-default scopes.",
+             "A node pool runs its nodes as the Compute Engine default service account. Every "
+             "pod on the node can reach the node's token unless Workload Identity blocks "
+             "the metadata server. By Google's default, the default account has roles/editor "
+             "on the project. One compromised container is then a project editor. Node pools "
+             "should run as a dedicated account with minimal privileges and the gke-default "
+             "scopes.",
              "A compromised pod can become a project editor through the node identity.",
              ("Create a node service account with roles/container.defaultNodeServiceAccount "
               "only.",
@@ -110,25 +110,25 @@ _D = [
              "gke_clusters", "list GKE clusters"),
     G.define("GCP-GKE-07", SECTION, "MEDIUM", G.INTEGRITY,
              "gcloud container clusters update <CLUSTER> --enable-shielded-nodes",
-             "Shielded GKE nodes are disabled. Shielded nodes verify the node's boot chain "
-             "and let the control plane confirm a node joining the cluster is a genuine GKE "
-             "node and not an attacker's VM presenting a stolen bootstrap credential, which "
-             "is the route to reading every pod's secrets from a rogue node. Google enables "
-             "it by default on new clusters.",
-             "A rogue VM can join the cluster as a node with a stolen bootstrap credential.",
+             "Shielded GKE nodes are disabled. Shielded nodes verify the node's boot chain. "
+             "They also let the control plane confirm that a node joining the cluster is a "
+             "genuine GKE node, and not an attacker's VM that presents a stolen bootstrap "
+             "credential. From such a false node an attacker can read every pod's secrets. "
+             "Google enables it by default on new clusters.",
+             "An attacker's VM can join the cluster as a node with a stolen bootstrap credential.",
              ("Enable it: gcloud container clusters update <CLUSTER> --enable-shielded-nodes.",
               "Enable Secure Boot and integrity monitoring on node pools (GCP-GKE-13).",
               "Re-run the scan."),
              "gke_clusters", "list GKE clusters"),
     G.define("GCP-GKE-08", SECTION, "MEDIUM", G.NETWORK,
              "gcloud container clusters update <CLUSTER> --enable-dataplane-v2",
-             "Neither Kubernetes network policy enforcement nor Dataplane V2 is enabled, so "
+             "Neither Kubernetes network policy enforcement nor Dataplane V2 is enabled. "
              "NetworkPolicy objects in the cluster are ignored and every pod can reach every "
-             "other pod and every node on every port. Lateral movement inside the cluster is "
-             "then free: a compromised frontend reaches the database pods, the metadata "
-             "server and the kube-system components. Dataplane V2 (Cilium) enforces policy "
-             "and adds flow logging.",
-             "NetworkPolicy is not enforced; any pod reaches any other.",
+             "other pod and every node on every port. Nothing then stops lateral movement "
+             "inside the cluster. A compromised frontend reaches the database pods, the "
+             "metadata server and the kube-system components. Dataplane V2 (Cilium) enforces "
+             "policy and adds flow logging.",
+             "NetworkPolicy is not enforced. Any pod reaches any other.",
              ("Enable Dataplane V2 (recreation on older clusters) or network policy: "
               "gcloud container clusters update <CLUSTER> --update-addons=NetworkPolicy=ENABLED "
               "then --enable-network-policy.",
@@ -141,9 +141,9 @@ _D = [
              "Binary Authorization is disabled on the cluster, so any image from any registry "
              "can be deployed. Binary Authorization requires images to carry attestations "
              "(signed by the build pipeline, by a vulnerability scan) before the API server "
-             "admits them, which is the supply-chain control against a compromised registry, "
-             "a typo-squatted image or a developer deploying from a laptop. Without it the "
-             "cluster trusts whatever it is told to run.",
+             "admits them. It is the supply-chain control against a compromised registry, "
+             "a typo-squatted image or a developer who deploys from a laptop. Without it the "
+             "cluster trusts any image it is told to run.",
              "Unsigned and unscanned images are admitted to the cluster.",
              ("Define a Binary Authorization policy with the attestors the pipeline signs with.",
               "Enable enforcement: gcloud container clusters update <CLUSTER> "
@@ -153,12 +153,12 @@ _D = [
     G.define("GCP-GKE-10", SECTION, "LOW", G.PATCHING,
              "gcloud container clusters update <CLUSTER> --release-channel=regular",
              "The cluster is not enrolled in a release channel. Without a channel Google does "
-             "not auto-upgrade the control plane on a schedule, so the cluster runs a "
-             "Kubernetes version until someone upgrades it by hand, and GKE versions reach "
+             "not auto-upgrade the control plane on a schedule. The cluster then runs a "
+             "Kubernetes version until someone upgrades it by hand. GKE versions reach "
              "end of life with known API-server and kubelet vulnerabilities unpatched. A "
              "channel keeps the control plane and (with auto-upgrade) the nodes on supported "
              "versions.",
-             "The control plane can stay on an unsupported, vulnerable version indefinitely.",
+             "The control plane can stay on an unsupported, vulnerable version with no time limit.",
              ("Enrol in a channel: gcloud container clusters update <CLUSTER> --release-channel=regular.",
               "Set maintenance windows and exclusions that fit the workload.",
               "Enable node auto-upgrade (GCP-GKE-11)."),
@@ -168,11 +168,11 @@ _D = [
              "--enable-autorepair",
              "A node pool has auto-upgrade or auto-repair disabled. Without auto-upgrade the "
              "nodes' kubelet, container runtime and OS stay at the version they were created "
-             "with, and the container-escape and kubelet vulnerabilities Google patches in "
-             "new node images stay exploitable; without auto-repair a node failing its health "
-             "checks keeps running pods in an unknown state. Both are on by default and "
-             "should stay on.",
-             "Nodes run unpatched kubelets and runtimes indefinitely.",
+             "with. The container-escape and kubelet vulnerabilities that Google patches in "
+             "new node images can still be exploited. Without auto-repair a node that fails "
+             "its health checks keeps running pods in an unknown state. Both are on by "
+             "default and should stay on.",
+             "Nodes run unpatched kubelets and runtimes with no time limit.",
              ("Enable both: gcloud container node-pools update <POOL> --cluster=<CLUSTER> "
               "--enable-autoupgrade --enable-autorepair.",
               "Set a maintenance window.",
@@ -183,24 +183,24 @@ _D = [
              "--monitoring=SYSTEM",
              "Cloud Logging or Cloud Monitoring is disabled for the cluster, or uses the "
              "legacy agents. The Kubernetes audit log, the control-plane components' logs and "
-             "the node and pod metrics are then not in Cloud Operations, so an investigation "
-             "has nothing to read and an alert has nothing to fire on. Google's integrated "
-             "logging and monitoring are the baseline for a cluster anyone will have to "
+             "the node and pod metrics are then not in Cloud Operations. An investigation "
+             "has nothing to read and an alert has no data to trigger on. Google's integrated "
+             "logging and monitoring are the minimum for a cluster that anyone will have to "
              "investigate.",
              "Cluster audit logs and metrics are not retained anywhere.",
              ("Enable them: gcloud container clusters update <CLUSTER> --logging=SYSTEM,WORKLOAD "
               "--monitoring=SYSTEM.",
               "Route the logs to the organization's sink.",
-              "Alert on the audit events that matter."),
+              "Alert on the important audit events."),
              "gke_clusters", "list GKE clusters"),
     G.define("GCP-GKE-13", SECTION, "LOW", G.INTEGRITY,
              "gcloud container node-pools update <POOL> --cluster=<CLUSTER> "
              "--shielded-secure-boot --shielded-integrity-monitoring",
              "A node pool's nodes do not have Secure Boot and integrity monitoring enabled. "
-             "Secure Boot refuses unsigned kernel modules, which is what a kernel-level "
-             "rootkit installed through a container escape needs; integrity monitoring "
-             "reports a boot that differs from the baseline. On nodes, where many tenants' "
-             "containers share a kernel, this is the host-level integrity control.",
+             "Secure Boot refuses unsigned kernel modules. A kernel-level rootkit installed "
+             "through a container escape needs such a module. Integrity monitoring "
+             "reports a boot that differs from the baseline. On nodes, many tenants' "
+             "containers share one kernel, so this is the host-level integrity control.",
              "A kernel-level compromise of a node is neither prevented nor detected.",
              ("Enable on each pool: gcloud container node-pools update <POOL> "
               "--cluster=<CLUSTER> --shielded-secure-boot --shielded-integrity-monitoring.",
@@ -210,10 +210,11 @@ _D = [
     G.define("GCP-GKE-14", SECTION, "LOW", G.CONFIG,
              "gcloud container node-pools update <POOL> --cluster=<CLUSTER> --image-type=COS_CONTAINERD",
              "A node pool uses a node image other than Container-Optimized OS with containerd. "
-             "COS is Google's hardened, minimal, read-only-root, auto-updating node OS; Ubuntu "
-             "and Windows images carry a general-purpose package set and attack surface, and "
-             "the Docker runtime is deprecated in GKE. COS_CONTAINERD is the default and the "
-             "image Google's own security guidance assumes.",
+             "COS is Google's hardened node OS. It is minimal, has a read-only root and "
+             "updates itself. Ubuntu and Windows images have a general-purpose package set "
+             "and the attack surface that comes with it. The Docker runtime is deprecated in "
+             "GKE. COS_CONTAINERD is the default and the image that Google's own security "
+             "guidance assumes.",
              "Nodes carry a larger, less hardened attack surface than GKE's default image.",
              ("Switch the pool: gcloud container node-pools update <POOL> --cluster=<CLUSTER> "
               "--image-type=COS_CONTAINERD.",
@@ -225,7 +226,7 @@ _D = [
              "A node pool exposes the Compute Engine metadata server to pods (workload "
              "metadata mode is not GKE_METADATA), or still serves the legacy v1beta1 "
              "metadata endpoints. A pod can then read the node's service-account token and "
-             "instance metadata directly, which is the first hop of the GKE escalation "
+             "instance metadata directly. That is the first step of the GKE escalation "
              "chain. The GKE metadata server gives pods only their Workload Identity and "
              "blocks the rest.",
              "Pods can read the node's service-account token from the metadata server.",
@@ -238,8 +239,8 @@ _D = [
              "gcloud container clusters update <CLUSTER> --database-encryption-key=<KMS_KEY>",
              "Application-layer secrets encryption is off, so Kubernetes Secrets are stored in "
              "etcd encrypted only by Google's storage-layer keys. With a Cloud KMS key the "
-             "secrets are encrypted before they reach etcd, so an etcd backup or a storage-"
-             "layer compromise does not yield them, and the organization can revoke the key.",
+             "secrets are encrypted before they reach etcd. An etcd backup or a storage-"
+             "layer compromise then does not reveal them, and the organization can revoke the key.",
              "Kubernetes Secrets in etcd are not encrypted with a key the organization holds.",
              ("Create a key and grant the GKE service agent the encrypter/decrypter role.",
               "Enable it: gcloud container clusters update <CLUSTER> --database-encryption-key=<KMS_KEY>.",
@@ -250,10 +251,10 @@ _D = [
              "The Kubernetes Dashboard add-on is enabled, or the cluster runs an alpha "
              "version. The dashboard is a privileged web application with a history of "
              "authentication bypasses (it was the entry point of the Tesla cryptomining "
-             "breach) and Google has removed it from GKE; an alpha cluster runs unsupported "
-             "features, cannot be upgraded and expires after 30 days. Neither belongs in a "
-             "production cluster.",
-             "A privileged, historically exploitable web console runs in the cluster.",
+             "breach) and Google has removed it from GKE. An alpha cluster runs unsupported "
+             "features, cannot be upgraded and expires after 30 days. Neither should be used "
+             "in production.",
+             "A privileged web console with a history of exploits runs in the cluster.",
              ("Disable the dashboard: gcloud container clusters update <CLUSTER> "
               "--update-addons=KubernetesDashboard=DISABLED.",
               "Replace an alpha cluster with a channel-enrolled one.",
@@ -262,10 +263,10 @@ _D = [
     G.define("GCP-GKE-18", SECTION, "LOW", G.AUTHZ,
              "gcloud container clusters update <CLUSTER> --security-group=gke-security-groups@<DOMAIN>",
              "Google Groups for RBAC is not configured, so RBAC bindings can name only "
-             "individual Google users or service accounts. Permissions then accumulate per "
-             "person and are not removed when the person leaves the team; binding Groups "
+             "individual Google users or service accounts. Permissions then build up for each "
+             "person and are not removed when the person leaves the team. Binding Groups "
              "lets access follow the organization's own group membership and offboarding.",
-             "Cluster permissions are granted per person and outlive team changes.",
+             "Cluster permissions are granted per person and remain after team changes.",
              ("Create the gke-security-groups group in the organization's domain.",
               "Enable it: gcloud container clusters update <CLUSTER> "
               "--security-group=gke-security-groups@<DOMAIN>.",
@@ -273,10 +274,10 @@ _D = [
              "gke_clusters", "list GKE clusters"),
     G.define("GCP-GKE-19", SECTION, "LOW", G.NETWORK,
              "gcloud container clusters update <CLUSTER> --enable-intra-node-visibility",
-             "Intranode visibility is off, so traffic between pods on the same node bypasses "
-             "the VPC and is invisible to VPC Flow Logs and firewall rules. A compromised pod "
-             "moving laterally to a neighbour on the same node leaves no network record.",
-             "Pod-to-pod traffic on a node is invisible to flow logs and firewall rules.",
+             "Intranode visibility is off, so traffic between pods on the same node does not "
+             "pass through the VPC. VPC Flow Logs and firewall rules do not see it. A compromised "
+             "pod that moves laterally to a neighbour on the same node leaves no network record.",
+             "Flow logs and firewall rules do not see pod-to-pod traffic on a node.",
              ("Enable it: gcloud container clusters update <CLUSTER> --enable-intra-node-visibility.",
               "Enable flow logs on the cluster's subnet (GCP-NET-08).",
               "Re-run the scan."),
@@ -284,28 +285,28 @@ _D = [
     G.define("GCP-GKE-20", SECTION, "LOW", G.NETWORK,
              "gcloud container clusters create <CLUSTER> --enable-ip-alias",
              "The cluster is routes-based rather than VPC-native (alias IP ranges are off). "
-             "Pod addresses then exist only as custom static routes the cluster adds to the "
-             "VPC: firewall rules cannot target pods, VPC Flow Logs do not attribute pod "
-             "traffic, private nodes and Dataplane V2 cannot be enabled, and every node "
-             "consumes a route from the VPC's quota. A compromised pod on a routes-based "
-             "cluster is reachable by anything that can reach the node, with nothing in the "
-             "VPC able to say so. Google deprecated routes-based clusters and makes new "
+             "Pod addresses then exist only as custom static routes that the cluster adds to "
+             "the VPC. Firewall rules cannot target pods. VPC Flow Logs do not attribute pod "
+             "traffic. Private nodes and Dataplane V2 cannot be enabled. Every node "
+             "uses a route from the VPC's quota. A compromised pod on a routes-based "
+             "cluster is reachable by anything that can reach the node, and nothing in the "
+             "VPC can show it. Google deprecated routes-based clusters and makes new "
              "clusters VPC-native by default.",
-             "Pod traffic is invisible to VPC firewall rules and flow logs.",
-             ("Alias IP cannot be enabled on an existing cluster: create a replacement with "
+             "VPC firewall rules and flow logs do not see pod traffic.",
+             ("Alias IP cannot be enabled on an existing cluster. Create a replacement with "
               "--enable-ip-alias and secondary ranges for pods and services.",
               "Migrate workloads and delete the routes-based cluster.",
               "Re-run the scan."),
              "gke_clusters", "list GKE clusters"),
     G.define("GCP-GKE-21", SECTION, "LOW", G.BOUNDARY,
              "gcloud container clusters update <CLUSTER> --no-enable-master-global-access",
-             "Control-plane global access is enabled, so the cluster's private endpoint is "
+             "Control-plane global access is enabled. The cluster's private endpoint is then "
              "reachable from every region of the VPC and from every network peered or "
              "connected to it, not only from the cluster's own region. The private endpoint "
-             "is meant to be the narrow administrative path; widening it to the whole "
-             "connected estate means a foothold in any peered VPC, any Cloud Interconnect "
-             "or VPN-attached site, or a VM in another region can reach the Kubernetes API "
-             "and try every stolen kubeconfig and token against it.",
+             "is meant to be the narrow administrative path. When it is open to the whole "
+             "connected estate, an attacker with first access in any peered VPC, any Cloud "
+             "Interconnect or VPN-attached site, or a VM in another region can reach the "
+             "Kubernetes API and try every stolen kubeconfig and token against it.",
              "The private Kubernetes API endpoint is reachable from the whole connected estate.",
              ("Disable it: gcloud container clusters update <CLUSTER> "
               "--no-enable-master-global-access.",
@@ -318,8 +319,8 @@ _D = [
              "A node pool's boot disks are encrypted with Google-managed keys only "
              "(config.bootDiskKmsKey is unset). Node boot disks hold the kubelet's "
              "credentials, pulled container images, pod ephemeral storage and the logs of "
-             "every container that ran on the node; a snapshot or a detached disk of one "
-             "yields all of that to whoever holds compute.disks permissions in the project. "
+             "every container that ran on the node. A snapshot or a detached disk of one "
+             "gives all of that to anyone who holds compute.disks permissions in the project. "
              "A customer-managed key lets the organization revoke access to those disks and "
              "see every decryption in the KMS audit log. Security Command Center's "
              "NODEPOOL_BOOT_CMEK_DISABLED detector reports the same condition.",
@@ -334,13 +335,13 @@ _D = [
              "gcloud container clusters update <CLUSTER> --enable-autoprovisioning "
              "--autoprovisioning-service-account=<DEDICATED_SA> --enable-autoprovisioning-autoupgrade "
              "--enable-autoprovisioning-autorepair --autoprovisioning-scopes=gke-default",
-             "Node auto-provisioning is enabled without hardened defaults, so every node pool "
-             "the autoscaler creates on its own inherits whatever the defaults omit: the "
-             "Compute Engine default service account (roles/editor on the project), no "
+             "Node auto-provisioning is enabled without hardened defaults. Every node pool "
+             "that the autoscaler creates by itself then gets whatever the defaults leave out: "
+             "the Compute Engine default service account (roles/editor on the project), no "
              "auto-upgrade or auto-repair, and no Secure Boot or integrity monitoring. A pod "
-             "that merely requests resources no existing pool satisfies makes GKE build a pool "
-             "nobody reviewed, and a container escape onto it lands on a node that is a project "
-             "editor. The defaults are the only place those pools can be hardened in advance.",
+             "only has to request resources that no existing pool can supply, and GKE builds a "
+             "pool that nobody reviewed. A container escape onto it reaches a node that is a project "
+             "editor. The defaults are the only place where those pools can be hardened in advance.",
              "Pools the autoscaler creates run as project editor with no patching or boot integrity.",
              ("Set the defaults: gcloud container clusters update <CLUSTER> "
               "--autoprovisioning-service-account=<DEDICATED_SA> "
@@ -354,37 +355,37 @@ _D = [
     G.define("GCP-GKE-24", SECTION, "LOW", G.CONFIG,
              "gcloud container clusters update <CLUSTER> --security-posture=standard",
              "GKE security posture scanning (workload configuration auditing) is disabled or "
-             "unset on the cluster, so Google does not audit the running workloads for "
+             "unset on the cluster. Google then does not audit the running workloads for "
              "privileged containers, host namespaces, hostPath mounts, added capabilities "
-             "and the other concerns that turn a pod compromise into a node compromise, and "
-             "surfaces no security bulletins for the cluster. The findings land in the "
-             "security posture dashboard and Cloud Logging at no charge in the standard tier; "
-             "without them a misconfigured workload is found only by someone reading manifests.",
-             "Privileged and escape-prone workloads in the cluster go unreported.",
+             "and the other concerns that turn a pod compromise into a node compromise. It "
+             "also shows no security bulletins for the cluster. The findings appear in the "
+             "security posture dashboard and Cloud Logging at no charge in the standard tier. "
+             "Without them a misconfigured workload is found only by someone reading manifests.",
+             "Privileged workloads and workloads open to container escape are not reported.",
              ("Enable it: gcloud container clusters update <CLUSTER> --security-posture=standard.",
               "Review the concerns on the GKE security posture dashboard and fix the workloads.",
               "Re-run the scan."),
              "gke_clusters", "list GKE clusters"),
     G.define("GCP-GKE-25", SECTION, "LOW", G.PATCHING,
              "gcloud container clusters update <CLUSTER> --workload-vulnerability-scanning=standard",
-             "GKE workload vulnerability scanning is disabled or unset on the cluster, so the "
+             "GKE workload vulnerability scanning is disabled or unset on the cluster. The "
              "container images that are actually running are not scanned for known OS-package "
              "vulnerabilities (standard tier) or language-package vulnerabilities (enterprise "
-             "tier). Registry scanning covers images at push time; a cluster that keeps running "
-             "an image for a year runs every CVE published since, and nothing attributes a new "
-             "critical CVE to the pods that carry it. Scanning is off by default on new clusters.",
+             "tier). Registry scanning covers images at push time. A cluster that keeps running "
+             "an image for a year is open to every CVE published since then, and nothing links a "
+             "new critical CVE to the pods that have it. Scanning is off by default on new clusters.",
              "Running containers with known exploitable CVEs are not identified.",
              ("Enable it: gcloud container clusters update <CLUSTER> "
               "--workload-vulnerability-scanning=standard (or enterprise).",
-              "Triage the findings on the security posture dashboard and redeploy patched images.",
+              "Review and rank the findings on the security posture dashboard and redeploy patched images.",
               "Re-run the scan."),
              "gke_clusters", "list GKE clusters"),
     G.define("GCP-GKE-26", SECTION, "LOW", G.AT_REST,
              "gcloud container clusters create <CLUSTER> --enable-confidential-nodes",
-             "Confidential GKE Nodes are not enabled, so pod memory is in the clear on the "
-             "host. Confidential nodes run on AMD SEV Confidential VMs whose memory is "
-             "encrypted with a per-VM key the hypervisor cannot read, which is the control "
-             "against a compromised or coerced host, a memory-scraping neighbour and a "
+             "Confidential GKE Nodes are not enabled, so pod memory is not encrypted on the "
+             "host. Confidential nodes run on AMD SEV Confidential VMs. Their memory is "
+             "encrypted with a per-VM key that the hypervisor cannot read. This is the control "
+             "against a compromised or coerced host, a neighbour that reads memory and a "
              "physical attack on the machine. For workloads that process regulated data or "
              "hold long-lived credentials in memory, it is the only encryption-in-use available.",
              "Pod memory, including loaded secrets, is readable by the host.",
@@ -397,9 +398,9 @@ _D = [
              "gcloud container node-pools create <POOL> --cluster=<CLUSTER> --sandbox type=gvisor",
              "No node pool offers GKE Sandbox (gVisor), so every pod shares the node's kernel "
              "directly. A kernel vulnerability reachable from a container is then a container "
-             "escape onto the node, and from there onto every other pod on it and the node's "
-             "service account. gVisor interposes a user-space kernel between the container and "
-             "the host so a kernel exploit stops in the sandbox; it is the control for workloads "
+             "escape onto the node. From there it reaches every other pod on the node and the "
+             "node's service account. gVisor puts a user-space kernel between the container and "
+             "the host, so a kernel exploit stops in the sandbox. It is the control for workloads "
              "that run untrusted or third-party code, multi-tenant jobs and anything that parses "
              "attacker-controlled input.",
              "Untrusted workloads share the host kernel with every other pod on the node.",
@@ -410,14 +411,14 @@ _D = [
              "gke_clusters", "list GKE clusters"),
     G.define("GCP-GKE-28", SECTION, "LOW", G.PATCHING,
              "gcloud container clusters update <CLUSTER> --remove-maintenance-exclusion=<NAME>",
-             "A maintenance exclusion with the NO_UPGRADES scope is active on the cluster, "
-             "which stops GKE from applying any control-plane or node upgrade, including the "
+             "A maintenance exclusion with the NO_UPGRADES scope is active on the cluster. "
+             "It stops GKE from applying any control-plane or node upgrade, including the "
              "patch releases that fix API-server, kubelet and container-runtime "
              "vulnerabilities, until the exclusion ends. Release channels and node "
-             "auto-upgrade (GCP-GKE-10, GCP-GKE-11) are inert while it holds. An exclusion is "
-             "meant to protect a release window for days; one that spans months is a cluster "
-             "that has opted out of security patching while reporting itself as auto-upgraded.",
-             "Security patches to the control plane and nodes are blocked while the exclusion holds.",
+             "auto-upgrade (GCP-GKE-10, GCP-GKE-11) have no effect while it is active. An "
+             "exclusion is meant to protect a release window for days. One that lasts months means "
+             "the cluster gets no security patches while it reports itself as auto-upgraded.",
+             "Security patches to the control plane and nodes are blocked while the exclusion is active.",
              ("List the exclusions: gcloud container clusters describe <CLUSTER> "
               "--format='value(maintenancePolicy.window.maintenanceExclusions)'.",
               "Remove or narrow it: gcloud container clusters update <CLUSTER> "
@@ -430,12 +431,12 @@ _D = [
              "--no-enable-insecure-kubelet-readonly-port",
              "The kubelet's insecure read-only port (10255) is enabled on a node pool. The "
              "port answers unauthenticated requests from anything that can reach the node's "
-             "address with the specs of every pod on the node, including environment "
-             "variables (where application secrets commonly live), image names, mounted "
-             "volumes and service-account names, and with node metrics. A pod on any node, or "
-             "a VM in the VPC, can enumerate the whole cluster's workloads through it without "
-             "a single credential. Google disables it by default on new clusters since 1.32 "
-             "and Prisma Cloud and the CIS GKE Benchmark both flag it.",
+             "address. It returns the specs of every pod on the node, including environment "
+             "variables (where application secrets are often kept), image names, mounted "
+             "volumes and service-account names. It also returns node metrics. A pod on any "
+             "node, or a VM in the VPC, can list the whole cluster's workloads through it without "
+             "any credential. Google disables it by default on new clusters since 1.32. "
+             "Prisma Cloud and the CIS GKE Benchmark both flag it.",
              "Every pod's specification and environment is readable without authentication.",
              ("Disable it on each pool: gcloud container node-pools update <POOL> "
               "--cluster=<CLUSTER> --no-enable-insecure-kubelet-readonly-port.",
@@ -448,26 +449,26 @@ _D = [
              "Cloud Logging is enabled for the cluster's system components but not for "
              "workloads (the WORKLOADS component is missing). Application container logs "
              "then stay on the node's disk and are lost when the pod is rescheduled or the "
-             "node is recycled, so an investigation into a compromised application has no "
-             "record of what it did, and no log-based alert can fire on it. The system logs "
-             "GCP-GKE-12 checks cover the control plane; this is the half that records the "
-             "workloads an attacker actually runs code in.",
-             "Application logs are lost with the node; a compromised workload leaves no record.",
+             "node is recycled. An investigation into a compromised application has no "
+             "record of what it did, and no log-based alert can trigger on it. The system logs "
+             "that GCP-GKE-12 checks cover the control plane. This is the other half: it records "
+             "the workloads where an attacker actually runs code.",
+             "Application logs are lost with the node. A compromised workload leaves no record.",
              ("Enable workload logging: gcloud container clusters update <CLUSTER> "
               "--logging=SYSTEM,WORKLOAD.",
-              "Route the logs to the organization's sink and alert on the events that matter.",
+              "Route the logs to the organization's sink and alert on the important events.",
               "Re-run the scan."),
              "gke_clusters", "list GKE clusters"),
     G.define("GCP-GKE-31", SECTION, "LOW", G.INVENTORY,
              "gcloud container clusters update <CLUSTER> --update-labels=owner=<TEAM>,env=<ENV>",
-             "The cluster carries no resource labels. Labels are how a finding on the cluster "
-             "is attributed to an owner, an environment and a data classification; a cluster "
-             "with none is one nobody is paged for and nobody can place in a production or "
-             "regulated scope, which is how a forgotten cluster keeps running an unpatched "
+             "The cluster has no resource labels. Labels are how a finding on the cluster "
+             "is assigned to an owner, an environment and a data classification. Nobody is "
+             "alerted for a cluster with no labels, and nobody can place it in a production or "
+             "regulated scope. That is how a forgotten cluster keeps running an unpatched "
              "version with a public endpoint for a year. Every runtime scanner in the "
              "open-source catalogue (CloudSploit, ScoutSuite, Steampipe, Checkov) and Prisma "
-             "Cloud carry this check.",
-             "The cluster cannot be attributed to an owner or an environment.",
+             "Cloud have this check.",
+             "The cluster cannot be assigned to an owner or an environment.",
              ("Label it: gcloud container clusters update <CLUSTER> "
               "--update-labels=owner=<TEAM>,env=<ENV>.",
               "Enforce labels at creation through the organization's IaC policy.",
@@ -478,12 +479,12 @@ _D = [
              "The cluster runs on the project's default VPC network. The default network is "
              "created with the default-allow-internal rule (every port, every protocol, from "
              "every address in the network) and with SSH, RDP and ICMP open from the whole "
-             "internet, so every node is reachable on every port from every VM in the "
+             "internet. Every node is then reachable on every port from every VM in the "
              "project, and over SSH from anywhere if the nodes have public addresses. A "
-             "cluster belongs on a purpose-built network whose firewall rules name the "
+             "cluster should run on a network built for it, with firewall rules that name the "
              "ports it serves.",
              "Nodes are reachable on every port from every VM in the project.",
-             ("The network cannot be changed on an existing cluster: create a replacement on "
+             ("The network cannot be changed on an existing cluster. Create a replacement on "
               "a custom VPC with --network and --subnetwork and migrate.",
               "Delete the default network (GCP-NET-01) once nothing depends on it.",
               "Re-run the scan."),
@@ -491,13 +492,13 @@ _D = [
     G.define("GCP-GKE-33", SECTION, "MEDIUM", G.BOUNDARY,
              "gcloud container clusters update <CLUSTER> --no-enable-dns-access",
              "The cluster's DNS-based control-plane endpoint allows external traffic. The DNS "
-             "endpoint is reachable from the internet and is authenticated by IAM alone, and "
-             "authorized networks do NOT apply to it: a cluster that GCP-GKE-02 shows "
-             "restricted to administrators' CIDRs is, through this endpoint, an API server "
-             "any holder of a Google identity with container.clusters.connect can reach from "
-             "anywhere. Every stolen service-account key and every phished user session in "
-             "the project then has a direct path to the Kubernetes API.",
-             "The Kubernetes API is reachable from the internet through the DNS endpoint, bypassing authorized networks.",
+             "endpoint is reachable from the internet and is authenticated by IAM alone. "
+             "Authorized networks do NOT apply to it. GCP-GKE-02 may show the cluster "
+             "restricted to administrators' CIDRs, but through this endpoint the API server "
+             "can be reached from anywhere by any holder of a Google identity with "
+             "container.clusters.connect. Every stolen service-account key and every phished user "
+             "session in the project then has a direct path to the Kubernetes API.",
+             "The Kubernetes API is reachable from the internet through the DNS endpoint. Authorized networks do not apply to it.",
              ("Disable external traffic to the DNS endpoint: gcloud container clusters update "
               "<CLUSTER> --no-enable-dns-access, or keep it and restrict it with VPC Service "
               "Controls on container.googleapis.com.",

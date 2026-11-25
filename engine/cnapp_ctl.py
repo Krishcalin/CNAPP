@@ -547,8 +547,8 @@ def _load_config(args, env: Mapping[str, str]) -> Dict[str, Any]:
         raise CtlError(EXIT_USAGE, f"the config file {path} must hold a JSON object")
     held = sorted(k for k in cfg if str(k).lower() in _CREDENTIAL_KEYS)
     if held:
-        raise CtlError(EXIT_USAGE, f"the config file {path} holds a credential ({held[0]}); a "
-                                   "credential never lives there: name a 0600 file with "
+        raise CtlError(EXIT_USAGE, f"the config file {path} holds a credential ({held[0]}). A "
+                                   "credential must not be in that file. Name a 0600 file with "
                                    "token_file, or set OW_TOKEN")
     unknown = sorted(set(cfg) - _CONFIG_KEYS)
     if unknown:
@@ -562,8 +562,8 @@ def validate_hub_url(url: str) -> Tuple[str, str]:
     path prefix; no credentials, query or fragment in the URL."""
     parts = urllib.parse.urlsplit(url or "")
     if parts.scheme != "https":
-        raise CtlError(EXIT_USAGE, "the hub URL must be https:// (a credential never "
-                                   "travels in clear)")
+        raise CtlError(EXIT_USAGE, "the hub URL must be https:// (a credential is never "
+                                   "sent without encryption)")
     if not parts.hostname or parts.username or parts.password or parts.query \
             or parts.fragment:
         raise CtlError(EXIT_USAGE, "the hub URL must name a host (optionally a port and a "
@@ -667,7 +667,7 @@ def resolve_settings(ctx: Ctx, args, *, credentials: bool = True) -> Settings:
     client_cert = None
     if cert or key:
         if not (cert and key):
-            raise CtlError(EXIT_USAGE, "--client-cert and --client-key go together")
+            raise CtlError(EXIT_USAGE, "--client-cert and --client-key must be given together")
         if not os.path.isfile(cert):
             raise CtlError(EXIT_USAGE, "the client certificate given does not exist (its "
                                        "name is not shown)")
@@ -682,8 +682,8 @@ def resolve_settings(ctx: Ctx, args, *, credentials: bool = True) -> Settings:
         raise CtlError(EXIT_USAGE, f"--auth-header must be a header name the CLI does not set "
                                    f"itself (not {sorted(_RESERVED_HEADERS)})")
     if not _SCHEME_RE.match(scheme):
-        raise CtlError(EXIT_USAGE, "--auth-scheme must be a single word (or empty for the "
-                                   "bare token)")
+        raise CtlError(EXIT_USAGE, "--auth-scheme must be a single word (or empty to send "
+                                   "the token alone)")
     token = None
     token_file = getattr(args, "token_file", None)
     if not credentials:
@@ -1106,7 +1106,7 @@ def _jobs_verdict(ctx: Ctx, jobs: List[dict], timed_out: bool) -> int:
     for j in failed:
         ctx.say(f"scan job {j.get('job_id')} failed: {j.get('error') or 'no reason given'}")
     if timed_out:
-        ctx.say("the wait ran out before every scan finished; that is not a pass")
+        ctx.say("the wait time ended before every scan finished. That is not a pass")
     return EXIT_INCOMPLETE if failed or timed_out else EXIT_OK
 
 
@@ -1319,7 +1319,7 @@ def _org_pages(ctx: Ctx, hub: Hub):
             pages.append(s)
     if refused:
         gaps.append(f"{len(refused)} scope(s) the cloud refused the hub's role on (status "
-                    "denied), so their findings cannot be vouched for: " + ", ".join(refused))
+                    "denied), so their findings cannot be confirmed: " + ", ".join(refused))
     if excluded:
         ctx.notice(f"{len(excluded)} scope(s) not exported: "
                    + ", ".join(f"{e['scope_uid']} ({e['reason']})" for e in excluded))
@@ -1437,7 +1437,7 @@ def cmd_findings_export(ctx: Ctx, args, hub: Hub) -> int:
                     "one row per resource and no cap.",
         }
         meta["status_note"] = ("a catalog entry's status is the status of the first result "
-                               "for its check; a check with a WARN and a FAIL can read WARN "
+                               "for its check. A check with a WARN and a FAIL can show WARN "
                                "here. --fail-on is judged on every result.")
     if capped_entries:
         ctx.notice(f"{capped_entries} catalog entr{'y lists' if capped_entries == 1 else 'ies list'}"
@@ -1455,9 +1455,9 @@ def cmd_findings_export(ctx: Ctx, args, hub: Hub) -> int:
                     rows if view == "issues" else [_catalog_row(r) for r in rows])
     transport_gap = bool(failed)
     if transport_gap and not args.partial_ok:
-        ctx.say(f"nothing was written to {args.output}: the export is missing pages, and a "
-                "file that silently lacks them reads as complete (pass --partial-ok to write "
-                "it with the gap declared)")
+        ctx.say(f"nothing was written to {args.output}. The export is missing pages, and a "
+                "file that lacks them without any warning looks complete (pass --partial-ok "
+                "to write it with the gap declared)")
     else:
         _write_output(ctx, args.output, text)
         dest = "stdout" if args.output == "-" else args.output
@@ -1719,7 +1719,7 @@ def build_parser(out=None, err=None) -> argparse.ArgumentParser:
                 flags = [t.split("=", 1)[0] for t in message[len(head):].split()
                          if t.startswith("-")]
                 message = (f"{head} {' '.join(flags) or '(positional values)'} (values are "
-                           "not echoed; a credential never belongs on the command line)")
+                           "not shown. Never put a credential on the command line)")
             message = _ARGPARSE_VALUE.sub(r"\1 (value not shown)", message)
             self.print_usage(sys.stderr)
             self.exit(EXIT_USAGE, f"{self.prog}: error: {message}\n")
@@ -1738,7 +1738,7 @@ def build_parser(out=None, err=None) -> argparse.ArgumentParser:
     g.add_argument("--auth-header", default=S, help="header the token goes in "
                                                     "(default Authorization)")
     g.add_argument("--auth-scheme", default=S, help="scheme before the token (default "
-                                                    "Bearer; empty for the bare token)")
+                                                    "Bearer; empty to send the token alone)")
     g.add_argument("--session-file", default=S,
                    help="the session `login` wrote (default in ~/.config/overwatch)")
     g.add_argument("--client-cert", default=S, help="client certificate for an mTLS proxy")

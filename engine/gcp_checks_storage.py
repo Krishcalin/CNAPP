@@ -21,27 +21,27 @@ _D = [
              "gcloud storage buckets remove-iam-policy-binding gs://<BUCKET> --member=allUsers "
              "--role=roles/storage.objectViewer",
              "The bucket's IAM policy grants a role to allUsers or allAuthenticatedUsers. With "
-             "objectViewer every object is readable by anyone on the internet (or by any "
-             "Google account); with legacyBucketReader the listing is; with objectCreator or "
-             "an admin role anyone can write or delete. Public buckets are the most common "
-             "cloud data breach there is, and in GCP a bucket is public the moment one "
-             "binding says so, regardless of what the organization intended for it.",
+             "objectViewer, anyone on the internet (or any Google account) can read every "
+             "object. With legacyBucketReader, anyone can list the objects. With objectCreator "
+             "or an admin role, anyone can write or delete. Public buckets are the most common "
+             "cause of cloud data breaches. In GCP a bucket is public as soon as one binding "
+             "says so, whatever the organization intended for it.",
              "Every object in the bucket is readable, or writable, by anyone.",
              ("Read the policy: gcloud storage buckets get-iam-policy gs://<BUCKET>.",
               "Remove each public binding: gcloud storage buckets remove-iam-policy-binding "
               "gs://<BUCKET> --member=allUsers --role=<ROLE> (and allAuthenticatedUsers).",
               "Enforce public access prevention on the bucket (GCP-STG-03) and the organization "
-              "policy storage.publicAccessPrevention so it cannot recur, then review the "
-              "bucket's data access logs for reads while it was public."),
+              "policy storage.publicAccessPrevention so it cannot happen again. Then review "
+              "the bucket's data access logs for reads made while it was public."),
              "bucket_iam", "read the IAM policies of buckets"),
     G.define("GCP-STG-02", SECTION, "MEDIUM", G.AUTHZ,
              "gcloud storage buckets update gs://<BUCKET> --uniform-bucket-level-access",
              "The bucket does not enforce uniform bucket-level access, so object ACLs are "
              "still evaluated beside IAM. An object can then be made public by its own ACL "
-             "without any change to the bucket's IAM policy, which is where every audit "
-             "looks. Two permission systems on one bucket is how a bucket that passes a "
-             "policy review still serves public objects.",
-             "Objects can be exposed by ACLs that IAM reviews never see.",
+             "without any change to the bucket's IAM policy. The IAM policy is the place "
+             "every audit checks. With two permission systems on one bucket, a bucket can "
+             "pass a policy review and still serve public objects.",
+             "ACLs can make objects public, and an IAM review does not show them.",
              ("Check the setting: gcloud storage buckets describe gs://<BUCKET> "
               "--format='value(iamConfiguration.uniformBucketLevelAccess.enabled)'.",
               "Enable it: gcloud storage buckets update gs://<BUCKET> --uniform-bucket-level-access "
@@ -50,16 +50,16 @@ _D = [
              "buckets", "list buckets"),
     G.define("GCP-STG-03", SECTION, "MEDIUM", G.PUBLIC_DATA,
              "gcloud storage buckets update gs://<BUCKET> --public-access-prevention",
-             "Public access prevention is not enforced on the bucket. Enforced, it refuses any "
-             "IAM binding or ACL that would make the bucket or its objects public, whoever "
-             "makes it and whatever the intent. Inherited means the bucket relies on the "
+             "Public access prevention is not enforced on the bucket. When enforced, it refuses "
+             "any IAM binding or ACL that would make the bucket or its objects public, whoever "
+             "makes it and for whatever reason. Inherited means the bucket relies on the "
              "organization policy storage.publicAccessPrevention on its project or an "
-             "ancestor; this check judges that policy as GCP-ORG-06 does, so an inherited "
-             "bucket under an enforced policy passes, one under a policy explicitly not "
-             "enforced fails, and one whose policy this scan cannot establish is a WARN. "
-             "Enforcing it on the bucket as well is what still protects it if the policy "
+             "ancestor. This check judges that policy as GCP-ORG-06 does. An inherited "
+             "bucket under an enforced policy passes. One under a policy explicitly not "
+             "enforced fails. One whose policy this scan cannot establish is a WARN. "
+             "Enforcing it on the bucket as well still protects the bucket if the policy "
              "is later removed or exempted.",
-             "A single misplaced binding can publish the bucket's objects.",
+             "One wrong binding can make the bucket's objects public.",
              ("Check: gcloud storage buckets describe gs://<BUCKET> "
               "--format='value(iamConfiguration.publicAccessPrevention)'.",
               "Enforce it: gcloud storage buckets update gs://<BUCKET> --public-access-prevention.",
@@ -68,12 +68,12 @@ _D = [
              "buckets", "list buckets"),
     G.define("GCP-STG-04", SECTION, "LOW", G.RECOVERY,
              "gcloud storage buckets update gs://<BUCKET> --versioning",
-             "Object versioning is off. Without it an overwrite or delete, by a mistaken "
-             "job, a compromised identity or ransomware, is final: the previous content is "
-             "gone the moment the request succeeds. Versioning keeps the noncurrent "
-             "generation so the object can be restored, and with a lifecycle rule the cost "
-             "is bounded. For a bucket that holds anything that cannot be regenerated, this "
-             "is the difference between an incident and a loss.",
+             "Object versioning is off. Without it, an overwrite or delete is final. The cause "
+             "can be a mistaken job, a compromised identity or ransomware. The previous "
+             "content is gone as soon as the request succeeds. Versioning keeps the noncurrent "
+             "generation so the object can be restored, and a lifecycle rule limits the "
+             "cost. For a bucket that holds anything that cannot be regenerated, versioning "
+             "decides whether an incident ends in recovery or in lost data.",
              "Overwritten or deleted objects cannot be recovered.",
              ("Enable versioning: gcloud storage buckets update gs://<BUCKET> --versioning.",
               "Add a lifecycle rule to expire noncurrent versions after the retention the "
@@ -82,13 +82,13 @@ _D = [
              "buckets", "list buckets"),
     G.define("GCP-STG-05", SECTION, "LOW", G.LOGGING,
              "gcloud storage buckets update gs://<BUCKET> --log-bucket=<LOG_BUCKET>",
-             "The bucket has neither usage logging to a log bucket nor (what Google now "
-             "recommends instead) is it evident that Data Access audit logs cover it. Without "
-             "access records there is no way to say which objects were read while a binding "
-             "was public, by whom, or when; an exposure can only be presumed total. Data "
-             "Access logs for storage.googleapis.com, or legacy usage logs, make an exposure "
-             "measurable.",
-             "Object reads and writes leave no record the organization holds.",
+             "The bucket has no usage logging to a log bucket. It is also not evident that Data "
+             "Access audit logs cover it, which is what Google now recommends instead. Without "
+             "access records nobody can say which objects were read while a binding was "
+             "public, by whom, or when. The organization must then assume that everything was "
+             "exposed. Data Access logs for storage.googleapis.com, or legacy usage logs, "
+             "make it possible to measure an exposure.",
+             "The organization holds no record of object reads and writes.",
              ("Prefer enabling Data Access audit logs for Cloud Storage on the project "
               "(GCP-LOG-01 covers the audit configuration).",
               "Or set usage logging: gcloud storage buckets update gs://<BUCKET> "
@@ -98,44 +98,45 @@ _D = [
     G.define("GCP-STG-06", SECTION, "LOW", G.AT_REST,
              "gcloud storage buckets update gs://<BUCKET> --default-encryption-key=<KMS_KEY>",
              "The bucket has no customer-managed default encryption key. Google encrypts "
-             "every object with Google-managed keys, so this is not a plaintext finding; it "
-             "is a control finding. A CMEK lets the organization revoke access to the data by "
-             "disabling the key, log every use of it, enforce separation between storage "
-             "administrators and key administrators, and meet regulations that require the "
-             "customer to hold the key. For regulated or crown-jewel data that control is "
-             "the requirement; for the rest it is a choice this check makes visible.",
+             "every object with Google-managed keys, so the data is not stored in plaintext. "
+             "This finding is about control. With a CMEK the organization can revoke access "
+             "to the data by disabling the key, log every use of the key, separate storage "
+             "administrators from key administrators, and meet regulations that require the "
+             "customer to hold the key. For regulated data or the most sensitive data, that "
+             "control is required. For other data it is a choice, and this check shows it.",
              "The organization cannot revoke, audit or control the key protecting the data.",
              ("Create a key ring and key in the bucket's location: gcloud kms keys create ...",
               "Grant the Cloud Storage service agent roles/cloudkms.cryptoKeyEncrypterDecrypter "
               "on the key, then set it: gcloud storage buckets update gs://<BUCKET> "
               "--default-encryption-key=<KMS_KEY>.",
-              "Existing objects stay under their current key; rewrite them if the data requires."),
+              "Existing objects stay under their current key. Rewrite them if the data requires it."),
              "buckets", "list buckets"),
     G.define("GCP-STG-07", SECTION, "LOW", G.INTEGRITY,
              "gcloud storage buckets update gs://<BUCKET> --retention-period=<DURATION> "
              "&& gcloud storage buckets update gs://<BUCKET> --lock-retention-period",
-             "The bucket holds a retention policy that is not locked, or none at all. An "
-             "unlocked retention policy can be shortened or removed by anyone with bucket "
-             "update permission, so it protects against accidents but not against an "
-             "attacker or an insider with that permission. For audit logs, backups and "
-             "records whose integrity matters, a locked policy is the only setting Google "
-             "itself cannot undo before the period ends.",
+             "The bucket holds a retention policy that is not locked, or none at all. Anyone "
+             "with bucket update permission can shorten or remove an unlocked retention "
+             "policy. So it protects against accidents, but not against an attacker or an "
+             "insider with that permission. For audit logs, backups and records whose "
+             "integrity matters, a locked policy is the only setting that even Google "
+             "cannot undo before the period ends.",
              "Retained objects can be deleted early by anyone who can update the bucket.",
              ("Decide the retention the data needs and set it: gcloud storage buckets update "
               "gs://<BUCKET> --retention-period=<DURATION>.",
-              "Lock it once confident, because locking is irreversible: gcloud storage "
+              "Lock it when you are sure, because locking cannot be undone: gcloud storage "
               "buckets update gs://<BUCKET> --lock-retention-period.",
               "Apply this to log and backup buckets first."),
              "buckets", "list buckets"),
     G.define("GCP-STG-08", SECTION, "HIGH", G.PUBLIC_DATA,
              "gcloud storage buckets update gs://<BUCKET> --uniform-bucket-level-access",
              "The bucket's legacy ACL, or its default object ACL, grants allUsers or "
-             "allAuthenticatedUsers an entry. ACLs are the pre-IAM permission system and are "
-             "still evaluated when uniform bucket-level access is off; a public READER entry "
-             "on the default object ACL makes every object uploaded from now on public at "
-             "the moment it lands, without any IAM binding changing, which is why an IAM "
-             "review of the bucket can come back clean while the objects are public.",
-             "Objects are, or become on upload, readable by anyone through an ACL no IAM review shows.",
+             "allAuthenticatedUsers an entry. ACLs are the permission system from before IAM. "
+             "They are still evaluated when uniform bucket-level access is off. A public "
+             "READER entry on the default object ACL makes every object uploaded from now on "
+             "public as soon as it is uploaded. No IAM binding changes. This is why an IAM "
+             "review of the bucket can show no problem while the objects are public.",
+             "Objects are readable by anyone, or become so on upload, through an ACL that no IAM "
+             "review shows.",
              ("Read both ACLs: gcloud storage buckets describe gs://<BUCKET> "
               "--format='json(acl,defaultObjectAcl)'.",
               "Switch the bucket to uniform bucket-level access, which stops ACLs being "
@@ -145,13 +146,14 @@ _D = [
              "buckets", "list buckets"),
     G.define("GCP-STG-09", SECTION, "LOW", G.CONFIG,
              "gcloud storage buckets update gs://<BUCKET> --lifecycle-file=lifecycle.json",
-             "The bucket has object versioning on but no lifecycle rule, so every overwritten "
-             "and deleted object's noncurrent generation is kept forever. Versioning without "
-             "a lifecycle is how a bucket grows without bound and why versioning gets turned "
-             "off in a cost review, which removes the recovery protection it was meant to "
-             "give. A rule that deletes noncurrent versions after the retention the data "
-             "needs keeps versioning affordable and therefore kept on.",
-             "Versioning becomes a cost problem and is switched off, losing recoverability.",
+             "The bucket has object versioning on but no lifecycle rule. The noncurrent "
+             "generation of every overwritten and deleted object is kept forever. Without a "
+             "lifecycle rule the bucket grows without limit. A cost review then turns "
+             "versioning off, which removes the recovery protection it was meant to give. A "
+             "rule that deletes noncurrent versions after the retention the data needs keeps "
+             "the cost of versioning low, so versioning stays on.",
+             "Versioning becomes a cost problem and is switched off. Objects can then no longer "
+             "be recovered.",
              ("Write a lifecycle rule with a Delete action on noncurrent versions older than "
               "the recovery window (condition numNewerVersions or daysSinceNoncurrentTime).",
               "Apply it: gcloud storage buckets update gs://<BUCKET> --lifecycle-file=lifecycle.json.",
@@ -160,24 +162,24 @@ _D = [
     G.define("GCP-STG-10", SECTION, "LOW", G.RECOVERY,
              "gcloud storage buckets update gs://<BUCKET> --soft-delete-duration=7d",
              "Soft delete is disabled on the bucket (retention duration 0). Soft delete keeps a "
-             "deleted or overwritten object recoverable for the configured window regardless "
-             "of versioning, which is the control against a mistaken or malicious bulk "
-             "delete; Google enables a 7-day default on new buckets and this one has opted "
-             "out, so a deletion here is final the moment it succeeds.",
+             "deleted or overwritten object recoverable for the configured window, with or "
+             "without versioning. It is the control against a mistaken or malicious bulk "
+             "delete. Google enables a 7-day default on new buckets, and this bucket has "
+             "opted out. A deletion here is final as soon as it succeeds.",
              "Deleted objects cannot be restored.",
              ("Set a soft-delete window: gcloud storage buckets update gs://<BUCKET> "
               "--soft-delete-duration=7d (up to 90 days).",
               "Budget for the retained storage, which is billed.",
-              "Pair it with versioning (GCP-STG-04) for data that cannot be regenerated."),
+              "Use it together with versioning (GCP-STG-04) for data that cannot be regenerated."),
              "buckets", "list buckets"),
     G.define("GCP-STG-11", SECTION, "LOW", G.LOG_PROTECT,
              "gcloud storage buckets update gs://<BUCKET> --log-bucket=<SEPARATE_LOG_BUCKET>",
              "The bucket writes its usage logs to itself. An identity that can delete the "
-             "bucket's objects can then delete the record of having done so, and a public "
-             "binding on the bucket publishes its own access log, which names every reader "
-             "and their addresses. Logs belong in a bucket with its own, tighter, policy and "
-             "a locked retention.",
-             "The bucket's access log can be deleted or read by whoever can touch the bucket.",
+             "bucket's objects can then also delete the record of that deletion. A public "
+             "binding on the bucket also makes its own access log public, and that log names "
+             "every reader and their addresses. Logs should be in a separate bucket with its "
+             "own stricter policy and a locked retention.",
+             "The bucket's access log can be deleted or read by anyone who has access to the bucket.",
              ("Create a dedicated log bucket with a locked retention policy (GCP-STG-07).",
               "Point the bucket's logging at it: gcloud storage buckets update gs://<BUCKET> "
               "--log-bucket=<SEPARATE_LOG_BUCKET>.",
@@ -188,11 +190,11 @@ _D = [
              "--clear-web-error-page",
              "The bucket is configured as a static website (a main page suffix or error page "
              "is set). Website configuration only works when the objects are public, so it "
-             "declares the intent to serve the bucket's contents to the internet; with that "
-             "intent in place a later upload of anything private, a backup or an export, is "
+             "shows that the bucket is meant to serve its contents to the internet. After "
+             "that, anything private uploaded later, such as a backup or an export, is "
              "published too. A bucket that serves a website should hold the website and "
-             "nothing else, behind a load balancer with Cloud CDN and Cloud Armor rather than "
-             "the bucket's own public binding.",
+             "nothing else. It should be served behind a load balancer with Cloud CDN and "
+             "Cloud Armor, and not through the bucket's own public binding.",
              "The bucket is meant to be public, so anything placed in it is published.",
              ("Confirm the bucket holds only the static site's files.",
               "Serve the site through an external HTTPS load balancer with a backend bucket, "
@@ -202,14 +204,14 @@ _D = [
              "buckets", "list buckets"),
     G.define("GCP-STG-13", SECTION, "LOW", G.INVENTORY,
              "gcloud storage buckets update gs://<BUCKET> --update-labels=owner=<TEAM>,data=<CLASS>",
-             "The bucket carries no labels. Labels are how an estate records who owns a "
-             "bucket and what class of data it holds, which is what every other finding on "
-             "the bucket needs to be routed and prioritised: a public bucket labelled "
-             "data=public is a website, one labelled data=confidential is an incident. "
-             "Without labels, the attack-path and ownership layers cannot tell the two apart "
-             "and neither can the person reading the report.",
-             "Findings on the bucket cannot be routed to an owner or weighed by its data class.",
-             ("Agree a label vocabulary (owner, data classification, environment).",
+             "The bucket carries no labels. Labels record who owns a bucket and what class of "
+             "data it holds. Every other finding on the bucket needs this to reach the right "
+             "owner and get the right priority. A public bucket labelled data=public is a "
+             "website. One labelled data=confidential is an incident. Without labels, the "
+             "attack-path and ownership layers cannot tell the two apart, and the person "
+             "reading the report cannot either.",
+             "Findings on the bucket cannot be sent to an owner or ranked by its data class.",
+             ("Agree on a set of label names (owner, data classification, environment).",
               "Apply it: gcloud storage buckets update gs://<BUCKET> --update-labels=owner=<TEAM>,data=<CLASS>.",
               "Enforce it on creation with an organization policy or IaC validation."),
              "buckets", "list buckets"),
@@ -218,15 +220,15 @@ _D = [
              "--role=roles/storage.objectCreator",
              "The bucket's IAM policy grants a role that WRITES (objectCreator, objectUser, "
              "objectAdmin, legacyBucketWriter, legacyBucketOwner, admin) to allUsers or "
-             "allAuthenticatedUsers. Beyond the read exposure GCP-STG-01 reports, anyone can "
-             "upload, overwrite or delete objects: a website bucket becomes a malware host, a "
-             "data bucket is wiped or poisoned, and a bucket that feeds a pipeline injects "
-             "whatever the attacker chooses into it. Public write is the most severe binding "
-             "a bucket can carry.",
+             "allAuthenticatedUsers. This adds to the read exposure that GCP-STG-01 reports: "
+             "anyone can upload, overwrite or delete objects. A website bucket can then host "
+             "malware. A data bucket can be emptied or filled with false data. A bucket that "
+             "feeds a pipeline passes whatever the attacker chooses into that pipeline. "
+             "Public write is the most severe binding a bucket can carry.",
              "Anyone can write to, overwrite or delete the bucket's objects.",
              ("Remove the public write binding immediately: gcloud storage buckets "
               "remove-iam-policy-binding gs://<BUCKET> --member=allUsers --role=<ROLE>.",
-              "Inventory the bucket for objects written while it was open and treat them as "
+              "List the objects written to the bucket while it was open and treat them as "
               "untrusted.",
               "Enforce public access prevention (GCP-STG-03) and review the pipeline that "
               "reads from the bucket."),

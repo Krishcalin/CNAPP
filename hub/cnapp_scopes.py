@@ -102,7 +102,7 @@ def _validate_connection(body: dict, resolvable_schemes: Tuple[str, ...]) -> dic
     provider = body.get("provider")
     if provider == "aws":
         raise ScopeError("AWS accounts are onboarded through POST /accounts, not as a "
-                         "connection — they keep their own onboarding lifecycle")
+                         "connection. They keep their own onboarding lifecycle")
     if provider not in PROVIDERS:
         raise ScopeError(f"provider must be one of {list(PROVIDERS)}")
     env = body.get("environment") or ENVIRONMENTS[provider][0]
@@ -122,12 +122,12 @@ def _validate_connection(body: dict, resolvable_schemes: Tuple[str, ...]) -> dic
             raise ScopeError(f"{method} needs a credential_ref (a secret reference)")
         # Never echo the ref: a schemeless value here would BE the secret.
         if not str(ref).startswith(_RESOLVABLE_SCHEMES):
-            raise ScopeError(f"credential_ref must be a secret reference — a credential "
+            raise ScopeError(f"credential_ref must be a secret reference. A credential "
                              f"VALUE is never stored")
         if not resolvable_schemes:
             raise ScopeError("this hub has no secret backend configured "
                              "(CNAPP_SECRETS_BACKEND), so it could never resolve a "
-                             "credential_ref; configure one, or use a keyless method")
+                             "credential_ref. Configure one, or use a keyless method")
         if not str(ref).startswith(resolvable_schemes):
             raise ScopeError(f"this hub resolves {list(resolvable_schemes)} references "
                              f"and cannot resolve a {str(ref).split('://', 1)[0]!r} one")
@@ -138,8 +138,8 @@ def _validate_connection(body: dict, resolvable_schemes: Tuple[str, ...]) -> dic
         if not isinstance(k, str) or not isinstance(v, (str, int, bool)):
             raise ScopeError("trust_binding holds string keys and scalar values only")
         if _SECRETISH_KEY.search(k):
-            raise ScopeError(f"trust_binding key {k!r} names a secret; trust_binding is "
-                             f"stored in clear, so a secret belongs behind credential_ref")
+            raise ScopeError(f"trust_binding key {k!r} names a secret. trust_binding is "
+                             f"stored unencrypted, so a secret must go behind credential_ref")
     if provider == "kubernetes" and method != "collector":
         # A pull method connects to this address with a bearer token, so it is checked here
         # as well as before every request (engine/k8s_source.api_server_problem). The
@@ -185,7 +185,7 @@ def connection_warnings(record: dict) -> List[str]:
     out = []
     cls = AUTH_METHODS.get(record.get("provider"), {}).get(record.get("auth_method"))
     if cls == "shared_secret":
-        out.append(f"{record['auth_method']} is a long-lived shared secret; this connection "
+        out.append(f"{record['auth_method']} is a long-lived shared secret. This connection "
                    f"will be rated DEGRADED until it moves to a keyless method")
     if not record.get("display_name"):
         out.append("no display_name: the console will show the raw scope id")

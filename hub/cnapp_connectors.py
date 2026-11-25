@@ -1394,8 +1394,8 @@ def render_report_email(connector: Connector, report: Dict, *, scope_label: str,
     cfg = connector.config or {}
     lines = [f"The scheduled MonitorCloud {template} report for {scope_label} is attached "
              f"({report.get('filename')}, generated {report.get('generated_at')}).", "",
-             "Every figure in it states what it was computed over; a withheld figure "
-             "carries its reason."]
+             "Every figure in it states what it was computed over. A withheld figure "
+             "shows its reason."]
     return _build_email(cfg, subject=f"[MonitorCloud] {template} report — {scope_label}",
                         lines=lines, event_id=event_id, now_epoch=now_epoch,
                         headers={"X-OverWatch-Report": template},
@@ -1417,8 +1417,8 @@ def deliver_report(connector: Connector, report: Dict, *, secret_reader: SecretR
     size = len(report.get("content") or b"")
     if size > REPORT_ATTACHMENT_CAP:
         return DispatchResult(False, 0, error=f"the report is {size} bytes, over the "
-                                              f"{REPORT_ATTACHMENT_CAP}-byte attachment cap; "
-                                              f"narrow its scope or download it instead")
+                                              f"{REPORT_ATTACHMENT_CAP}-byte attachment limit. "
+                                              f"Narrow its scope or download it instead")
     secret = None
     try:
         payload = render_report_email(connector, report, scope_label=scope_label,
@@ -2139,7 +2139,7 @@ def store_secret(connector_id: str, plaintext: str, *, secret_writer: SecretWrit
     # from slipping past _scrub, which would otherwise have to over-redact common
     # short substrings out of every error string).
     if len(plaintext) < 8:
-        raise ValueError("secret too short — connector credentials are long tokens (min 8 chars)")
+        raise ValueError("secret too short. Connector credentials are long tokens (min 8 chars)")
     ref = secret_writer(connector_id, plaintext)
     if not ref or not str(ref).startswith(_RESOLVABLE_SCHEMES):
         raise ValueError(
@@ -2720,7 +2720,7 @@ BASELINE_RULES: Tuple[Dict, ...] = (
         "spec": {"check_globs": ["VULN-*", "CWPP-*", "WINVULN-*"],
                  "min_severity": "CRITICAL", "priority": 10},
         "suits": _TICKETING,
-        "gap": ("files a ticket, not a native change record -- MonitorCloud has no "
+        "gap": ("files a ticket, not a native change record. MonitorCloud has no "
                 "change-record action (OW2-AR-012 is not built)"),
     },
     {
@@ -2739,8 +2739,8 @@ BASELINE_RULES: Tuple[Dict, ...] = (
         "spec": {"check_globs": ["IAM-07"], "min_severity": "LOW",
                  "priority": 1},
         "suits": _TICKETING + _CHAT + ("pagerduty", "email") + _SIEM,
-        "gap": ("the rule matches; the <=5-minute alert window depends on scan "
-                "cadence, which OW2-PER-002 permits to be 24 hours"),
+        "gap": ("the rule matches. The <=5-minute alert window depends on how often "
+                "scans run, and OW2-PER-002 permits that to be 24 hours"),
     },
     {
         "key": "ar002-e-excessive-privilege",
@@ -2749,7 +2749,7 @@ BASELINE_RULES: Tuple[Dict, ...] = (
         "spec": {"check_globs": ["IAMPE-*"], "min_severity": "HIGH",
                  "priority": 20},
         "suits": _TICKETING,
-        "gap": ("files a ticket routed for review, not a workflow -- the "
+        "gap": ("files a ticket routed for review, not a workflow. The "
                 "accept/remediate/except capture in OW2-ID-004 is not built"),
     },
 )

@@ -52,17 +52,17 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
         id="GCP-GOV-01", section=SECTION, severity="MEDIUM", compliance=_cis("GCP-GOV-01", G.PRIV_USE),
         remediation="gcloud access-approval settings update --project=<PROJECT> "
                     "--enrolled_services=all --notification_emails=<EMAIL>",
-        risk="The project is not enrolled in Access Approval: when Google support or "
+        risk="The project is not enrolled in Access Approval. When Google support or "
              "engineering needs to access the project's data to resolve a case, the access "
-             "proceeds without the customer's explicit approval. Access Transparency logs the "
-             "access afterwards; Access Approval is the control that puts a human decision "
-             "before it. CIS Google Cloud Platform Foundation Benchmark 2.16 asks for it on "
+             "goes ahead without the customer's explicit approval. Access Transparency logs the "
+             "access afterwards. Access Approval is the control that requires a person to "
+             "decide before it. CIS Google Cloud Platform Foundation Benchmark 2.16 asks for it on "
              "every project holding regulated or sensitive data.",
         impact="Provider access to the project's data without the customer's approval.",
         steps=("Enroll the project: gcloud access-approval settings update --project=<PROJECT> "
                "--enrolled_services=all --notification_emails=<EMAIL>.",
                "Prefer enrolling at the organization or folder so new projects inherit it, and "
-               "route the notifications to a monitored mailbox or Pub/Sub topic."),
+               "send the notifications to a monitored mailbox or Pub/Sub topic."),
         permissions=_PROJECTS + (_APPROVAL,), provider="gcp"),
     D.CheckDef(
         id="GCP-GOV-02", section=SECTION, severity="HIGH", compliance=_cis("GCP-GOV-02", G.AUTHZ),
@@ -71,11 +71,11 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
                     "verification > Enforcement",
         risk="A human account in the Workspace or Cloud Identity directory is not enrolled in "
              "2-step verification. Every IAM binding to a user is only as strong as that "
-             "user's sign-in, and a password alone is the credential most often phished, "
+             "user's sign-in. A password alone is the credential most often phished, "
              "reused and sold. CIS Google Cloud Platform Foundation Benchmark 1.3 asks that "
              "multi-factor authentication be enforced for every human account that reaches "
              "Google Cloud.",
-        impact="A phished or reused password is a Cloud identity.",
+        impact="A phished or reused password is enough to act as a Cloud identity.",
         steps=("Enforce 2-step verification for every organizational unit in the Admin console "
                "(Security > Authentication > 2-step verification), with an enrollment period "
                "that ends.",
@@ -88,28 +88,28 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
                     "--role=roles/owner",
         risk="A Workspace super administrator also holds an administrative role on the Google "
              "Cloud hierarchy. The super administrator can reset any user's password and "
-             "recover the organization, so it is the account an attacker wants most; using it "
-             "for day-to-day Cloud administration exposes it on every console session and "
+             "recover the organization, so it is the account an attacker wants most. Using it "
+             "for daily Cloud administration exposes it on every console session and "
              "every token. CIS Google Cloud Platform Foundation Benchmark 1.1.2 asks that the "
              "super-admin account not be used for Google Cloud administration.",
         impact="Compromise of one account is compromise of the directory and the Cloud estate.",
         steps=("Give Cloud administrators their own accounts with the Cloud roles they need, and "
                "remove the Cloud bindings from the super-admin accounts.",
-               "Keep super-admin accounts to break-glass use, with hardware security keys and "
-               "monitored sign-ins."),
+               "Use super-admin accounts only for break-glass (emergency) access, with hardware "
+               "security keys and monitored sign-ins."),
         permissions=G.perm("resource_manager_iam", "read the hierarchy's IAM bindings") + (_DIRECTORY,),
         provider="gcp"),
     D.CheckDef(
         id="GCP-VPCSC-01", section=SECTION, severity="MEDIUM", compliance=_cis("GCP-VPCSC-01", G.BOUNDARY),
         remediation="gcloud access-context-manager perimeters update <PERIMETER> "
                     "--add-resources=projects/<PROJECT_NUMBER> --add-restricted-services=<SERVICE>",
-        risk="A data store labelled as classified sits in a project no VPC Service Controls "
+        risk="A data store labelled as classified is in a project no VPC Service Controls "
              "perimeter protects for its service. A perimeter is the control that stops a "
-             "stolen credential, a misconfigured binding or a public ACL from being enough: "
-             "requests from outside it are refused whatever IAM says. Without one, every "
-             "identity path and every public setting the other checks report is the whole "
-             "story; with one, the classification label buys an enforced boundary.",
-        impact="Classified data defended by IAM alone.",
+             "stolen credential, a misconfigured binding or a public ACL from being enough. "
+             "Requests from outside it are refused, whatever IAM says. Without one, nothing "
+             "else limits the identity paths and public settings the other checks report. "
+             "With one, the classified data has an enforced boundary.",
+        impact="Classified data is protected by IAM alone.",
         steps=("Put the project in a perimeter that restricts the store's service "
                "(storage.googleapis.com, bigquery.googleapis.com, sqladmin.googleapis.com, "
                "secretmanager.googleapis.com), in dry-run first to read the violations.",
@@ -120,13 +120,13 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
     D.CheckDef(
         id="GCP-VPCSC-02", section=SECTION, severity="LOW", compliance=_cis("GCP-VPCSC-02", G.BOUNDARY),
         remediation="gcloud access-context-manager perimeters dry-run enforce <PERIMETER>",
-        risk="A VPC Service Controls perimeter exists only as a dry-run configuration: it logs "
+        risk="A VPC Service Controls perimeter exists only as a dry-run configuration. It logs "
              "what it would have refused and refuses nothing. A dry run is the right first "
-             "step and a wrong permanent state; a perimeter left in dry run for months is a "
-             "boundary on paper that every report counts as a control.",
+             "step, but it is wrong as a permanent state. A perimeter left in dry run for "
+             "months enforces nothing, but every report counts it as a control.",
         impact="A boundary that logs and does not enforce.",
         steps=("Review the dry-run violations in the audit logs and add the ingress and egress "
-               "rules they call for.",
+               "rules they show are needed.",
                "Enforce: gcloud access-context-manager perimeters dry-run enforce <PERIMETER>."),
         permissions=G.perm("service_perimeters", "list the VPC Service Controls perimeters"),
         provider="gcp"),

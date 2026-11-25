@@ -106,9 +106,9 @@ def _file_def(cid: str, number: str) -> D.CheckDef:
         fix = f"{_NODE_SHELL} chmod {ceiling:o} <FILE>"
         risk = (f"{label[0].upper()}{label[1:]}{cond} is writable or readable more widely "
                 f"than {ceiling:04o}. It is {desc}. Anyone on the node who can write it, or "
-                f"read it where it holds a credential, can {consequence}; on a node that runs "
-                f"other people's containers a container escape is often exactly that "
-                f"foothold. The finding names the file and its mode.")
+                f"read it where it holds a credential, can {consequence}. On a node that runs "
+                f"other people's containers, a container escape often gives exactly that "
+                f"access. The finding names the file and its mode.")
         steps = (f"Restrict it on the node: {fix}.",
                  "Re-run the node scan (it runs on its own schedule) and confirm the node "
                  "passes.")
@@ -130,14 +130,14 @@ _KUBELET_TEXT = {
     "4.2.1": ("HIGH", "authentication: anonymous: enabled: false",
               "The kubelet accepts anonymous requests. Its API on port 10250 serves pod "
               "listings, logs and, with authorization off, exec into every container on "
-              "the node; an anonymous request that the authorizer then admits is a request "
+              "the node. An anonymous request that the authorizer then admits is a request "
               "from anyone who can reach the node's address.",
               "Unauthenticated requests reach the kubelet's API."),
     "4.2.2": ("HIGH", "authorization: mode: Webhook",
               "The kubelet authorizes every request (AlwaysAllow). Whoever authenticates, or "
-              "anyone at all with anonymous authentication on, can run commands in any "
-              "container on the node through the kubelet's exec and run endpoints, read "
-              "every pod's logs and list every pod's spec.",
+              "anyone at all when anonymous authentication is on, can run commands in any "
+              "container on the node through the kubelet's exec and run endpoints. They can "
+              "also read every pod's logs and list every pod's spec.",
               "Every authenticated caller can execute in every container on the node."),
     "4.2.3": ("HIGH", "authentication: x509: clientCAFile: /etc/kubernetes/pki/ca.crt",
               "The kubelet has no client CA, so it cannot authenticate the API server or any "
@@ -146,42 +146,44 @@ _KUBELET_TEXT = {
               "presenting any certificate is not verified against the cluster's CA.",
               "Clients are not authenticated by certificate."),
     "4.2.4": ("MEDIUM", "readOnlyPort: 0",
-              "The kubelet's read-only port is open. It serves, with no authentication at "
-              "all, every pod's full spec on the node (environment variables, mounted "
-              "volume names, images) and node metrics, to anything that can reach the "
+              "The kubelet's read-only port is open. It needs no authentication at all. It "
+              "serves every pod's full spec on the node (environment variables, mounted "
+              "volume names, images) and node metrics to anything that can reach the "
               "port, including every pod on the cluster network.",
               "Anyone on the network reads every pod spec on the node."),
     "4.2.5": ("LOW", "streamingConnectionIdleTimeout: 5m",
               "Streaming connections to the kubelet (exec, attach, port-forward) never "
-              "time out. A forgotten or hijacked session stays open indefinitely, and "
-              "idle connections accumulate until they exhaust the node's resources.",
+              "time out. A forgotten or hijacked session stays open with no time limit, and "
+              "idle connections build up until they use all of the node's resources.",
               "Idle exec and port-forward sessions never close."),
     "4.2.6": ("LOW", "makeIPTablesUtilChains: true",
-              "The kubelet does not manage its iptables utility chains, so the rules it "
+              "The kubelet does not manage its iptables utility chains. So the rules it "
               "relies on to drop martian and hairpin traffic are whatever the node happens "
-              "to have, and drift silently from what the cluster's networking expects.",
+              "to have. They become different from what the cluster's networking expects, "
+              "without any warning.",
               "The node's packet filtering is not the cluster's."),
     "4.2.7": ("LOW", "remove --hostname-override from the kubelet's flags",
               "The kubelet's hostname is overridden, so the node registers under a name "
               "that differs from its hostname. TLS between the API server and the kubelet "
-              "then verifies against a name the node's certificate may not carry, which is "
-              "how operators end up turning verification off.",
-              "Node identity and certificate names drift apart."),
+              "then verifies against a name the node's certificate may not carry. This "
+              "leads operators to turn verification off.",
+              "Node identity and certificate names stop matching."),
     "4.2.8": ("LOW", "eventRecordQPS: 5",
               "The kubelet's event rate is configured below zero, which no kubelet "
-              "accepts as a limit. Events are the record of what happened on the node; a "
-              "broken setting is a node whose events are not what the cluster expects.",
+              "accepts as a limit. Events are the record of what happened on the node. With "
+              "a broken setting, the node's events are not what the cluster expects.",
               "Node events may not be recorded as intended."),
     "4.2.9": ("MEDIUM", "tlsCertFile: <CERT> and tlsPrivateKeyFile: <KEY>",
               "The kubelet serves its API with a self-signed certificate it generates at "
               "start. Nothing can verify it, so the API server's connections to the kubelet "
-              "(exec, logs) cannot detect an impostor on the path, and clients learn to "
-              "skip verification for kubelets everywhere.",
+              "(exec, logs) cannot detect an impostor on the path. Clients also get used to "
+              "skipping verification for kubelets everywhere.",
               "The kubelet's identity cannot be verified by its clients."),
     "4.2.10": ("MEDIUM", "rotateCertificates: true",
-               "Client certificate rotation is switched off, so the kubelet's credential "
-               "against the API server lives until it expires and then the node falls out "
-               "of the cluster; a stolen certificate stays valid for its whole lifetime.",
+               "Client certificate rotation is switched off. So the kubelet's credential "
+               "against the API server is used until it expires, and then the node stops "
+               "being part of the cluster. A stolen certificate stays valid for its whole "
+               "lifetime.",
                "The node's credential is never rotated."),
     "4.2.11": ("MEDIUM", "featureGates: RotateKubeletServerCertificate: true",
                "The RotateKubeletServerCertificate gate is off, so the kubelet's serving "
@@ -197,15 +199,15 @@ _KUBELET_TEXT = {
                "The kubelet's TLS can be negotiated down to weaker suites."),
     "4.2.13": ("LOW", "podPidsLimit: 4096",
                "No limit is set on the processes a pod may create. One pod can fork until "
-               "the node runs out of process ids, which stops every other pod and the "
-               "kubelet itself from starting anything: a denial of service from inside one "
-               "container.",
-               "One pod can exhaust the node's process ids."),
+               "the node runs out of process ids. This stops every other pod and the "
+               "kubelet itself from starting anything. It is a denial of service from "
+               "inside one container.",
+               "One pod can use up all of the node's process ids."),
     "4.2.14": ("LOW", "seccompDefault: true",
                "The kubelet does not apply the container runtime's default seccomp profile "
-               "to pods that ask for none, so those pods run Unconfined: every system call, "
-               "including the rarely used ones most kernel exploits rely on, is open to "
-               "them.",
+               "to pods that ask for none. So those pods run Unconfined. They can make every "
+               "system call, including the rarely used ones that most kernel exploits rely "
+               "on.",
                "Pods without a profile can make every system call."),
 }
 
@@ -235,9 +237,10 @@ _DEFS: List[D.CheckDef] = (
     + [
         _def("K8S-NVULN-01", "K8S-VULN", "CRITICAL", None, _PATCHING, ("nodes",), _NODE_PATCH,
              "An OS package installed on the node carries a CVE that CISA lists as "
-             "exploited in the wild. The node runs every pod scheduled to it and holds the "
-             "kubelet's credential: an exploit already in circulation against the node is "
-             "a path to every workload on it and to the node's standing in the cluster. "
+             "exploited in real attacks. The node runs every pod scheduled to it and holds "
+             "the kubelet's credential. An exploit that attackers already use against the "
+             "node is a path to every workload on it and to the node's position in the "
+             "cluster. "
              "Matched by MonitorCloud's own OSV pipeline against the packages the node's own "
              "package database lists.",
              "Compromise of the node by an exploit already in use.",
@@ -248,10 +251,10 @@ _DEFS: List[D.CheckDef] = (
               "Re-run the node scan and confirm the CVE no longer appears.")),
         _def("K8S-NVULN-02", "K8S-VULN", "HIGH", None, _PATCHING, ("nodes",), _NODE_PATCH,
              "An OS package installed on the node carries a CRITICAL or HIGH CVE for which "
-             "the distribution already ships a fix. The exposure is a decision not yet "
-             "taken: the update exists and the node has not had it. Nodes are long-lived "
-             "and shared by every workload scheduled to them, so a known weakness on one is "
-             "a weakness under all of them.",
+             "the distribution already ships a fix. The update exists and the node does not "
+             "have it yet. The exposure remains until someone decides to apply it. Nodes "
+             "run for a long time and are shared by every workload scheduled to them, so a "
+             "known weakness on one is a weakness under all of them.",
              "Exploitation of a weakness the vendor has already fixed.",
              ("Apply the available update, or roll the node pool to a patched image.",
               "Drain and replace nodes that cannot be patched in place: kubectl drain <NODE> "
@@ -259,32 +262,32 @@ _DEFS: List[D.CheckDef] = (
               "Re-run the node scan and confirm the node passes.")),
         _def("K8S-IMG-01", "K8S-VULN", "CRITICAL", None, _PATCHING, ("pods", "nodes"), _UPGRADE,
              "A RUNNING container's image carries a package with a CVE that CISA lists as "
-             "exploited in the wild. The image was read from the node's container runtime, "
-             "not from a registry, so this is what is executing now, joined to the pods that "
-             "run it by digest. An exploit that is in use against a workload that is "
-             "running is the first hop of every path through that pod.",
+             "exploited in real attacks. The image was read from the node's container "
+             "runtime, not from a registry. So this is what is executing now, and it is "
+             "matched by digest to the pods that run it. An exploit that is in use, against "
+             "a workload that is running, is the first step of every path through that pod.",
              "Compromise of the workload by an exploit already in use.",
              ("Rebuild the image on a base and dependencies that carry the fix, and push it.",
               f"Roll the workloads named in the finding to the new digest: {_UPGRADE}.",
               "Re-run the scan and confirm the digest no longer runs.")),
         _def("K8S-IMG-02", "K8S-VULN", "HIGH", None, _PATCHING, ("pods", "nodes"), _UPGRADE,
              "A RUNNING container's image carries a CRITICAL or HIGH CVE in a package for "
-             "which a fixed version exists. Read from the node's container runtime and "
-             "joined to the running pods by digest: the fix exists and the workload still "
-             "runs the version without it. Container images are rebuilt rarely once "
-             "deployed, so these persist unless someone acts.",
+             "which a fixed version exists. The image was read from the node's container "
+             "runtime and matched by digest to the running pods. The fix exists and the "
+             "workload still runs the version without it. Container images are rarely "
+             "rebuilt once deployed, so these stay unless someone acts.",
              "Exploitation of a fixed weakness in a running workload.",
              ("Update the package in the image (a newer base image, or the dependency "
               "itself) and rebuild.",
               f"Roll out the new digest: {_UPGRADE}.",
-              "Re-run the scan and confirm the finding clears.")),
+              "Re-run the scan and confirm the finding is gone.")),
         _def("K8S-TLS-01", "K8S-TLS", "HIGH", None, _IN_TRANSIT,
              ("services", "endpointslices", "pods", "nodes"),
              "kubectl create secret tls <NAME> --cert=<NEW_CERT> --key=<NEW_KEY> -n <NS> "
              "--dry-run=client -o yaml | kubectl apply -f -",
              "An in-cluster Service presents a certificate that has expired. Every client "
-             "that verifies certificates now fails, so the usual reaction is to switch "
-             "verification off, after which anyone on the path can impersonate the service. "
+             "that verifies certificates now fails. The usual reaction is to switch "
+             "verification off. After that, anyone on the path can impersonate the service. "
              "Probed from inside the cluster at the Service's own address.",
              "Clients either fail or stop verifying the service.",
              ("Issue a new certificate for the Service's DNS names and replace the Secret it "
@@ -292,24 +295,24 @@ _DEFS: List[D.CheckDef] = (
               "Restart the workload if it does not reload certificates on change: kubectl "
               "rollout restart deployment/<NAME> -n <NS>.",
               "Automate renewal (cert-manager or the platform's issuer) so it does not "
-              "recur.")),
+              "happen again.")),
         _def("K8S-TLS-02", "K8S-TLS", "MEDIUM", None, _IN_TRANSIT,
              ("services", "endpointslices", "pods", "nodes"),
              "kubectl create secret tls <NAME> --cert=<NEW_CERT> --key=<NEW_KEY> -n <NS> "
              "--dry-run=client -o yaml | kubectl apply -f -",
              f"An in-cluster Service presents a certificate that expires within "
-             f"{k8s_probe.EXPIRY_WARN_DAYS} days. When it lapses, verifying clients fail "
-             f"and the pressure to switch verification off arrives at the worst moment; the "
+             f"{k8s_probe.EXPIRY_WARN_DAYS} days. When it expires, verifying clients fail, "
+             f"and the pressure to switch verification off comes at the worst time. The "
              f"finding gives the expiry date so the renewal can be scheduled first.",
-             "An outage, or a downgrade to unverified TLS, on expiry.",
+             "An outage, or a downgrade to unverified TLS, when the certificate expires.",
              ("Renew the certificate before the date in the finding and replace the Secret.",
               "Automate renewal so the next one does not need a finding.")),
         _def("K8S-TLS-03", "K8S-TLS", "MEDIUM", None, _IN_TRANSIT,
              ("services", "endpointslices", "pods", "nodes"),
              "kubectl edit configmap <SERVER_CONFIG> -n <NS>",
              "An in-cluster Service accepts TLS 1.0 or TLS 1.1. Both are deprecated (RFC "
-             "8996): they rely on SHA-1 and CBC constructions with known attacks, and a "
-             "client that can be pushed down to them gets weaker confidentiality and "
+             "8996). They rely on SHA-1 and CBC constructions with known attacks. A "
+             "client that can be forced down to them gets weaker confidentiality and "
              "integrity than TLS 1.2 gives. A version the runner's own TLS library could "
              "not offer is reported as untested, never as refused.",
              "Connections can be negotiated down to deprecated protocols.",
@@ -332,7 +335,8 @@ _DEFS: List[D.CheckDef] = (
              "An in-cluster Service's certificate names neither the Service's DNS names "
              "(<svc>, <svc>.<ns>, <svc>.<ns>.svc, and the cluster domain form) nor the "
              "address it answers on. A client that verifies the name fails, so clients are "
-             "configured not to, and that is the setting an impostor on the path relies on.",
+             "configured not to verify it. That is the setting an impostor on the path "
+             "relies on.",
              "Clients cannot verify they reached the right service.",
              ("Issue a certificate whose subject alternative names include the Service's "
               "DNS names, and replace the Secret.",
@@ -340,11 +344,11 @@ _DEFS: List[D.CheckDef] = (
         _def("K8S-TLS-06", "K8S-TLS", "LOW", None, _IN_TRANSIT,
              ("services", "endpointslices", "pods", "nodes"),
              "kubectl edit service <NAME> -n <NS>",
-             "An in-cluster Service outside the system namespaces answers plaintext HTTP: "
-             "the runner's TLS handshake was answered with an HTTP response. Everything it "
-             "serves, tokens and session cookies included, crosses the cluster network in "
-             "clear, readable by any pod on a node in the path and by anything that can "
-             "mirror traffic.",
+             "An in-cluster Service outside the system namespaces answers plaintext HTTP. "
+             "The runner's TLS handshake was answered with an HTTP response. Everything it "
+             "serves, including tokens and session cookies, crosses the cluster network "
+             "unencrypted. Any pod on a node in the path, and anything that can mirror "
+             "traffic, can read it.",
              "Credentials and data cross the cluster network unencrypted.",
              ("Serve the API over TLS (in the workload, or with a service mesh's mutual TLS).",
               "Re-run the scan and confirm the port answers a TLS handshake.")),
@@ -354,8 +358,8 @@ _DEFS: List[D.CheckDef] = (
              "--dry-run=client -o yaml | kubectl apply -f -",
              "An in-cluster Service's certificate is signed with MD5 or SHA-1, or carries an "
              "RSA key shorter than 2048 bits. Collisions in both digests are practical, and "
-             "short RSA keys are within reach of factoring, so the certificate does not "
-             "bind the service's identity as strongly as a client assumes.",
+             "short RSA keys can realistically be factored. So the certificate does not "
+             "prove the service's identity as strongly as a client assumes.",
              "The service's identity can be forged.",
              ("Reissue the certificate with SHA-256 or better and an RSA key of at least 2048 "
               "bits (or an ECDSA P-256 key), and replace the Secret.",
@@ -364,16 +368,17 @@ _DEFS: List[D.CheckDef] = (
              ("pods", "services", "endpointslices"),
              f"kubectl label namespace <NS> {k8s_probe.AI_DECLARED_LABEL}=true",
              "A self-hosted AI inference server runs in the cluster (Ollama, vLLM, NVIDIA "
-             "Triton, Hugging Face TGI, LocalAI or a llama.cpp server), recognised by its "
-             "image or command and, where it answered, by its own version endpoint, and "
-             "nobody has declared it. That is shadow AI: models, prompts and whatever data "
-             "they are given, running outside the review an AI service would get. Declaring "
+             "Triton, Hugging Face TGI, LocalAI or a llama.cpp server), and nobody has "
+             "declared it. It was recognised by its image or command and, where it "
+             "answered, by its own version endpoint. That is shadow AI: models, prompts and "
+             "whatever data they are given, running without the review an AI service would "
+             "get. Declaring "
              f"it (the {k8s_probe.AI_DECLARED_LABEL}=true label on the pod or its namespace) "
              "is the cluster's equivalent of SHAI-01's declared AI owners.",
              "AI the security team does not know about, with whatever data it is given.",
              ("Find who runs it: kubectl get pod <POD> -n <NS> -o jsonpath="
               "'{.metadata.ownerReferences}'.",
-              "If it is sanctioned, declare it: kubectl label namespace <NS> "
+              "If it is approved, declare it: kubectl label namespace <NS> "
               f"{k8s_probe.AI_DECLARED_LABEL}=true. If it is not, remove it.",
               "Re-run the scan and confirm the server is declared or gone.")),
         _def("K8S-SHAI-02", "K8S-SHADOW-AI", "HIGH", None, _ACCESS,
@@ -381,10 +386,10 @@ _DEFS: List[D.CheckDef] = (
              "kubectl apply -n <NS> -f deny-cross-namespace.yaml",
              "An AI inference server answered the runner, from another namespace, on an "
              "endpoint that requires a credential when one is configured (its model listing). "
-             "Anything in the cluster can therefore use it: run prompts at the cluster's "
-             "expense, read the models it serves, and on Ollama and LocalAI pull, replace or "
-             "delete models, which is how a poisoned model is planted. Only a documented GET "
-             "was sent; never a prompt.",
+             "So anything in the cluster can use it. It can run prompts at the cluster's "
+             "cost and read the models it serves. On Ollama and LocalAI it can pull, replace "
+             "or delete models, which is how a poisoned model is put in place. Only a "
+             "documented GET was sent, never a prompt.",
              "Anyone in the cluster can use, and on some servers change, the model server.",
              ("Require a credential on the server (vLLM --api-key, LocalAI API_KEY, an "
               "authenticating proxy in front of Ollama).",

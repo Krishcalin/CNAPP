@@ -246,7 +246,7 @@
       "evaluated": [],
       "failing": [],
       "establishes": "",
-      "missing": "The cluster's Kubernetes version is recorded and is not judged against an end-of-life date: no dated end-of-life data for it is bundled."
+      "missing": "The cluster's Kubernetes version is recorded and is not judged against an end-of-life date: no dated end-of-life data for it is included."
     }
   ]
 }

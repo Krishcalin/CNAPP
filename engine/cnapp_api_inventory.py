@@ -254,7 +254,7 @@ def match_server(host: str, path: str, entries: Sequence[Mapping]) -> Tuple[List
     best = max(n for n, _ in cands)
     ids = sorted({eid for n, eid in cands if n == best})
     if len(ids) > 1:
-        return ids, f"{host}{path or '/'} is served by {len(ids)} APIs with no base path between them"
+        return ids, f"{host}{path or '/'} is served by {len(ids)} APIs, and no base path separates them"
     return ids, f"{host} serves it"
 
 

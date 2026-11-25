@@ -139,16 +139,16 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
         remediation="az identity federated-credential list --identity-name <IDENTITY> "
                     "--resource-group <RG>",
         risk="A user-assigned managed identity has a federated identity credential that "
-             "trusts a Kubernetes workload: a token whose issuer is a cluster's OpenID "
-             "issuer and whose subject is a service account. Any pod that runs as that "
-             "service account can exchange its projected token for this identity's, so "
-             "whatever the identity may do in Azure is reachable from inside the cluster. "
-             "This is the trust that carries a cluster compromise into the subscription; "
+             "trusts a Kubernetes workload. It accepts a token whose issuer is a cluster's "
+             "OpenID issuer and whose subject is a service account. Any pod that runs as that "
+             "service account can exchange its projected token for this identity's token. So "
+             "whatever the identity may do in Azure can be done from inside the cluster. "
+             "This is the trust that lets a cluster compromise reach the subscription. "
              "MonitorCloud draws the whole path once the cluster is also connected.",
-        impact="A pod using the trusted service account inherits this identity's Azure "
+        impact="A pod using the trusted service account gets this identity's Azure "
                "access.",
         steps=("Confirm the credential names the intended cluster issuer and the exact "
-               "service-account subject, not a wider or stale one.",
+               "service-account subject, not a wider or old one.",
                "Scope the managed identity to least privilege, and connect the cluster so "
                "MonitorCloud can trace the full cross-cloud path."),
         permissions=(
@@ -164,12 +164,12 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
         risk="A virtual machine is reachable from the internet, and its managed identity "
              "can assign roles at subscription scope or above. Anything that runs code on "
              "the VM (an unpatched service, a weak password on an open port) can ask the "
-             "instance metadata service for the identity's token, with no secret needed, "
-             "and use it to make itself Owner of the subscription.",
-        impact="One exploit on an exposed VM becomes ownership of the subscription.",
+             "instance metadata service for the identity's token, with no secret needed. "
+             "It can then use the token to make itself Owner of the subscription.",
+        impact="One exploit on an exposed VM gives ownership of the subscription.",
         steps=("Remove the privileged role assignment from the VM's managed identity, or "
                "scope it to the resources the workload actually manages.",
-               "Close the exposure: remove the public IP, or restrict the NSG rules to "
+               "Close the exposure. Remove the public IP, or restrict the NSG rules to "
                "trusted sources and put management behind Azure Bastion.",
                "Re-scan and confirm AZ-PATH-01 passes."),
         permissions=_path_perms(GRAPH_INPUTS, "the attack-path graph is built from") + _GROUP_PERM,
@@ -181,15 +181,15 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
         risk="A virtual machine is reachable from the internet, and its managed identity "
              "can list the access keys of a storage account that still allows shared-key "
              "access (listKeys through Owner, Contributor or a custom role). An account "
-             "key is the whole account: it reads and writes every blob, file, queue and "
-             "table, and it bypasses data-plane RBAC entirely, so no data-plane role "
-             "assignment contains it. Code on the exposed VM asks the metadata service "
+             "key gives the whole account. It reads and writes every blob, file, queue and "
+             "table. It bypasses data-plane RBAC completely, so no data-plane role "
+             "assignment limits it. Code on the exposed VM asks the metadata service "
              "for the identity's token and lists the key with it.",
-        impact="One exploit on an exposed VM becomes full read/write of the storage "
+        impact="One exploit on an exposed VM gives full read/write of the storage "
                "account's data, outside RBAC.",
         steps=("Disable shared-key access on the account so only data-plane RBAC grants "
                "data access (az storage account update --allow-shared-key-access false).",
-               "Remove the listKeys-bearing role from the VM's managed identity, or scope "
+               "Remove the role that holds listKeys from the VM's managed identity, or scope "
                "it away from this account.",
                "Close the VM's internet exposure, and re-scan."),
         permissions=_path_perms(_PATH_INPUTS["AZ-PATH-02"], "the listKeys path is built from") + _GROUP_PERM,
@@ -201,14 +201,14 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
              "can write the configuration of a key vault that is in access-policy mode "
              "(Microsoft.KeyVault/vaults/write, not on Azure RBAC). vaults/write lets the "
              "identity add an access policy granting itself get and list on the vault's "
-             "secrets, keys and certificates — a control-plane permission turned into a "
+             "secrets, keys and certificates. This turns a control-plane permission into a "
              "data-plane one. Code on the exposed VM uses the identity's token to grant "
              "itself the policy and then read every secret the vault holds.",
-        impact="One exploit on an exposed VM becomes read of every secret, key and "
+        impact="One exploit on an exposed VM gives read of every secret, key and "
                "certificate in the vault.",
         steps=("Move the vault to Azure RBAC, where vaults/write does not grant data "
                "access (az keyvault update --enable-rbac-authorization true).",
-               "Remove the vaults/write-bearing role from the VM's managed identity, or "
+               "Remove the role that holds vaults/write from the VM's managed identity, or "
                "scope it away from this vault.",
                "Close the VM's internet exposure, and re-scan."),
         permissions=_path_perms(_PATH_INPUTS["AZ-PATH-04"], "the Key Vault path is built from") + _GROUP_PERM,
@@ -219,17 +219,17 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
                     "--scope <VM_RESOURCE_ID>",
         risk="A virtual machine is reachable from the internet, and its managed identity "
              "can run code on another virtual machine whose own managed identity is "
-             "privileged — through runCommand, a run-command resource or a VM extension, "
-             "each of which executes an arbitrary script as the target VM. The exposed "
+             "privileged. It does this through runCommand, a run-command resource or a VM "
+             "extension. Each of these runs an arbitrary script as the target VM. The exposed "
              "VM's identity runs code on the second VM, asks that VM's metadata service "
-             "for its token, and uses it to make itself Owner of the subscription, so a "
-             "foothold on one workload reaches the privilege of another.",
-        impact="One exploit on an exposed VM becomes ownership of the subscription through "
+             "for its token, and uses it to make itself Owner of the subscription. So "
+             "first access on one workload reaches the privilege of another.",
+        impact="One exploit on an exposed VM gives ownership of the subscription through "
                "a second workload's identity.",
         steps=("Remove the run-command or extension-write role from the first identity, "
                "or scope it away from the privileged VM.",
                "Reduce the second VM's identity to least privilege so running code on it "
-               "is not a route to Owner.",
+               "is not a way to become Owner.",
                "Close the first VM's internet exposure, and re-scan."),
         permissions=_path_perms(_PATH_INPUTS["AZ-PATH-07"], "the run-command path is built from") + _GROUP_PERM,
         provider="azure"),
@@ -239,13 +239,13 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
                     "--api 00000003-0000-0000-c000-000000000000",
         risk="A service principal holds a Microsoft Graph application permission that can "
              "make it Global Administrator, and something other than a tenant "
-             "administrator controls it: a workload reachable from the internet carries "
-             "its token, its application holds a client secret valid for more than a "
-             "year, or a user who is not a Global or Privileged Role Administrator owns it "
+             "administrator controls it. A workload reachable from the internet carries "
+             "its token. Or its application holds a client secret valid for more than a "
+             "year. Or a user who is not a Global or Privileged Role Administrator owns it "
              "and so can add a credential to it. A Global Administrator can turn on "
-             "elevated access, which grants User Access Administrator at root scope (/), "
-             "so the whole tenant's Azure estate follows.",
-        impact="Control of one application credential or one ordinary account becomes "
+             "elevated access, which grants User Access Administrator at root scope (/). "
+             "So control of the whole tenant's Azure estate follows.",
+        impact="Control of one application credential or one ordinary account gives "
                "control of the tenant and every subscription in it.",
         steps=("Remove the escalating Graph permission, or replace it with the narrowest "
                "permission that does the job.",
@@ -260,12 +260,12 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
         remediation="az identity federated-credential delete --name <CREDENTIAL> "
                     "--identity-name <IDENTITY> --resource-group <RG>",
         risk="A managed identity or app registration has a federated identity credential "
-             "that accepts tokens for code nobody has reviewed yet: GitHub Actions' "
+             "that accepts tokens for code nobody has reviewed yet. It accepts GitHub Actions' "
              "pull_request subject, which a workflow run for a pull request carries, or a "
-             "claims-matching expression that admits many repositories, branches or "
-             "workflows at once. The identity can make itself Owner of a subscription, so "
+             "claims-matching expression that allows many repositories, branches or "
+             "workflows at once. The identity can make itself Owner of a subscription. So "
              "a change proposed in a pull request, or a pipeline the pattern was never "
-             "meant to cover, can obtain an Owner-capable token.",
+             "meant to cover, can get an Owner-capable token.",
         impact="Unreviewed pipeline code can take ownership of the subscription.",
         steps=("Replace the credential with one whose subject names a protected branch or "
                "a deployment environment with required reviewers.",
@@ -281,14 +281,14 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
         id="AZ-PATH-08", section="AZ-PATHS", severity="CRITICAL", compliance=_PUBLIC,
         remediation="az storage account update --name <ACCOUNT> --resource-group <RG> "
                     "--allow-blob-public-access false",
-        risk="A blob container serves anonymous reads to the internet, and its storage "
+        risk="A blob container allows anonymous reads from the internet, and its storage "
              "account is tagged as holding classified data (a DataClassification, "
              "Sensitivity or similar tag with a sensitive value, or a pii or phi tag). The "
              "container's access level, the account's anonymous-access setting and its "
-             "firewall all admit an unauthenticated request from any network, so the data "
-             "the account's own owners marked sensitive is one HTTP request away for anyone "
-             "who finds the URL. Storage account names are global and are enumerated "
-             "routinely. No credential is involved, so no sign-in log or role assignment "
+             "firewall all allow an unauthenticated request from any network. So anyone who "
+             "finds the URL can read the data the account's own owners marked sensitive with "
+             "one HTTP request. Storage account names are global and are often "
+             "enumerated. No credential is involved, so no sign-in log or role assignment "
              "records who read it.",
         impact="Data its owners classified as sensitive can be read by anyone on the "
                "internet without a credential.",
@@ -315,12 +315,12 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
                     "--scope /subscriptions/<SUBSCRIPTION_ID>",
         risk="An AI resource (an Azure OpenAI or Foundry account, a Machine Learning "
              "workspace or an AI Search service) runs as a managed identity that can make "
-             "itself Owner of a subscription: a role that writes role assignments, a route "
-             "through running code on a VM whose identity can, a federated credential "
-             "written onto a privileged user-assigned identity, or an escalating Microsoft "
-             "Graph permission. Whatever runs under the resource (an agent's tools, a "
-             "job's code, an indexer's skillset) is handed that identity's token by the "
-             "platform without a secret, so a prompt injection that steers a tool, or a "
+             "itself Owner of a subscription. The way is one of these: a role that writes "
+             "role assignments, running code on a VM whose identity can, a federated "
+             "credential written onto a privileged user-assigned identity, or an escalating "
+             "Microsoft Graph permission. The platform gives that identity's token, without a "
+             "secret, to whatever runs under the resource (an agent's tools, a job's code, an "
+             "indexer's skillset). So a prompt injection that directs a tool, or a "
              "poisoned job, is one step from owning the subscription. This is a statement "
              "of capability, decided from configuration, not of an incident.",
         impact="A compromise of the AI workload's code path is a compromise of the "
@@ -328,7 +328,7 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
         steps=("Remove the privileged role from the AI resource's managed identity, or give "
                "the resource a dedicated user-assigned identity scoped to the stores and "
                "models it uses.",
-               "Where the route runs through another VM or identity, cut that hop too "
+               "Where the route goes through another VM or identity, remove that step too "
                "(remove run-command or federated-credential write rights).",
                "Re-scan and confirm AZ-AI-13 passes."),
         permissions=_path_perms(_PATH_INPUTS["AZ-AI-13"], "the AI identity's reach is "
@@ -339,17 +339,18 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
         remediation="az storage account update --name <ACCOUNT> --resource-group <RG> "
                     "--allow-shared-key-access false",
         risk="An AI resource runs as a managed identity that can read the whole of a store "
-             "tagged as holding classified data, through the control plane: it can list a "
+             "tagged as holding classified data, through the control plane. It can list a "
              "classified storage account's keys (shared-key access is on, so the keys read "
              "every blob) or grant itself a classified access-policy key vault's secrets. "
-             "The identity's token is available to whatever the resource runs, so an "
+             "The identity's token is available to whatever the resource runs. So an "
              "injected instruction or a poisoned job can read and exfiltrate the data with "
              "no further compromise. Data-plane role assignments (Storage Blob Data Reader "
-             "and the like) are not modelled yet, so a PASS speaks for the control-plane "
+             "and similar roles) are not modelled yet, so a PASS covers the control-plane "
              "routes only.",
-        impact="Classified data is one injected instruction away from the AI workload.",
+        impact="One injected instruction is enough for the AI workload to reach classified "
+               "data.",
         steps=("Disable shared-key access on the storage account and put the vault on Azure "
-               "RBAC, so a control-plane role no longer yields the data.",
+               "RBAC, so a control-plane role no longer gives access to the data.",
                "Grant the AI identity data-plane read only on the containers or secrets it "
                "needs.",
                "Re-scan and confirm AZ-AI-14 passes."),

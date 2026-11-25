@@ -103,10 +103,10 @@ _FILE = "az storage account file-service-properties update --account-name <ACCOU
 DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
     # ── 9 Storage ───────────────────────────────────────────────────────────
     _def("AZ-STG-07", _STG, "MEDIUM", _NETWORK, f"{_ACCT} --public-network-access Disabled",
-         "The storage account's public network access is not disabled, so its public "
-         "endpoints exist on the internet and every request to them is judged by the "
-         "firewall's rules alone. A firewall exception, a trusted-service bypass or an IP "
-         "rule added for a contractor reaches the account from anywhere; with public access "
+         "The storage account's public network access is not disabled. Its public "
+         "endpoints exist on the internet, and only the firewall's rules judge each request "
+         "to them. A firewall exception, a trusted-service bypass or an IP rule added for a "
+         "contractor lets traffic from anywhere reach the account. With public access "
          "disabled, only private endpoints reach it, whatever the rules say.",
          "The account is reachable from the internet, subject only to its firewall rules.",
          ["Create private endpoints for every client network that uses the account.",
@@ -115,10 +115,10 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          [("storage", "read each storage account's public network access setting")]),
     _def("AZ-STG-08", _STG, "MEDIUM", _RECOVERY, f"{_FILE} --enable-delete-retention true "
          "--delete-retention-days 14",
-         "Soft delete is off for the account's file shares, so a deleted share is gone at "
-         "once, with every file in it. Ransomware operators and a careless script both "
-         "delete shares; without a retention window there is nothing to restore from short "
-         "of a separate backup, and Azure Backup for Files itself relies on soft delete to "
+         "Soft delete is off for the account's file shares. A deleted share is lost at "
+         "once, with every file in it. Ransomware operators delete shares, and so does a "
+         "careless script. Without a retention window, the only thing to restore from is a "
+         "separate backup. Azure Backup for Files itself relies on soft delete to "
          "protect its snapshots.",
          "A deleted file share cannot be recovered.",
          ["Turn on soft delete for file shares with a retention period that covers your "
@@ -128,10 +128,11 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
           ("file_service", "read each account's file service properties")]),
     _def("AZ-STG-09", _STG, "MEDIUM", _STRONG_TLS, f"{_FILE} --versions SMB3.1.1",
          "The file service accepts SMB versions older than 3.1.1. SMB 2.1 has no encryption "
-         "at all and SMB 3.0 lacks the pre-authentication integrity that stops a "
-         "man-in-the-middle from downgrading the dialect, so a client that negotiates them "
-         "sends file contents and session keys that can be read or tampered with on the "
-         "path. With no versions set, the service accepts every version.",
+         "at all. SMB 3.0 lacks the pre-authentication integrity that stops a "
+         "man-in-the-middle (an attacker on the network path) from downgrading the dialect. "
+         "A client that negotiates these versions sends file contents and session keys that "
+         "can be read or changed on the path. With no versions set, the service accepts "
+         "every version.",
          "File traffic can be negotiated down to an unencrypted or downgradable dialect.",
          ["Confirm every client supports SMB 3.1.1 (Windows 10 / Server 2016 and later, "
           "current Linux kernels).",
@@ -140,11 +141,11 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          [("storage", "list the storage accounts whose services it reads"),
           ("file_service", "read each account's SMB protocol settings")]),
     _def("AZ-STG-10", _STG, "MEDIUM", _STRONG_TLS, f"{_FILE} --channel-encryption AES-256-GCM",
-         "SMB channel encryption accepts ciphers weaker than AES-256-GCM. With nothing set "
-         "the service negotiates AES-128-CCM and AES-128-GCM as well, and a client or a "
-         "downgrade on the path can settle on them; AES-256-GCM is the strongest cipher SMB "
-         "3.1.1 offers and the one the benchmark requires for data in transit to file "
-         "shares.",
+         "SMB channel encryption accepts ciphers weaker than AES-256-GCM. With nothing set, "
+         "the service also negotiates AES-128-CCM and AES-128-GCM. A client, or a "
+         "downgrade on the path, can then choose one of them. AES-256-GCM is the strongest "
+         "cipher SMB 3.1.1 offers. It is the one the benchmark requires for data in transit "
+         "to file shares.",
          "File traffic can be protected by a weaker cipher than the account could require.",
          ["Restrict SMB channel encryption to AES-256-GCM.",
           "Re-scan and confirm AZ-STG-10 passes."],
@@ -152,11 +153,11 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
           ("file_service", "read each account's SMB channel encryption settings")]),
     _def("AZ-STG-11", _STG, "MEDIUM", _RECOVERY, f"{_BLOB} --enable-delete-retention true "
          "--delete-retention-days 14",
-         "Blob soft delete is off, so a deleted or overwritten blob is unrecoverable the "
-         "moment the request completes. That is the exact capability an attacker with a "
-         "data-plane write credential uses to destroy data, and the one an accidental "
-         "lifecycle rule or a bad sync job uses by mistake; a retention window turns both "
-         "into a restore instead of a loss.",
+         "Blob soft delete is off. A deleted or overwritten blob cannot be recovered from "
+         "the moment the request completes. An attacker with a data-plane write credential "
+         "uses exactly this to destroy data. An accidental lifecycle rule or a bad sync job "
+         "does the same by mistake. With a retention window, both cases end in a restore "
+         "instead of a loss.",
          "Deleted or overwritten blobs cannot be recovered.",
          ["Turn on blob soft delete with a retention period that covers your detection "
           "window.",
@@ -165,10 +166,10 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
           ("blob_service", "read each account's blob service properties")]),
     _def("AZ-STG-12", _STG, "MEDIUM", _RECOVERY, f"{_BLOB} --enable-container-delete-retention "
          "true --container-delete-retention-days 14",
-         "Container soft delete is off, so deleting a container removes every blob in it at "
-         "once and blob soft delete does not bring them back: blob-level retention protects "
-         "blobs, not the container they live in. One call by a compromised identity, or one "
-         "mistaken script, takes the whole container with no restore.",
+         "Container soft delete is off. Deleting a container removes every blob in it at "
+         "once, and blob soft delete does not bring them back. Blob-level retention protects "
+         "blobs, not the container that holds them. One call by a compromised identity, or "
+         "one mistaken script, removes the whole container with no restore.",
          "A deleted container and everything in it cannot be recovered.",
          ["Turn on container soft delete with a retention period that covers your detection "
           "window.",
@@ -176,23 +177,24 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          [("storage", "list the storage accounts whose services it reads"),
           ("blob_service", "read each account's container delete retention policy")]),
     _def("AZ-STG-13", _STG, "LOW", _RECOVERY, f"{_BLOB} --enable-versioning true",
-         "Blob versioning is off, so overwriting a blob replaces its previous contents for "
-         "good. Soft delete covers deletion, but an attacker who encrypts blobs in place, or "
-         "an application bug that writes bad data over good, leaves no earlier version to "
-         "return to; versioning keeps each prior state as a recoverable version.",
+         "Blob versioning is off, so overwriting a blob replaces its previous contents "
+         "permanently. Soft delete covers deletion only. An attacker may encrypt blobs in "
+         "place, or an application bug may write bad data over good data. In both cases "
+         "there is no earlier version to return to. Versioning keeps each earlier state as "
+         "a version that can be recovered.",
          "An overwritten blob's earlier contents cannot be recovered.",
          ["Turn on blob versioning, and add a lifecycle rule that expires old versions to "
-          "bound the cost.",
+          "limit the cost.",
           "Re-scan and confirm AZ-STG-13 passes."],
          [("storage", "list the storage accounts whose services it reads"),
           ("blob_service", "read whether each account versions its blobs")]),
     _def("AZ-STG-14", _STG, "LOW", _CRED_AGE, f"{_ACCT} --key-exp-days 90",
-         "The account has no key expiration policy, so nothing records how long its access "
-         "keys may live and Azure never flags a key that has outlived it. Account keys are "
-         "full-control credentials that never expire on their own; without a policy, a key "
-         "copied into a script years ago is as valid today as the day it was created and "
-         "nothing in Azure says it is overdue.",
-         "Stale account keys are never flagged for rotation.",
+         "The account has no key expiration policy. Nothing records how long its access "
+         "keys may live, and Azure never flags a key that has lived longer than that. "
+         "Account keys are full-control credentials that never expire on their own. Without "
+         "a policy, a key copied into a script years ago is as valid today as on the day it "
+         "was created, and nothing in Azure says it is overdue.",
+         "Old account keys are never flagged for rotation.",
          ["Set a key expiration period on the account (90 days is the usual choice).",
           "Rotate both keys, then re-scan and confirm AZ-STG-14 passes."],
          [("storage", "read each storage account's key policy")]),
@@ -200,12 +202,12 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          "az storage account keys renew --account-name <ACCOUNT> --resource-group <RG> --key key1",
          "An access key has not been regenerated in more than 90 days while Shared Key "
          "authorization is allowed. Account keys grant full control of every service in "
-         "the account and bypass data-plane RBAC; the longer one lives, the more copies of "
-         "it exist in pipelines, laptops and old configuration, and any one of them works "
-         "until the key is regenerated.",
+         "the account and bypass data-plane RBAC. The longer a key lives, the more copies of "
+         "it exist in pipelines, laptops and old configuration. Any one of those copies "
+         "works until the key is regenerated.",
          "An old, widely copied account key still grants full control of the account.",
          ["Move clients to Entra ID authorization, or to the other key, before rotating.",
-          "Regenerate the stale key and update the clients that still need it.",
+          "Regenerate the old key and update the clients that still need it.",
           "Re-scan and confirm AZ-STG-15 passes."],
          [("storage", "read when each storage account's keys were created")]),
     _def("AZ-STG-16", _STG, "LOW", _NETWORK,
@@ -213,9 +215,9 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          "<VNET> --subnet <SUBNET> --private-connection-resource-id <ACCOUNT_ID> --group-id blob "
          "--connection-name <PE>",
          "The account has no approved private endpoint, so every client reaches it over its "
-         "public endpoint. Traffic then leaves the virtual network, the account cannot have "
-         "public access disabled without cutting its clients off, and network isolation "
-         "rests on a firewall rule list that tends to grow exceptions over time.",
+         "public endpoint. Traffic then leaves the virtual network. Public access cannot be "
+         "disabled on the account without cutting off its clients. Network isolation "
+         "depends on a firewall rule list, and such lists tend to gain exceptions over time.",
          "The account cannot be isolated from the internet without breaking its clients.",
          ["Create a private endpoint for each storage service the clients use, with its "
           "private DNS zone.",
@@ -223,20 +225,20 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
           "Re-scan and confirm AZ-STG-16 passes."],
          [("storage", "read each storage account's private endpoint connections")]),
     _def("AZ-STG-17", _STG, "LOW", _SHARED_CRED, f"{_ACCT} --default-to-oauth-authentication true",
-         "The Azure portal defaults to Shared Key when someone opens the account's data, so "
-         "browsing it in the portal silently uses the account key and every such read and "
-         "write is attributed to the key, not to the person. Defaulting to Entra "
-         "authorization makes the portal use the signed-in user's own data-plane role, which "
-         "is audited and can be taken away.",
-         "Portal data access uses the account key and is not attributable to a person.",
+         "The Azure portal defaults to Shared Key when someone opens the account's data. "
+         "Browsing the data in the portal then uses the account key without any warning, "
+         "and every such read and write is recorded against the key, not the person. "
+         "Defaulting to Entra authorization makes the portal use the signed-in user's own "
+         "data-plane role. That role is audited and can be removed.",
+         "Portal data access uses the account key and cannot be traced to a person.",
          ["Grant the people who browse data a data-plane role (Storage Blob Data Reader or "
           "similar).",
           "Set defaultToOAuthAuthentication to true.",
           "Re-scan and confirm AZ-STG-17 passes."],
          [("storage", "read each storage account's portal authorization default")]),
     _def("AZ-STG-18", _STG, "LOW", _NETWORK, f"{_ACCT} --bypass AzureServices",
-         "The storage firewall does not let trusted Microsoft services through. That sounds "
-         "safer and is not: Azure Backup, Defender for Storage, Event Grid and diagnostic "
+         "The storage firewall does not let trusted Microsoft services through. This looks "
+         "safer, but it is not. Azure Backup, Defender for Storage, Event Grid and diagnostic "
          "logging then cannot reach the account, so operators open the firewall to all "
          "networks to make them work. The trusted-services exception admits only those "
          "services, authenticated as themselves.",
@@ -247,8 +249,8 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
     _def("AZ-STG-19", _STG, "MEDIUM", _PUBLIC_DATA, f"{_ACCT} --allow-cross-tenant-replication false",
          "Object replication to accounts in other Entra tenants is allowed. Anyone who can "
          "write a replication policy on the account can then copy its blobs, continuously, "
-         "into a storage account in a tenant the organisation does not control, using an "
-         "Azure-native feature that moves no data through anything the organisation "
+         "into a storage account in a tenant the organisation does not control. This uses an "
+         "Azure-native feature, and the data does not pass through anything the organisation "
          "watches.",
          "Data can be replicated continuously to another organisation's tenant.",
          ["Confirm no replication policy targets an account in another tenant.",
@@ -258,9 +260,9 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
     _def("AZ-STG-20", _STG, "LOW", _CHANGE,
          "az lock create --name <LOCK> --lock-type CanNotDelete --resource-group <RG> "
          "--resource <ACCOUNT> --resource-type Microsoft.Storage/storageAccounts",
-         "No delete lock covers the storage account, so anyone with Contributor on it can "
+         "No delete lock covers the storage account. Anyone with Contributor on it can "
          "delete the whole account, and every container, share, queue and table in it, in "
-         "one call. Soft delete does not cover deleting the account itself; a CanNotDelete "
+         "one call. Soft delete does not cover deleting the account itself. A CanNotDelete "
          "lock at the account, its resource group or its subscription makes that call fail "
          "until someone with lock rights removes the lock first.",
          "One call deletes the account and everything in it.",
@@ -270,10 +272,11 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          [("storage", "list the storage accounts whose services it reads"),
           ("locks", "read the resource locks in each subscription")]),
     _def("AZ-STG-21", _STG, "MEDIUM", _RECOVERY, f"{_ACCT} --sku Standard_GZRS",
-         "A storage account tagged as holding classified data is not geo-redundant, so its "
-         "only copies are in one region. A regional outage makes the data unavailable for "
-         "its duration, and a regional disaster loses it; geo-redundant storage keeps an "
-         "asynchronous copy in the paired region that Microsoft can fail over to.",
+         "A storage account tagged as holding classified data is not geo-redundant, so all "
+         "its copies are in one region. A regional outage makes the data unavailable for "
+         "as long as the outage lasts. A regional disaster loses the data. Geo-redundant "
+         "storage keeps an asynchronous copy in the paired region, and Microsoft can fail "
+         "over to it.",
          "Classified data is held in a single region.",
          ["Change the account's redundancy to GRS, RA-GRS, GZRS or RA-GZRS (a live "
           "migration for most account kinds).",
@@ -634,32 +637,35 @@ def _agw_def(cid, severity, compliance, remediation, risk, impact, steps):
 DEFS.update({d.id: d for d in (
     _nsg_def("AZ-NSG-02", "HIGH", "RDP", "RDP (3389)",
              "A network security group allows inbound RDP (3389) from any source. RDP is "
-             "scanned continuously across the whole internet and is a favourite of "
-             "ransomware operators: brute force against weak passwords, credential stuffing "
-             "with leaked ones, and the protocol's own remote-code-execution history all turn "
-             "an exposed port on any VM behind this NSG into remote access.",
+             "scanned continuously across the whole internet, and ransomware operators use "
+             "it very often. Brute force against weak passwords, credential stuffing with "
+             "leaked passwords, and the protocol's own history of remote code execution "
+             "flaws can each turn an exposed port on any VM behind this NSG into remote "
+             "access.",
              "Remote desktop on the VMs is reachable from the internet."),
     _nsg_def("AZ-NSG-03", "MEDIUM", "UDP", "UDP ports",
              "A network security group allows inbound UDP from the whole internet. UDP "
              "services (DNS, NTP, SNMP, memcached, SSDP, CLDAP) answer unauthenticated "
-             "packets with larger ones, so an exposed one is both an amplification source in "
-             "other people's DDoS attacks and a service probed for its own vulnerabilities, "
-             "with no connection state for the NSG to rely on.",
+             "packets with larger ones. An exposed service can therefore be used as an "
+             "amplification source in DDoS attacks on other people. It is also probed for "
+             "its own vulnerabilities. UDP has no connection state for the NSG to rely on.",
              "UDP services on the VMs are reachable, and usable for amplification, from the "
              "internet."),
     _nsg_def("AZ-NSG-04", "LOW", "HTTP or HTTPS", "HTTP (80) and HTTPS (443)",
-             "A network security group allows HTTP (80) or HTTPS (443) straight to the VMs "
+             "A network security group allows HTTP (80) or HTTPS (443) directly to the VMs "
              "from the whole internet. A web workload served this way has no web application "
-             "firewall, no TLS termination policy and no DDoS layer in front of it, and every "
-             "unpatched framework on it is one request away; the benchmark asks for such "
-             "traffic to arrive through a front door or application gateway instead.",
-             "Web servers on the VMs are reachable from the internet with nothing in front."),
+             "firewall, no TLS termination policy and no DDoS layer in front of it. Any "
+             "unpatched framework on it can be attacked with a single request. The benchmark "
+             "asks for such traffic to arrive through a front door or application gateway "
+             "instead.",
+             "Web servers on the VMs are reachable from the internet with no protection in "
+             "front of them."),
     _def("AZ-NET-01", _NET, "LOW", _LOG_RETAIN,
          "az network watcher flow-log update --location <REGION> --name <FLOW_LOG> --retention 90",
          "An NSG flow log keeps its records for fewer than 90 days. Flow logs are the only "
-         "record of which addresses talked to which, and an intrusion is typically found "
-         "weeks or months after it began; records deleted before then leave the "
-         "investigation unable to say where an attacker came from or what they reached.",
+         "record of which addresses talked to which. An intrusion is typically found "
+         "weeks or months after it began. If the records are deleted before then, the "
+         "investigation cannot say where an attacker came from or what they reached.",
          "Network evidence is deleted before most intrusions are discovered.",
          ["Set the flow log's retention to 90 days or more (0 keeps the records forever).",
           "Re-scan and confirm AZ-NET-01 passes."],
@@ -667,10 +673,10 @@ DEFS.update({d.id: d for d in (
     _def("AZ-NET-02", _NET, "LOW", _MONITORING,
          "az network watcher configure --resource-group NetworkWatcherRG --locations <REGION> "
          "--enabled true",
-         "A region that holds virtual networks has no Network Watcher, so flow logs, "
+         "A region that holds virtual networks has no Network Watcher. Flow logs, "
          "connection troubleshooting, packet capture and the topology view are all "
          "unavailable there. When something goes wrong on the network in that region, "
-         "there is no Azure tooling to see what happened, and flow logs cannot be turned on "
+         "there is no Azure tooling to see what happened. Flow logs cannot be turned on "
          "until a watcher exists.",
          "Network diagnostics and flow logging are unavailable in the region.",
          ["Enable Network Watcher in the region (Azure creates it in NetworkWatcherRG).",
@@ -680,9 +686,9 @@ DEFS.update({d.id: d for d in (
     _def("AZ-NET-03", _NET, "LOW", _LOG_RETAIN,
          "az network watcher flow-log update --location <REGION> --name <FLOW_LOG> --retention 90",
          "A virtual network flow log keeps its records for fewer than 90 days. VNet flow "
-         "logs replace NSG flow logs as the record of who talked to whom, and an intrusion "
-         "is usually found long after it began; records gone by then leave the "
-         "investigation with no network evidence.",
+         "logs replace NSG flow logs as the record of which addresses talked to which. An "
+         "intrusion is usually found long after it began. If the records are gone by then, "
+         "the investigation has no network evidence.",
          "Network evidence is deleted before most intrusions are discovered.",
          ["Set the flow log's retention to 90 days or more (0 keeps the records forever).",
           "Re-scan and confirm AZ-NET-03 passes."],
@@ -691,10 +697,10 @@ DEFS.update({d.id: d for d in (
          "az network vnet-gateway update --resource-group <RG> --name <GATEWAY> "
          "--vpn-auth-type AAD",
          "The gateway's point-to-site VPN accepts certificate or RADIUS authentication. A "
-         "client certificate is a long-lived file that works from any device it is copied "
-         "to and is not covered by Conditional Access or MFA; Entra ID authentication puts "
+         "client certificate is a long-lived file. It works from any device it is copied "
+         "to, and Conditional Access and MFA do not cover it. Entra ID authentication puts "
          "each VPN sign-in through the same identity controls as every other sign-in.",
-         "A copied client certificate opens the private network from anywhere.",
+         "A copied client certificate gives access to the private network from anywhere.",
          ["Configure Entra ID authentication on the point-to-site configuration and move "
           "clients to the Azure VPN Client.",
           "Remove the certificate and RADIUS authentication types, and revoke the client "
@@ -705,10 +711,10 @@ DEFS.update({d.id: d for d in (
          "az network vnet subnet update --resource-group <RG> --vnet-name <VNET> --name <SUBNET> "
          "--network-security-group <NSG>",
          "A subnet has no network security group, so nothing filters traffic into it at the "
-         "subnet: any resource placed there is open to everything its own interface allows, "
-         "and a VM with a Basic public IP or no NIC-level NSG is reachable on every port. A "
-         "subnet NSG is the guardrail that holds when an individual resource is "
-         "misconfigured.",
+         "subnet level. Any resource placed there is open to everything its own interface "
+         "allows. A VM with a Basic public IP or no NIC-level NSG is reachable on every "
+         "port. A subnet NSG is the control that still protects a resource when that "
+         "resource is misconfigured.",
          "Resources placed in the subnet have no subnet-level filtering.",
          ["Associate an NSG with the subnet that allows only the traffic its workloads need.",
           "Re-scan and confirm AZ-NET-05 passes."],
@@ -717,8 +723,8 @@ DEFS.update({d.id: d for d in (
          "az network bastion create --name <BASTION> --resource-group <RG> --vnet-name <VNET> "
          "--public-ip-address <PIP> --location <REGION>",
          "A subscription with virtual machines has no Azure Bastion host, so administrators "
-         "reach those VMs some other way, which in practice means SSH or RDP open to the "
-         "internet or a jump box with a public IP. Bastion gives browser and native-client "
+         "reach those VMs some other way. In practice this means SSH or RDP open to the "
+         "internet, or a jump box with a public IP. Bastion gives browser and native-client "
          "access over TLS from the portal without exposing any management port.",
          "VM administration likely depends on exposed management ports.",
          ["Deploy Azure Bastion into the virtual network (or a peered hub) the VMs use.",
@@ -731,9 +737,9 @@ DEFS.update({d.id: d for d in (
          "--ddos-protection-plan <PLAN_ID>",
          "The virtual network has no DDoS Network Protection. The free infrastructure "
          "protection Azure gives every public IP is tuned to protect Azure itself, not each "
-         "application, so an attack sized below Azure's thresholds can still take a "
-         "workload offline; Network Protection adapts thresholds per public IP and comes "
-         "with cost protection and rapid response.",
+         "application. An attack smaller than Azure's thresholds can still take a "
+         "workload offline. Network Protection adapts thresholds per public IP and includes "
+         "cost protection and rapid response.",
          "Public workloads in the network can be taken offline by volumetric attacks.",
          ["Create (or reuse) a DDoS protection plan and enable it on the virtual network.",
           "Re-scan and confirm AZ-NET-07 passes."],
@@ -743,10 +749,10 @@ DEFS.update({d.id: d for d in (
              "--sku WAF_v2 --set firewallPolicy.id=<WAF_POLICY_ID>",
              "The application gateway runs no web application firewall, so requests reach "
              "the backends exactly as clients send them. SQL injection, cross-site "
-             "scripting, path traversal and known framework exploits all pass through; the "
+             "scripting, path traversal and known framework exploits all pass through. The "
              "gateway terminates TLS for them and forwards the attack to the application in "
              "plain HTTP.",
-             "Web attacks reach the applications behind the gateway unfiltered.",
+             "Web attacks reach the applications behind the gateway without any filtering.",
              ["Move the gateway to the WAF_v2 tier and associate a WAF policy in Prevention "
               "mode with the OWASP core rule set.",
               "Re-scan and confirm AZ-AGW-01 passes."],
@@ -756,9 +762,9 @@ DEFS.update({d.id: d for d in (
              "az network application-gateway ssl-policy set --resource-group <RG> "
              "--gateway-name <GATEWAY> --policy-type Predefined --name AppGwSslPolicy20220101",
              "The application gateway's TLS policy accepts TLS 1.0 or 1.1. Clients that "
-             "negotiate those versions are exposed to downgrade and padding-oracle attacks, "
-             "and the gateway is where every client's TLS session ends, so its policy sets "
-             "the floor for every application behind it.",
+             "negotiate those versions are exposed to downgrade and padding-oracle attacks. "
+             "Every client's TLS session ends at the gateway, so its policy sets the "
+             "minimum for every application behind it.",
              "Client connections to the gateway can be negotiated down to weak TLS.",
              ["Set the gateway's SSL policy to AppGwSslPolicy20220101 (or a custom policy "
               "with a minimum of TLSv1_2).",
@@ -766,12 +772,12 @@ DEFS.update({d.id: d for d in (
     _agw_def("AZ-AGW-03", "LOW", _IN_TRANSIT,
              "az network application-gateway update --resource-group <RG> --name <GATEWAY> "
              "--http2 Enabled",
-             "The application gateway does not serve HTTP/2. The benchmark asks for it "
-             "because clients that cannot negotiate HTTP/2 fall back to HTTP/1.1, where "
-             "request smuggling between the gateway and the backend has a long history, and "
-             "because HTTP/2's binary framing removes the header ambiguities those attacks "
+             "The application gateway does not serve HTTP/2. The benchmark asks for it for "
+             "two reasons. Clients that cannot negotiate HTTP/2 fall back to HTTP/1.1, where "
+             "request smuggling between the gateway and the backend has a long history. "
+             "Also, HTTP/2's binary framing removes the header ambiguities those attacks "
              "rely on at the client edge.",
-             "Clients are held to HTTP/1.1 at the gateway.",
+             "Clients can use only HTTP/1.1 at the gateway.",
              ["Enable HTTP/2 on the gateway.",
               "Re-scan and confirm AZ-AGW-03 passes."]),
     _def("AZ-WAF-01", "AZ-APPGATEWAY", "MEDIUM", _WAF,
@@ -779,8 +785,8 @@ DEFS.update({d.id: d for d in (
          "--set policySettings.requestBodyCheck=true",
          "The WAF policy does not inspect request bodies, so its rules see only the URL and "
          "headers. A POST or PUT carrying SQL injection or a deserialisation payload in its "
-         "body passes untouched, which is where most attacks on APIs and forms live; the "
-         "firewall then protects the parts of the request attackers least need.",
+         "body passes unchecked. Most attacks on APIs and forms are in the body. The "
+         "firewall then protects the parts of the request that attackers need least.",
          "Attacks in request bodies pass the web application firewall.",
          ["Turn on request body inspection in the policy settings (and set a body size limit "
           "that fits the applications).",
@@ -790,8 +796,8 @@ DEFS.update({d.id: d for d in (
          "az network application-gateway waf-policy managed-rule rule-set add --resource-group "
          "<RG> --policy-name <POLICY> --type Microsoft_BotManagerRuleSet --version 1.0",
          "The WAF policy runs no bot protection rule set. Credential stuffing, scraping and "
-         "vulnerability scanning come overwhelmingly from known bad bots; without the bot "
-         "manager rule set the firewall cannot tell them from customers, so they are judged "
+         "vulnerability scanning come almost entirely from known bad bots. Without the bot "
+         "manager rule set, the firewall cannot tell them from customers. They are judged "
          "only by the generic attack signatures they are built to avoid.",
          "Known malicious bots reach the applications as ordinary clients.",
          ["Add the Microsoft_BotManagerRuleSet managed rule set to the policy.",
@@ -1109,7 +1115,7 @@ DEFS.update({d.id: d for d in (
          "A principal holds User Access Administrator. The role can write role assignments, "
          "so its holder can grant anyone, itself included, Owner wherever the assignment "
          "reaches. At root scope ('/') it is what a Global Administrator receives by "
-         "turning on elevated access, and it covers every subscription and management "
+         "turning on elevated access. It then covers every subscription and management "
          "group in the tenant until somebody removes it.",
          "The holder can make itself Owner of everything the assignment covers.",
          ["Confirm why the assignment exists; an elevated-access assignment at root scope "
@@ -1121,10 +1127,10 @@ DEFS.update({d.id: d for d in (
     _def("AZ-RBAC-02", _RBAC, "HIGH", _LEAST_PRIV,
          "az role definition delete --name <ROLE_NAME>",
          "A custom role grants every action ('*') and is assignable at subscription scope or "
-         "above. That is Owner under another name unless its notActions take role-assignment "
-         "writes away, and Contributor (which can delete anything and read every key) even "
-         "then; because it is called neither, it escapes reviews and alerts that look for the "
-         "built-in roles, and whoever holds it is an administrator nobody listed.",
+         "above. That is Owner under another name, unless its notActions remove "
+         "role-assignment writes. Even then it is Contributor, which can delete anything and "
+         "read every key. Because it has neither name, reviews and alerts that look for the "
+         "built-in roles miss it, and whoever holds it is an administrator nobody listed.",
          "Holders of the role are unlisted subscription owners.",
          ["Find who holds the role (az role assignment list --role <ROLE_NAME> --all).",
           "Replace it with built-in roles, or narrow its actions to what the holders use.",
@@ -1132,11 +1138,11 @@ DEFS.update({d.id: d for d in (
          [_DEFS_READ]),
     _def("AZ-RBAC-03", _RBAC, "LOW", _CHANGE,
          "az role definition create --role-definition @lock-admin-role.json",
-         "No custom role exists for administering resource locks, so the only people who "
+         "No custom role exists for administering resource locks. Either the only people who "
          "can remove a lock are Owners and User Access Administrators, or the lock is "
-         "managed by roles far broader than the task. A dedicated lock-admin role lets "
-         "lock removal be granted on its own, audited, and kept from the people the locks "
-         "protect against.",
+         "managed by roles far broader than the task. With a dedicated lock-admin role, "
+         "lock removal can be granted on its own, audited, and kept from the people the "
+         "locks protect against.",
          "Removing a lock needs, or is done with, a far broader role than the task.",
          ["Create a custom role granting Microsoft.Authorization/locks/* (and */read), "
           "assignable at the subscription.",
@@ -1146,11 +1152,12 @@ DEFS.update({d.id: d for d in (
     _def("AZ-RBAC-05", _RBAC, "MEDIUM", _PRIV_ACCOUNTS,
          "az role assignment create --assignee <PRINCIPAL_ID> --role Owner --scope "
          "/subscriptions/<SUBSCRIPTION_ID>",
-         "The subscription has fewer than two or more than three owners. With one, losing "
-         "that account (a departure, a lockout, a compromise) leaves nobody able to manage "
-         "access; with many, every additional owner is another identity whose compromise "
-         "hands over the whole subscription, and ownership stops meaning accountability.",
-         "Subscription ownership is either a single point of failure or too widely held.",
+         "The subscription has fewer than two or more than three owners. With one owner, "
+         "losing that account (a departure, a lockout, a compromise) leaves nobody able to "
+         "manage access. With many owners, each additional owner is another identity whose "
+         "compromise gives away the whole subscription, and ownership no longer means "
+         "accountability.",
+         "Subscription ownership either depends on one account or is held by too many.",
          ["List the owners (az role assignment list --role Owner --scope "
           "/subscriptions/<SUBSCRIPTION_ID>).",
           "Add or remove owners until there are two or three, using groups or PIM "
@@ -1298,13 +1305,13 @@ def _expiry_def(cid, what, model):
                 f"An enabled {verb} in a vault using the {model} permission model has no "
                 f"expiration date, so it is valid forever. Anything that ever read it "
                 f"(an old deployment, a leaked log line, a former employee's script) holds a "
-                f"credential that never stops working, and nothing in the vault ever prompts "
-                f"anyone to rotate it; an expiry date makes Azure refuse it after that date "
-                f"and drives a rotation.",
-                f"Vault {what} never expire and are never prompted for rotation.",
+                f"credential that never stops working. Nothing in the vault ever prompts "
+                f"anyone to rotate it. An expiry date makes Azure refuse it after that date "
+                f"and makes a rotation necessary.",
+                f"Vault {what} never expire, and nobody is prompted to rotate them.",
                 [f"Set an expiration date on every enabled {verb}, after confirming the "
                  f"applications that use it will receive the rotated value.",
-                 f"Use Event Grid's near-expiry events to drive rotation.",
+                 f"Use Event Grid's near-expiry events to start rotation.",
                  f"Re-scan and confirm {cid} passes."],
                 [("keyvault", "list the vaults and their permission models"),
                  (f"keyvault_{what}", f"read each vault's {what} metadata (never the values)")])
@@ -1318,8 +1325,8 @@ DEFS.update({d.id: d for d in (
     _def("AZ-KV-08", _KV, "MEDIUM", _NETWORK,
          "az keyvault update --name <VAULT> --resource-group <RG> --public-network-access Disabled",
          "The vault's public network access is not disabled, so its endpoint is on the "
-         "internet and its firewall rules alone decide who may connect. A vault holds the "
-         "keys and secrets everything else depends on; an IP-rule exception or an Allow "
+         "internet and only its firewall rules decide who may connect. A vault holds the "
+         "keys and secrets that everything else depends on. An IP-rule exception or an Allow "
          "default action exposes it to password-spraying identities and to any leaked token "
          "from anywhere.",
          "The vault is reachable from the internet, subject only to its firewall.",
@@ -1332,9 +1339,9 @@ DEFS.update({d.id: d for d in (
          "<VNET> --subnet <SUBNET> --private-connection-resource-id <VAULT_ID> --group-id vault "
          "--connection-name <PE>",
          "The vault has no approved private endpoint, so every client reaches it through its "
-         "public endpoint. Public access then cannot be disabled without cutting the clients "
-         "off, and the vault's isolation rests on a firewall rule list instead of on network "
-         "reachability.",
+         "public endpoint. Public access then cannot be disabled without cutting off the "
+         "clients. The vault's isolation depends on a firewall rule list instead of on "
+         "network reachability.",
          "The vault cannot be isolated from the internet without breaking its clients.",
          ["Create a private endpoint for the vault with its privatelink.vaultcore DNS zone.",
           "Move clients to it, then disable public network access (AZ-KV-08).",
@@ -1401,10 +1408,10 @@ _DIAG_CLI = ("az monitor diagnostic-settings subscription create --name <NAME> -
 DEFS.update({d.id: d for d in (
     _def("AZ-MON-01", _MON, "HIGH", _LOGGING, _DIAG_CLI,
          "No diagnostic setting exports the subscription's activity log. Azure keeps it for "
-         "only 90 days, in a store that cannot be queried alongside anything else or "
-         "alerted on beyond the basics; who changed what, who granted which role and who "
-         "deleted which resource disappears after three months, which is less than the time "
-         "most intrusions go unnoticed.",
+         "only 90 days, in a store that cannot be queried together with anything else and "
+         "supports only basic alerts. The record of who changed what, who granted which role "
+         "and who deleted which resource disappears after three months. That is less than "
+         "the time most intrusions go unnoticed.",
          "Control-plane history is lost after 90 days and cannot be correlated.",
          ["Create a subscription diagnostic setting that sends the activity log to a Log "
           "Analytics workspace (and a storage account for long retention).",
@@ -1414,8 +1421,8 @@ DEFS.update({d.id: d for d in (
          "The activity-log export leaves out a security-relevant category: Administrative "
          "(every create, update, delete and role assignment), Alert, Policy (every deny and "
          "audit decision) or Security (Defender alerts). A missing category is an entire "
-         "class of events that never reaches the workspace, so the investigation that needs "
-         "it finds nothing.",
+         "class of events that never reaches the workspace. An investigation that needs "
+         "those events finds nothing.",
          "Whole classes of control-plane events are not exported.",
          ["Edit the subscription diagnostic setting to enable the Administrative, Alert, "
           "Policy and Security categories (or the allLogs category group).",
@@ -1425,10 +1432,10 @@ DEFS.update({d.id: d for d in (
          "az storage account update --name <ACCOUNT> --resource-group <RG> --encryption-key-source "
          "Microsoft.Keyvault --encryption-key-vault <VAULT_URI> --encryption-key-name <KEY>",
          "The storage account receiving the activity log is encrypted with a Microsoft-"
-         "managed key. The log is the record an investigation and an auditor rely on; with a "
+         "managed key. The log is the record an investigation and an auditor rely on. With a "
          "customer-managed key, reading it also requires access to a key the organisation "
-         "controls and can revoke, and every use of that key is itself logged in the vault.",
-         "The audit trail's confidentiality rests on Microsoft-managed keys alone.",
+         "controls and can revoke. Every use of that key is itself logged in the vault.",
+         "The audit trail's confidentiality depends on Microsoft-managed keys alone.",
          ["Create a key in a vault with purge protection, and give the account's identity "
           "access to it.",
           "Switch the account's encryption to the customer-managed key.",
@@ -1440,8 +1447,8 @@ DEFS.update({d.id: d for d in (
          "<WORKSPACE_ID> --logs '[{\"categoryGroup\":\"audit\",\"enabled\":true}]'",
          "The vault's audit events are not logged, so nobody can tell who read which secret, "
          "who used which key, or who changed an access policy. Key Vault is where an "
-         "attacker goes once they have a foothold; without AuditEvent logs, a secret read at "
-         "3 a.m. by a compromised identity leaves no trace anywhere.",
+         "attacker goes after gaining first access. Without AuditEvent logs, a secret read "
+         "at 3 a.m. by a compromised identity leaves no record anywhere.",
          "Reads of secrets and uses of keys leave no record.",
          ["Create a diagnostic setting on the vault that sends the audit category group (or "
           "AuditEvent) to a Log Analytics workspace.",
@@ -1452,8 +1459,8 @@ DEFS.update({d.id: d for d in (
          "az network watcher flow-log update --location <REGION> --name <FLOW_LOG> "
          "--traffic-analytics true --workspace <WORKSPACE_ID>",
          "The NSG flow log is not sent to Log Analytics through traffic analytics, so the "
-         "records sit as blobs in a storage account that nobody queries. They cannot be "
-         "searched, alerted on or joined with anything else; when an incident needs to know "
+         "records stay as blobs in a storage account that nobody queries. They cannot be "
+         "searched, alerted on or joined with anything else. When an incident needs to know "
          "which hosts a compromised VM talked to, the answer is in files nobody can read "
          "quickly.",
          "Network flow records exist but cannot be searched or alerted on.",
@@ -1465,9 +1472,10 @@ DEFS.update({d.id: d for d in (
          "--storage-account <ACCOUNT> --traffic-analytics true --workspace <WORKSPACE_ID>",
          "The virtual network's traffic is not captured by a flow log sent to Log Analytics. "
          "VNet flow logs replace NSG flow logs (which can no longer be created) as the record "
-         "of who talked to whom; without one, or without traffic analytics, an investigation "
-         "has no searchable network evidence for anything in this network.",
-         "Network traffic in the virtual network is not searchable after the fact.",
+         "of which addresses talked to which. Without a flow log, or without traffic "
+         "analytics, an investigation has no searchable network evidence for anything in "
+         "this network.",
+         "Network traffic in the virtual network cannot be searched afterwards.",
          ["Create a virtual network flow log with traffic analytics to a Log Analytics "
           "workspace.",
           "Re-scan and confirm AZ-MON-06 passes."],
@@ -1478,8 +1486,8 @@ DEFS.update({d.id: d for d in (
          "--resource-group <RG> --workspace <WORKSPACE_ID>",
          "The subscription has no Application Insights component, so no application in it "
          "reports requests, dependencies, exceptions or availability. Application-layer "
-         "attacks (credential stuffing, injection probing, a sudden spike of failed logins) "
-         "show up first in exactly that telemetry, and without it nobody sees them until "
+         "attacks (credential stuffing, injection probing, a sudden rise in failed logins) "
+         "appear first in exactly that telemetry. Without it, nobody sees them until "
          "something breaks.",
          "Application-layer attacks and failures are not observed.",
          ["Create a workspace-based Application Insights component and instrument the "
@@ -1651,49 +1659,50 @@ _ALERTS: Tuple[Tuple[str, str, str, str, str], ...] = (
     ("AZ-ALERT-01", "operationName", "Microsoft.Authorization/policyAssignments/write",
      "creates a policy assignment",
      "A policy assignment can switch a deny into an audit, exempt a scope or deploy "
-     "resources through a deployIfNotExists effect, so a new one can silently disable "
-     "guardrails the organisation relies on."),
+     "resources through a deployIfNotExists effect. A new one can therefore disable, "
+     "without any warning, controls the organisation relies on."),
     ("AZ-ALERT-02", "operationName", "Microsoft.Authorization/policyAssignments/delete",
      "deletes a policy assignment",
-     "Deleting an assignment removes its guardrail at once: a deny that blocked public "
-     "storage or required encryption simply stops applying, and every later violation "
-     "goes unblocked."),
+     "Deleting an assignment removes its control at once. A deny that blocked public "
+     "storage or required encryption stops applying, and every later violation "
+     "is not blocked."),
     ("AZ-ALERT-03", "operationName", "Microsoft.Network/networkSecurityGroups/write",
      "creates or updates a network security group",
-     "An NSG change is how a management port gets opened to the internet, and attackers "
-     "with Contributor open one to reach the VMs they have just compromised the identity "
-     "of."),
+     "An NSG change is how a management port gets opened to the internet. Attackers "
+     "with Contributor open one to reach the VMs whose identity they have just "
+     "compromised."),
     ("AZ-ALERT-04", "operationName", "Microsoft.Network/networkSecurityGroups/delete",
      "deletes a network security group",
-     "Deleting an NSG removes every rule it held, so whatever it protected falls back to "
-     "the next filter in line, which for a subnet NSG is often nothing at all."),
+     "Deleting an NSG removes every rule it held. Whatever it protected is then covered "
+     "only by the next filter, and for a subnet NSG there is often no other filter at all."),
     ("AZ-ALERT-05", "operationName", "Microsoft.Security/securitySolutions/write",
      "creates or updates a security solution",
-     "Security solutions are the integrations that feed Defender and protect workloads; "
-     "changing one is a way to blind detection without touching Defender itself."),
+     "Security solutions are the integrations that feed Defender and protect workloads. "
+     "Changing one is a way to stop detection without touching Defender itself."),
     ("AZ-ALERT-06", "operationName", "Microsoft.Security/securitySolutions/delete",
      "deletes a security solution",
      "Removing a security solution is one of the first things an intruder does to stop "
-     "being detected, and it is quiet unless something alerts on it."),
+     "being detected. Nobody notices it unless something alerts on it."),
     ("AZ-ALERT-07", "operationName", "Microsoft.Sql/servers/firewallRules/write",
      "creates or updates a SQL server firewall rule",
      "A SQL firewall rule is how a database becomes reachable from an attacker's address "
-     "range, or from every Azure IP; a single rule change exposes the data."),
+     "range, or from every Azure IP. A single rule change exposes the data."),
     ("AZ-ALERT-08", "operationName", "Microsoft.Sql/servers/firewallRules/delete",
      "deletes a SQL server firewall rule",
-     "Deleting a firewall rule can cut off legitimate clients or be one step in replacing a "
-     "narrow rule with a broad one; either way it changes who can reach the data."),
+     "Deleting a firewall rule can cut off legitimate clients, or it can be one step in "
+     "replacing a narrow rule with a broad one. In both cases it changes who can reach "
+     "the data."),
     ("AZ-ALERT-09", "operationName", "Microsoft.Network/publicIPAddresses/write",
      "creates or updates a public IP address",
-     "A new public IP is a new entry point from the internet, and attaching one to an "
+     "A new public IP is a new entry point from the internet. Attaching one to an "
      "internal VM is how a workload nobody meant to expose becomes reachable."),
     ("AZ-ALERT-10", "operationName", "Microsoft.Network/publicIPAddresses/delete",
      "deletes a public IP address",
-     "Deleting a public IP can take a service offline, and releasing an address that DNS "
-     "still points at invites subdomain takeover by whoever is allocated it next."),
+     "Deleting a public IP can take a service offline. Releasing an address that DNS "
+     "still points at allows subdomain takeover by whoever is allocated it next."),
     ("AZ-ALERT-11", "category", "ServiceHealth", "is affected by an Azure service incident",
      "Service Health events announce outages, planned maintenance and security advisories "
-     "for the services the subscription uses; without an alert, the first sign of an "
+     "for the services the subscription uses. Without an alert, the first sign of an "
      "incident is the application failing."),
 )
 
@@ -1704,15 +1713,15 @@ def _alert_def(cid, field_name, value, what, why):
                f"--scope /subscriptions/<SUBSCRIPTION_ID> --condition category={value} "
                f"--action-group <ACTION_GROUP_ID>")
         risk = (f"No activity log alert fires when the subscription {what}. {why} An alert "
-                f"routed to an action group is what turns the event into a page.")
+                f"routed to an action group is what tells a person about the event.")
         reads = [("activity_alerts", "read the subscription's Service Health alerts")]
     else:
         cli = (f"az monitor activity-log alert create --name <NAME> --resource-group <RG> "
                f"--scope /subscriptions/<SUBSCRIPTION_ID> --condition category=Administrative "
                f"and operationName={value} --action-group <ACTION_GROUP_ID>")
         risk = (f"No activity log alert fires when someone {what} in the subscription "
-                f"({value}). {why} The activity log records it either way; without an alert, "
-                f"nobody hears about it until someone goes looking.")
+                f"({value}). {why} The activity log records it in any case. Without an "
+                f"alert, nobody learns about it until someone looks for it.")
         reads = [("activity_alerts", f"read the subscription's alerts on {value}")]
     return _def(cid, _MON, "LOW", _ALERTING, cli, risk,
                 f"Nobody is told when the subscription {what}.",
@@ -1815,15 +1824,15 @@ _PLANS: Tuple[Tuple[str, str, str, str], ...] = (
     ("AZ-DEF-01", "CloudPosture", "Defender CSPM",
      "Defender CSPM adds attack-path analysis, agentless discovery of vulnerabilities and "
      "secrets, the cloud security explorer and data-aware posture on top of the free "
-     "foundational CSPM; without it, Defender cannot say which misconfigurations chain into "
-     "a path to sensitive data."),
+     "foundational CSPM. Without it, Defender cannot say which misconfigurations combine "
+     "into a path to sensitive data."),
     ("AZ-DEF-02", "Api", "Defender for APIs",
      "Defender for APIs inventories the APIs published through API Management, flags the "
      "ones that are unauthenticated or exposed, and detects abuse such as data "
      "exfiltration and parameter tampering against them."),
     ("AZ-DEF-03", "VirtualMachines", "Defender for Servers",
      "Defender for Servers brings Microsoft Defender for Endpoint, vulnerability "
-     "assessment, just-in-time VM access and threat detection to every VM; without it, a "
+     "assessment, just-in-time VM access and threat detection to every VM. Without it, a "
      "compromised VM raises no alert and its missing patches are not assessed."),
     ("AZ-DEF-08", "Containers", "Defender for Containers",
      "Defender for Containers scans registry images for vulnerabilities, assesses cluster "
@@ -1879,8 +1888,8 @@ def _ext_def(cid, ext, label, why, compliance):
                 f"--subplan P2 --extensions name={ext} isEnabled=True",
                 f"{label} is not on for Defender for Servers in the subscription. {why} It "
                 f"is a component of Defender for Servers Plan 2, so a subscription on Plan 1, "
-                f"or with the component switched off, goes without it.",
-                f"Machines in the subscription go without {label.lower()}.",
+                f"or with the component switched off, does not have it.",
+                f"Machines in the subscription do not have {label.lower()}.",
                 [f"Turn on Defender for Servers Plan 2 with the {ext} component enabled.",
                  f"Re-scan and confirm {cid} passes."],
                 [_PRICING])
@@ -1898,10 +1907,10 @@ DEFS.update({d.id: d for d in (
          "?api-version=2023-05-01 --body '{\"kind\":\"AzureServersSetting\",\"properties\":"
          "{\"selectedProvider\":\"MdeTvm\"}}'",
          "Vulnerability assessment for machines is not set to Microsoft Defender "
-         "Vulnerability Management in the subscription, so Defender does not inventory the "
-         "software on its VMs or match it against known vulnerabilities. Missing patches and "
-         "exploitable packages on internet-facing machines then go unreported until someone "
-         "exploits them.",
+         "Vulnerability Management in the subscription. Defender therefore does not "
+         "inventory the software on its VMs or match it against known vulnerabilities. "
+         "Missing patches and exploitable packages on internet-facing machines are then not "
+         "reported until someone exploits them.",
          "Known vulnerabilities on the subscription's machines are not reported.",
          ["Set the subscription's server vulnerability assessment provider to MdeTvm (it "
           "comes with Defender for Servers).",
@@ -1911,26 +1920,27 @@ DEFS.update({d.id: d for d in (
          "az security setting update --name WDATP --enabled true",
          "Defender for Cloud's integration with Microsoft Defender for Endpoint is off, so "
          "Defender for Servers does not deploy endpoint protection to the machines it "
-         "covers. Malware, ransomware and hands-on-keyboard activity on those VMs then have "
-         "no endpoint detection and response watching them.",
+         "covers. Malware, ransomware and hands-on-keyboard activity (an attacker working on "
+         "the machine directly) on those VMs then have no endpoint detection and response "
+         "watching them.",
          "Machines run without endpoint detection and response.",
          ["Turn on the WDATP (Defender for Endpoint) integration setting.",
           "Re-scan and confirm AZ-DEF-05 passes."],
          [("security_settings", "read whether the Defender for Endpoint integration is on")]),
     _ext_def("AZ-DEF-06", "AgentlessVmScanning", "Agentless machine scanning",
-             "Agentless scanning snapshots each VM's disks and inspects them for "
-             "vulnerabilities, secrets and malware without anything installed in the guest, "
-             "covering machines no agent ever reached.", _VULN),
+             "Agentless scanning takes a snapshot of each VM's disks and inspects it for "
+             "vulnerabilities, secrets and malware, with nothing installed in the guest. "
+             "This covers machines that no agent ever reached.", _VULN),
     _ext_def("AZ-DEF-07", "FileIntegrityMonitoring", "File integrity monitoring",
              "File integrity monitoring records changes to operating system files, registry "
-             "keys and application binaries, which is how tampering and persistence on a "
+             "keys and application binaries. This is how tampering and persistence on a "
              "compromised host are noticed.", _INTEGRITY),
     _def("AZ-DEF-17", _DEF, "MEDIUM", _PATCH,
          "az vm assess-patches --resource-group <RG> --name <VM>",
          "Defender for Cloud reports a machine as missing system updates. Each missing "
-         "security update is a published vulnerability with a published fix, and the exploit "
-         "for a well-known one is often public within days; an unpatched machine reachable "
-         "from anywhere is the easiest foothold an attacker can get.",
+         "security update is a published vulnerability with a published fix. The exploit "
+         "for a well-known one is often public within days. An unpatched machine reachable "
+         "from anywhere is the easiest first access an attacker can get.",
          "Machines are missing published security updates.",
          ["Assess the machine with Azure Update Manager, then install the missing updates "
           "(az vm install-patches) in a maintenance window.",
@@ -1941,11 +1951,11 @@ DEFS.update({d.id: d for d in (
          "az policy assignment update --name SecurityCenterBuiltIn --scope "
          "/subscriptions/<SUBSCRIPTION_ID> --params @mcsb-params.json",
          "The Microsoft cloud security benchmark initiative is not assigned to the "
-         "subscription, or some of its policies are set to Disabled. Those policies are what "
-         "Defender's recommendations and secure score are built from; a disabled one means "
-         "Defender stops assessing that control at all, so the gap it would have found "
-         "never appears anywhere.",
-         "Defender silently stops assessing some security controls.",
+         "subscription, or some of its policies are set to Disabled. Defender's "
+         "recommendations and secure score are built from those policies. When one is "
+         "disabled, Defender stops assessing that control completely, so the gap it would "
+         "have found never appears anywhere.",
+         "Defender stops assessing some security controls without any warning.",
          ["Assign the Microsoft cloud security benchmark initiative to the subscription (or "
           "a management group above it).",
           "Change every parameter set to Disabled back to its default (AuditIfNotExists or "
@@ -1955,7 +1965,7 @@ DEFS.update({d.id: d for d in (
     _def("AZ-DEF-19", _DEF, "LOW", _MONITORING, _CONTACT_CLI,
          "Defender for Cloud does not email security alerts to the subscription's Owners. "
          "The people who can act on an alert immediately (revoke access, isolate a VM, "
-         "rotate a key) then learn about it only if someone else forwards it, and an alert "
+         "rotate a key) then learn about it only if someone else forwards it. An alert "
          "nobody reads is the same as no alert.",
          "The subscription's owners are not told about security alerts.",
          ["Turn on notifications by role for the Owner role in the subscription's security "
@@ -1965,7 +1975,7 @@ DEFS.update({d.id: d for d in (
     _def("AZ-DEF-20", _DEF, "LOW", _MONITORING, _CONTACT_CLI,
          "No additional email address is set on the subscription's security contact, so "
          "Defender's alerts reach nobody but the role holders, if anyone. A security team "
-         "mailbox or a ticketing address is what makes an alert land in a queue somebody is "
+         "mailbox or a ticketing address is what puts an alert into a queue that somebody is "
          "paid to watch.",
          "Security alerts reach no security team.",
          ["Set the security contact's emails to the security team's distribution address.",
@@ -1983,8 +1993,8 @@ DEFS.update({d.id: d for d in (
     _def("AZ-DEF-22", _DEF, "LOW", _MONITORING, _CONTACT_CLI,
          "Attack-path notifications are off for the subscription, so when Defender CSPM "
          "finds a new path from the internet to a sensitive resource, nobody is emailed. "
-         "Attack paths are Defender's highest-signal finding; they are the ones that should "
-         "page somebody.",
+         "Attack paths are Defender's most meaningful finding. They are the ones that should "
+         "alert a person at once.",
          "New attack paths to sensitive resources are found and nobody is told.",
          ["Add an attack-path notification source to the security contact with a minimal "
           "risk level (Critical or High).",
@@ -1996,9 +2006,9 @@ DEFS.update({d.id: d for d in (
          "No Defender External Attack Surface Management workspace exists, so nothing "
          "discovers the organisation's internet-facing assets from the outside: forgotten "
          "domains, hosts outside Azure, expired certificates and services exposed on another "
-         "cloud. Attackers enumerate exactly that surface first, and what an organisation "
-         "does not know it owns it cannot patch.",
-         "Internet-facing assets outside the scanned estate go undiscovered.",
+         "cloud. Attackers list exactly these assets first. An organisation cannot patch "
+         "what it does not know it owns.",
+         "Internet-facing assets outside the scanned estate are not discovered.",
          ["Create a Defender EASM workspace and seed it with the organisation's domains and "
           "address ranges.",
           "Re-scan and confirm AZ-DEF-23 passes."],
@@ -2009,7 +2019,8 @@ DEFS.update({d.id: d for d in (
          "An IoT hub is not covered by a Defender for IoT security solution, so the devices "
          "and the hub itself are not assessed for misconfiguration and their behaviour is "
          "not watched for compromise. IoT devices are rarely patched and often trusted on "
-         "the network; a compromised one is a quiet foothold.",
+         "the network. A compromised one gives an attacker first access that is hard to "
+         "notice.",
          "Devices and messages on the IoT hub are not watched for compromise.",
          ["Create a Defender for IoT security solution that includes the hub.",
           "Re-scan and confirm AZ-IOT-01 passes."],
@@ -2257,9 +2268,9 @@ DEFS.update({d.id: d for d in (
              "--private-subnet <PRIVATE_SUBNET>",
              "The Databricks workspace runs in a virtual network Databricks manages, not one the "
              "organisation controls. Its clusters then cannot be reached through private "
-             "connectivity, their egress cannot be routed through the organisation's firewall, "
-             "and no network security group the organisation owns stands between them and the "
-             "data they process.",
+             "connectivity, and their egress cannot be routed through the organisation's "
+             "firewall. No network security group the organisation owns is placed between "
+             "them and the data they process.",
              "Cluster traffic cannot be filtered, routed or isolated by the organisation.",
              ["Deploy a new workspace with VNet injection into a network you control "
               "(injection cannot be added to an existing workspace), and migrate to it.",
@@ -2268,7 +2279,7 @@ DEFS.update({d.id: d for d in (
              "az network vnet subnet update --resource-group <RG> --vnet-name <VNET> --name "
              "<SUBNET> --network-security-group <NSG>",
              "A subnet the Databricks workspace is injected into has no network security group. "
-             "Databricks requires one on both subnets, and without it nothing filters traffic "
+             "Databricks requires one on both subnets. Without it, nothing filters traffic "
              "to and from the cluster nodes beyond what Azure allows by default, so the "
              "organisation's own network rules do not apply to the clusters at all.",
              "Cluster nodes are not filtered by any NSG the organisation controls.",
@@ -2279,10 +2290,10 @@ DEFS.update({d.id: d for d in (
     _dbx_def("AZ-DBX-03", "MEDIUM", _LOGGING,
              "az monitor diagnostic-settings create --name <NAME> --resource <WORKSPACE_ID> "
              "--workspace <LOG_ANALYTICS_ID> --logs '[{\"categoryGroup\":\"allLogs\",\"enabled\":true}]'",
-             "The Databricks workspace sends no diagnostic logs anywhere, so its audit trail "
+             "The Databricks workspace sends no diagnostic logs anywhere. Its audit trail "
              "(who signed in, who ran which job, who changed cluster or permission settings, "
-             "who downloaded results) stays inside Databricks and is lost to every "
-             "investigation and every SIEM rule.",
+             "who downloaded results) stays inside Databricks. No investigation and no SIEM "
+             "rule can use it.",
              "Activity in the workspace leaves no exported audit trail.",
              ["Create a diagnostic setting on the workspace that sends all log categories to "
               "Log Analytics (diagnostic logging needs the Premium tier).",
@@ -2295,8 +2306,8 @@ DEFS.update({d.id: d for d in (
              "--key-version <VERSION>",
              "The Databricks workspace encrypts its managed services, managed disks and DBFS "
              "root with Microsoft-managed keys only. Where it processes critical data, a "
-             "customer-managed key lets the organisation revoke access to all of it at once "
-             "and makes every use of the key visible in its own vault's logs.",
+             "customer-managed key lets the organisation revoke access to all of it at once. "
+             "It also makes every use of the key visible in its own vault's logs.",
              "The organisation cannot revoke or audit access to the workspace's encryption.",
              ["Create a key in a vault with purge protection, grant the workspace access, and "
               "configure customer-managed keys for managed services and managed disks.",
@@ -2306,7 +2317,7 @@ DEFS.update({d.id: d for d in (
              "--enable-no-public-ip true",
              "Secure cluster connectivity is off, so every cluster node gets a public IP "
              "address and the control plane reaches it inbound. Each node is then an "
-             "internet-facing host, and the NSGs are the only thing between it and every "
+             "internet-facing host. The NSGs are the only thing between it and every "
              "scanner on the internet.",
              "Every cluster node is an internet-facing host.",
              ["Enable secure cluster connectivity (No Public IP) on the workspace.",
@@ -2431,8 +2442,8 @@ DEFS.update({d.id: d for d in (
         risk="A user who may sign in to a virtual machine with Entra ID (Virtual Machine "
              "Administrator Login or User Login, held directly or through a group) has no MFA "
              "method registered. Their password alone then opens a shell or a desktop on every "
-             "VM the assignment covers, and with the administrator role, root or local "
-             "administrator on it.",
+             "VM the assignment covers. With the administrator role, it also gives root or "
+             "local administrator on it.",
         impact="A password alone signs in to the VMs, possibly as administrator.",
         steps=("Require MFA registration for the user, and a Conditional Access policy "
                "requiring MFA for the Azure Windows VM Sign-In and Linux VM Sign-In apps.",
@@ -2447,10 +2458,10 @@ DEFS.update({d.id: d for d in (
          "'{\"properties\":{\"blockSubscriptionsLeavingTenant\":true,"
          "\"blockSubscriptionsIntoTenant\":true}}'",
          "Subscriptions may be moved out of the tenant, or into it. Someone who controls a "
-         "subscription can then transfer it to a directory they own, taking its resources "
-         "and data out of reach of the organisation's policies, identities and logs; or a "
-         "subscription from outside can be moved in, bringing whatever is in it under the "
-         "tenant's trust.",
+         "subscription can then transfer it to a directory they own. This takes its "
+         "resources and data out of reach of the organisation's policies, identities and "
+         "logs. Also, a subscription from outside can be moved in, and whatever is in it "
+         "then comes under the tenant's trust.",
          "A subscription and everything in it can be moved to another organisation.",
          ["As a Global Administrator, set the tenant's subscription policy to permit no one "
           "to move subscriptions into or out of the directory, with named exemptions only.",

@@ -98,7 +98,7 @@ def _scc_def(cid, severity, compliance, what, impact):
         "-p '[{\"op\":\"remove\",\"path\":\"/groups/<INDEX>\"}]'",
         f"An OpenShift security context constraint that allows {what} can be used by "
         f"everyone, or by every service account. OpenShift admits a pod under the most "
-        f"permissive constraint its creator or its service account may use, so a broad "
+        f"permissive constraint its creator or its service account may use. So a broad "
         f"grant means any workload can ask for it. A constraint is held through its own "
         f"groups and users lists, or through an RBAC rule that grants 'use' on it.",
         impact, _SCC_STEPS)
@@ -131,7 +131,8 @@ _POD_STEPS = (
     "Find the workload that owns the pod (kubectl get pod <POD> -n <NS> -o "
     "jsonpath='{.metadata.ownerReferences}').",
     "Change the setting in the workload's pod template and roll it out.",
-    "Enforce it for the namespace with Pod Security, so the next pod cannot regress: "
+    "Enforce it for the namespace with Pod Security, so the next pod cannot go back to "
+    "the old setting: "
     "kubectl label namespace <NS> pod-security.kubernetes.io/enforce=restricted.",
 )
 
@@ -140,8 +141,8 @@ def _grant(cid, cis, what, resource_desc, severity, remediation, extra=""):
     return _def(
         cid, "K8S-RBAC", severity, cis, _LEAST, _RBAC, remediation,
         f"A subject outside the Kubernetes system components can {what}. {extra}"
-        f"RBAC only adds permissions, so one binding to a role with a matching rule is "
-        f"enough, whether the role is cluster-wide or bound in one namespace; a token "
+        f"RBAC only adds permissions. So one binding to a role with a matching rule is "
+        f"enough, whether the role is cluster-wide or bound in one namespace. A token "
         f"stolen from that subject carries the same grant.",
         f"Whoever holds the subject's credentials can {resource_desc}.",
         _PRIVILEGE_STEPS)
@@ -149,25 +150,27 @@ def _grant(cid, cis, what, resource_desc, severity, remediation, extra=""):
 
 DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
     _scc_def("K8S-OCP-01", "HIGH", _HARDEN, "privileged containers",
-             "Any workload can run a privileged container, which has the node's devices "
-             "and kernel: a compromised pod becomes a compromised node."),
+             "Any workload can run a privileged container. A privileged container has the "
+             "node's devices and kernel. So a compromised pod becomes a compromised node."),
     _scc_def("K8S-OCP-02", "HIGH", _HARDEN,
              "the host's network or process namespaces, host directories, every volume "
              "type or every Linux capability",
-             "Any workload can see the node's processes and traffic or mount its "
-             "filesystem, and from there reach other pods' data and credentials."),
+             "Any workload can see the node's processes and traffic, or mount its "
+             "filesystem. From there it can reach other pods' data and credentials."),
     _scc_def("K8S-OCP-03", "MEDIUM", _HARDEN, "running as any user id, root included",
-             "Any workload can run as root inside its container, which removes the "
-             "protection OpenShift's assigned user ids give against a container escape."),
+             "Any workload can run as root inside its container. This removes the "
+             "protection that OpenShift's assigned user ids give against a container "
+             "escape."),
     _def("K8S-RBAC-01", "K8S-RBAC", "HIGH", None, _ANON, _RBAC,
          "kubectl delete clusterrolebinding <BINDING>",
          "A role is bound to system:anonymous, system:unauthenticated or "
-         "system:authenticated. The first two are every request that presents no "
-         "credential at all; the third is every identity the cluster accepts, from any "
-         "configured authenticator. Whatever the role grants is granted to all of them, "
-         "and if anonymous authentication is on, to anyone who can reach the API server.",
+         "system:authenticated. The first two mean every request that presents no "
+         "credential at all. The third means every identity the cluster accepts, from any "
+         "configured authenticator. Whatever the role grants is granted to all of them. "
+         "If anonymous authentication is on, it is also granted to anyone who can reach "
+         "the API server.",
          "Anyone who can reach the API server, or anyone with any valid credential, "
-         "inherits the role.",
+         "receives the role.",
          ("Delete the binding, or replace the group with the specific users or groups "
           "that need the role.",
           "If no anonymous access is intended, run the API server with "
@@ -177,10 +180,11 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          "kubectl delete clusterrolebinding <BINDING>",
          "A ClusterRoleBinding gives a subject cluster-admin, or a role that grants every "
          "verb on every resource. That is full control of the cluster: every Secret, "
-         "every workload, every RBAC object, and through privileged pods every node. A "
-         "compromised holder is a compromised cluster, with nothing left to contain it.",
+         "every workload, every RBAC object and, through privileged pods, every node. If "
+         "the holder is compromised, the whole cluster is compromised, and nothing is "
+         "left to limit the damage.",
          "Full control of the cluster, its secrets and its nodes.",
-         ("Confirm who needs cluster-wide administration; most automation needs a "
+         ("Confirm who needs cluster-wide administration. Most automation needs a "
           "namespaced role.",
           "Replace the binding with a narrower role, bound in the namespaces it is needed in.",
           "Re-scan and confirm only the intended subjects remain.")),
@@ -194,9 +198,10 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          "kubectl edit clusterrole <ROLE>",
          "A Role or ClusterRole uses '*' for its API groups, resources or verbs. A "
          "wildcard grants whatever exists, including resource types and verbs added "
-         "later by a CRD or an upgrade, so what the role allows cannot be reviewed from "
-         "the role itself and grows without anyone changing it.",
-         "The role silently gains every new resource type and verb in the cluster.",
+         "later by a CRD or an upgrade. So what the role allows cannot be reviewed from "
+         "the role itself, and it grows without anyone changing the role.",
+         "The role gains every new resource type and verb in the cluster, without any "
+         "warning.",
          ("Replace each '*' with the API groups, resources and verbs the role's users need.",
           "Bind the narrowed role and remove the wildcard one.",
           "Re-scan and confirm the role no longer appears.")),
@@ -204,19 +209,19 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
            "run any image, with any service account in the namespace, and mount its "
            "token", "MEDIUM",
            "kubectl create role deployer --verb=get,list --resource=pods -n <NS>",
-           "Creating a pod is choosing what runs with which service account: a pod can "
-           "mount any service account in its namespace and so act with that account's "
+           "Whoever creates a pod chooses what runs and with which service account. A pod "
+           "can mount any service account in its namespace and so act with that account's "
            "grants. Writing a Deployment, DaemonSet, StatefulSet, ReplicaSet, Job, CronJob "
-           "or ReplicationController is the same choice, since the controller creates the "
-           "pod from its template, and updating a running pod swaps the image that runs "
+           "or ReplicationController is the same choice, because the controller creates "
+           "the pod from its template. Updating a running pod changes the image that runs "
            "with its account. "),
     _grant("K8S-RBAC-06", "5.1.8", "bind, escalate or impersonate",
            "grant themselves any role, or act as any user, group or service account",
            "HIGH",
            "kubectl edit clusterrole <ROLE>",
            "bind and escalate let a subject create or edit a binding to a role with more "
-           "than it holds; impersonate lets it act as anyone. Each is a path to "
-           "cluster-admin. "),
+           "than it holds. The impersonate verb lets it act as anyone. Each is a way to "
+           "reach cluster-admin. "),
     _grant("K8S-RBAC-07", "5.1.9", "create PersistentVolumes",
            "create a hostPath volume and mount the node's filesystem", "MEDIUM",
            "kubectl create clusterrole pv-reader --verb=get,list "
@@ -226,35 +231,35 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
     _grant("K8S-RBAC-08", "5.1.10", "use the nodes/proxy subresource",
            "run commands on every node's kubelet", "HIGH",
            "kubectl edit clusterrole <ROLE>",
-           "nodes/proxy reaches the kubelet API directly: through it a GET can execute "
+           "nodes/proxy reaches the kubelet API directly. Through it a GET can execute "
            "in any container on the node, and the kubelet's actions leave no record in "
            "the API server's audit log. "),
     _grant("K8S-RBAC-09", "5.1.11", "approve CertificateSigningRequests",
            "issue a client certificate for any user or group the signer allows, "
            "system:masters included", "HIGH",
            "kubectl edit clusterrole <ROLE>",
-           "Approving a CSR mints a client certificate, and a certificate is a credential "
+           "Approving a CSR issues a client certificate, and a certificate is a credential "
            "the cluster cannot revoke before it expires. "),
     _grant("K8S-RBAC-10", "5.1.12", "create, change or delete admission webhook "
            "configurations",
            "disable admission policy, or send every request to a server they control",
            "HIGH",
            "kubectl edit clusterrole <ROLE>",
-           "Admission webhooks see, and can change, every object they match; whoever "
-           "edits their configuration can remove a policy engine or insert their own. "),
+           "Admission webhooks see, and can change, every object they match. Whoever "
+           "edits their configuration can remove a policy engine or add their own. "),
     _grant("K8S-RBAC-11", "5.1.13", "create service account tokens",
-           "mint a token for any service account in scope and act with its grants",
+           "create a token for any service account in scope and act with its grants",
            "HIGH",
            "kubectl edit clusterrole <ROLE>",
-           "serviceaccounts/token creates a fresh credential on demand, for an account "
-           "chosen by the caller. "),
+           "serviceaccounts/token creates a new credential whenever it is asked, for an "
+           "account the caller chooses. "),
     _def("K8S-SA-01", "K8S-SA", "MEDIUM", "5.1.6", _LEAST, ("serviceaccounts",),
          "kubectl patch serviceaccount default -n <NS> -p "
          "'{\"automountServiceAccountToken\": false}'",
-         "A namespace's default service account does not opt out of token automounting. "
-         "Every pod that names no service account runs as the default one, and every "
-         "such pod gets an API token mounted into its filesystem whether it calls the "
-         "API or not: one code-execution bug in any of them hands that token to the "
+         "A namespace's default service account does not turn off token automounting. "
+         "Every pod that names no service account runs as the default one. Every "
+         "such pod gets an API token mounted into its filesystem, whether it calls the "
+         "API or not. One code-execution bug in any of them gives that token to the "
          "attacker.",
          "Every pod without an explicit service account carries an API token.",
          ("Set automountServiceAccountToken: false on the default service account.",
@@ -265,8 +270,8 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          "kubectl create serviceaccount <NAME> -n <NS>",
          "A pod runs as its namespace's default service account. Everything granted to "
          "the default account, by anyone and for any reason, is granted to every pod "
-         "that uses it, so permissions meant for one workload accumulate on all of them, "
-         "and nothing about the pod says what it was meant to be allowed.",
+         "that uses it. So permissions meant for one workload build up on all of them. "
+         "Nothing about the pod says what it was meant to be allowed.",
          "Grants made to the default account reach every pod that uses it.",
          ("Create a service account for the workload.",
           "Set serviceAccountName in the workload's pod template and roll it out.",
@@ -274,32 +279,32 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
     _def("K8S-POD-01", "K8S-POD", "HIGH", "5.2.2", _HARDEN, ("pods",),
          "kubectl edit deployment <NAME> -n <NS>",
          "A container runs privileged. A privileged container has every capability and "
-         "access to every device on the node, with no seccomp or AppArmor confinement; "
-         "breaking out to the node from it is a matter of mounting the host's disk, not "
-         "of finding a kernel bug.",
+         "access to every device on the node, with no seccomp or AppArmor confinement. "
+         "To break out to the node from it, an attacker only needs to mount the host's "
+         "disk. No kernel bug is needed.",
          "Code in the container controls the node it runs on.",
          ("Set securityContext.privileged: false in the pod template.",) + _POD_STEPS[1:]),
     _def("K8S-POD-02", "K8S-POD", "HIGH", "5.2.3", _HARDEN, ("pods",),
          "kubectl edit deployment <NAME> -n <NS>",
          "A pod shares the node's process ID namespace (hostPID). Its containers see "
-         "every process on the node, including other pods' and the kubelet's, can read "
-         "their environment and command lines, and with ptrace or a matching UID can "
-         "attach to them.",
+         "every process on the node, including other pods' and the kubelet's. They can "
+         "read the environment and command lines of those processes. With ptrace or a "
+         "matching UID they can attach to them.",
          "The pod can inspect and interfere with every process on the node.",
          ("Remove hostPID: true from the pod template.",) + _POD_STEPS[1:]),
     _def("K8S-POD-03", "K8S-POD", "MEDIUM", "5.2.4", _HARDEN, ("pods",),
          "kubectl edit deployment <NAME> -n <NS>",
-         "A pod shares the node's IPC namespace (hostIPC). Its containers can reach "
-         "shared memory and message queues of every other process on the node, which "
-         "can expose data other workloads assumed was private to them and lets the pod "
-         "interfere with those workloads.",
+         "A pod shares the node's IPC namespace (hostIPC). Its containers can reach the "
+         "shared memory and message queues of every other process on the node. This "
+         "can expose data that other workloads assumed was private to them. It also "
+         "lets the pod interfere with those workloads.",
          "The pod can read and write other processes' shared memory.",
          ("Remove hostIPC: true from the pod template.",) + _POD_STEPS[1:]),
     _def("K8S-POD-04", "K8S-POD", "HIGH", "5.2.5", _HARDEN, ("pods",),
          "kubectl edit deployment <NAME> -n <NS>",
          "A pod uses the node's network namespace (hostNetwork). It binds the node's "
-         "ports, sees all of its traffic, reaches services listening on localhost "
-         "(the kubelet among them) and the cloud metadata endpoint, and no NetworkPolicy "
+         "ports and sees all of its traffic. It reaches services listening on localhost "
+         "(the kubelet among them) and the cloud metadata endpoint. No NetworkPolicy "
          "applies to it.",
          "The pod is on the node's network, outside every NetworkPolicy.",
          ("Remove hostNetwork: true from the pod template.",) + _POD_STEPS[1:]),
@@ -307,33 +312,34 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          "kubectl edit deployment <NAME> -n <NS>",
          "A container sets allowPrivilegeEscalation: true, so a process inside it can "
          "gain more privileges than its parent through setuid binaries or file "
-         "capabilities. That turns a foothold as an unprivileged user in the container "
-         "into root in the container, the starting point for most escapes.",
+         "capabilities. That turns first access as an unprivileged user in the container "
+         "into root in the container. Root in the container is the starting point for "
+         "most escapes.",
          "An unprivileged process in the container can become root.",
          ("Set securityContext.allowPrivilegeEscalation: false.",) + _POD_STEPS[1:]),
     _def("K8S-POD-06", "K8S-POD", "MEDIUM", "5.2.7", _HARDEN, ("pods",),
          "kubectl edit deployment <NAME> -n <NS>",
-         "A container may run as root: neither it nor its pod sets runAsNonRoot: true, "
-         "and it names no non-zero runAsUser, so it runs as whatever user the image "
+         "A container may run as root. Neither it nor its pod sets runAsNonRoot: true, "
+         "and it names no non-zero runAsUser. So it runs as whatever user the image "
          "chose, usually root. Root in a container is root on the node for anything the "
          "container can reach: a mounted volume, a kernel bug, a misconfigured device.",
-         "A container escape lands as root on the node.",
+         "After a container escape, the attacker is root on the node.",
          ("Set runAsNonRoot: true and a non-zero runAsUser in the pod's security context.",)
          + _POD_STEPS[1:]),
     _def("K8S-POD-07", "K8S-POD", "LOW", "5.2.8", _HARDEN, ("pods",),
          "kubectl edit deployment <NAME> -n <NS>",
-         "A container does not drop NET_RAW. Container runtimes grant it by default, and "
-         "it lets a process craft raw packets: spoofing, ARP and DNS poisoning of "
-         "neighbouring pods on the same node. Almost no application needs it, which is "
-         "why Pod Security's restricted profile requires dropping it.",
-         "The container can spoof traffic to its neighbours on the node.",
+         "A container does not drop NET_RAW. Container runtimes grant it by default. "
+         "It lets a process build raw packets, which allows spoofing and ARP and DNS "
+         "poisoning of neighbouring pods on the same node. Almost no application needs "
+         "it. That is why Pod Security's restricted profile requires dropping it.",
+         "The container can spoof traffic to neighbouring pods on the node.",
          ("Add capabilities.drop: [\"ALL\"] (or at least NET_RAW) to the container.",)
          + _POD_STEPS[1:]),
     _def("K8S-POD-08", "K8S-POD", "MEDIUM", "5.2.9", _HARDEN, ("pods",),
          "kubectl edit deployment <NAME> -n <NS>",
          "A container adds Linux capabilities beyond NET_BIND_SERVICE. Each capability "
-         "is a slice of root: SYS_ADMIN alone is close to all of it, SYS_PTRACE reaches "
-         "other processes and NET_ADMIN rewrites the network. The finding names which "
+         "is a part of root's power. SYS_ADMIN alone is close to all of it, SYS_PTRACE "
+         "reaches other processes and NET_ADMIN changes the network. The finding names which "
          "were added, so the ones the workload does not need can be dropped.",
          "The container holds part of root's power over the node.",
          ("Remove the capabilities from capabilities.add that the workload does not need.",)
@@ -342,8 +348,8 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          "kubectl edit deployment <NAME> -n <NS>",
          "A Windows container runs as a HostProcess container. A HostProcess container "
          "runs directly on the Windows node, with the node's network and filesystem and "
-         "any user it names, including SYSTEM: it is not isolated from the node in any "
-         "way, which makes it the Windows equivalent of a privileged pod.",
+         "any user it names, including SYSTEM. It is not isolated from the node in any "
+         "way. This makes it the Windows equivalent of a privileged pod.",
          "Code in the container runs on the Windows node itself.",
          ("Remove windowsOptions.hostProcess: true unless the workload is node "
           "infrastructure.",) + _POD_STEPS[1:]),
@@ -351,7 +357,7 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          "kubectl edit deployment <NAME> -n <NS>",
          "A pod mounts a hostPath volume. A path on the node, mounted into the pod, can "
          "expose the kubelet's credentials, the container runtime's socket or the "
-         "node's root filesystem; with write access, a pod can plant files the node "
+         "node's root filesystem. With write access, a pod can place files that the node "
          "will execute. The finding names the paths.",
          "The pod reads, and perhaps writes, the node's filesystem.",
          ("Replace the hostPath with a PersistentVolumeClaim or an emptyDir.",)
@@ -359,17 +365,17 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
     _def("K8S-POD-11", "K8S-POD", "MEDIUM", "5.2.12", _HARDEN, ("pods",),
          "kubectl edit deployment <NAME> -n <NS>",
          "A container binds a hostPort. The port is opened on the node itself, outside "
-         "the Service and NetworkPolicy model: it is reachable from wherever the node "
-         "is, and it ties the pod to nodes where the port is free, which schedulers and "
-         "reviewers both tend to forget.",
-         "The container is reachable on the node's own address, around NetworkPolicy.",
+         "the Service and NetworkPolicy model. It is reachable from wherever the node "
+         "is reachable. It also limits the pod to nodes where the port is free, which "
+         "schedulers and reviewers both tend to forget.",
+         "The container is reachable on the node's own address, bypassing NetworkPolicy.",
          ("Remove hostPort and expose the container through a Service.",)
          + _POD_STEPS[1:]),
     _def("K8S-POD-12", "K8S-POD", "LOW", "5.6.2", _HARDEN, ("pods",),
          "kubectl edit deployment <NAME> -n <NS>",
-         "A container runs without a seccomp profile (neither RuntimeDefault nor a "
-         "Localhost profile is set on it or its pod), so it runs Unconfined and every "
-         "system call is open to it, including the rarely used ones most kernel "
+         "A container runs without a seccomp profile. Neither RuntimeDefault nor a "
+         "Localhost profile is set on it or its pod. So it runs Unconfined and can make "
+         "every system call, including the rarely used ones that most kernel "
          "exploits depend on.",
          "Every system call, and every kernel bug behind one, is reachable.",
          ("Set securityContext.seccompProfile.type: RuntimeDefault on the pod.",)
@@ -377,10 +383,10 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
     _def("K8S-ADM-01", "K8S-ADMISSION", "HIGH", "5.2.1", _HARDEN,
          ("namespaces", "validatingwebhookconfigurations"),
          "kubectl label namespace <NS> pod-security.kubernetes.io/enforce=baseline",
-         "No admission control over pods is visible: no namespace outside the system "
+         "No admission control over pods is visible. No namespace outside the system "
          "ones carries a Pod Security enforce label, and no validating webhook that "
          "fails closed matches pod creation. Without one, every setting the pod checks "
-         "look for is a matter of each team's discipline, and a pod that breaks them "
+         "look for depends on each team following the rules, and a pod that breaks them "
          "is admitted.",
          "Nothing stops a privileged pod from being admitted.",
          ("Label each application namespace with pod-security.kubernetes.io/enforce=baseline "
@@ -390,9 +396,10 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
     _def("K8S-PSA-01", "K8S-ADMISSION", "MEDIUM", None, _HARDEN,
          ("namespaces", "validatingwebhookconfigurations"),
          "kubectl label namespace <NS> pod-security.kubernetes.io/enforce=baseline",
-         "A namespace has no admission control that this scan can see: Pod Security "
-         "enforces nothing there, or has no enforce label and no fail-closed webhook "
-         "selects it. A cluster-wide Pod Security default would not be visible through "
+         "A namespace has no admission control that this scan can see. Pod Security "
+         "enforces nothing there, or the namespace has no enforce label and no "
+         "fail-closed webhook selects it. A cluster-wide Pod Security default would "
+         "not be visible through "
          "the API, so an unlabelled namespace is a warning, and one set to privileged is "
          "a failure.",
          "Pods in the namespace are admitted whatever they ask for.",
@@ -405,9 +412,9 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          ("namespaces", "networkpolicies"),
          "kubectl apply -n <NS> -f default-deny.yaml",
          "A namespace has no NetworkPolicy at all. Kubernetes lets every pod reach every "
-         "other pod in the cluster by default, so any compromised pod anywhere can "
-         "connect to the workloads in this namespace, and they to anything else, with "
-         "nothing in the cluster's own configuration to stop it.",
+         "other pod in the cluster by default. So any compromised pod anywhere can "
+         "connect to the workloads in this namespace, and they can connect to anything "
+         "else. Nothing in the cluster's own configuration stops it.",
          "Every pod in the cluster can reach the namespace's workloads.",
          ("Apply a default-deny NetworkPolicy to the namespace.",
           "Add policies that allow the traffic the workloads need.",
@@ -416,9 +423,10 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          ("namespaces", "networkpolicies"),
          "kubectl apply -n <NS> -f default-deny.yaml",
          "A namespace's NetworkPolicies do not deny by default in both directions. "
-         "Policies that only allow specific traffic leave pods they do not select open, "
-         "and egress unrestricted unless a policy names it; a default-deny policy "
-         "(an empty podSelector with no rules) is what makes every allow intentional.",
+         "Policies that only allow specific traffic leave the pods they do not select "
+         "open. They also leave egress unrestricted unless a policy names it. A "
+         "default-deny policy (an empty podSelector with no rules) is what makes every "
+         "allow intentional.",
          "Pods the policies do not select accept and send any traffic.",
          ("Apply a NetworkPolicy with podSelector: {} and policyTypes [Ingress, Egress].",
           "Allow the needed traffic explicitly.",
@@ -427,16 +435,16 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          "kubectl edit deployment <NAME> -n <NS>",
          "A container takes a Secret as environment variables. Environment variables are "
          "read by every child process, written to crash dumps and debug output, and "
-         "shown by tooling that inspects processes; a Secret mounted as a file is read "
+         "shown by tools that inspect processes. A Secret mounted as a file is read "
          "only by what opens it, and is updated in place when the Secret changes.",
-         "The Secret's value ends up wherever the process environment goes.",
+         "The Secret's value reaches every place the process environment is copied to.",
          ("Mount the Secret as a volume and read it from the file.",)
          + _POD_STEPS[1:2] + ("Re-scan and confirm the pod passes.",)),
     _def("K8S-NS-01", "K8S-NAMESPACE", "LOW", "5.6.4", _HARDEN, ("pods",),
          "kubectl create namespace <NS>",
          "A workload runs in the default namespace. Everything that was created without "
-         "a namespace lands there, so it collects unrelated workloads under one set of "
-         "RBAC grants, quotas and network policies, and it is the namespace least likely "
+         "a namespace is placed there. So it collects unrelated workloads under one set of "
+         "RBAC grants, quotas and network policies. It is also the namespace least likely "
          "to have any of them.",
          "The workload shares its boundary with whatever else was created by default.",
          ("Create a namespace for the workload and deploy it there.",
@@ -448,17 +456,18 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
     _def("K8S-KIEM-01", "K8S-KIEM", "HIGH", None, _LEAST, _RBAC,
          "kubectl get clusterrolebindings,rolebindings -A -o wide",
          "A subject outside the Kubernetes system components holds an escalation "
-         "primitive — binding or escalating roles, impersonating identities, creating "
+         "primitive. The primitives are: binding or escalating roles, impersonating "
+         "identities, creating "
          "pods or writing the workload controllers that create them, replacing a running "
          "pod's image, running commands in pods, injecting ephemeral containers, reading "
-         "or rewriting Secrets, creating service-account token Secrets, minting "
+         "or rewriting Secrets, creating service-account token Secrets, creating "
          "service-account tokens, reaching the kubelet API, approving certificate "
          "requests, writing admission webhooks, or creating host-mounting "
-         "PersistentVolumes. Each is a documented route from a narrow grant to full "
-         "control of the cluster, so the subject is effectively cluster-admin whether or "
-         "not any binding says so, and a token stolen from it is too. A group that is a "
+         "PersistentVolumes. Each is a documented way to go from a narrow grant to full "
+         "control of the cluster. So the subject is in effect cluster-admin whether or "
+         "not any binding says so, and so is a token stolen from it. A group that is a "
          "population (every service account, a namespace's, every node) is such a "
-         "subject, and every member holds what it holds.",
+         "subject, and every member holds what the group holds.",
          "Whoever holds the subject's credentials can become cluster-admin.",
          _PRIVILEGE_STEPS),
     _def("K8S-KIEM-02", "K8S-KIEM", "HIGH", None, _LEAST,
@@ -466,12 +475,12 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          "kubectl get pod <POD> -n <NS> -o jsonpath='{.spec.serviceAccountName}'",
          "A workload pod runs as a service account that can reach cluster-admin, either "
          "because the account holds it directly or because it holds an escalation "
-         "primitive. The pod mounts that account's token by default, so code execution "
-         "in the pod — through an exploitable service, a supply-chain image or a weak "
-         "secret — inherits the account's reach and takes over the cluster, with no "
-         "further credential needed.",
-         "Compromising the pod becomes control of the whole cluster.",
-         ("Give the workload a service account scoped to what it needs, not one that can "
+         "primitive. The pod mounts that account's token by default. So code execution "
+         "in the pod gets everything the account can reach and takes control of the "
+         "cluster, with no further credential needed. Code execution can come through "
+         "an exploitable service, a supply-chain image or a weak secret.",
+         "Compromising the pod gives control of the whole cluster.",
+         ("Give the workload a service account limited to what it needs, not one that can "
           "reach cluster-admin (kubectl set serviceaccount deployment/<NAME> <SA> -n <NS>).",
           "Remove the escalating grant from the old account, or set "
           "automountServiceAccountToken: false where the token is not needed.",
@@ -485,15 +494,15 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          "jsonpath='{.metadata.annotations}'",
          "A service account is annotated to federate with a cloud identity (Azure "
          "workload identity). A pod that runs as it can exchange its projected token for "
-         "the cloud identity's credentials, so whatever that identity may do in the "
-         "cloud is reachable from inside the cluster. The annotation alone is only a "
-         "hint; MonitorCloud confirms the trust from the cloud side and draws the path to "
-         "the cloud identity once the tenant is connected, so this is a relationship to "
-         "review rather than a misconfiguration on its own.",
+         "the cloud identity's credentials. So whatever that identity may do in the "
+         "cloud can be done from inside the cluster. The annotation alone is only a "
+         "hint. MonitorCloud confirms the trust from the cloud side and draws the path to "
+         "the cloud identity once the tenant is connected. So this is a relationship to "
+         "review, not a misconfiguration on its own.",
          "The pod can obtain the cloud identity's credentials and whatever they grant.",
          ("Confirm the federated credential on the cloud identity names this cluster's "
           "issuer and this exact service-account subject, and nothing wider.",
-          "Scope the cloud identity to least privilege, and connect the tenant so "
+          "Limit the cloud identity to least privilege, and connect the tenant so "
           "MonitorCloud can trace the full path.")),
     # AccuKnox parity P0.11: identities and grants nobody uses (engine/k8s_unused). The
     # API records no last use, so "unused" needs an audit log, and without one the rows
@@ -502,12 +511,12 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
     # they carry the four frameworks alone.
     _def("K8S-KIEM-03", "K8S-KIEM", "LOW", None, _INACTIVE, ("serviceaccounts", "pods"),
          "kubectl delete serviceaccount <SA> -n <NS>",
-         "A service account outside the system namespaces is not used: no pod runs as it, "
+         "A service account outside the system namespaces is not used. No pod runs as it, "
          f"and over at least {k8s_unused.UNUSED_DAYS} days of its life the API server's "
          "audit log shows no request made as it and no token issued for it. An identity "
-         "nobody uses still authenticates: a long-lived token Secret minted for it, or "
+         "nobody uses still authenticates. A long-lived token Secret created for it, or "
          "anyone who can create pods or tokens in its namespace, acts with whatever it is "
-         "bound to, and nobody notices the use because nobody expects any. The Kubernetes "
+         "bound to. Nobody notices the use because nobody expects any. The Kubernetes "
          "API records no last use, so without an audit log this is reported as not "
          "established, never guessed.",
          "Standing grants nobody needs, held by an identity nobody watches.",
@@ -515,35 +524,36 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
           "jsonpath='{..serviceAccountName}', and check operators and CI that may name it.",
           "See what it holds: kubectl get rolebindings,clusterrolebindings -A -o wide | grep "
           "<SA>, and kubectl get secrets -n <NS> --field-selector "
-          "type=kubernetes.io/service-account-token for long-lived tokens minted for it.",
+          "type=kubernetes.io/service-account-token for long-lived tokens created for it.",
           "Delete it and the bindings that name only it, then re-scan.")),
     _def("K8S-KIEM-04", "K8S-KIEM", "MEDIUM", None, _LEAST,
          _RBAC + ("serviceaccounts", "namespaces"),
          "kubectl delete clusterrolebinding <BINDING>",
          "A binding names a service account that does not exist, or the service accounts "
          "of a namespace that does not exist. It grants nothing today, so nobody reviews "
-         "it; but RBAC matches a subject by name, so whoever next creates an account of "
+         "it. But RBAC matches a subject by name. So whoever next creates an account of "
          "that name (create serviceaccounts in the namespace is enough, or create "
-         "namespaces when the namespace is gone) receives the binding's role the moment it "
-         "exists. That is how a deleted workload's grant, often a broad one, passes to a "
-         "stranger. Users and groups are not judged: they have no API object, so their "
-         "absence cannot be read.",
-         "Whoever can create an account of that name inherits the role the binding grants.",
-         ("Confirm the account is gone for good: kubectl get serviceaccount <SA> -n <NS>.",
+         "namespaces when the namespace is gone) receives the binding's role as soon as "
+         "the account exists. That is how a deleted workload's grant, often a broad one, "
+         "passes to an unknown person. Users and groups are not judged. They have no API "
+         "object, so their absence cannot be read.",
+         "Whoever can create an account of that name receives the role the binding grants.",
+         ("Confirm the account is permanently gone: kubectl get serviceaccount <SA> -n <NS>.",
           "Delete the binding (kubectl delete clusterrolebinding <BINDING>, or kubectl "
           "delete rolebinding <BINDING> -n <NS>), or remove the absent subject from it.",
           "Re-scan and confirm the binding no longer appears.")),
     _def("K8S-KIEM-05", "K8S-KIEM", "LOW", None, _INACTIVE, _RBAC,
          "kubectl delete clusterrolebinding <BINDING>",
          f"An operator's binding allowed no request in at least {k8s_unused.UNUSED_DAYS} "
-         "days of the API server's audit log: the RBAC authorizer, which names the binding "
-         "that allowed each request, never named it. Every request the log records would "
-         "have been allowed without it, so it is standing access nobody exercises: a former "
-         "team member's, a removed tool's, or a forgotten break-glass grant. The Kubernetes "
+         "days of the API server's audit log. The RBAC authorizer names the binding "
+         "that allowed each request, and it never named this one. Every request the log "
+         "records would have been allowed without it. So it is standing access that nobody "
+         "uses: a former team member's, a removed tool's, or a forgotten break-glass grant. "
+         "The Kubernetes "
          "API does not serve the audit log, so without one this is reported as not "
          "established, never guessed.",
-         "A grant nobody uses, waiting for whoever obtains its subject's credentials.",
-         ("Confirm it is not a break-glass or seasonal grant that is meant to sit idle.",
+         "A grant nobody uses, available to whoever obtains its subject's credentials.",
+         ("Confirm it is not a break-glass or seasonal grant that is meant to stay unused.",
           "Delete it: kubectl delete clusterrolebinding <BINDING>, or kubectl delete "
           "rolebinding <BINDING> -n <NS>.",
           "Re-scan and confirm it no longer appears.")),

@@ -263,20 +263,21 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
         remediation="gcloud projects remove-iam-policy-binding <PROJECT> "
                     "--member=serviceAccount:<SA> --role=<ROLE>",
         risk="A Compute Engine instance reachable from the internet runs as a service account "
-             "that can make itself an administrator of a project: it holds owner, an IAM-admin "
+             "that can make itself an administrator of a project. It holds owner, an IAM-admin "
              "role or a custom role that can set the project's IAM policy, at the project or an "
              "ancestor, or it can impersonate an account that does. Code execution on the "
              "instance (an exploitable CVE, an application flaw, a stolen session) reads a token "
-             "from the metadata server, and that token is the project. This is the toxic "
-             "combination Wiz, Orca and Google's own threat reports name as the most common "
-             "route from one host to a whole project.",
+             "from the metadata server, and that token gives control of the project. This is the "
+             "toxic combination that Wiz, Orca and Google's own threat reports name as the most "
+             "common route from one host to a whole project.",
         impact="Compromise of the instance is compromise of the project.",
-        steps=("Remove the external address or narrow the firewall to the sources that need "
+        steps=("Remove the external address or limit the firewall to the sources that need "
                "the instance (gcloud compute instances delete-access-config ...).",
                "Run the instance as a dedicated service account with only the roles its "
-               "workload needs; never a basic role (gcloud compute instances "
+               "workload needs, and never a basic role (gcloud compute instances "
                "set-service-account ... --scopes=...).",
-               "Leave the admin role to break-glass identities with no attached workload."),
+               "Keep the admin role only for break-glass (emergency) identities with no "
+               "attached workload."),
         permissions=_perms("GCP-PATH-01", "decide the internet-to-admin path"), provider="gcp"),
     D.CheckDef(
         id="GCP-PATH-02", section=SECTION, severity="HIGH", compliance=_DATA,
@@ -285,16 +286,16 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
         risk="A workload reachable from the internet (an exposed instance, a public Cloud Run "
              "service or function, a cluster with a public control plane) runs as a service "
              "account that can read a data store labelled as classified: a bucket, a BigQuery "
-             "dataset, a secret or a Cloud SQL instance. One flaw in the workload is one hop "
-             "from the data the labels say matters most, and the read leaves no trace the "
-             "workload's own logs would show. The classification is the operator's own "
+             "dataset, a secret or a Cloud SQL instance. One flaw in the workload is one step "
+             "from the data that the labels mark as most important. The read leaves no record "
+             "that the workload's own logs would show. The classification is the operator's own "
              "label vocabulary, never a guess from a name.",
         impact="Exfiltration of classified data through a reachable workload.",
-        steps=("Scope the service account to the objects, datasets and secrets its workload "
+        steps=("Limit the service account to the objects, datasets and secrets its workload "
                "needs, never a project-wide reader role.",
-               "Where the workload does not need the internet, remove its exposure first; the "
+               "Where the workload does not need the internet, remove its exposure first. The "
                "data path closes with it.",
-               "Keep the classification labels current: an unlabelled store is not watched."),
+               "Keep the classification labels up to date. An unlabelled store is not watched."),
         permissions=_perms("GCP-PATH-02", "decide the internet-to-classified-data path"),
         provider="gcp"),
     D.CheckDef(
@@ -304,10 +305,10 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
         risk="A Cloud Run service or Cloud Function that anyone may invoke (allUsers or "
              "allAuthenticatedUsers holds the invoker role and ingress admits the internet) runs "
              "as a service account that can make itself an administrator of a project, or "
-             "impersonate one that can. Serverless code is reached on every request; a request "
-             "that finds an injection, a deserialisation or an SSRF flaw holds the runtime "
+             "impersonate one that can. Serverless code is reached on every request. A request "
+             "that finds an injection, a deserialisation or an SSRF flaw gets the runtime "
              "account's token, and with it the project. Google's Threat Horizons reports show "
-             "public serverless URLs abused at scale.",
+             "public serverless URLs abused in large numbers.",
         impact="Compromise of the project through an unauthenticated request.",
         steps=("Require authentication: remove the public invoker binding and put Identity-Aware "
                "Proxy or an API gateway in front where the public must reach it.",
@@ -315,18 +316,18 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
                "compute account (gcloud run services update <SERVICE> "
                "--service-account=<SA>).",
                "Set ingress to internal or internal-and-cloud-load-balancing where a load "
-               "balancer with Cloud Armor fronts it."),
+               "balancer with Cloud Armor is in front of it."),
         permissions=_perms("GCP-PATH-03", "decide the public-serverless-to-admin path"),
         provider="gcp"),
     D.CheckDef(
         id="GCP-PATH-04", section=SECTION, severity="CRITICAL", compliance=_PUBLIC,
         remediation="gcloud storage buckets update gs://<BUCKET> --public-access-prevention",
         risk="A Cloud Storage bucket or a BigQuery dataset that anyone on the internet can read "
-             "carries a label that classifies its data as sensitive. There is no path to "
-             "enumerate: the data is the first hop. Public buckets are found by scanners "
+             "has a label that classifies its data as sensitive. There is no path to "
+             "list: the data is the first step. Scanners find public buckets "
              "within hours of appearing, and the label is the operator's own statement that "
-             "this one should never have been. Public access prevention on the bucket or the "
-             "project closes it regardless of any binding.",
+             "this one should never have been public. Public access prevention on the bucket or "
+             "the project closes it regardless of any binding.",
         impact="Classified data readable by anyone, without authentication.",
         steps=("Remove the allUsers / allAuthenticatedUsers bindings and ACL entries, and enforce "
                "public access prevention: gcloud storage buckets update gs://<BUCKET> "
@@ -342,25 +343,25 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
                     "--workload-identity-pool=<POOL> --location=global "
                     "--attribute-condition=\"assertion.repository_owner=='<ORG>'\"",
         risk="A workload identity federation provider trusts a shared public issuer (GitHub, "
-             "GitLab, Bitbucket, Terraform Cloud) with no attribute condition, and either a "
+             "GitLab, Bitbucket, Terraform Cloud) with no attribute condition. Also, either a "
              "service account's IAM binds the whole pool or the pool itself is bound directly "
              "on the project, a folder or the organization (direct resource access, no service "
-             "account between). Any workflow in any repository on that issuer can mint a token "
+             "account between). Any workflow in any repository on that issuer can create a token "
              "the provider accepts, exchange it for the account or the pool's own federated "
-             "token, and hold whatever is bound: here, a role that makes it an administrator of "
-             "a project. This is the keyless path to the project, and it needs no credential "
-             "to leak.",
+             "token, and get whatever is bound: here, a role that makes it an administrator of "
+             "a project. This is the keyless path to the project. No credential has to leak "
+             "for it to work.",
         impact="Any tenant of the shared issuer can become the project's administrator.",
-        steps=("Add an attribute condition that pins the issuer's tenant: "
+        steps=("Add an attribute condition that restricts the issuer's tenant: "
                "assertion.repository_owner=='<ORG>' (GitHub), assertion.namespace_path "
                "(GitLab).",
                "Bind the service account to a specific principal or attribute "
-               "(principalSet://.../attribute.repository/<ORG>/<REPO>), never the whole pool; "
-               "remove a binding that grants the whole pool a role on the hierarchy directly "
+               "(principalSet://.../attribute.repository/<ORG>/<REPO>), never the whole pool. "
+               "Remove a binding that grants the whole pool a role on the hierarchy directly "
                "(gcloud projects remove-iam-policy-binding <PROJECT> "
                "--member=principalSet://.../workloadIdentityPools/<POOL>/* --role=<ROLE>).",
-               "Scope the service account the workflow deploys with; a deploy identity that is "
-               "owner is the finding's second half."),
+               "Limit the service account the workflow deploys with. A deploy identity that is "
+               "owner is the second half of this finding."),
         permissions=_perms("GCP-PATH-05", "decide the federated-identity-to-admin path"),
         provider="gcp"),
     D.CheckDef(
@@ -369,11 +370,11 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
                     "--enable-master-authorized-networks --master-authorized-networks=<CIDRS>",
         risk="A GKE cluster's control plane is reachable from the internet with no authorized "
              "networks, and its node pools run as a service account that can make itself an "
-             "administrator of a project, or impersonate one that can. A workload compromise "
+             "administrator of a project, or impersonate one that can. A compromised workload "
              "in the cluster reads the node's token from the metadata server unless the GKE "
-             "metadata server shields it, and the token is the project. The path carries a "
-             "condition (a workload in the cluster must be reached first), and it is reported "
-             "as such, never as a direct hop.",
+             "metadata server protects it, and the token gives control of the project. The path "
+             "has a condition (a workload in the cluster must be reached first). It is reported "
+             "as a conditional path, never as a direct step.",
         impact="A cluster workload compromise becomes project compromise.",
         steps=("Restrict the control plane: private endpoint, or authorized networks limited to "
                "the operators' addresses.",
@@ -387,12 +388,12 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
         remediation="gcloud sql instances patch <INSTANCE> --clear-authorized-networks "
                     "--no-assign-ip",
         risk="A Cloud SQL instance labelled as classified has a public address and an "
-             "authorized network that admits the whole internet. Authentication still stands "
+             "authorized network that admits the whole internet. Authentication is still needed "
              "between the internet and the rows, so this is a network-reachable data terminal, "
-             "not an open one; it is reported for what it is. Every database on the public "
-             "internet is scanned and brute-forced continuously, and Cloud SQL's public address "
-             "with 0.0.0.0/0 is the configuration CIS 6.5 exists to forbid.",
-        impact="Classified data one credential away from the whole internet.",
+             "not an open one. It is reported as exactly that. Every database on the public "
+             "internet is scanned and brute-forced continuously. Cloud SQL's public address "
+             "with 0.0.0.0/0 is the configuration that CIS 6.5 exists to forbid.",
+        impact="Only one credential stands between classified data and the whole internet.",
         steps=("Remove the internet-covering authorized network and, where possible, the "
                "public address: gcloud sql instances patch <INSTANCE> "
                "--clear-authorized-networks --no-assign-ip.",
@@ -404,12 +405,12 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
         remediation="gcloud projects remove-iam-policy-binding <PROJECT> --member=allUsers "
                     "--role=<ROLE>",
         risk="allUsers or allAuthenticatedUsers holds a role on a project, a folder or the "
-             "organization. allUsers is anyone on the internet; allAuthenticatedUsers is anyone "
+             "organization. allUsers is anyone on the internet. allAuthenticatedUsers is anyone "
              "with a Google account, which is anyone. Whatever the role grants is granted to "
-             "the world: a reader role reads every store the role covers, a writer changes "
-             "them, an admin or owner role is the project. There is no path to trace because "
-             "the first hop is already inside.",
-        impact="A role granted to the world at the hierarchy level.",
+             "everyone: a reader role reads every store the role covers, a writer changes "
+             "them, and an admin or owner role controls the project. There is no path to trace "
+             "because the first step is already inside.",
+        impact="A role granted to everyone at the hierarchy level.",
         steps=("Remove the binding: gcloud projects remove-iam-policy-binding <PROJECT> "
                "--member=allUsers --role=<ROLE> (and for folders / the organization).",
                "Enforce iam.allowedPolicyMemberDomains so public members can never be bound "
@@ -420,19 +421,19 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
         remediation="gcloud projects remove-iam-policy-binding <PROJECT> "
                     "--member=serviceAccount:<SA_EMAIL> --role=<ROLE>",
         risk="A Vertex AI endpoint's deployed model, or a Workbench notebook, runs as a "
-             "service account that can make itself an administrator of a project: a role "
-             "that rewrites the project's IAM, or a chain through impersonating, minting a "
-             "key for, or deploying as another account that can. The serving container and "
-             "the notebook are handed the account's token by the metadata server, so a "
-             "poisoned model, a hijacked tool call or a stolen Jupyter session is one step "
-             "from owning the project. This is a statement of capability decided from "
-             "configuration, not of an incident; no network ingress is claimed.",
+             "service account that can make itself an administrator of a project. It has a role "
+             "that rewrites the project's IAM, or a chain through impersonating, creating a "
+             "key for, or deploying as another account that can. The metadata server gives "
+             "the account's token to the serving container and the notebook. A "
+             "poisoned model, a hijacked tool call or a stolen Jupyter session is then one step "
+             "from control of the project. This is a statement of capability decided from "
+             "configuration, not of an incident. No network ingress is claimed.",
         impact="A compromise of the model's or the notebook's code path is a compromise of "
                "the project.",
         steps=("Give the endpoint's model or the notebook a dedicated service account with "
                "only the roles it needs.",
-               "Remove the escalating role, or the impersonation grant the chain runs "
-               "through.",
+               "Remove the escalating role, or the impersonation grant that the chain "
+               "uses.",
                "Re-run the scan and confirm GCP-AI-21 passes."),
         permissions=_perms("GCP-AI-21", "decide the AI identity's reach to a project "
                                         "administrator"), provider="gcp"),
@@ -443,11 +444,11 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
         risk="A Vertex AI endpoint's deployed model, or a Workbench notebook, runs as a "
              "service account that can read a store labelled as holding classified data (a "
              "bucket, a BigQuery dataset, a secret or a Cloud SQL instance), directly or "
-             "through an account it can act as. Whatever runs under the AI resource holds "
-             "that read, so an injected instruction or a poisoned model can read and "
+             "through an account it can act as. Anything that runs under the AI resource has "
+             "that read access. An injected instruction or a poisoned model can then read and "
              "exfiltrate the data with no further compromise.",
-        impact="Classified data is one injected instruction away from the AI workload.",
-        steps=("Narrow the service account's data roles to the datasets the model or "
+        impact="One injected instruction is enough to reach classified data from the AI workload.",
+        steps=("Limit the service account's data roles to the datasets the model or "
                "notebook needs.",
                "Put the classified store inside a VPC Service Controls perimeter.",
                "Re-run the scan and confirm GCP-AI-22 passes."),

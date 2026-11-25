@@ -83,13 +83,13 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
         id="AZ-STG-06", section="AZ-STORAGE", severity="HIGH", compliance=_PUBLIC_DATA,
         remediation="az storage account update --name <ACCOUNT> --resource-group <RG> "
                     "--allow-blob-public-access false",
-        risk="A blob container serves anonymous reads to the whole internet. Its access "
+        risk="A blob container allows anonymous reads from the whole internet. Its access "
              "level is Blob (anyone who knows or guesses a blob's name can read it) or "
-             "Container (anyone can also list every blob in it), the account does not "
-             "disallow anonymous access, and the account's firewall admits every network. "
+             "Container (anyone can also list every blob in it). The account does not "
+             "disallow anonymous access, and the account's firewall allows every network. "
              "No credential, token or signature is involved, so nothing in Entra ID, RBAC "
              "or the sign-in logs records who read it. AZ-STG-01 says an account permits "
-             "this; this check says a container is actually doing it.",
+             "this. This check says a container is actually doing it.",
         impact="Anyone on the internet can read the container's data without a credential.",
         steps=("Confirm whether the container is meant to be public. A static website is "
                "served from the $web container's own endpoint and is not affected.",

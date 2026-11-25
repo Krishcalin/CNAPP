@@ -98,7 +98,7 @@ def _throttled(exc) -> HTTPException:
     minutes = max(1, -(-int(exc.retry_after) // 60))
     return HTTPException(
         status_code=429, headers={"Retry-After": str(int(exc.retry_after))},
-        detail=f"too many failed sign-in attempts; try again in {minutes} minute"
+        detail=f"too many failed sign-in attempts. Try again in {minutes} minute"
                f"{'' if minutes == 1 else 's'}")
 
 
@@ -196,8 +196,8 @@ def add_auth_routes(api, store, workspaces, *, password_login_allowed=None):
         if (not principal.is_superadmin and vis is not None
                 and vis.restriction(workspace_id, principal.subject) is not None):
             raise HTTPException(status_code=403,
-                                detail="requires an unrestricted workspace admin: your "
-                                       "visibility groups cover part of this workspace")
+                                detail="requires an unrestricted workspace admin. Your "
+                                       "visibility groups cover part of this workspace.")
         return principal
 
     def _require_can_manage_user(cookie: Optional[str], workspace_id: str,
@@ -231,8 +231,8 @@ def add_auth_routes(api, store, workspaces, *, password_login_allowed=None):
                    if actor.role_in(ws) != "admin"]
         if foreign:
             raise HTTPException(status_code=403,
-                                detail="user also belongs to a workspace you do not "
-                                       "administer; ask a platform superadmin")
+                                detail="user also belongs to a workspace where you are "
+                                       "not an admin. Ask a platform superadmin.")
         return actor
 
     @api.get("/auth/users")
@@ -290,7 +290,7 @@ def add_auth_routes(api, store, workspaces, *, password_login_allowed=None):
         if role not in cnapp_workspace.ASSIGNABLE_ROLES:
             raise HTTPException(
                 status_code=400,
-                detail=f"unknown role {role!r}; expected one of "
+                detail=f"unknown role {role!r}. Use one of "
                        f"{', '.join(cnapp_workspace.ASSIGNABLE_ROLES)}")
 
         # Role grants and platform-admin rows are keyed by name and can exist before the
@@ -304,7 +304,7 @@ def add_auth_routes(api, store, workspaces, *, password_login_allowed=None):
                     actor.role_in(ws) != "admin" for ws in held):
                 raise HTTPException(
                     status_code=409,
-                    detail="that username is not available here; ask a platform superadmin")
+                    detail="that username is not available here. Ask a platform superadmin.")
         password = cnapp_authn.issue_initial_password()
         try:
             store.create_new_user(username, password, display_name=display_name)
@@ -326,22 +326,22 @@ def add_auth_routes(api, store, workspaces, *, password_login_allowed=None):
             except Exception:                                 # noqa: BLE001
                 raise HTTPException(
                     status_code=500,
-                    detail=(f"the account {username!r} was created, the {role} "
-                            f"role could not be granted ({exc}), AND the "
-                            f"account could not be removed. Grant the role "
+                    detail=(f"the account {username!r} was created. The {role} "
+                            f"role could not be granted ({exc}). The account "
+                            f"also could not be removed. Grant the role "
                             f"from Roles & Access, or disable the account."))
             raise HTTPException(
                 status_code=500,
-                detail=(f"the {role} role could not be granted ({exc}); "
-                        f"the account {username!r} was rolled back with it. "
+                detail=(f"the {role} role could not be granted ({exc}). "
+                        f"The account {username!r} was removed again. "
                         f"Nothing was created."))
         return {"username": username, "role": role,
                 "workspace_id": workspace_id,
                 "password": password,
                 "must_change_password": True,
-                "note": ("This password is shown once and is not recoverable. "
-                         "The account is locked to the change form until its "
-                         "owner picks their own.")}
+                "note": ("This password is shown once and cannot be recovered. "
+                         "The account can only open the change-password form "
+                         "until its owner sets a new password.")}
 
     @api.post("/auth/users/{username}/status")
     def set_user_status(username: str,
@@ -519,8 +519,8 @@ def add_auth_routes(api, store, workspaces, *, password_login_allowed=None):
             raise HTTPException(status_code=401, detail="not authenticated")
         if store.is_sso_user(p.subject):
             raise HTTPException(status_code=409,
-                                detail="this account signs in through single sign-on; its "
-                                       "identity provider owns the second factor")
+                                detail="this account signs in through single sign-on. Its "
+                                       "identity provider manages the second factor.")
         if store.totp_enabled(p.subject):
             raise HTTPException(status_code=409, detail="already enrolled")
         return store.begin_totp_enrolment(p.subject)

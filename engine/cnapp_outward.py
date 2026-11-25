@@ -76,9 +76,9 @@ LIMITS = ("Only AWS Route 53 public zones are read. Azure DNS and Google Cloud D
           "are not read yet.",)
 #: Said when the view was given the held-address history (feature 6).
 RELEASED_LIMITS = (
-    "A released address is known only from the scans MonitorCloud has kept a record of: "
-    "an address released before an account's first recorded scan, or more than 90 days "
-    "ago, reads as an address no scanned account holds.",
+    "A released address is known only from the scans MonitorCloud has kept a record of. "
+    "An address released before an account's first recorded scan, or more than 90 days "
+    "ago, is shown as an address no scanned account holds.",
     "The address history covers Elastic IPs and the addresses of interfaces attached to "
     "an instance or a task. Another interface's address is not recorded.",)
 
@@ -310,7 +310,7 @@ def view(payloads: Mapping[str, Mapping], onboarded: Iterable[str],
         inv = p.get("dns_inventory")
         if not isinstance(inv, Mapping):
             gaps.append(f"Account {acct}: its latest scan read no DNS records (the scan "
-                        f"predates this view, or its Route 53 section did not run).")
+                        f"is older than this view, or its Route 53 section did not run).")
         else:
             gaps += [f"Account {acct}: {g}." for g in inv.get("gaps") or ()]
             if inv.get("records_truncated"):

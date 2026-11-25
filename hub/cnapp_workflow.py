@@ -436,8 +436,8 @@ def check_snooze_window(until: int, *, now_epoch: int) -> None:
         raise WorkflowError("snooze until must be in the future")
     if until > now_epoch + MAX_SNOOZE_DAYS * DAY:
         raise WorkflowError(
-            f"a snooze lasts at most {MAX_SNOOZE_DAYS} days; a finding nobody looks at for "
-            f"longer than that needs a waiver, which has an approver")
+            f"a snooze lasts at most {MAX_SNOOZE_DAYS} days. A finding that nobody looks at "
+            f"for longer than that needs a waiver, and a waiver has an approver")
 
 
 def validate_action(raw, *, statuses: Mapping[str, str], connectors: Mapping[str, str],

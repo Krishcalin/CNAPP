@@ -111,13 +111,14 @@ _PG_LEVELS = ["debug5", "debug4", "debug3", "debug2", "debug1", "info", "notice"
 _D = [
     G.define("GCP-SQL-01", SECTION, "HIGH", G.BOUNDARY,
              "gcloud sql instances patch <INSTANCE> --no-assign-ip --network=<VPC>",
-             "The Cloud SQL instance has a public IP address. Every authorized network, and "
-             "the proxy's authentication, then stand between the internet and the database; "
-             "with a 0.0.0.0/0 authorized network (GCP-SQL-02) nothing does. Google's threat "
-             "reports show databases with weak or default credentials on public addresses "
-             "being found and ransomed within hours. Private IP over the VPC, with the Cloud "
-             "SQL Auth Proxy for clients outside it, removes the address entirely.",
-             "The database accepts connections from the internet, gated by its own password.",
+             "The Cloud SQL instance has a public IP address. The authorized networks and the "
+             "proxy's authentication are then the only protection between the internet and "
+             "the database. With a 0.0.0.0/0 authorized network (GCP-SQL-02) there is none. "
+             "Google's threat reports show that databases with weak or default credentials on "
+             "public addresses are found and held for ransom within hours. Private IP over the "
+             "VPC, with the Cloud SQL Auth Proxy for clients outside it, removes the address "
+             "entirely.",
+             "The database accepts connections from the internet. Only its own password protects it.",
              ("Enable private IP: gcloud sql instances patch <INSTANCE> --network=<VPC> "
               "(requires a private services access range).",
               "Move clients to the private address or the Auth Proxy, then remove the public "
@@ -128,11 +129,11 @@ _D = [
              "gcloud sql instances patch <INSTANCE> --clear-authorized-networks",
              "The Cloud SQL instance has a public IP and an authorized network of 0.0.0.0/0 "
              "(or another range covering the internet). The database port is then open to "
-             "every address on the internet and the only protection left is the database "
-             "password, which brute-force tooling tests at thousands of attempts per minute. "
-             "This is the configuration behind the public database breaches that make the "
-             "news, and in GCP it is a single line in the instance settings.",
-             "The database is reachable from the whole internet; its password is the only control.",
+             "every address on the internet. The only protection left is the database "
+             "password, and brute-force tools test thousands of passwords per minute. "
+             "This configuration is the cause of the public database breaches reported in "
+             "the news. In GCP it is a single line in the instance settings.",
+             "The database is reachable from the whole internet. Its password is the only control.",
              ("Remove the open range: gcloud sql instances patch <INSTANCE> "
               "--clear-authorized-networks (then add the specific client ranges).",
               "Move to private IP and the Auth Proxy (GCP-SQL-01).",
@@ -144,9 +145,9 @@ _D = [
              "The Cloud SQL instance does not require encrypted connections (requireSsl is "
              "off, or sslMode allows unencrypted). Clients that connect over the public "
              "address or across a shared network then send credentials and query results "
-             "in the clear, where anyone on the path can read or alter them. Requiring TLS "
+             "unencrypted, and anyone on the path can read or alter them. Requiring TLS "
              "(and, for the strongest setting, client certificates) makes an unencrypted "
-             "connection fail rather than silently succeed.",
+             "connection fail. Without it, that connection succeeds without any warning.",
              "Database credentials and data can cross the network unencrypted.",
              ("Require TLS: gcloud sql instances patch <INSTANCE> --ssl-mode=ENCRYPTED_ONLY "
               "(or TRUSTED_CLIENT_CERTIFICATE_REQUIRED).",
@@ -155,11 +156,11 @@ _D = [
              "sql_instances", "list Cloud SQL instances"),
     G.define("GCP-SQL-04", SECTION, "MEDIUM", G.RECOVERY,
              "gcloud sql instances patch <INSTANCE> --backup-start-time=02:00",
-             "Automated backups are disabled on the Cloud SQL instance. Without them a "
-             "dropped table, a ransomware actor's encryption of the data, or a corrupting "
-             "migration is unrecoverable beyond whatever an application exported itself. "
-             "Automated backups are the baseline for any database holding data that cannot "
-             "be regenerated, and point-in-time recovery (GCP-SQL-05) builds on them.",
+             "Automated backups are disabled on the Cloud SQL instance. Without them, a "
+             "dropped table, data encrypted by a ransomware attacker, or a migration that "
+             "corrupts data cannot be recovered, except for whatever an application exported "
+             "itself. Automated backups are the minimum for any database holding data that "
+             "cannot be regenerated. Point-in-time recovery (GCP-SQL-05) depends on them.",
              "Deleted or corrupted data cannot be restored.",
              ("Enable daily backups: gcloud sql instances patch <INSTANCE> "
               "--backup-start-time=02:00.",
@@ -170,24 +171,24 @@ _D = [
     G.define("GCP-SQL-05", SECTION, "LOW", G.RECOVERY,
              "gcloud sql instances patch <INSTANCE> --enable-point-in-time-recovery",
              "Point-in-time recovery (binary logging on MySQL, PITR on PostgreSQL and SQL "
-             "Server) is off. A daily backup restores to last night; PITR restores to the "
-             "minute before the mistake or the attack, which for a transactional database "
-             "is the difference between losing a day of orders and losing none. It also "
+             "Server) is off. A daily backup restores to the previous night. PITR restores to "
+             "the minute before the mistake or the attack. For a transactional database, "
+             "one loses a day of orders and the other loses none. PITR also "
              "requires automated backups to be on.",
              "Recovery loses every transaction since the last daily backup.",
              ("Enable it: gcloud sql instances patch <INSTANCE> --enable-point-in-time-recovery "
               "(MySQL: --enable-bin-log).",
               "Set the transaction log retention days the recovery objective needs.",
-              "Rehearse a point-in-time restore."),
+              "Test a point-in-time restore."),
              "sql_instances", "list Cloud SQL instances"),
     G.define("GCP-SQL-06", SECTION, "LOW", G.CONFIG,
              "gcloud sql instances patch <INSTANCE> --deletion-protection",
-             "Deletion protection is off on the Cloud SQL instance. One API call, from a "
-             "mistaken script or a compromised identity with cloudsql.instances.delete, "
-             "removes the instance and its automated backups with it. Deletion protection "
-             "makes the delete fail until a second deliberate change clears the flag, which "
-             "is a cheap gate against the single most destructive action available on the "
-             "resource.",
+             "Deletion protection is off on the Cloud SQL instance. One API call removes the "
+             "instance and its automated backups with it. The call can come from a mistaken "
+             "script or from a compromised identity with cloudsql.instances.delete. Deletion "
+             "protection makes the delete fail until a second deliberate change clears the "
+             "flag. It is a low-cost protection against the most destructive action "
+             "available on the resource.",
              "The instance and its backups can be deleted in one call.",
              ("Enable it: gcloud sql instances patch <INSTANCE> --deletion-protection.",
               "Apply to every production instance.",
@@ -196,10 +197,10 @@ _D = [
     G.define("GCP-SQL-07", SECTION, "LOW", G.AT_REST,
              "gcloud sql instances create <INSTANCE> --disk-encryption-key=<KMS_KEY>",
              "The Cloud SQL instance is encrypted with a Google-managed key only. Google "
-             "encrypts every instance at rest, so this is a control finding: a customer-"
-             "managed key lets the organization revoke access to the data and its backups "
-             "by disabling the key, audit every use, and meet regulations that require "
-             "customer-held keys. The key cannot be added to an existing instance; it is "
+             "encrypts every instance at rest, so this finding is about control. With a "
+             "customer-managed key the organization can revoke access to the data and its "
+             "backups by disabling the key, audit every use, and meet regulations that require "
+             "customer-held keys. The key cannot be added to an existing instance. It is "
              "set at creation.",
              "The organization cannot revoke or audit the key protecting the database.",
              ("Create a key in the instance's region and grant the Cloud SQL service agent "
@@ -212,8 +213,8 @@ _D = [
              "gcloud sql instances patch <INSTANCE> --enable-password-policy "
              "--password-policy-min-length=12 --password-policy-complexity=COMPLEXITY_DEFAULT",
              "The Cloud SQL instance has no password validation policy. Database users "
-             "created without one may have short, simple or reused passwords, and for an "
-             "instance that is reachable over a public address the password is the last "
+             "created without one may have short, simple or reused passwords. For an "
+             "instance that is reachable over a public address, the password is the last "
              "control. The policy enforces length, complexity, reuse and a disallow list on "
              "every user the engine manages.",
              "Weak database passwords are permitted.",
@@ -225,11 +226,11 @@ _D = [
              "sql_instances", "list Cloud SQL instances"),
     G.define("GCP-SQL-09", SECTION, "LOW", G.RECOVERY,
              "gcloud sql instances patch <INSTANCE> --availability-type=REGIONAL",
-             "The Cloud SQL instance is zonal. A zone outage, which Google's SLA does not "
-             "protect a zonal instance against, takes the database down until the zone "
-             "returns; a regional instance fails over to a standby in another zone "
-             "automatically. For a production database this is the availability control the "
-             "resilience posture rests on.",
+             "The Cloud SQL instance is zonal. Google's SLA does not protect a zonal instance "
+             "against a zone outage. Such an outage takes the database down until the zone "
+             "returns. A regional instance fails over automatically to a standby in another "
+             "zone. For a production database, this is the availability control that its "
+             "resilience depends on.",
              "A single-zone failure takes the database offline.",
              ("Switch to high availability: gcloud sql instances patch <INSTANCE> "
               "--availability-type=REGIONAL.",
@@ -241,11 +242,10 @@ _D = [
              "allAuthenticatedUsers entries (bq ships with the SDK: gcloud components install bq)",
              "The BigQuery dataset grants access to allUsers or allAuthenticatedUsers. Every "
              "table in it can then be queried by anyone on the internet (or anyone with a "
-             "Google account), including through the public BigQuery console, and the "
-             "queries are billed to whoever runs them so there is no cost signal to the "
-             "owner. Analytical datasets are where the personal and financial data an "
-             "organization holds is concentrated, which makes this one of the highest-impact "
-             "misconfigurations in GCP.",
+             "Google account), including through the public BigQuery console. The queries "
+             "are billed to whoever runs them, so the owner sees no cost signal. Analytical "
+             "datasets hold most of the personal and financial data an organization has. "
+             "This makes it one of the highest-impact misconfigurations in GCP.",
              "Every table in the dataset is queryable by anyone.",
              ("Read the access list: bq show --format=prettyjson <PROJECT>:<DATASET>.",
               "Remove the allUsers / allAuthenticatedUsers entries and update: bq update "
@@ -256,10 +256,10 @@ _D = [
              "bq update --default_kms_key <KMS_KEY> <PROJECT>:<DATASET>  (bq ships with the SDK: "
              "gcloud components install bq)",
              "The BigQuery dataset has no default customer-managed encryption key. New "
-             "tables are then encrypted with Google-managed keys only, so the organization "
+             "tables are then encrypted with Google-managed keys only. The organization "
              "cannot revoke access to them by disabling a key, cannot audit key use, and "
              "cannot meet regulations that require customer-held keys for the data they "
-             "hold. The dataset default is what makes every new table compliant without a "
+             "hold. With the dataset default, every new table is compliant without a "
              "per-table step.",
              "New tables cannot be protected or revoked by a key the organization controls.",
              ("Create a key in the dataset's location and grant the BigQuery service account "
@@ -271,9 +271,10 @@ _D = [
              "bq cp --destination_kms_key=<KMS_KEY> <PROJECT>:<DATASET>.<TABLE> "
              "<PROJECT>:<DATASET>.<TABLE>  (bq ships with the SDK: gcloud components install bq)",
              "The BigQuery table is encrypted with a Google-managed key only. As with the "
-             "dataset default, this is a control finding: a customer-managed key gives the "
-             "organization revocation, audit and regulatory evidence over the table's data. "
-             "It matters most for tables that hold regulated or crown-jewel data.",
+             "dataset default, this finding is about control. With a customer-managed key the "
+             "organization can revoke access to the table's data, audit its use and show "
+             "evidence to regulators. It matters most for tables that hold regulated data or "
+             "the most sensitive data.",
              "The table's data cannot be revoked or audited through a key the organization holds.",
              ("Set a dataset default key (GCP-BQ-02) so new tables inherit it.",
               "Re-encrypt the table in place by copying it onto itself with "
@@ -285,11 +286,12 @@ _D = [
              "--rotation-period=90d --next-rotation-time=<TIME>",
              f"The Cloud KMS key has no automatic rotation, or a rotation period longer than "
              f"{KMS_MAX_ROTATION_DAYS} days. A key version used for years encrypts a growing "
-             "body of data with one secret; its compromise, through a leaked wrapped key or "
-             "a cryptanalytic advance, exposes all of it, and re-encryption is impractical "
-             "after the fact. Rotation bounds the data under any one version and keeps the "
-             "key material current, while old versions remain to decrypt old data.",
-             "One key version protects an unbounded and growing set of data.",
+             "amount of data with one secret. If it is compromised, through a leaked wrapped "
+             "key or an advance in cryptanalysis, all of that data is exposed, and "
+             "re-encrypting it afterwards is not practical. Rotation limits the data under any "
+             "one version and keeps the key material current. Old versions remain to decrypt "
+             "old data.",
+             "One key version protects a set of data that grows without limit.",
              ("Set rotation: gcloud kms keys update <KEY> --keyring=<RING> --location=<LOC> "
               "--rotation-period=90d --next-rotation-time=<TIME>.",
               "Re-encrypt long-lived data on the new version where the data requires.",
@@ -300,8 +302,8 @@ _D = [
              "--member=allUsers --role=<ROLE>",
              "The Cloud KMS key's IAM policy grants a role to allUsers or allAuthenticatedUsers. "
              "With a crypto role anyone can decrypt whatever the key protects: the CMEK-"
-             "encrypted buckets, disks, datasets and secrets that reference it. A public "
-             "key is a public copy of every ciphertext under it.",
+             "encrypted buckets, disks, datasets and secrets that reference it. A key that is "
+             "public makes every ciphertext under it readable by the public.",
              "Anyone can decrypt everything the key protects.",
              ("Read the policy: gcloud kms keys get-iam-policy <KEY> --keyring=<RING> --location=<LOC>.",
               "Remove the public member and rotate the key.",
@@ -317,16 +319,16 @@ _D = [
              "The secret's value is readable by anyone.",
              ("Remove the public binding: gcloud secrets remove-iam-policy-binding <SECRET> "
               "--member=allUsers --role=<ROLE>.",
-              "Rotate the credential the secret holds; treat it as leaked.",
+              "Rotate the credential the secret holds. Treat it as leaked.",
               "Review the secret's access logs."),
              "secret_iam", "read the IAM policies of secrets"),
     G.define("GCP-SEC-02", SECTION, "LOW", G.CRED_ROTATION,
              "gcloud secrets update <SECRET> --next-rotation-time=<TIME> --rotation-period=<PERIOD>",
              "The secret has no rotation schedule. Secret Manager can publish a rotation "
-             "notification on a schedule so an automation rotates the underlying credential; "
-             "without one the credential is as old as the day it was stored, and every copy "
-             "ever taken of it is still valid. Rotation is the control that bounds a leak "
-             "nobody noticed.",
+             "notification on a schedule so that an automation rotates the underlying "
+             "credential. Without one, the credential is as old as the day it was stored, and "
+             "every copy ever taken of it is still valid. Rotation is the control that limits "
+             "the damage of a leak nobody noticed.",
              "The credential in the secret is never rotated.",
              ("Set a rotation schedule: gcloud secrets update <SECRET> --rotation-period=90d "
               "--next-rotation-time=<TIME> --topics=<TOPIC>.",
@@ -337,8 +339,8 @@ _D = [
              "gcloud secrets create <SECRET> --replication-policy=automatic --kms-key-name=<KMS_KEY>",
              "The secret is encrypted with a Google-managed key only. A customer-managed key "
              "lets the organization revoke access to every version by disabling the key and "
-             "audit each decryption; for the secrets that guard crown-jewel data that is the "
-             "control auditors ask for. The key is set on the secret's replication policy.",
+             "audit each decryption. For the secrets that protect the most sensitive data, "
+             "auditors ask for this control. The key is set on the secret's replication policy.",
              "The secret's encryption key cannot be revoked or audited by the organization.",
              ("Create a key and grant the Secret Manager service agent "
               "roles/cloudkms.cryptoKeyEncrypterDecrypter.",
@@ -348,11 +350,11 @@ _D = [
     G.define("GCP-PUBSUB-01", SECTION, "HIGH", G.PUBLIC_DATA,
              "gcloud pubsub topics remove-iam-policy-binding <TOPIC> --member=allUsers --role=<ROLE>",
              "The Pub/Sub topic's IAM policy grants a role to allUsers or allAuthenticatedUsers. "
-             "A public subscriber reads every message the organization's systems publish; a "
-             "public publisher injects messages that downstream consumers trust. Event "
+             "A public subscriber reads every message the organization's systems publish. A "
+             "public publisher adds messages that downstream consumers trust. Event "
              "streams carry orders, user events and credentials in transit, so a public "
-             "topic is both a data leak and an injection point.",
-             "Anyone can read or inject the topic's messages.",
+             "topic both leaks data and lets an attacker insert messages.",
+             "Anyone can read the topic's messages or add their own.",
              ("Read the policy: gcloud pubsub topics get-iam-policy <TOPIC>.",
               "Remove the public member.",
               "Review consumers for messages from unknown publishers."),
@@ -373,10 +375,10 @@ _D = [
              "gcloud artifacts repositories remove-iam-policy-binding <REPO> --location=<LOC> "
              "--member=allUsers --role=roles/artifactregistry.reader",
              "The Artifact Registry repository's IAM policy grants a role to allUsers or "
-             "allAuthenticatedUsers. With reader, every image and package in it, and the "
-             "secrets baked into them, can be pulled by anyone; with writer, anyone can push "
-             "an image that the organization's deployments will pull and run. Public "
-             "registries are a supply-chain exposure in both directions.",
+             "allAuthenticatedUsers. With reader, anyone can pull every image and package in "
+             "it, and the secrets built into them. With writer, anyone can push an image "
+             "that the organization's deployments will pull and run. A public registry "
+             "exposes the supply chain in both directions.",
              "Anyone can pull the organization's artifacts, or push ones it will run.",
              ("Read the policy: gcloud artifacts repositories get-iam-policy <REPO> --location=<LOC>.",
               "Remove the public member.",
@@ -386,7 +388,7 @@ _D = [
     G.define("GCP-REDIS-01", SECTION, "HIGH", G.SHARED_CRED,
              "gcloud redis instances update <INSTANCE> --region=<REGION> --enable-auth",
              "The Memorystore for Redis instance has AUTH disabled. Redis accepts any "
-             "connection from the VPC without a credential, so every workload (and every "
+             "connection from the VPC without a credential. Every workload (and every "
              "attacker who reaches the network) can read, modify or flush the cache, which "
              "commonly holds sessions and tokens. AUTH is the only authentication Redis "
              "offers and it is off by default.",
@@ -399,8 +401,8 @@ _D = [
              "gcloud redis instances create <INSTANCE> --region=<REGION> "
              "--transit-encryption-mode=SERVER_AUTHENTICATION",
              "The Memorystore for Redis instance does not encrypt connections in transit. "
-             "Sessions, tokens and cached data cross the VPC in the clear, readable by any "
-             "workload that can observe the traffic. In-transit encryption is set at "
+             "Sessions, tokens and cached data cross the VPC unencrypted, and any workload "
+             "that can observe the traffic can read them. In-transit encryption is set at "
              "creation and cannot be enabled afterwards.",
              "Cached data and credentials cross the network unencrypted.",
              ("Create a replacement instance with --transit-encryption-mode=SERVER_AUTHENTICATION.",
@@ -410,9 +412,9 @@ _D = [
     G.define("GCP-DATAPROC-01", SECTION, "LOW", G.AT_REST,
              "gcloud dataproc clusters create <CLUSTER> --region=<REGION> --gce-pd-kms-key=<KMS_KEY>",
              "The Dataproc cluster's disks are encrypted with a Google-managed key only. The "
-             "cluster processes the organization's datasets and spills them to its disks; a "
-             "customer-managed key extends the same revocation and audit control the data "
-             "stores have to the compute that processes them.",
+             "cluster processes the organization's datasets and writes them to its disks "
+             "while it works. A customer-managed key gives the compute that processes the "
+             "data the same revocation and audit control that the data stores have.",
              "The cluster's working data cannot be revoked or audited through a key the organization holds.",
              ("Create a key and grant the Compute Engine service agent the encrypter/decrypter role.",
               "Recreate the cluster with --gce-pd-kms-key=<KMS_KEY>.",
@@ -422,8 +424,8 @@ _D = [
              "gcloud dataproc clusters create <CLUSTER> --region=<REGION> --no-address",
              "The Dataproc cluster's nodes have public IP addresses (internalIpOnly is off). "
              "Every node then exposes its Hadoop, Spark and web UI ports to whatever the "
-             "firewall allows from the internet, and those interfaces have a long history of "
-             "unauthenticated remote code execution. Internal-only clusters reach Google "
+             "firewall allows from the internet. Those interfaces have had many "
+             "unauthenticated remote code execution flaws over the years. Internal-only clusters reach Google "
              "APIs through Private Google Access.",
              "Cluster nodes are directly reachable from the internet.",
              ("Recreate the cluster with --no-address (internal IP only).",
@@ -433,7 +435,7 @@ _D = [
     G.define("GCP-SPANNER-01", SECTION, "LOW", G.AT_REST,
              "gcloud spanner databases create <DB> --instance=<INSTANCE> --kms-key=<KMS_KEY>",
              "The Spanner database is encrypted with a Google-managed key only. Spanner "
-             "holds an organization's transactional system of record; a customer-managed key "
+             "holds an organization's transactional system of record. A customer-managed key "
              "gives it the same revocation and audit control as the other data stores.",
              "The database cannot be revoked or audited through a key the organization holds.",
              ("Create a key in the instance's configuration region(s).",
@@ -444,9 +446,9 @@ _D = [
              "gcloud bigtable clusters create <CLUSTER> --instance=<INSTANCE> --kms-key=<KMS_KEY>",
              "The Bigtable cluster is encrypted with a Google-managed key only. Bigtable holds "
              "the wide-column data behind an organization's highest-volume applications: event "
-             "histories, user profiles, time series. Google encrypts it at rest, so this is a "
-             "control finding: a customer-managed key lets the organization revoke access to "
-             "the whole cluster by disabling the key, audit every use, and meet regulations "
+             "histories, user profiles, time series. Google encrypts it at rest, so this "
+             "finding is about control. A customer-managed key lets the organization revoke "
+             "access to the whole cluster by disabling the key, audit every use, and meet regulations "
              "that require customer-held keys for the data it holds.",
              "The cluster's data cannot be revoked or audited through a key the organization holds.",
              ("Create a key in the cluster's zone region.",
@@ -456,10 +458,10 @@ _D = [
     G.define("GCP-FILESTORE-01", SECTION, "LOW", G.AT_REST,
              "gcloud filestore instances create <INSTANCE> --kms-key=<KMS_KEY>",
              "The Filestore instance is encrypted with a Google-managed key only. A file share "
-             "is mounted by many VMs at once and tends to accumulate whatever those VMs "
-             "write, including exports and backups. Google encrypts it at rest, so this is a "
-             "control finding: a customer-managed key lets the organization revoke access to "
-             "the share by disabling the key, audit every use, and meet regulations that "
+             "is mounted by many VMs at once and often collects whatever those VMs "
+             "write, including exports and backups. Google encrypts it at rest, so this "
+             "finding is about control. A customer-managed key lets the organization revoke "
+             "access to the share by disabling the key, audit every use, and meet regulations that "
              "require customer-held keys for the data on it.",
              "The share's data cannot be revoked or audited through a key the organization holds.",
              ("Create a key in the instance's region.",
@@ -472,18 +474,19 @@ _D = [
              "  (MySQL: --database-flags=cloudsql_iam_authentication=on)",
              "The Cloud SQL instance does not enable IAM database authentication (the "
              "PostgreSQL flag cloudsql.iam_authentication, the MySQL flag "
-             "cloudsql_iam_authentication), so every login to it is a database password. A "
-             "password is a long-lived secret that gets copied into application configuration, "
-             "CI variables and developer laptops, cannot be made to require MFA, and is revoked "
-             "only by changing it everywhere at once. IAM authentication replaces it with a "
-             "short-lived OAuth token minted for an IAM principal: access is granted and revoked "
-             "centrally, logged in Cloud Audit Logs under the real identity, and ends when the "
-             "service account or user does. CIS GCP Foundations 6.6 asks for it on every "
-             "instance. SQL Server has no IAM authentication and is not judged.",
-             "Every connection to the database authenticates with a copyable, non-expiring password.",
+             "cloudsql_iam_authentication), so every login to it uses a database password. A "
+             "password is a long-lived secret. It gets copied into application configuration, "
+             "CI variables and developer laptops. It cannot be made to require MFA, and it is "
+             "revoked only by changing it everywhere at once. IAM authentication replaces it "
+             "with a short-lived OAuth token issued for an IAM principal. Access is granted and "
+             "revoked centrally, logged in Cloud Audit Logs under the real identity, and ends "
+             "when the service account or user no longer exists. CIS GCP Foundations 6.6 asks "
+             "for it on every instance. SQL Server has no IAM authentication and is not judged.",
+             "Every connection to the database authenticates with a password that can be copied "
+             "and does not expire.",
              ("Enable the flag: gcloud sql instances patch <INSTANCE> "
               "--database-flags=cloudsql.iam_authentication=on (MySQL: "
-              "cloudsql_iam_authentication=on); repeat the instance's existing flags or they "
+              "cloudsql_iam_authentication=on). Repeat the instance's existing flags, or they "
               "are cleared.",
               "Create IAM database users for the service accounts: gcloud sql users create "
               "<SA_EMAIL> --instance=<INSTANCE> --type=cloud_iam_service_account, and grant them "
@@ -496,12 +499,13 @@ _D = [
              "The Cloud SQL instance runs a database major version whose upstream community "
              "support has ended (this module records the date for each version, from the "
              "PostgreSQL release schedule and Oracle's and Microsoft's lifecycle policies). "
-             "Upstream no longer publishes security fixes for it: a vulnerability disclosed in "
-             "the engine stays exploitable on the instance until it is upgraded, and the public "
-             "exploit that follows a disclosure targets exactly the versions that cannot patch. "
-             "Cloud SQL keeps such instances running under its own extended support at extra "
-             "cost, which is a runway, not a fix. The date is judged against the snapshot's "
-             "collection time, so a replayed scan gives the same answer.",
+             "Upstream no longer publishes security fixes for it. A vulnerability disclosed in "
+             "the engine stays exploitable on the instance until it is upgraded. The public "
+             "exploit that follows a disclosure targets exactly the versions that cannot be "
+             "patched. Cloud SQL keeps such instances running under its own extended support "
+             "at extra cost. That gives more time but does not fix the problem. The date is "
+             "judged against the snapshot's collection time, so a replayed scan gives the "
+             "same answer.",
              "Engine vulnerabilities disclosed from now on are never fixed on this instance.",
              ("Read the target version's compatibility notes and run the engine's pre-upgrade "
               "checks against a clone.",
@@ -515,10 +519,10 @@ _D = [
              "gcloud sql ssl server-ca-certs rotate --instance=<INSTANCE>",
              f"The Cloud SQL instance's server CA certificate has expired or expires within "
              f"{SQL_CA_WARN_DAYS} days. Clients that verify the server (sslMode VERIFY_CA, or a "
-             "driver configured with the CA bundle) stop connecting the moment it expires, and "
-             "the on-call fix under pressure is usually to turn verification off rather than to "
-             "rotate the certificate, after which the connection can be intercepted by anyone "
-             "able to answer for the instance's address. Rotation is a two-step operation "
+             "driver configured with the CA bundle) stop connecting as soon as it expires. Under "
+             "pressure, the on-call fix is usually to turn verification off and not to rotate "
+             "the certificate. After that, anyone able to answer for the instance's address "
+             "can intercept the connection. Rotation is a two-step operation "
              "(create the next CA, distribute it to every client, then rotate) that cannot be "
              "done safely inside an outage window. The expiry is judged against the snapshot's "
              "collection time.",
@@ -537,12 +541,12 @@ _D = [
              "or another public identity provider) or to a public Google Group "
              "(googlegroups.com) rather than to an identity in the organization's own Cloud "
              "Identity or Workspace domain. The organization's password policy, MFA "
-             "enforcement, session controls and offboarding do not apply to that identity: "
-             "when the person leaves, the account keeps its access; when it is phished, the "
-             "organization cannot reset it; a googlegroups.com group's membership is managed "
-             "by whoever owns the group, outside the organization entirely. Analytical datasets "
-             "concentrate the personal and financial data an organization holds, so this is the "
-             "dataset-level form of the hierarchy finding GCP-IAM-04.",
+             "enforcement, session controls and offboarding do not apply to that identity. "
+             "When the person leaves, the account keeps its access. When it is phished, the "
+             "organization cannot reset it. The membership of a googlegroups.com group is "
+             "managed by whoever owns the group, fully outside the organization. Analytical "
+             "datasets hold most of the personal and financial data an organization has, so "
+             "this is the dataset-level form of the hierarchy finding GCP-IAM-04.",
              "An identity outside every organizational control can query the dataset.",
              ("List the entries: bq show --format=prettyjson <PROJECT>:<DATASET>, and note each "
               "userByEmail, groupByEmail or iamMember outside the organization's domains.",
@@ -556,14 +560,15 @@ _D = [
              "--member=<MEMBER> --role=roles/cloudkms.cryptoKeyEncrypterDecrypter",
              f"More than {KMS_MAX_KEY_USERS} principals hold a role that USES the Cloud KMS key "
              "(encrypt, decrypt, sign or verify), or an entire domain does. Every one of them "
-             "can decrypt whatever the key protects, so the key's effective blast radius is the "
-             "union of all those identities' compromise paths: a leaked service-account key, a "
-             "phished user, a workload with a remote-code-execution bug. Google's Security "
-             "Health Analytics flags a key with more than three users for this reason, and the "
-             "usual cause is one key shared across applications that should each have their "
-             "own. A group or a domain counts once here but may expand to many people; the "
-             "finding names every member it counted.",
-             "Compromise of any one of several identities decrypts everything under the key.",
+             "can decrypt whatever the key protects. So an attacker can reach the key's data "
+             "through every way that any of those identities can be compromised: a leaked "
+             "service-account key, a phished user, a workload with a remote-code-execution "
+             "bug. Google's Security Health Analytics flags a key with more than three users "
+             "for this reason. The usual cause is one key shared across applications that "
+             "should each have their own. A group or a domain counts once here but may expand "
+             "to many people. The finding names every member it counted.",
+             "If any one of several identities is compromised, everything under the key can be "
+             "decrypted.",
              ("Read the policy: gcloud kms keys get-iam-policy <KEY> --keyring=<RING> --location=<LOC>.",
               "Give each application its own key and move its grant there; remove the shared "
               "grants: gcloud kms keys remove-iam-policy-binding <KEY> --keyring=<RING> "
@@ -575,14 +580,15 @@ _D = [
              "gcloud secrets remove-iam-policy-binding <SECRET> --member=domain:<DOMAIN> --role=<ROLE>",
              "The Secret Manager secret's IAM policy grants a role to an entire domain (a "
              "domain: member) or to a consumer account or public Google Group (gmail.com, "
-             "googlegroups.com and the like). A domain grant gives every identity the "
+             "googlegroups.com and similar domains). A domain grant gives every identity the "
              "organization will ever create, contractors included, the right to read the "
-             "credential; a consumer identity sits outside the organization's MFA, offboarding "
-             "and audit controls altogether. A secret is the one resource whose read is itself "
-             "the breach: the database password, API key or private key it holds is copied the "
-             "moment the call returns, and no later change to the binding takes the copy back.",
-             "Far more identities than the consuming workload can read the credential, some of "
-             "them outside the organization's control.",
+             "credential. A consumer identity is fully outside the organization's MFA, "
+             "offboarding and audit controls. A secret is the one resource where the read is "
+             "itself the breach. The database password, API key or private key it holds is "
+             "copied as soon as the call returns, and no later change to the binding takes the "
+             "copy back.",
+             "Many more identities than the consuming workload can read the credential. Some of "
+             "them are outside the organization's control.",
              ("Read the policy: gcloud secrets get-iam-policy <SECRET>.",
               "Grant roles/secretmanager.secretAccessor to the consuming service account only and "
               "remove the wide binding: gcloud secrets remove-iam-policy-binding <SECRET> "
@@ -596,14 +602,14 @@ _D = [
              "--push-auth-token-audience=<AUDIENCE>",
              "The Pub/Sub push subscription delivers messages to its endpoint without an OIDC "
              "token. Pub/Sub signs nothing on a plain push, so the endpoint cannot tell a "
-             "delivery from Pub/Sub apart from an HTTP POST by anyone who learns the URL, which "
-             "is visible in the subscription's configuration, in logs and in client code. An "
-             "attacker who finds it can inject messages that the consumer processes with the "
-             "trust it extends to the organization's own publishers: fake orders, forged "
-             "events, poisoned data. With push authentication Pub/Sub attaches a Google-signed "
+             "delivery from Pub/Sub apart from an HTTP POST by anyone who learns the URL. The "
+             "URL is visible in the subscription's configuration, in logs and in client code. "
+             "An attacker who finds it can send messages that the consumer processes with the "
+             "same trust it gives to the organization's own publishers: fake orders, forged "
+             "events, false data. With push authentication Pub/Sub attaches a Google-signed "
              "OIDC token for a chosen service account and the endpoint verifies it (Cloud Run "
              "and Cloud Functions do so once the invoker role is granted to that account).",
-             "Anyone who learns the endpoint URL can inject messages the consumer trusts.",
+             "Anyone who learns the endpoint URL can send messages that the consumer trusts.",
              ("Choose a service account for the subscription and grant it the invoker role on "
               "the endpoint.",
               "Attach the token: gcloud pubsub subscriptions update <SUBSCRIPTION> "
@@ -615,15 +621,15 @@ _D = [
              "--max-delivery-attempts=5",
              "The Pub/Sub subscription has no dead-letter topic. A message the subscriber cannot "
              "process (malformed, oversized, or crafted to crash the handler) is redelivered "
-             "until the retention period expires, up to seven days; on an ordered subscription "
-             "it blocks every message behind it, and on an unordered one it consumes the "
-             "subscriber's capacity on every retry. A single poison message is therefore a "
-             "denial of service against the pipeline, and because the message is eventually "
-             "dropped rather than kept, the evidence of what caused the outage is lost with it. "
-             "A dead-letter topic caps the attempts and parks the message where it can be "
-             "examined.",
-             "One unprocessable message stalls or starves the pipeline and is then lost without a trace.",
-             ("Create a dead-letter topic; grant the Pub/Sub service agent publisher on it and "
+             "until the retention period expires, up to seven days. On an ordered subscription "
+             "it blocks every message behind it. On an unordered one it uses the subscriber's "
+             "capacity on every retry. A single message of this kind is therefore a denial of "
+             "service against the pipeline. The message is dropped in the end and not kept, so "
+             "the evidence of what caused the outage is lost with it. A dead-letter topic "
+             "limits the attempts and moves the message to a place where it can be examined.",
+             "One message that cannot be processed stops or slows the pipeline, and is then lost "
+             "with no record.",
+             ("Create a dead-letter topic. Grant the Pub/Sub service agent publisher on it and "
               "subscriber on the source subscription.",
               "Set the policy: gcloud pubsub subscriptions update <SUBSCRIPTION> "
               "--dead-letter-topic=<DLQ_TOPIC> --max-delivery-attempts=5.",
@@ -634,50 +640,51 @@ _D = [
              "gcloud artifacts repositories create <REPO> --location=<LOC> "
              "--repository-format=<FORMAT> --kms-key=<KMS_KEY>",
              "The Artifact Registry repository is encrypted with a Google-managed key only. "
-             "Images and packages embed configuration, and too often credentials, from the "
-             "build that produced them; a customer-managed key lets the organization revoke "
+             "Images and packages contain configuration, and too often credentials, from the "
+             "build that produced them. A customer-managed key lets the organization revoke "
              "access to every layer and package in the repository by disabling the key, audit "
              "each decryption, and meet regulations that require customer-held keys for the "
-             "artifacts it ships. Google encrypts the repository at rest regardless, so this is "
-             "a control finding; the key is set at creation and cannot be added to an existing "
-             "repository.",
+             "artifacts it ships. Google encrypts the repository at rest in any case, so this "
+             "finding is about control. The key is set at creation and cannot be added to an "
+             "existing repository.",
              "The organization cannot revoke or audit the key protecting its build artifacts.",
              ("Create a key in the repository's location and grant the Artifact Registry service "
               "agent roles/cloudkms.cryptoKeyEncrypterDecrypter.",
               "Create a replacement repository with --kms-key=<KMS_KEY> and copy the artifacts "
               "across (gcloud artifacts docker tags list, then a registry copy).",
-              "Repoint the deployments and delete the unencrypted repository."),
+              "Point the deployments at the new repository and delete the unencrypted repository."),
              "artifact_repos", "list Artifact Registry repositories"),
     G.define("GCP-AR-03", SECTION, "LOW", G.LEAST_FUNC,
              "gcloud artifacts repositories set-cleanup-policies <REPO> --location=<LOC> "
              "--policy=<POLICY_FILE> --no-dry-run",
              "The Artifact Registry repository has no cleanup policy that deletes anything "
              "(none is set, none has a DELETE action, or the policies run in dry-run mode). "
-             "Every image or package ever pushed stays pullable, so a deployment can be rolled "
-             "back, by mistake or by an attacker with deploy rights, to a version with "
-             "vulnerabilities fixed long ago, and a vulnerability scanner reports the backlog "
-             "forever. A cleanup policy that keeps the recent versions and deletes untagged or "
-             "superseded ones bounds what can be deployed to what is still maintained. Remote "
-             "and virtual repositories hold no artifacts of their own and are not judged.",
-             "Superseded, vulnerable artifact versions remain deployable indefinitely.",
+             "Every image or package ever pushed can still be pulled. A deployment can then be "
+             "rolled back, by mistake or by an attacker with deploy rights, to a version with "
+             "vulnerabilities that were fixed long ago. A vulnerability scanner also reports "
+             "the old versions forever. A cleanup policy that keeps the recent versions and "
+             "deletes untagged or superseded ones limits what can be deployed to what is still "
+             "maintained. Remote and virtual repositories hold no artifacts of their own and "
+             "are not judged.",
+             "Old, vulnerable artifact versions can still be deployed, with no time limit.",
              ("Write a policy that keeps the recent tagged versions and deletes untagged ones "
               "older than a chosen age.",
               "Apply it: gcloud artifacts repositories set-cleanup-policies <REPO> --location=<LOC> "
-              "--policy=<POLICY_FILE> --no-dry-run (rehearse with --dry-run first).",
+              "--policy=<POLICY_FILE> --no-dry-run (test with --dry-run first).",
               "Confirm the deletions in the repository's audit logs and re-run the scan."),
              "artifact_repos", "list Artifact Registry repositories"),
     G.define("GCP-AR-04", SECTION, "MEDIUM", G.INTEGRITY,
              "gcloud artifacts repositories update <REPO> --location=<LOC> --immutable-tags",
              "The Docker-format Artifact Registry repository allows tags to be moved. A "
              "deployment that pulls an image by tag (v1.2.3, prod) trusts the tag to name one "
-             "image, but anyone with roles/artifactregistry.writer can re-point it to a "
-             "different image, and every cluster that pulls the tag then runs the attacker's "
-             "code with no change to any manifest, pipeline or policy that referenced it. "
-             "Immutable tags bind a tag to one digest forever, so a substitution needs a "
+             "image. But anyone with roles/artifactregistry.writer can move the tag to a "
+             "different image. Every cluster that pulls the tag then runs the attacker's "
+             "code, with no change to any manifest, pipeline or policy that referenced it. "
+             "Immutable tags tie a tag to one digest forever. A substitution then needs a "
              "visible new tag and a manifest change, and a tag in an audit log always means "
-             "the same bytes. Only Docker-format repositories carry the setting; other formats "
+             "the same bytes. Only Docker-format repositories carry the setting. Other formats "
              "are not judged.",
-             "A tag a deployment trusts can be silently re-pointed to a different image.",
+             "A tag that a deployment trusts can be moved to a different image without any warning.",
              ("Enable immutable tags: gcloud artifacts repositories update <REPO> --location=<LOC> "
               "--immutable-tags.",
               "Change pipelines that re-push a fixed tag (latest, prod) to push a new tag or to "
@@ -689,8 +696,8 @@ _D = [
              "gcloud redis instances upgrade <INSTANCE> --region=<REGION> --redis-version=redis_7_2",
              "The Memorystore for Redis instance runs a Redis version below 6. Redis 5 and "
              "earlier are past upstream end of life (the Redis project maintains the latest two "
-             "major lines), so vulnerabilities disclosed in the server since then are not fixed "
-             "in them, and Redis has had remote-code-execution bugs reachable from any client "
+             "major lines). Vulnerabilities disclosed in the server since then are not fixed "
+             "in them. Redis has had remote-code-execution bugs reachable from any client "
              "that can connect. Redis 6 also introduced access control lists, which let a cache "
              "enforce per-client command and key restrictions instead of one shared AUTH string "
              "for everything. Memorystore upgrades the version in place with a brief disconnect.",
@@ -698,16 +705,16 @@ _D = [
              ("Check the client libraries against Redis 7.",
               "Upgrade: gcloud redis instances upgrade <INSTANCE> --region=<REGION> "
               "--redis-version=redis_7_2 (clients reconnect during the upgrade).",
-              "Adopt ACL users per client where the application supports it, and re-run the scan."),
+              "Use ACL users per client where the application supports it, and re-run the scan."),
              "redis_instances", "list Memorystore for Redis instances"),
     G.define("GCP-DATAPROC-03", SECTION, "MEDIUM", G.SHARED_CRED,
              "gcloud dataproc clusters create <CLUSTER> --region=<REGION> --enable-kerberos "
              "--kerberos-root-principal-password-uri=<GCS_URI> --kerberos-kms-key=<KMS_KEY>",
              "The Dataproc cluster does not run Hadoop secure mode (Kerberos). Without it HDFS, "
-             "YARN and the Hive metastore accept whatever username a client asserts: any "
+             "YARN and the Hive metastore accept whatever username a client gives. Any "
              "process on the cluster's network can submit a job, read any file in HDFS and "
-             "impersonate any user, because Hadoop's simple authentication is a self-declared "
-             "identity, not a credential. The cluster's VM service account then becomes the "
+             "impersonate any user. Hadoop's simple authentication is an identity the client "
+             "declares itself, not a credential. The cluster's VM service account is then the "
              "effective identity for everything a connected attacker does against Cloud Storage "
              "and BigQuery. Kerberos makes every Hadoop RPC authenticate, with encryption "
              "between the daemons, and is enabled at creation.",
@@ -723,12 +730,12 @@ _D = [
              "The Dataproc cluster runs as the Compute Engine default service account, either "
              "named explicitly or because none was given (Dataproc uses the default when no "
              "account is named). Google grants that account roles/editor on the project unless "
-             "an organization policy stops it, so every job on the cluster, and every user who "
+             "an organization policy stops it. So every job on the cluster, and every user who "
              "can submit one, can read and modify most resources in the project. Dataproc is "
-             "multi-user by design, which makes the cluster's identity the widest shared "
+             "multi-user by design, which makes the cluster's identity the most widely shared "
              "credential in the project. A dedicated service account with the storage and "
-             "BigQuery grants the jobs need bounds what a job, or a compromised worker, can reach.",
-             "Every job on the cluster inherits broad project-wide permissions.",
+             "BigQuery grants the jobs need limits what a job, or a compromised worker, can reach.",
+             "Every job on the cluster gets broad permissions across the project.",
              ("Create a service account with roles/dataproc.worker and the data grants the jobs need.",
               "Recreate the cluster with --service-account=<SA_EMAIL> (the account cannot be "
               "changed on a running cluster).",
@@ -739,14 +746,14 @@ _D = [
              "gcloud dataproc clusters create <CLUSTER> --region=<REGION> --shielded-secure-boot "
              "--shielded-vtpm --shielded-integrity-monitoring",
              "The Dataproc cluster's VMs are not Shielded VMs with Secure Boot, vTPM and "
-             "integrity monitoring all enabled. Without Secure Boot a boot-level implant (a "
-             "modified kernel or bootloader planted through a compromised job or image) runs on "
-             "every restart with no signature check; without the vTPM and integrity monitoring "
+             "integrity monitoring all enabled. Without Secure Boot, boot-level malicious code (a "
+             "modified kernel or bootloader placed through a compromised job or image) runs on "
+             "every restart with no signature check. Without the vTPM and integrity monitoring "
              "there is no measured boot to detect that it happened. Cluster nodes run untrusted "
-             "user code by design, so they are the VMs most likely to be tampered with and the "
-             "ones where a persistent implant has the widest reach into the organization's "
-             "data. The setting is applied at creation.",
-             "A boot-level compromise of a worker survives restarts undetected.",
+             "user code by design. So they are the VMs most likely to be tampered with, and "
+             "the ones where persistent malicious code can reach the most of the "
+             "organization's data. The setting is applied at creation.",
+             "A boot-level compromise of a worker stays after restarts and is not detected.",
              ("Recreate the cluster with --shielded-secure-boot --shielded-vtpm "
               "--shielded-integrity-monitoring.",
               "Enforce compute.requireShieldedVm so a new cluster cannot opt out.",
@@ -755,13 +762,13 @@ _D = [
     G.define("GCP-DATAPROC-07", SECTION, "MEDIUM", G.PATCHING,
              "gcloud dataproc clusters create <CLUSTER> --region=<REGION> --image-version=2.2",
              "The Dataproc cluster runs a 1.x image. Dataproc 1.x images are past their end of "
-             "support: Google no longer publishes sub-minor releases for them, so the operating-"
-             "system packages, Hadoop, Spark and Hive they ship carry every vulnerability "
+             "support. Google no longer publishes sub-minor releases for them. So the operating-"
+             "system packages, Hadoop, Spark and Hive they include carry every vulnerability "
              "disclosed since the last release, and Security Health Analytics reports the "
-             "cluster as running an outdated image. A cluster that executes user-submitted jobs "
-             "is exactly where an unpatched execution engine matters, because a job that "
+             "cluster as running an outdated image. An unpatched execution engine matters most "
+             "on a cluster that runs user-submitted jobs, because a job that "
              "exploits the engine runs as the cluster's service account. The image is fixed at "
-             "creation; the fix is a new cluster on a supported 2.x image.",
+             "creation. The fix is a new cluster on a supported 2.x image.",
              "The cluster's OS and data-processing stack receive no security updates.",
              ("Check the jobs against the Spark and Hadoop versions of the target 2.x image.",
               "Recreate the cluster with --image-version=2.2 (or the latest supported line) and "
@@ -770,31 +777,32 @@ _D = [
              "dataproc_clusters", "list Dataproc clusters"),
     G.define("GCP-SPANNER-02", SECTION, "LOW", G.CONFIG,
              "gcloud spanner databases update <DATABASE> --instance=<INSTANCE> --enable-drop-protection",
-             "The Spanner database has drop protection off. One DropDatabase call, from a "
-             "mistaken script, a misdirected infrastructure-as-code destroy or a compromised "
-             "identity with spanner.databases.drop, removes the database, and it is recoverable "
-             "afterwards only if a backup or point-in-time window exists. Drop protection makes "
-             "the call fail until a second deliberate change clears the flag, which is a cheap "
-             "gate on the single most destructive action available against an organization's "
+             "The Spanner database has drop protection off. One DropDatabase call removes the "
+             "database. The call can come from a mistaken script, an infrastructure-as-code "
+             "destroy aimed at the wrong target, or a compromised identity with "
+             "spanner.databases.drop. Afterwards the database is recoverable only if a backup "
+             "or point-in-time window exists. Drop protection makes the call fail until a "
+             "second deliberate change clears the flag. It is a low-cost protection against "
+             "the most destructive action available against an organization's "
              "transactional system of record. It is a database-level setting and can be "
              "enabled on a running database.",
              "The database can be dropped in one API call.",
              ("Enable it: gcloud spanner databases update <DATABASE> --instance=<INSTANCE> "
               "--enable-drop-protection.",
-              "Apply it to every production database, with backups and point-in-time recovery "
-              "alongside.",
+              "Apply it to every production database, together with backups and point-in-time "
+              "recovery.",
               "Re-run the scan."),
              "spanner_databases", "list Spanner databases"),
     # ── Cloud Composer ──────────────────────────────────────────────────────
     G.define("GCP-COMPOSER-01", SECTION, "MEDIUM", G.BOUNDARY,
              "gcloud composer environments create <ENV> --location=<LOC> --enable-private-environment",
              "The Cloud Composer environment is not a private IP environment. Its GKE nodes and "
-             "its Cloud SQL metadata database then carry public addresses, and the Airflow "
-             "workers, which run arbitrary DAG code with the environment's service account, "
-             "are reachable from the internet to the extent the firewall allows. Composer "
-             "environments are a favourite pivot: a DAG author can run any code, the service "
-             "account typically holds broad data permissions, and the components expose "
-             "management ports. A private environment keeps every component on internal "
+             "its Cloud SQL metadata database then have public addresses. The Airflow "
+             "workers run arbitrary DAG code with the environment's service account, and they "
+             "are reachable from the internet to the extent the firewall allows. Attackers "
+             "often use Composer environments to move to other systems: a DAG author can run "
+             "any code, the service account typically holds broad data permissions, and the "
+             "components expose management ports. A private environment keeps every component on internal "
              "addresses and reaches Google APIs through Private Google Access. The setting is "
              "applied at creation for Composer 1 and 2.",
              "The orchestration cluster that runs privileged DAG code has internet-facing addresses.",
@@ -808,10 +816,10 @@ _D = [
              "gcloud composer environments update <ENV> --location=<LOC> "
              "--update-web-server-allow-ip=ip_range=<CIDR>,description=<WHO>",
              "The Cloud Composer environment's Airflow web server accepts connections from every "
-             "IP address: its network access control is unset (Composer applies no restriction "
+             "IP address. Its network access control is unset (Composer applies no restriction "
              "when it is unspecified) or lists a range that covers the internet. The web server "
-             "sits behind Identity-Aware Proxy, so the access control is the layer in front of "
-             "authentication, and it is what keeps a leaked session cookie, a phished account or "
+             "is behind Identity-Aware Proxy, so the access control is the layer in front of "
+             "authentication. It is what stops a leaked session cookie, a phished account or "
              "an IAP misconfiguration from being usable from anywhere. The Airflow UI can "
              "trigger DAGs, edit variables and connections (which hold credentials) and read "
              "task logs, so it is an administrative console for everything the environment "
@@ -827,10 +835,10 @@ _D = [
              "gcloud composer environments create <ENV> --location=<LOC> --kms-key=<KMS_KEY>",
              "The Cloud Composer environment is encrypted with Google-managed keys only. The "
              "environment's Cloud SQL metadata database holds Airflow connections and "
-             "variables, which are credentials to every system the DAGs touch, and its bucket "
-             "holds the DAG code and task logs. Google encrypts them at rest regardless, so this "
-             "is a control finding: a customer-managed key lets the organization revoke access "
-             "to all of it by disabling the key, audit each decryption, and meet regulations "
+             "variables, which are credentials to every system the DAGs use, and its bucket "
+             "holds the DAG code and task logs. Google encrypts them at rest in any case, so "
+             "this finding is about control. A customer-managed key lets the organization "
+             "revoke access to all of it by disabling the key, audit each decryption, and meet regulations "
              "that require customer-held keys. The key is set at creation and covers the "
              "database, the bucket, the disks and the Pub/Sub topics the environment uses.",
              "The organization cannot revoke or audit the key protecting Airflow's stored credentials.",
@@ -845,12 +853,12 @@ _D = [
              "The Cloud Composer environment runs as the Compute Engine default service account "
              "(named, or implied because none was given). Google grants that account "
              "roles/editor on the project unless an organization policy stops it, and every "
-             "DAG in the environment runs with it: a DAG author, or anyone who can write to the "
+             "DAG in the environment runs with it. A DAG author, or anyone who can write to the "
              "DAGs bucket, can read and modify most resources in the project. Composer is the "
-             "service most organizations use to move data between every other service, so its "
-             "identity is the one whose breadth matters most. A dedicated service account with "
-             "roles/composer.worker and the specific data grants the DAGs need bounds it.",
-             "Every DAG, and everyone who can author one, holds broad project-wide permissions.",
+             "service most organizations use to move data between every other service, so how "
+             "wide its identity's permissions are matters most. A dedicated service account "
+             "with roles/composer.worker and the specific data grants the DAGs need limits them.",
+             "Every DAG, and everyone who can write one, holds broad permissions across the project.",
              ("Create a service account with roles/composer.worker and the data grants the DAGs need.",
               "Create a replacement environment with --service-account=<SA_EMAIL> (the account "
               "cannot be changed afterwards) and migrate the DAGs.",
@@ -861,13 +869,13 @@ _D = [
              "gcloud composer environments create <ENV> --location=<LOC> "
              "--image-version=composer-3-airflow-2",
              "The Cloud Composer environment runs a Composer 1 image. Cloud Composer 1 is past "
-             "its end of support: Google no longer publishes Composer 1 images, so the Airflow "
+             "its end of support. Google no longer publishes Composer 1 images. So the Airflow "
              "version, the Python dependencies and the GKE and OS layers the environment runs "
              "stay at their last release and carry every vulnerability disclosed since. "
              "Composer 1 environments also run Airflow on a customer-project GKE cluster with "
-             "the older networking model, which widens the surface the newer releases removed. "
-             "The image version is fixed at creation; the fix is a new Composer 2 or 3 "
-             "environment and a DAG migration.",
+             "the older networking model. This exposes more to attack, and the newer releases "
+             "removed that exposure. The image version is fixed at creation. The fix is a new "
+             "Composer 2 or 3 environment and a DAG migration.",
              "Airflow and the environment's underlying stack receive no security updates.",
              ("Check the DAGs against Airflow 2 (the Composer 1 to 2 migration guide lists the "
               "breaking changes).",
@@ -882,18 +890,19 @@ def _labels_define(cid: str, noun: str, family: str, why: str, remediation: str,
                    apply_step: str):
     return G.define(
         cid, SECTION, "LOW", G.INVENTORY, remediation,
-        f"The {noun} carries no user-set labels. Labels are how an organization records which "
-        f"application and team a resource belongs to; without them a finding on the {noun} can "
-        f"be attributed to nothing but the project it sits in, and a project is not an owner. "
-        f"In this platform the tag-selector tier of ownership attribution reads labels, so an "
-        f"unlabelled {noun} falls through to the whole-account bucket and its findings are "
-        f"routed to no one; the same gap hides it from cost allocation, from data-"
+        f"The {noun} carries no user-set labels. An organization uses labels to record which "
+        f"application and team a resource belongs to. Without them a finding on the {noun} can "
+        f"be attributed only to the project it is in, and a project is not an owner. "
+        f"In this platform the tag-selector tier of ownership attribution reads labels. An "
+        f"unlabelled {noun} is therefore placed in the whole-account bucket and its findings "
+        f"are sent to no one. The same gap hides it from cost allocation, from data-"
         f"classification inventories and from incident response, which asks first what the "
-        f"resource holds and whose it is. Labels Google writes itself (goog-*) do not count.",
-        f"Findings on the {noun} cannot be routed to an owner, and what it holds is unclassified.",
-        ("Agree a label schema (owner, application, environment, data classification).",
+        f"resource holds and who owns it. Labels Google writes itself (goog-*) do not count.",
+        f"Findings on the {noun} cannot be sent to an owner, and what it holds is not classified.",
+        ("Agree on a label schema (owner, application, environment, data classification).",
          apply_step,
-         "Register the selector in the application registry so attribution picks the resource up."),
+         "Register the selector in the application registry so that attribution includes the "
+         "resource."),
         family, why)
 
 
@@ -926,24 +935,24 @@ for _cid, (_engine, _flag, _want) in _SQL_FLAGS.items():
     _wanted = _FLAG_ACCEPTS.get(_flag) or (
         "set to a value" if _want is None else "unset" if _want == "unset" else f"'{_want}'")
     if _flag in _FLAG_NOISE:
-        _why = (f"Cloud SQL exposes a fixed set of engine flags; this one, when on, writes "
+        _why = (f"Cloud SQL exposes a fixed set of engine flags. This one, when on, writes "
                 f"per-statement parser, planner or executor statistics (or, for log_hostname, "
                 f"the result of a DNS lookup on every connection) into the PostgreSQL log. The "
-                f"volume slows the instance and buries the connection, disconnection and error "
-                f"entries an investigation needs, which is why the earlier CIS editions and the "
-                f"CSPM catalogues ask for it to be off. ")
+                f"volume slows the instance and makes the connection, disconnection and error "
+                f"entries an investigation needs hard to find. This is why the earlier CIS "
+                f"editions and the CSPM catalogues ask for it to be off. ")
     elif _flag in _FLAG_EVENT:
-        _why = (f"Cloud SQL exposes a fixed set of engine flags; this one records an event "
-                f"class the engine omits by default (temporary files spilled to disk, lock "
-                f"waits, checkpoints, statement durations), which is what a defender reads to "
-                f"spot the abnormal query pattern of a bulk extraction or a denial of service "
+        _why = (f"Cloud SQL exposes a fixed set of engine flags. This one records an event "
+                f"class the engine leaves out by default (temporary files written to disk, lock "
+                f"waits, checkpoints, statement durations). A defender reads these events to "
+                f"find the abnormal query pattern of a bulk extraction or a denial of service "
                 f"against the database. The earlier CIS editions asked for it and the CSPM "
                 f"catalogues still do. ")
     else:
-        _why = (f"Cloud SQL exposes a fixed set of engine flags, and CIS asks for this "
-                f"one because the engine's default on it either weakens authentication, admits "
-                f"local file reads, hides information useful to defenders, or omits a log that an "
-                f"investigation needs. ")
+        _why = (f"Cloud SQL exposes a fixed set of engine flags. CIS asks for this "
+                f"one because the engine's default on it either weakens authentication, allows "
+                f"local file reads, hides information useful to defenders, or leaves out a log "
+                f"that an investigation needs. ")
     # Cloud SQL names this flag with a space; the command line quotes it.
     _set = (f'"--database-flags=user connections=0"' if _flag == "user connections"
             else f"--database-flags={_flag.replace(' ', '_')}={_want or '<VALUE>'}")
@@ -952,7 +961,7 @@ for _cid, (_engine, _flag, _want) in _SQL_FLAGS.items():
         f"gcloud sql instances patch <INSTANCE> {_set}",
         f"A Cloud SQL {_engine.title()} instance does not set the database flag '{_flag}' "
         f"to {_wanted}. " + _why +
-        f"The flag is evaluated only on the engine it belongs to; an "
+        f"The flag is evaluated only on the engine it belongs to. An "
         f"instance of another engine is not judged by it.",
         f"The {_engine.title()} engine runs with the weaker default for '{_flag}'.",
         (f"Set the flag: gcloud sql instances patch <INSTANCE> {_set} (existing flags "

@@ -911,7 +911,7 @@ def test_the_config_file_never_holds_a_credential(world, tmp_path):
     cfg.write_text(json.dumps({"hub_url": HUB, "token": TOK_ADMIN}), encoding="utf-8")
     code, out, err = run(world, ["whoami", "--config", str(cfg)], tmp_path,
                          env={"OW_HUB_URL": ""})
-    assert code == C.EXIT_USAGE and "never lives there" in err
+    assert code == C.EXIT_USAGE and "must not be in that file" in err
     assert TOK_ADMIN not in out + err
     cfg.write_text(json.dumps({"hub_url": HUB, "workspace": WS, "hub": 1}), encoding="utf-8")
     assert run(world, ["whoami", "--config", str(cfg)], tmp_path)[0] == C.EXIT_USAGE

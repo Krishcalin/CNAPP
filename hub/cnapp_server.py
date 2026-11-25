@@ -94,9 +94,9 @@ def _secret_unconfigured(*_a, **_k):
     # Fail loud (not silent, not plaintext): a real deployment injects a Secrets Manager /
     # SSM Parameter Store resolver. Onboarding refuses until then; reads still serve.
     raise RuntimeError(
-        "configure a secret store: wire secret_writer/secret_reader in build_service() to "
-        "your SSM Parameter Store / Secrets Manager (secrets are stored ONLY as "
-        "secretsmanager://|ssm:// refs, never plaintext)")
+        "configure a secret store. Connect secret_writer/secret_reader in build_service() to "
+        "your SSM Parameter Store / Secrets Manager. Secrets are stored ONLY as "
+        "secretsmanager://|ssm:// refs, never as plaintext.")
 
 
 def _secret_seams():
@@ -603,7 +603,7 @@ def create_app(*, service=None):
         "                         OVERWATCH_BOOTSTRAP_USER / _PASSWORD\n"
         "  CNAPP_AUTH_MODE=idp    you inject current_principal from your own IdP\n"
         "                         (uvicorn hub.cnapp_server:create_app_from_env)\n"
-        "Refusing to start rather than serve 403 on every route.")
+        "The hub will not start, because it would otherwise answer 403 on every route.")
 
 
 def create_app_with_local_auth(*, service=None):

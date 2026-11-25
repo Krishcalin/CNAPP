@@ -342,7 +342,7 @@ def judge(observations: Sequence[Mapping], surface: Mapping, *,
                               ("conflict", "seen open on a port configuration does not open"))
             elif opens:
                 label, why = ("not_observed", "seen closed or filtered where configuration "
-                                              "says open: the configuration verdict stands")
+                                              "says open. The configuration verdict is kept")
             else:
                 label, why = "agrees_closed", "seen closed where configuration says closed"
         counts[label] = counts.get(label, 0) + 1

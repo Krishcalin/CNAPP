@@ -416,7 +416,7 @@ def test_a_connection_that_sees_no_subscription_works_but_says_what_is_missing()
     body = client("ws-a").post(f"/connections/{cid}/validate").json()
     assert (body["health"], body["status"], body["subscriptions"]) == \
         ("degraded", "active", [])
-    assert "assign Reader at the management group" in body["detail"]
+    assert "Assign Reader at the management group" in body["detail"]
 
 
 @pytest.mark.parametrize("failure, status, health", [

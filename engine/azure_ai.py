@@ -93,10 +93,10 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          "az resource update --ids <ACCOUNT_ID> --set properties.disableLocalAuth=true",
          "The Azure AI services account (a Foundry resource, Azure OpenAI or a single-service "
          "account) still accepts its two API keys. A key is a long-lived shared secret that "
-         "is not tied to a person and works without Entra ID, Conditional Access or MFA; "
-         "every holder can call the account's model deployments at its owner's expense and "
-         "read what the account stores (agents, threads, uploaded files, fine-tuning data), "
-         "and nothing in the sign-in logs says who. AZ-AI-01 reports the account whose keys "
+         "is not tied to a person and works without Entra ID, Conditional Access or MFA. "
+         "Every holder can call the account's model deployments at its owner's expense and "
+         "read what the account stores (agents, threads, uploaded files, fine-tuning data). "
+         "Nothing in the sign-in logs says who did it. AZ-AI-01 reports the account whose keys "
          "also work from every network.",
          "Anyone holding a key can use the account's models and read its data without an "
          "identity.",
@@ -106,11 +106,11 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          [_ACCT]),
     _def("AZ-AI-03", "MEDIUM", _NETWORK,
          "az resource update --ids <ACCOUNT_ID> --set properties.publicNetworkAccess=Disabled",
-         "The AI services account accepts connections from every network: public network "
+         "The AI services account accepts connections from every network. Public network "
          "access is not disabled and its firewall's default action is not Deny (an account "
          "with no network rules accepts every network, as Azure documents). Authentication "
-         "still applies, but a leaked key or a stolen token works from anywhere, and the "
-         "endpoint is open to credential stuffing and to model abuse that bills the owner.",
+         "still applies. But a leaked key or a stolen token works from anywhere, and the "
+         "endpoint is open to credential stuffing and to model abuse that the owner pays for.",
          "A leaked credential for the account is usable from any network.",
          ["Create a private endpoint, or add the virtual networks and IP ranges that need "
           "the account.",
@@ -124,8 +124,8 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          "The AI services account is tagged as holding classified data but its data at rest "
          "(uploaded files, fine-tuning data, agent threads, stored completions) is encrypted "
          "with Microsoft-managed keys. A customer-managed key is the organization's own "
-         "revocation switch over that data and puts every use of it in the vault's audit "
-         "log; without one, nothing the organization holds can make the stored data "
+         "way to revoke access to that data and puts every use of it in the vault's audit "
+         "log. Without one, nothing the organization holds can make the stored data "
          "unreadable.",
          "Classified AI data cannot be revoked or audited through a key the organization "
          "holds.",
@@ -140,11 +140,11 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          "{\"category\":\"RequestResponse\",\"enabled\":true}]'",
          "No diagnostic setting exports the AI services account's Audit or RequestResponse "
          "logs. Those categories record who called which deployment, when and with what "
-         "result: the evidence an LLMjacking investigation, a key-leak scope or a cost "
-         "spike needs, and the platform keeps none of it unless a setting sends it "
-         "somewhere. This check reads only the setting, never the logs, and asks for "
+         "result. An LLMjacking investigation, the scoping of a key leak or a sudden cost "
+         "increase needs this evidence. The platform keeps none of it unless a setting sends "
+         "it somewhere. This check reads only the setting, never the logs. It asks for "
          "operation metadata, not prompt or completion text.",
-         "Model use on the account leaves no audit trail to investigate.",
+         "Model use on the account leaves no audit record to investigate.",
          ["Create a diagnostic setting that sends the Audit and RequestResponse categories "
           "(or the audit category group) to a Log Analytics workspace or storage account.",
           "Confirm the destination's retention meets your investigation window.",
@@ -155,11 +155,11 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          "2024-10-01\" --body @blocking-content-filter.json",
          "A model deployment's content-filter policy, as configured, turns a harm category "
          "(hate, sexual, self-harm, violence) or a prompt shield off, sets it to annotate "
-         "rather than block, or filters completions asynchronously so streamed output "
-         "reaches the caller before the filter rules on it. The filter is named on the "
-         "deployment, not the account, and one deployment's policy says nothing about "
-         "another's. This judges the configuration only; it makes no claim about how well "
-         "a filter that is on catches anything.",
+         "instead of block, or filters completions asynchronously. In the last case, streamed "
+         "output reaches the caller before the filter decides on it. The filter is named on "
+         "the deployment, not the account, and one deployment's policy says nothing about "
+         "another's. This check judges the configuration only. It makes no claim about how "
+         "well a filter that is on catches anything.",
          "Content the organization's policy says to block can reach users and downstream "
          "tools through this deployment.",
          ["Confirm whether the relaxed filter was approved (modified content filtering is "
@@ -173,11 +173,11 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          "az ml workspace update --name <WORKSPACE> --resource-group <RG> "
          "--public-network-access Disabled",
          "The Azure Machine Learning workspace (or Foundry hub) accepts requests from the "
-         "public network. The workspace fronts its datastores, models, compute and "
-         "connection secrets; with public access on, a stolen token for anyone with a role "
-         "on it is usable from any network, and private endpoints protect nothing while the "
+         "public network. The workspace is the entry point to its datastores, models, compute "
+         "and connection secrets. With public access on, a stolen token for anyone with a role "
+         "on it can be used from any network. Private endpoints protect nothing while the "
          "public path stays open.",
-         "The workspace and what it brokers are reachable from any network.",
+         "The workspace and what it gives access to are reachable from any network.",
          ["Create private endpoints for the workspace and its dependent resources.",
           "Set the workspace's public network access to Disabled.",
           "Re-scan and confirm AZ-AI-07 passes."],
@@ -188,8 +188,8 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          "The Machine Learning workspace is tagged as holding classified data but was not "
          "created with the high-business-impact flag (hbiWorkspace). The flag reduces the "
          "diagnostic data the service collects and encrypts the local scratch disks of the "
-         "workspace's compute, where training data is staged; it can be set only when the "
-         "workspace is created.",
+         "workspace's compute, where training data is staged. The flag can be set only when "
+         "the workspace is created.",
          "Classified training data is staged on unencrypted scratch disks and in diagnostic "
          "telemetry.",
          ["Create a replacement workspace with hbi_workspace: true and a customer-managed "
@@ -214,10 +214,10 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          [_ML]),
     _def("AZ-AI-10", "MEDIUM", _NETWORK,
          "az resource update --ids <SERVICE_ID> --set properties.publicNetworkAccess=Disabled",
-         "The Azure AI Search service, the vector and keyword index a RAG application "
-         "retrieves from, accepts requests from every network: public network access is on "
+         "The Azure AI Search service is the vector and keyword index a RAG application "
+         "retrieves from. It accepts requests from every network. Public network access is on "
          "and no IP rule narrows it. The index holds the corpus the application answers "
-         "from; a leaked query or admin key, or a stolen token, reads or rewrites it from "
+         "from. A leaked query or admin key, or a stolen token, can read or rewrite it from "
          "anywhere. This check reads configuration only and does not read the index.",
          "The retrieval corpus is reachable from any network.",
          ["Create a private endpoint, or add IP rules for the clients that need the service.",
@@ -228,10 +228,10 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          "az search service update --name <SERVICE> --resource-group <RG> "
          "--disable-local-auth true",
          "The AI Search service accepts API keys. An admin key creates, rewrites and deletes "
-         "indexes and reads every document; a query key reads every document in every index. "
-         "Keys are shared secrets embedded in apps and notebooks, are not tied to a person "
-         "and leave no identity in the logs, so one leaked key is a silent read of the whole "
-         "corpus, or a write that poisons what the application retrieves.",
+         "indexes and reads every document. A query key reads every document in every index. "
+         "Keys are shared secrets embedded in apps and notebooks. They are not tied to a person "
+         "and leave no identity in the logs. So one leaked key allows a read of the whole "
+         "corpus without any warning, or a write that poisons what the application retrieves.",
          "A leaked key reads, or poisons, the retrieval corpus without an identity.",
          ["Move clients to Entra ID with Search Index Data Reader / Contributor roles.",
           "Disable local (key) authentication on the service.",
@@ -245,7 +245,7 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          "Microsoft-managed keys, and the corpus it holds (the documents a RAG application "
          "answers from) cannot be revoked or audited through a key the organization holds. "
          "This check reads the service's policy, not the index definitions.",
-         "Classified retrieval data can sit on keys the organization cannot revoke.",
+         "Classified retrieval data can be encrypted with keys the organization cannot revoke.",
          ["Encrypt every index with a customer-managed key.",
           "Set the service's encryptionWithCmk enforcement to Enabled.",
           "Re-scan and confirm AZ-AI-12 passes."],

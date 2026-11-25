@@ -39,7 +39,7 @@ _D = [
              "gcloud notebooks instances create <INSTANCE> --location=<ZONE> --no-public-ip",
              "The Vertex AI Workbench instance has a public IP address. A notebook is a "
              "JupyterLab server on a VM that holds the user's Google credentials, the "
-             "service account's token and whatever data was loaded for training; with a "
+             "service account's token and whatever data was loaded for training. With a "
              "public address every port its firewall rules open is reachable from the "
              "internet, and Jupyter's own authentication is a single token. Workbench "
              "instances should sit on private addresses and be reached through the proxy "
@@ -57,7 +57,7 @@ _D = [
              "install kernel modules, read every other user's files on the VM, and modify "
              "the metadata-server agent. Disabling root keeps a notebook compromise inside "
              "the notebook user's account.",
-             "A notebook compromise is root on the VM.",
+             "A notebook compromise gives root on the VM.",
              ("Set notebook-disable-root=true in the instance metadata (recreate on older "
               "images).",
               "Grant sudo through OS Login only to administrators.",
@@ -67,10 +67,10 @@ _D = [
              "gcloud notebooks instances create <INSTANCE> --location=<ZONE> "
              "--shielded-secure-boot --shielded-vtpm --shielded-integrity-monitoring",
              "The Workbench instance is not a Shielded VM with Secure Boot, vTPM and "
-             "integrity monitoring. Notebooks run arbitrary user code by design, which is "
-             "exactly the environment a persistent boot-level implant targets; Shielded VM "
+             "integrity monitoring. Notebooks run arbitrary user code by design. That is "
+             "exactly the environment a persistent boot-level implant targets. Shielded VM "
              "is the one control that detects or refuses it without an agent.",
-             "Boot-level compromise of the notebook VM goes undetected.",
+             "Boot-level compromise of the notebook VM is not detected.",
              ("Recreate the instance with the Shielded VM options.",
               "Enforce compute.requireShieldedVm.",
               "Re-run the scan."),
@@ -79,9 +79,9 @@ _D = [
              "gcloud notebooks instances create <INSTANCE> --location=<ZONE> "
              "--disk-encryption=CMEK --kms-key=<KMS_KEY>",
              "The Workbench instance's disks are encrypted with a Google-managed key only. The "
-             "boot and data disks hold training data, credentials and model artefacts; a "
+             "boot and data disks hold training data, credentials and model artefacts. A "
              "customer-managed key lets the organization revoke access to them and audit "
-             "every use, which regulated training data requires.",
+             "every use. Regulated training data requires this.",
              "The notebook's data cannot be revoked or audited through a key the organization holds.",
              ("Create a key and grant the Compute Engine service agent the encrypter/decrypter role.",
               "Recreate the instance with --disk-encryption=CMEK --kms-key=<KMS_KEY>.",
@@ -94,7 +94,7 @@ _D = [
              "server, holds roles/editor on the project. A dedicated account with access to "
              "the datasets and the model registry it needs, and nothing else, is what keeps a "
              "notebook compromise from becoming a project compromise.",
-             "A compromised notebook is a project editor.",
+             "A compromised notebook has project editor rights.",
              ("Create a dedicated service account for the team's notebooks.",
               "Recreate the instance with --service-account=<DEDICATED_SA>.",
               "Remove roles/editor from the default account once nothing depends on it."),
@@ -103,7 +103,7 @@ _D = [
              "gcloud ai notebook-runtime-templates create --no-enable-internet-access ...",
              "The Colab Enterprise notebook runtime template enables internet access from the "
              "runtime. Code in a notebook can then exfiltrate loaded data to any host and "
-             "pull packages from any index; with internet access off the runtime reaches "
+             "pull packages from any index. With internet access off the runtime reaches "
              "Google APIs through Private Google Access and nothing else.",
              "Notebook code can send data anywhere on the internet.",
              ("Create a template with internet access disabled and Private Google Access on "
@@ -115,8 +115,8 @@ _D = [
              "gcloud ai endpoints create --encryption-kms-key-name=<KMS_KEY> ...",
              "The Vertex AI endpoint, model or dataset has no customer-managed encryption "
              "key. Model weights, training data and prediction logs are then encrypted with "
-             "Google-managed keys only; a CMEK gives the organization revocation and audit "
-             "over the AI assets that increasingly hold its most sensitive derived data.",
+             "Google-managed keys only. A CMEK lets the organization revoke access to and "
+             "audit the AI assets, which more and more hold its most sensitive derived data.",
              "AI assets cannot be revoked or audited through a key the organization holds.",
              ("Create a key in the resource's region and grant the Vertex AI service agent "
               "the encrypter/decrypter role.",
@@ -128,10 +128,10 @@ _D = [
              "--metadata=notebook-upgrade-schedule='0 2 * * SUN'",
              "The user-managed Workbench instance has no upgrade schedule "
              "(notebook-upgrade-schedule is unset). The notebook image carries JupyterLab, "
-             "the kernels, CUDA and the OS, and Google ships patched images on its own "
-             "cadence; without a schedule the instance runs the image it was created with "
-             "until someone upgrades it by hand, so every JupyterLab and kernel "
-             "vulnerability published since is live on a VM that holds the data scientist's "
+             "the kernels, CUDA and the OS. Google releases patched images on its own "
+             "timetable. Without a schedule the instance runs the image it was created with "
+             "until someone upgrades it by hand. Every JupyterLab and kernel vulnerability "
+             "published since then is present on a VM that holds the data scientist's "
              "credentials and the training data. Prisma Cloud and Prowler both flag it.",
              "The notebook runs an unpatched JupyterLab image indefinitely.",
              ("Set a weekly schedule: gcloud notebooks instances update <INSTANCE> "
@@ -144,12 +144,12 @@ _D = [
              "--metadata=idle-timeout-seconds=3600",
              "The user-managed Workbench instance has no idle shutdown "
              "(idle-timeout-seconds is unset or 0). An idle notebook is a running VM with a "
-             "live service-account token on its metadata server, the user's cached "
-             "credentials in the home directory and the dataset still on disk, reachable "
-             "through the proxy for as long as it runs; one left on over a weekend is a "
-             "weekend in which a stolen Jupyter token or a proxy session works. Idle shutdown "
-             "ends the exposure when the person stops using it, and the cost with it.",
-             "A forgotten notebook keeps its credentials and data live around the clock.",
+             "valid service-account token on its metadata server, the user's cached "
+             "credentials in the home directory and the dataset still on disk. It is reachable "
+             "through the proxy for as long as it runs. If it is left on over a weekend, a "
+             "stolen Jupyter token or a proxy session works for that whole weekend. Idle "
+             "shutdown ends the exposure, and the cost, when the person stops using it.",
+             "A forgotten notebook keeps its credentials and data available all day and all night.",
              ("Set it: gcloud notebooks instances update <INSTANCE> --location=<ZONE> "
               "--metadata=idle-timeout-seconds=3600.",
               "Apply the same through the team's notebook template.",
@@ -162,8 +162,8 @@ _D = [
              "mode (proxy-mode=project_editors), so every principal holding roles/editor or "
              "roles/owner on the project can open the notebook through the proxy, run code as "
              "the notebook's service account and read whatever the data scientist loaded. "
-             "Editor is the role the default service accounts and most engineers hold; the "
-             "notebook becomes a shared shell on a privileged identity. Single-user mode "
+             "Editor is the role the default service accounts and most engineers hold. The "
+             "notebook becomes a shell they all share on a privileged identity. Single-user mode "
              "(proxy-mode=mail) binds the proxy to one Google identity.",
              "Every project editor can run code in the notebook as its service account.",
              ("Access mode cannot be changed in place: recreate the instance with "
@@ -174,11 +174,11 @@ _D = [
     G.define("GCP-AI-11", SECTION, "LOW", G.AT_REST,
              "gcloud ai models upload --encryption-kms-key-name=<KMS_KEY> ...",
              "The Vertex AI model has no customer-managed encryption key. Model weights are "
-             "the distilled form of the training data and of the organization's investment "
-             "in it, and a model exported or copied from the registry carries both; a CMEK "
+             "a compact form of the training data and of the organization's investment "
+             "in it. A model exported or copied from the registry contains both. A CMEK "
              "lets the organization revoke access to every stored copy and see each "
-             "decryption in the KMS audit log, which is the only revocation available once "
-             "the artefact exists in Google's storage. CloudSploit carries this check.",
+             "decryption in the KMS audit log. That is the only revocation available once "
+             "the artefact exists in Google's storage. CloudSploit has this check.",
              "Model weights cannot be revoked or audited through a key the organization holds.",
              ("Create a key in the model's region and grant the Vertex AI service agent the "
               "encrypter/decrypter role.",
@@ -191,9 +191,9 @@ _D = [
              "The Vertex AI dataset has no customer-managed encryption key. A managed dataset "
              "is a copy of the training data held in Vertex AI's own storage, outside the "
              "bucket or table it was imported from and outside whatever CMEK protected it "
-             "there; without its own key it is encrypted with Google-managed keys only, and "
+             "there. Without its own key it is encrypted with Google-managed keys only, and "
              "the organization has no way to revoke access to it or to audit who read it. "
-             "CloudSploit and Checkov (CKV_GCP_92) carry this check.",
+             "CloudSploit and Checkov (CKV_GCP_92) have this check.",
              "A copy of the training data cannot be revoked or audited through a key the organization holds.",
              ("Create a key in the dataset's region and grant the Vertex AI service agent the "
               "encrypter/decrypter role.",
@@ -206,10 +206,10 @@ _D = [
              "The user-managed Workbench instance allows the JupyterLab terminal "
              "(notebook-disable-terminal is not true). The terminal is a shell on the VM as "
              "the notebook user, with the service account's token on the metadata server and "
-             "gcloud installed; from it the user, or anyone holding the Jupyter session, "
+             "gcloud installed. From it the user, or anyone holding the Jupyter session, "
              "installs tools, reads other users' files on the VM and uses the account against "
-             "the project in ways a notebook cell would make visible. Prowler flags it; "
-             "disabling the terminal keeps the instance to running notebooks.",
+             "the project in ways a notebook cell would make visible. Prowler flags it. "
+             "Disabling the terminal limits the instance to running notebooks.",
              "Anyone with the notebook session has an interactive shell on the VM.",
              ("Set notebook-disable-terminal=true in the instance metadata.",
               "Grant shell access through OS Login to administrators only.",
@@ -220,9 +220,9 @@ _D = [
              "--metadata=notebook-disable-downloads=true",
              "The user-managed Workbench instance allows file downloads from JupyterLab "
              "(notebook-disable-downloads is not true). The notebook holds the training data "
-             "and whatever the user pulled from BigQuery and Cloud Storage; the download "
+             "and whatever the user loaded from BigQuery and Cloud Storage. The download "
              "button moves it to a laptop outside every control the project has (VPC Service "
-             "Controls, DLP, audit logs on the source). Prowler flags it; disabling downloads "
+             "Controls, DLP, audit logs on the source). Prowler flags it. Disabling downloads "
              "keeps the data on the instance, where it is governed.",
              "Loaded training data can be taken off the platform through the browser.",
              ("Set notebook-disable-downloads=true in the instance metadata.",
@@ -232,12 +232,12 @@ _D = [
     G.define("GCP-AI-15", SECTION, "LOW", G.LEAST_FUNC,
              "gcloud services disable generativelanguage.googleapis.com --project=<PROJECT>",
              "The Generative Language API (the Gemini Developer API) is enabled on the "
-             "project. It is the consumer-grade path to Gemini: API-key authenticated, "
-             "outside Vertex AI's CMEK, VPC Service Controls, data-residency and access-"
-             "transparency controls, and governed by different data-use terms. Code in the "
-             "project can then send prompts, documents and customer data to it with an API "
-             "key and no IAM identity, which is the shadow-AI path the organization's AI "
-             "governance does not see. Prowler flags it; Vertex AI's Gemini endpoints serve "
+             "project. It is the consumer-grade path to Gemini. It authenticates with an API "
+             "key. It is outside Vertex AI's CMEK, VPC Service Controls, data-residency and "
+             "access-transparency controls, and different data-use terms apply to it. Code in "
+             "the project can then send prompts, documents and customer data to it with an API "
+             "key and no IAM identity. This is the shadow-AI path that the organization's AI "
+             "governance does not see. Prowler flags it. Vertex AI's Gemini endpoints serve "
              "the same models under the project's controls.",
              "Data can be sent to Gemini through an API-key path outside the organization's AI controls.",
              ("Confirm nothing uses it, then disable it: gcloud services disable "
@@ -254,13 +254,13 @@ _D += [
              "The Vertex AI endpoint is served on the public endpoint: it is peered to no VPC "
              "network and has no Private Service Connect. IAM still decides who may call "
              "predict, but a stolen token or service-account key for anyone holding "
-             "aiplatform.endpoints.predict works from any network, and the model, with "
-             "whatever it was trained on and whatever tools it drives, is one credential "
-             "away from the internet. A private endpoint confines callers to the network the "
-             "organization controls.",
+             "aiplatform.endpoints.predict works from any network. Only one credential then "
+             "stands between the internet and the model, with whatever it was trained on and "
+             "whatever tools it controls. A private endpoint limits callers to the network "
+             "the organization controls.",
              "A leaked credential can query the model from anywhere.",
              ("Create a private endpoint (VPC peering or Private Service Connect) and "
-              "redeploy the model to it; the network cannot be changed on an existing "
+              "redeploy the model to it. The network cannot be changed on an existing "
               "endpoint.",
               "Restrict aiplatform.googleapis.com with VPC Service Controls.",
               "Move clients to the private endpoint and delete the public one."),
@@ -270,12 +270,12 @@ _D += [
              "--display-name=<NAME> --service-account=<DEDICATED_SA>",
              "A model deployed on the Vertex AI endpoint runs as the Compute Engine default "
              "service account, or names no service account at all. A custom serving container "
-             "runs arbitrary code with that identity's token on its metadata server: the "
+             "runs arbitrary code with that identity's token on its metadata server. The "
              "default account holds roles/editor on the project unless an organization policy "
-             "stopped the grant, and an unnamed account is a Google-managed service agent "
+             "stopped the grant. An unnamed account is a Google-managed service agent "
              "whose project-wide grants are Google's to define and are not decided here. A "
-             "dedicated account scoped to the model's own artefacts is what bounds a "
-             "poisoned model or a hijacked tool call.",
+             "dedicated account scoped to the model's own artefacts is what limits the harm "
+             "from a poisoned model or a hijacked tool call.",
              "Code in the serving container acts with a broad or unknown project identity.",
              ("Create a dedicated service account for the model with read access to its own "
               "artefacts only.",
@@ -290,7 +290,7 @@ _D += [
              "nearest-neighbour API over the RAG application's corpus answers on a public "
              "domain. Anyone holding a credential with aiplatform.indexEndpoints.findNeighbors "
              "queries the vectors, and the documents' identifiers and restricts they return, "
-             "from any network. This check reads the endpoint's configuration only; the "
+             "from any network. This check reads the endpoint's configuration only. The "
              "vectors are not read.",
              "The retrieval corpus can be queried from any network.",
              ("Create a private index endpoint (VPC peering or Private Service Connect).",
@@ -302,7 +302,7 @@ _D += [
              "--encryption-kms-key-name=<KMS_KEY>",
              "The Vertex AI feature store has no customer-managed encryption key. Feature "
              "values are the derived customer data a model is served from (aggregates, "
-             "embeddings, profile attributes) held in Vertex AI's own storage; without a CMEK "
+             "embeddings, profile attributes) held in Vertex AI's own storage. Without a CMEK "
              "they are encrypted with Google-managed keys only, and the organization cannot "
              "revoke access to them or audit their decryption.",
              "Served feature data cannot be revoked or audited through a key the organization holds.",
@@ -315,10 +315,10 @@ _D += [
              "gcloud ai indexes create --region=<REGION> --display-name=<NAME> "
              "--metadata-file=<FILE> --encryption-kms-key-name=<KMS_KEY>",
              "The Vector Search index has no customer-managed encryption key. The index holds "
-             "the embeddings of the corpus a RAG application answers from, which are partly "
-             "invertible back toward the documents; without a CMEK they are encrypted with "
+             "the embeddings of the corpus a RAG application answers from. The documents can "
+             "be partly rebuilt from them. Without a CMEK they are encrypted with "
              "Google-managed keys only, with no revocation and no audit of their use that the "
-             "organization controls. This check reads the index's configuration; the vectors "
+             "organization controls. This check reads the index's configuration. The vectors "
              "are not read.",
              "The corpus's embeddings cannot be revoked or audited through a key the organization holds.",
              ("Create a key in the index's region and grant the Vertex AI service agent the "
