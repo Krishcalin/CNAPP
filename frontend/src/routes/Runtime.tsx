@@ -26,7 +26,7 @@ const EXPOSURE = [
   { label: 'Isolated', sev: 'LOW', icon: ShieldCheck },
   { label: 'Internet-reachable', sev: 'MEDIUM', icon: Globe },
   { label: 'Reaches crown data', sev: 'HIGH', icon: Gem },
-  { label: 'Exposed & crown-bound', sev: 'CRITICAL', icon: AlertTriangle },
+  { label: 'Exposed and reaches crown data', sev: 'CRITICAL', icon: AlertTriangle },
 ]
 // short column headers for the gap heatmap, in exposure-rank order
 const EXP_COLS = [
@@ -199,7 +199,7 @@ function coverageState(c: CoverageCount): { label: string; fg: string; bg: strin
   if (c.total === 0) return { label: 'No workloads', fg: 'var(--ink3)', bg: 'var(--panel2)' }
   if (c.pct === 100) return { label: 'Fully covered', fg: 'var(--low)', bg: 'var(--lowbg)' }
   if ((c.pct ?? 0) > 0) return { label: 'Partial', fg: 'var(--med)', bg: 'var(--medbg)' }
-  return { label: 'Blind', fg: 'var(--crit)', bg: 'var(--critbg)' }
+  return { label: 'Not monitored', fg: 'var(--crit)', bg: 'var(--critbg)' }
 }
 
 function AccountCard({ a }: { a: OrgAccount }) {
@@ -326,7 +326,7 @@ function IncidentBody({ d }: { d: IncidentDetail }) {
         <div className="text-xs font-bold uppercase tracking-wide text-ink3 mb-2 flex items-center gap-1.5"><Radar size={13} /> Incident timeline</div>
         {tl.path.length > 0 && (
           <div className="mb-3">
-            <div className="text-[12px] text-ink3 mb-1">Route in{tl.from_internet ? ' · internet-reachable' : ''}{tl.reaches_crown ? ' · reaches crown data' : ''}</div>
+            <div className="text-[12px] text-ink3 mb-1">Entry path{tl.from_internet ? ' · internet-reachable' : ''}{tl.reaches_crown ? ' · reaches crown data' : ''}</div>
             <div className="flex flex-wrap items-center gap-1">
               {tl.path.map((h, idx) => (
                 <span key={idx} className="inline-flex items-center gap-1">
@@ -354,7 +354,7 @@ function IncidentBody({ d }: { d: IncidentDetail }) {
               ))}
             </div>
           )
-          : <div className="text-[12px] text-ink3">No correlated CloudTrail activity — grant cloudtrail:LookupEvents to populate this lane.</div>}
+          : <div className="text-[12px] text-ink3">No correlated CloudTrail activity. Grant cloudtrail:LookupEvents to fill this section.</div>}
         {tl.findings.length > 0 && (
           <div className="mt-3">
             <div className="text-[12px] text-ink3 mb-1">Related posture findings</div>
@@ -431,13 +431,13 @@ function OrgRuntime({ data }: { data: OrgEdrCoverage }) {
       <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-ink3">
         <span><b className="text-ink2 tabular-nums">{data.accounts.length}</b> accounts</span>
         <BannerStat icon={<ShieldCheck size={12} />} tone="var(--low)">{o.monitored}/{o.total} workloads monitored</BannerStat>
-        <BannerStat icon={<AlertTriangle size={12} />} tone="var(--crit)">{blind} blind spots</BannerStat>
+        <BannerStat icon={<AlertTriangle size={12} />} tone="var(--crit)">{blind} not monitored</BannerStat>
         <BannerStat icon={<Radar size={12} />} tone={gaps ? 'var(--crit)' : 'var(--ink3)'}>{gaps} exposure gaps</BannerStat>
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
         <KpiTile label="Monitored" value={o.monitored} tone="var(--low)" />
-        <KpiTile label="Blind spots" value={blind} tone={blind ? 'var(--crit)' : 'var(--ink)'} />
+        <KpiTile label="Not monitored" value={blind} tone={blind ? 'var(--crit)' : 'var(--ink)'} />
         <KpiTile label="Fleet coverage" value={pctLabel(o)} tone={covTone(o.pct)} />
         <KpiTile label="Exposure gaps" value={gaps} tone={gaps ? 'var(--crit)' : 'var(--ink)'} />
         <KpiTile label="Accounts" value={data.accounts.length} tone="var(--ink)" />
@@ -448,10 +448,10 @@ function OrgRuntime({ data }: { data: OrgEdrCoverage }) {
           <CoverageRing monitored={o.monitored} total={o.total} p={o.pct} />
           <div>
             <div className="text-base font-bold text-ink">Fleet runtime coverage</div>
-            <p className="text-sm text-ink2 mt-1 max-w-sm">{o.monitored} of {o.total} workloads across the org report to a runtime sensor. The rest are runtime blind spots — an attacker's actions there are invisible.</p>
+            <p className="text-sm text-ink2 mt-1 max-w-sm">{o.monitored} of {o.total} workloads across the org report to a runtime sensor. The rest are not monitored at runtime. An attacker's actions there are not seen.</p>
           </div>
         </Card>
-        <HBars title="Blind spots by account" rows={blindRows} empty="Every workload reports to a sensor." />
+        <HBars title="Unmonitored workloads by account" rows={blindRows} empty="Every workload reports to a sensor." />
       </div>
 
       <Card className="p-3 flex flex-wrap items-center gap-2">
@@ -462,7 +462,7 @@ function OrgRuntime({ data }: { data: OrgEdrCoverage }) {
         </div>
         <select value={state} onChange={(e) => setState(e.target.value)}
           className="rounded-lg border border-line bg-panel2 px-3 py-1.5 text-sm text-ink2 focus:outline-none focus:border-accent">
-          {['ALL', 'Fully covered', 'Partial', 'Blind', 'No workloads'].map((s) => <option key={s} value={s}>{s === 'ALL' ? 'All states' : s}</option>)}
+          {['ALL', 'Fully covered', 'Partial', 'Not monitored', 'No workloads'].map((s) => <option key={s} value={s}>{s === 'ALL' ? 'All states' : s}</option>)}
         </select>
         {dirty && (
           <button onClick={() => { setQ(''); setState('ALL') }} className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-sm text-ink2 hover:bg-panel2">
@@ -518,14 +518,14 @@ function AccountRuntime({ scope, cov, incidents, malware }: { scope: string; cov
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-ink3">
         <BannerStat icon={<ShieldCheck size={12} />} tone="var(--low)">{o.monitored}/{o.total} monitored</BannerStat>
-        <BannerStat icon={<AlertTriangle size={12} />} tone={blind ? 'var(--crit)' : 'var(--ink3)'}>{blind} blind spots</BannerStat>
+        <BannerStat icon={<AlertTriangle size={12} />} tone={blind ? 'var(--crit)' : 'var(--ink3)'}>{blind} not monitored</BannerStat>
         <BannerStat icon={<Radar size={12} />} tone={incidents.length ? 'var(--high)' : 'var(--ink3)'}>{incidents.length} detections</BannerStat>
         <BannerStat icon={<Bug size={12} />} tone={malware.length ? 'var(--crit)' : 'var(--ink3)'}>{malware.length} malware</BannerStat>
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         <KpiTile label="Monitored" value={o.monitored} tone="var(--low)" />
-        <KpiTile label="Blind spots" value={blind} tone={blind ? 'var(--crit)' : 'var(--ink)'} />
+        <KpiTile label="Not monitored" value={blind} tone={blind ? 'var(--crit)' : 'var(--ink)'} />
         <KpiTile label="Coverage" value={pctLabel(o)} tone={covTone(o.pct)} />
         <KpiTile label="Gaps" value={cov.gaps.length} tone={cov.gaps.length ? 'var(--crit)' : 'var(--ink)'} />
         <KpiTile label="Detections" value={incidents.length} tone={incidents.length ? 'var(--high)' : 'var(--ink)'} />
@@ -609,7 +609,7 @@ export function Runtime() {
         <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2">
           <Radar size={22} className="text-accent" /> Runtime
         </h1>
-        <p className="text-ink2 text-sm mt-1">Your existing runtime sensor (CrowdStrike / Falco / GuardDuty-Runtime / OCSF), correlated onto the attack-path graph — which workloads it watches, which it's blind to, and any live detection on a reachable host. MonitorCloud ingests your sensor; it never runs one. <Link to="/query" className="text-accent font-semibold inline-flex items-center gap-0.5">Query the gaps <ArrowRight size={12} /></Link></p>
+        <p className="text-ink2 text-sm mt-1">Data from your existing runtime sensor (CrowdStrike / Falco / GuardDuty-Runtime / OCSF), matched to the attack-path graph. It shows which workloads the sensor monitors, which it does not monitor, and any live detection on a reachable host. MonitorCloud reads data from your sensor. It never runs one. <Link to="/query" className="text-accent font-semibold inline-flex items-center gap-0.5">Query the gaps <ArrowRight size={12} /></Link></p>
       </div>
       {data.org
         ? <OrgRuntime data={data.org} />

@@ -112,18 +112,18 @@ _BEYOND_CIS_ALERTS = {
     "GCP-LOG-13": ("service account creation or deletion",
                    _iam_admin("CreateServiceAccount", "DeleteServiceAccount"),
                    "Security Command Center's Event Threat Detection and Google's security "
-                   "foundations blueprint both watch it: a new service account is the quietest "
-                   "persistence an attacker can create, and a deleted one is a destroyed trail"),
+                   "foundations blueprint both watch it: a new service account is the least visible "
+                   "way for an attacker to keep access, and a deleted one is a destroyed record"),
     "GCP-LOG-14": ("service account key creation",
                    _iam_admin("CreateServiceAccountKey"),
-                   "a user-managed key is a non-expiring credential that works from anywhere; "
-                   "minting one is how a compromised identity survives a password reset, and "
-                   "Google's security foundations blueprint alerts on it"),
+                   "a user-managed key is a credential that does not expire and works from anywhere. "
+                   "Creating one is how a compromised identity keeps access after a password reset, "
+                   "and Google's security foundations blueprint alerts on it"),
     "GCP-LOG-15": ("Cloud Storage bucket deletion",
                    (AuditEvent("storage.buckets.delete", "storage.buckets.delete", _GCS,
                                "gcs_bucket"),),
                    "deleting a bucket destroys data and, for the buckets that hold exported logs, "
-                   "the audit trail itself; the event is unrecoverable once the soft-delete window "
+                   "the audit trail itself. The deletion cannot be undone once the soft-delete window "
                    "passes"),
     "GCP-LOG-16": ("Cloud KMS key destruction, disablement or update",
                    # disabling a version is UpdateCryptoKeyVersion (Cloud KMS has no Disable
@@ -133,15 +133,15 @@ _BEYOND_CIS_ALERTS = {
                                           ("a key version disablement", "UpdateCryptoKeyVersion"),
                                           ("a key update", "UpdateCryptoKey"))),
                    "scheduling a key version for destruction or disabling it makes every disk, "
-                   "bucket, table and secret encrypted under it unreadable, which is the "
-                   "ransomware primitive in a cloud that encrypts everything with CMEK"),
+                   "bucket, table and secret encrypted under it unreadable. That is the basic "
+                   "ransomware method in a cloud that encrypts everything with CMEK"),
     "GCP-LOG-17": ("organization policy changes",
                    (AuditEvent("SetOrgPolicy (v1)", "SetOrgPolicy", _CRM),)
                    + tuple(AuditEvent(f"{m} (v2)", f"google.cloud.orgpolicy.v2.OrgPolicy.{m}",
                                       "orgpolicy.googleapis.com")
                            for m in ("CreatePolicy", "UpdatePolicy", "DeletePolicy")),
                    "an organization policy is the guardrail under every project (public access "
-                   "prevention, key creation, external IPs, domain restriction); relaxing one is "
+                   "prevention, key creation, external IPs, domain restriction). Weakening one is "
                    "the step before the misconfiguration it prevented, and Google's security "
                    "foundations blueprint alerts on it"),
     "GCP-LOG-18": ("IAM grants to allUsers or allAuthenticatedUsers",
@@ -149,14 +149,15 @@ _BEYOND_CIS_ALERTS = {
                    tuple(AuditEvent(f"a grant to {m}", "SetIamPolicy", extra=_binding("ADD", member=m))
                          for m in ("allUsers", "allAuthenticatedUsers")),
                    "a binding to allUsers makes a bucket, function, secret or topic public in one "
-                   "call; the Admin Activity log records the member in the binding delta, so the "
-                   "exposure can be paged within a minute instead of found in a breach report"),
+                   "call. The Admin Activity log records the member in the binding delta, so the "
+                   "exposure can raise an alert within a minute instead of being found in a breach "
+                   "report"),
     "GCP-LOG-19": ("Compute Engine instance changes",
                    _gce("instances", "gce_instance", "insert", "delete", "setMetadata",
                         "setServiceAccount", "setIamPolicy", "start", "stop"),
-                   "Prowler carries this pair: a new instance in a quiet project is a cryptominer "
-                   "or a pivot host, and setMetadata is how an SSH key is planted on an existing "
-                   "one"),
+                   "Prowler has this pair: a new instance in a project with little activity is a "
+                   "cryptominer or a host used to move to other systems, and setMetadata is how an "
+                   "SSH key is secretly put on an existing one"),
 }
 
 _D = [
@@ -166,10 +167,10 @@ _D = [
              "The project's audit configuration does not enable Data Access audit logs "
              "(ADMIN_READ, DATA_READ and DATA_WRITE) for all services, or it exempts "
              "members from them. Admin Activity logs are always on, but they record only "
-             "configuration changes: who read which object, queried which table or fetched "
-             "which secret is in the Data Access logs, which are off by default for most "
-             "services. Without them a breach's blast radius cannot be measured, and an "
-             "exempted member is an identity whose reads are deliberately unrecorded.",
+             "configuration changes. Who read which object, queried which table or fetched "
+             "which secret is in the Data Access logs, and these are off by default for most "
+             "services. Without them nobody can measure how much a breach reached. An "
+             "exempted member is an identity whose reads are not recorded on purpose.",
              "Reads of data and secrets by any identity leave no audit record.",
              ("Export the policy: gcloud projects get-iam-policy <PROJECT> --format=json > policy.json.",
               "Add an auditConfigs entry for service allServices with logTypes ADMIN_READ, "
@@ -185,11 +186,11 @@ _D = [
              "exclusion that drops an audit log) from the project or from an ancestor that "
              "includes it. Cloud Logging's own buckets hold "
              "logs for a default 30 days, in the project that generated them, under the "
-             "project's own IAM; an attacker who owns the project can delete them or wait "
-             "them out. A sink to a destination outside the project (a central log bucket, "
-             "BigQuery or Pub/Sub in a locked-down project) is what makes the audit trail "
-             "survive the compromise it records.",
-             "Audit logs live only where the attacker already has control, for 30 days.",
+             "project's own IAM. An attacker who owns the project can delete them or wait "
+             "until they expire. A sink to a destination outside the project (a central log "
+             "bucket, BigQuery or Pub/Sub in a locked-down project) keeps the audit trail "
+             "safe when the project it records is compromised.",
+             "Audit logs exist only where the attacker already has control, for 30 days.",
              ("Create a central logging project and destination.",
               "Create an aggregated sink at the organization with --include-children and no "
               "filter: gcloud logging sinks create <SINK> <DESTINATION> --include-children "
@@ -199,15 +200,15 @@ _D = [
     G.define("GCP-LOG-03", SECTION, "LOW", G.LOG_PROTECT,
              "gcloud logging buckets update <BUCKET> --location=<LOC> --retention-days=365 "
              "--locked",
-             "The log bucket's retention is not locked (or is below a year). Retention that "
-             "can be shortened by anyone with logging.buckets.update is retention an "
-             "attacker with that permission can erase; a locked bucket refuses to shorten "
+             "The log bucket's retention is not locked (or is below a year). If anyone with "
+             "logging.buckets.update can shorten the retention, an attacker with that "
+             "permission can erase the logs. A locked bucket refuses to shorten "
              "or delete until every entry has aged out. For the bucket that holds the audit "
-             "trail, locking is what turns a policy into a guarantee.",
+             "trail, the lock is what makes the retention policy certain to hold.",
              "Audit logs can be deleted early by anyone who can update the bucket.",
              ("Set the retention the organization requires: gcloud logging buckets update "
               "<BUCKET> --location=<LOC> --retention-days=365.",
-              "Lock it, which is irreversible: add --locked.",
+              "Lock it, which cannot be undone: add --locked.",
               "Apply to the central audit log bucket first."),
              "log_buckets", "list log buckets"),
     G.define("GCP-LOG-12", SECTION, "LOW", G.INVENTORY,
@@ -215,13 +216,13 @@ _D = [
              "The Cloud Asset Inventory API is not enabled on the project. Without it the "
              "project's resources, IAM policies and organization policies cannot be "
              "listed, searched or exported as a whole, and change history is not "
-             "retained: the inventory that every posture tool, including this one, reads "
+             "retained. The inventory that every posture tool reads, including this one, "
              "is missing for the project. Enabling the API has no cost and records history "
              "from the moment it is on.",
              "The project's assets cannot be inventoried or their history reconstructed.",
              ("Enable it: gcloud services enable cloudasset.googleapis.com --project=<PROJECT>.",
               "Grant roles/cloudasset.viewer to the scanning identity at the organization.",
-              "Re-run the scan; the project's families then populate."),
+              "Re-run the scan. The project's families then fill with data."),
              "enabled_services", "list enabled APIs"),
 ]
 for _cid, (_what, _events) in _METRIC_ALERTS.items():
@@ -231,16 +232,16 @@ for _cid, (_what, _events) in _METRIC_ALERTS.items():
         "--log-filter='<FILTER>' && gcloud alpha monitoring policies create --policy-from-file=<POLICY>",
         f"The project has no log-based metric watching {_what}, or no enabled alert policy "
         f"on that metric. Audit logs record the event, but a record nobody is notified of "
-        f"is found only in the post-incident review; the metric-and-alert pair is what "
-        f"turns the log line into a page to the on-call. CIS asks for this pair on each of "
-        f"the control-plane changes an attacker makes to persist or to expand access, and "
+        f"is found only in the review after an incident. The metric-and-alert pair is what "
+        f"turns the log line into an alert to the on-call person. CIS asks for this pair on each "
+        f"of the control-plane changes an attacker makes to keep or to expand access, and "
         f"this one is among them. A metric whose filter does not cover the event, or an "
         f"alert that is disabled, counts as absent.",
         f"Nobody is notified when {_what} occur.",
         ("Create the metric with a filter covering the event (CIS GCP Foundations section 2 "
          "gives a reference filter): gcloud logging metrics create <METRIC> --log-filter='<FILTER>'.",
          "Create an alert policy on logging.googleapis.com/user/<METRIC> with a notification "
-         "channel the on-call reads.",
+         "channel the on-call person reads.",
          "Prefer doing this once in a central project over an aggregated sink."),
         "log_metrics", "list log-based metrics"))
 for _cid, (_what, _events, _why) in _BEYOND_CIS_ALERTS.items():
@@ -250,15 +251,15 @@ for _cid, (_what, _events, _why) in _BEYOND_CIS_ALERTS.items():
         "--log-filter='<FILTER>' && gcloud alpha monitoring policies create --policy-from-file=<POLICY>",
         f"The project has no log-based metric watching {_what}, or no enabled alert policy "
         f"on that metric. The Admin Activity audit log records the event whatever the "
-        f"project's audit configuration, but a record nobody is notified of is found only in "
-        f"the post-incident review. This pair is not in the CIS GCP Foundations set; it is "
+        f"project's audit configuration is, but a record nobody is notified of is found only in "
+        f"the review after an incident. This pair is not in the CIS GCP Foundations set. It is "
         f"here because {_why}. A metric whose filter does not cover the event, or an alert "
         f"that is disabled, counts as absent.",
         f"Nobody is notified when {_what} occur.",
         ("Create the metric with a filter on the event's methodName (and resource type where "
          "it has one): gcloud logging metrics create <METRIC> --log-filter='<FILTER>'.",
          "Create an alert policy on logging.googleapis.com/user/<METRIC> with a notification "
-         "channel the on-call reads.",
+         "channel the on-call person reads.",
          "Prefer doing this once in a central project over an aggregated sink."),
         "log_metrics", "list log-based metrics"))
     _METRIC_ALERTS[_cid] = (_what, _events)
@@ -268,13 +269,13 @@ _D += [
              "A log sink routes the project's logs to a destination in a project outside the "
              "scanned scope (under an organization scan: a project the organization does not "
              "hold). The logs of a project carry request payloads, identities, IP addresses "
-             "and the audit trail of every administrative action; a sink is a standing export "
-             "of all of that to wherever its destination lives, and a destination outside the "
+             "and the audit trail of every administrative action. A sink is a permanent export "
+             "of all of that to wherever its destination is. A destination outside the "
              "organization is one the organization's IAM, VPC Service Controls and retention "
              "policies do not govern. An attacker with logging.sinks.create uses exactly this "
-             "to siphon logs to a project they own. A legitimate central logging project is "
-             "visible under the organization and passes there; under a narrower scan the "
-             "finding says the export leaves the scope, and an organization scan settles it.",
+             "to copy logs out to a project they own. A legitimate central logging project is "
+             "visible under the organization and passes there. Under a narrower scan the "
+             "finding says the export leaves the scope, and an organization scan decides it.",
              "The project's logs are exported to a project outside the scanned scope.",
              ("Identify the destination: gcloud logging sinks describe <SINK> --project=<PROJECT>.",
               "Point it at the organization's logging project, or delete it: gcloud logging "
@@ -286,10 +287,10 @@ _D += [
              "The log bucket is encrypted with Google-managed keys only (no CMEK). Logs hold "
              "request payloads, identities, addresses and the audit trail of every "
              "administrative action, and Cloud Logging keeps them for the bucket's full "
-             "retention; a customer-managed key lets the organization revoke access to the "
-             "whole archive and audit every read of it through the KMS log, which regulated "
-             "audit retention requires. The _Required bucket cannot be configured and is not "
-             "judged.",
+             "retention. A customer-managed key lets the organization revoke access to the "
+             "whole archive and audit every read of it through the KMS log. Regulated "
+             "audit retention requires this. The _Required bucket cannot be configured and is "
+             "not judged.",
              "The log archive cannot be revoked or audited through a key the organization holds.",
              ("Create a key in the bucket's location and grant the Logging service account "
               "roles/cloudkms.cryptoKeyEncrypterDecrypter on it.",
@@ -300,13 +301,13 @@ _D += [
     G.define("GCP-LOG-22", SECTION, "LOW", G.LOG_PROTECT,
              "gcloud logging buckets update _Default --location=global --retention-days=90",
              "The project's _Default log bucket keeps entries for fewer than 90 days. "
-             "Everything that is not routed elsewhere by a sink lands in _Default, including "
-             "Data Access audit logs and application logs; an intrusion found at the median "
-             "dwell time has, with the 30-day default, no logs left from its first weeks, so "
+             "Everything that is not routed elsewhere by a sink goes to _Default, including "
+             "Data Access audit logs and application logs. An intrusion found at the median "
+             "dwell time has, with the 30-day default, no logs left from its first weeks. Then "
              "the entry point and the first lateral moves cannot be reconstructed. Ninety days "
-             "is the floor PCI DSS sets for immediately available history, and GCP-LOG-03's "
+             "is the minimum PCI DSS sets for immediately available history. GCP-LOG-03's "
              "year-long locked retention is the target for the central audit bucket.",
-             "Logs of an intrusion's first weeks are gone before it is found.",
+             "Logs of an intrusion's first weeks are deleted before it is found.",
              ("Raise the retention: gcloud logging buckets update _Default --location=global "
               "--retention-days=90 (or more).",
               "Route audit logs to a locked central bucket as well (GCP-LOG-02, GCP-LOG-03).",
@@ -314,14 +315,14 @@ _D += [
              "log_buckets", "list log buckets"),
     G.define("GCP-LOG-23", SECTION, "MEDIUM", G.LOGGING,
              "gcloud logging sinks update _Default --clear-exclusions --project=<PROJECT>",
-             "The project's _Default sink carries an active exclusion filter. An exclusion on "
-             "_Default drops the matching log entries before they are stored anywhere: they "
+             "The project's _Default sink has an active exclusion filter. An exclusion on "
+             "_Default drops the matching log entries before they are stored anywhere. They "
              "do not reach the _Default bucket, cannot be queried, and are not counted by a "
-             "log-based metric, so every alert in this section is blind to them. Exclusions "
-             "are added to cut ingestion cost and are exactly how an attacker with "
-             "logging.sinks.update silences the Data Access logs of the service they are "
-             "reading from; a filter such as resource.type=gcs_bucket or severity<ERROR on "
-             "_Default is a hole in the audit trail whoever added it.",
+             "log-based metric, so no alert in this section sees them. Exclusions "
+             "are added to cut ingestion cost. They are also exactly how an attacker with "
+             "logging.sinks.update stops the Data Access logs of the service they are "
+             "reading from. A filter such as resource.type=gcs_bucket or severity<ERROR on "
+             "_Default is a gap in the audit trail, whoever added it.",
              "Log entries matching the exclusion are discarded and never recorded.",
              ("List them: gcloud logging sinks describe _Default --project=<PROJECT>.",
               "Remove them: gcloud logging sinks update _Default --clear-exclusions "

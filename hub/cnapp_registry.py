@@ -569,7 +569,8 @@ def reap_stale(be, table: str, now_epoch: int, lease: int) -> List[str]:
             f"UPDATE {t} SET status='error', finished_at=?, error=? WHERE job_id=? "
             f"AND status='running' AND COALESCE(heartbeat_at, started_at, 0) < ?",
             (now, f"the worker running this job stopped renewing its lease (none for over "
-                  f"{int(lease)}s); failed so the scope can be scanned again",
+                  f"{int(lease)}s). The job was marked failed so that the scope can be "
+                  f"scanned again",
              job_id, cutoff))
         if res.rowcount == 1:              # a heartbeat that landed in between wins
             reaped.append(job_id)

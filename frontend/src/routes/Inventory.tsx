@@ -158,7 +158,7 @@ function Drawer({ r, onClose }: { r: Res; onClose: () => void }) {
               </div>
             </div>
           ) : (
-            <div className="text-sm text-ink2">No finding in the catalog names this resource. Findings are joined to resources by name, so a finding that describes it differently is not shown here; this is not a verdict that the resource is clean.</div>
+            <div className="text-sm text-ink2">No finding in the catalog names this resource. Findings are joined to resources by name, so a finding that names it differently is not shown here. This does not mean the resource is clean.</div>
           )}
 
           <Link to="/explorer" onClick={onClose}

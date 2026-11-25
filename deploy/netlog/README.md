@@ -1,17 +1,17 @@
 # Forwarding firewall and proxy logs to MonitorCloud
 
-MonitorCloud can rank what your FortiGate, PAN-OS firewall or Squid proxy already detects
-against its attack-path graph. An IPS hit, a botnet or command-and-control verdict, a
-malware block, or a denied internet probe of a sensitive port becomes a **detection**. If
-the detection lands on a workload that sits on an internet-to-admin or internet-to-data
-path, it is an **incident**, exactly as a GuardDuty or Security Command Center finding
-would be.
+Your FortiGate, PAN-OS firewall or Squid proxy already detects threats. MonitorCloud can
+rank those detections against its attack-path graph. An IPS hit, a botnet or
+command-and-control verdict, a malware block, or a denied internet probe of a sensitive port
+becomes a **detection**. If the detection maps to a workload that is on an internet-to-admin
+or internet-to-data path, it is an **incident**. A GuardDuty or Security Command Center
+finding is handled in exactly the same way.
 
 **What this is not.** It is not a SIEM:
 - Allowed traffic becomes nothing.
 - No log line is ever stored. The hub reduces each line in memory to a few named fields
-  (addresses, a port, the vendor's signature id and name, a category, an action) and drops
-  it.
+  (addresses, a port, the vendor's signature id and name, a category, an action). Then it
+  discards the line.
 - URLs, file names, user names, user agents and e-mail subjects are never read.
 
 **The direction is outbound from you.** A forwarder you run posts batches over HTTPS to
@@ -64,8 +64,8 @@ incident.
 - beginning no more than 30 days ago.
 
 **`complete: true`** is your forwarder's statement that every security-relevant line in
-that window is in `lines`. Set it only when that is true: over UDP syslog it usually is
-not. The hub also marks the window partial whatever you declare when any of these happens:
+that window is in `lines`. Set it only when that is true. Over UDP syslog it usually is
+not. The hub also marks the window partial, whatever you declare, when any of these happens:
 - a line could not be read;
 - a line's own time fell outside the window;
 - the batch exceeded the 2,000-detection cap.
@@ -73,7 +73,7 @@ not. The hub also marks the window partial whatever you declare when any of thes
 ### Limits
 
 - **At most 20,000 lines per batch**, and 8,192 characters per line. Split anything
-  larger. A line the hub cannot read costs that line only, and is counted.
+  larger. If the hub cannot read a line, only that line is lost, and it is counted.
 - **An ingest-tier token.** It can post detections and documents, and cannot onboard,
   scan or change configuration.
 
@@ -88,13 +88,13 @@ not. The hub also marks the window partial whatever you declare when any of thes
 | Squid `access.log` | a request whose host or address is on the hub's threat-intel indicator feed | everything else: Squid records no verdict of its own |
 
 `GET /api/scopes/<scope>/netlog` answers three questions:
-- how far each feed reaches: the latest contiguous run of complete windows, and any hole
+- how far each feed reaches: the latest contiguous run of complete windows, and any gap
   after it;
 - how many lines were read, unread and turned into detections;
 - whether the scope's latest scan carries the address index.
 
-**An empty incident list with no feed is not evidence of anything.** That is what this
-view is for.
+**An empty incident list with no feed is not evidence of anything.** This view exists to
+show that.
 
 ## A recipe: rsyslog plus a small uploader
 
@@ -111,7 +111,7 @@ not a running device. Check the firewall-side settings against your own release.
 
 ### 1. Point the devices at the forwarder, over TCP
 
-Use TCP (or TLS) rather than UDP, so the transport does not silently drop lines.
+Use TCP (or TLS), not UDP, so the transport does not drop lines without any warning.
 
 **FortiGate (FortiOS 7.x CLI):**
 
@@ -192,11 +192,11 @@ input(type="imfile" File="/var/log/squid/access.log" Tag="squid" ruleset="squid"
 ```
 
 **Buckets are ten minutes of reception time, in UTC.** The file name keeps the tens digit
-of the minute; the uploader reads the window back from the name. A line written at the
-end of one bucket and received in the next is still inside the hub's five-minute clock
-slack.
+of the minute. The uploader reads the window back from the name. A line written at the
+end of one bucket and received in the next is still inside the five minutes of clock
+difference that the hub allows.
 
-**The filters cut volume only.** They are not trusted. The hub classifies every line
+**The filters only reduce volume.** They are not trusted. The hub classifies every line
 again, and counts what it skips by reason.
 
 ### 3. The uploader: the token from a file, one batch per finished bucket
@@ -259,9 +259,9 @@ done
 - outside the window;
 - turned into detections, and how many of those mapped and became incidents.
 
-`window.complete: false` with `why_partial` means the hub could not vouch for the whole
+`window.complete: false` with `why_partial` means the hub could not confirm the whole
 window, whatever was declared.
 
 **Retries are safe.** A detection's id is the device, the signature, the workload address
-and the UTC day. Posting the same lines twice updates one row: it never adds a second, and
-never lowers a severity already recorded.
+and the UTC day. Posting the same lines twice updates one row. It never adds a second row,
+and never lowers a severity already recorded.

@@ -348,9 +348,10 @@ def _settle_refusals(svc, ledger: Refusals) -> Optional[dict]:
     if control is None:
         tried = len(refused) + len(probed)
         detail = (f"AWS refused the hub for every account it tried ({tried}), so the hub's "
-                  f"own identity could not be confirmed. Presumed a hub-side fault: check the "
-                  f"hub role's identity policy, any SCP over the hub account and the STS "
-                  f"endpoint policy. No account was denied; each is retried on a later tick.")
+                  f"own identity could not be confirmed. This is presumed to be a fault on the "
+                  f"hub side. Check the hub role's identity policy, any SCP over the hub "
+                  f"account and the STS endpoint policy. No account was denied. Each is "
+                  f"retried on a later tick.")
         return {"hub_fault": True, "refused": sorted(refused), "denied": [],
                 "control": None, "probed": probed,
                 "hub_health": _record_hub(svc, ok=False, detail=detail)}
@@ -495,7 +496,7 @@ def run_scan_job(svc, job: dict, *, spec: ScanSpec = None,
     #     the job fails and the onboarding status is left exactly as it was.
     if not callable(getattr(svc, "session_factory", None)):
         return fail("hub misconfigured: no session_factory is wired, so no role "
-                    "can be assumed; the account's onboarding status is unchanged")
+                    "can be assumed. The account's onboarding status is unchanged")
 
     # 1-2. build the assumed-role session and confirm its identity before the
     #      (expensive) scan. A throttle or a network blip is our problem or nobody's and
@@ -1229,8 +1230,8 @@ def main(argv=None) -> int:
     p.add_argument("--limit", type=int, default=100,
                    help="Maximum jobs to run per tick (default 100).")
     p.add_argument("--drain-only", action="store_true",
-                   help="Drain jobs already queued without enqueueing accounts whose "
-                        "cadence is due. Use when something else owns scheduling.")
+                   help="Run jobs already queued, without queueing accounts whose "
+                        "scan is due. Use this when another system does the scheduling.")
     args = p.parse_args(argv)
 
     try:

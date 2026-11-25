@@ -215,10 +215,10 @@ export function Correlation() {
             <GitMerge size={22} className="text-accent" /> Correlation
           </h1>
           <p className="text-ink2 text-sm mt-1">
-            SIEM-style correlation over your {org ? 'estate' : `account ${scope}`} detections: author
-            rules that stitch several detections on the same entity within a time window into one
-            <b> case</b> — the cross-source offenses the per-detection <Link to="/runtime" className="text-accent font-semibold">Runtime</Link> view
-            can miss. Cases are computed at read-time and are display-only; they never change the posture score.
+            SIEM-style correlation of the detections in your {org ? 'estate' : `account ${scope}`}. Write
+            rules that group several detections on the same entity within a time window into one
+            <b> case</b>. A case can show a problem across sources that the per-detection <Link to="/runtime" className="text-accent font-semibold">Runtime</Link> view
+            can miss. Cases are calculated when you open this page. They are for display only and never change the posture score.
           </p>
         </div>
         {editing === undefined && (
@@ -250,12 +250,12 @@ export function Correlation() {
         Correlated cases {cases.length ? `(${cases.length})` : ''}
       </div>
       {cases.length === 0
-        ? <Card className="p-4 mb-5"><Empty icon={<Layers size={22} />}>No correlated cases. {rules.length ? 'No detection clusters currently match your rules.' : 'Author a rule below to start correlating detections into cases.'}</Empty></Card>
+        ? <Card className="p-4 mb-5"><Empty icon={<Layers size={22} />}>No correlated cases. {rules.length ? 'No group of detections matches your rules now.' : 'Create a rule to start grouping detections into cases.'}</Empty></Card>
         : <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-3 mb-6">{cases.map((c, i) => <CaseCard key={`${c.rule_id}:${c.entity}:${i}`} c={c} org={org} />)}</div>}
 
       <div className="text-xs font-bold uppercase tracking-wide text-ink3 mb-2">Rules {rules.length ? `(${rules.length})` : ''}</div>
       {rules.length === 0
-        ? <Card className="p-4"><Empty icon={<GitMerge size={22} />}>No correlation rules yet. An admin can author one; everyone in the workspace sees the cases it raises.</Empty></Card>
+        ? <Card className="p-4"><Empty icon={<GitMerge size={22} />}>No correlation rules yet. An admin can create one. Everyone in the workspace sees the cases it creates.</Empty></Card>
         : (
           <div className="flex flex-col gap-2">
             {rules.map((r) => (

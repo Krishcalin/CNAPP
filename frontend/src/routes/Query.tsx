@@ -161,7 +161,7 @@ export function Query() {
         <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2">
           <Terminal size={22} className="text-accent" /> Query
         </h1>
-        <p className="text-ink2 text-sm mt-1">Ask the security graph a typed question (WQL) — which resources are crown-jewel and internet-reachable, which roles can reach admin. Runs read-only against one account's graph; the same engine backs offline and live.</p>
+        <p className="text-ink2 text-sm mt-1">Ask the security graph a typed question (WQL). For example: which resources are crown-jewel and internet-reachable, or which roles can reach admin. A query is read-only and runs on one account's graph. The same engine is used offline and live.</p>
       </div>
 
       {accts.length === 0 ? (
@@ -270,7 +270,7 @@ export function Query() {
                 <div className="flex items-center gap-2 mb-3">
                   <span className="text-sm font-bold text-ink">{result.count} result{result.count === 1 ? '' : 's'}</span>
                   {limitReached(result.count, ranLimit) && (
-                    <span className="text-[12px] text-ink3">(limit of {ranLimit} reached — more nodes may match; raise "limit" to see them)</span>
+                    <span className="text-[12px] text-ink3">(limit of {ranLimit} reached. More nodes may match. Raise "limit" to see them.)</span>
                   )}
                   <span className="flex-1" />
                   <SevDot sev={result.count ? 'HIGH' : 'LOW'} />

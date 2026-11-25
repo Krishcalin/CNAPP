@@ -76,9 +76,9 @@ class ConnectionHealth(str, Enum):
 FAILURE_TAXONOMY = {
     "AccessDenied": (
         "The hub could not assume the role.",
-        "Confirm the CloudFormation stack is deployed, the role's trust policy "
-        "allows the hub role (arn:<partition>:iam::<HUB>:role/CnappHubRole, in the "
-        "account's own partition), AND the "
+        "Confirm three things. The CloudFormation stack is deployed. The role's trust "
+        "policy allows the hub role (arn:<partition>:iam::<HUB>:role/CnappHubRole, in the "
+        "account's own partition). The "
         "sts:ExternalId condition matches the value issued at onboarding."),
     "AccessDeniedException": (
         "The hub could not assume the role.",
@@ -91,14 +91,14 @@ FAILURE_TAXONOMY = {
         "Re-run onboarding to reissue the CloudFormation parameters."),
     "Throttling": (
         "AWS throttled the validation probe.",
-        "Transient — the platform will retry automatically."),
+        "This is temporary. The platform will retry automatically."),
     "AccessDeniedCanary": (
         "The role is assumable but lacks read (describe/list) access.",
         "Attach the SecurityAudit and ViewOnlyAccess managed policies to the role."),
     "AccessDeniedOrg": (
         "The role cannot list organization accounts.",
         "For org-wide onboarding, grant organizations:ListAccounts (or onboard "
-        "per-account); single-account scanning is unaffected."),
+        "per-account). Single-account scanning is not affected."),
 }
 
 
@@ -243,7 +243,7 @@ def validate_connection(*, expected_account_id: str, role: str, now_epoch: int,
             order.append("org_list_accounts")
         started = order.index(after) + 1
         for nm in order[started:]:
-            res.checks.append(CheckResult(nm, "skip", "not attempted — a prior step failed"))
+            res.checks.append(CheckResult(nm, "skip", "not attempted. An earlier step failed"))
 
     # ── (a) assume role ──────────────────────────────────────────────────────
     try:
@@ -275,9 +275,9 @@ def validate_connection(*, expected_account_id: str, role: str, now_epoch: int,
             # connection reach HEALTHY / activate.
             res.checks.append(CheckResult(
                 "caller_identity", "fail",
-                "GetCallerIdentity returned no Account — identity is unverified.",
+                "GetCallerIdentity returned no Account. The identity is not verified.",
                 error_code="NoCallerAccount",
-                remediation="STS did not report an account; do not trust this "
+                remediation="STS did not report an account. Do not trust this "
                             "connection until identity can be confirmed."))
             skip_rest("caller_identity")
             return finish(ConnectionHealth.UNAUTHORIZED,
@@ -340,11 +340,12 @@ def validate_connection(*, expected_account_id: str, role: str, now_epoch: int,
     # ── overall verdict ──────────────────────────────────────────────────────
     if saw_transient:
         return finish(ConnectionHealth.VALIDATING,
-                      "A probe was throttled/timed out — re-validating shortly.")
+                      "A probe was throttled/timed out. The connection will be validated "
+                      "again shortly.")
     if saw_denied:
         return finish(ConnectionHealth.DEGRADED,
                       "Role is assumable but a read permission is missing.")
-    return finish(ConnectionHealth.HEALTHY, "Connection healthy — read access confirmed.")
+    return finish(ConnectionHealth.HEALTHY, "Connection healthy. Read access confirmed.")
 
 
 def _collect_org_accounts(org_client) -> List[str]:

@@ -103,26 +103,26 @@ _D = [
              "gcloud compute networks delete default",
              "The project still has the default VPC network. It is created with the four "
              "default-allow firewall rules (ICMP, RDP and SSH from the whole internet, and "
-             "everything internal), auto-mode subnets in every region, and no planning behind "
-             "any of it. Workloads land in it by accident because it is the default in every "
-             "console and template, and they inherit its open rules. Google's own secure-by-"
-             "default organizations skip its creation.",
-             "Workloads placed in the project by default sit behind internet-open SSH and RDP rules.",
+             "everything internal) and auto-mode subnets in every region. Nobody planned any "
+             "of it. Workloads are placed in it by mistake because it is the default in every "
+             "console and template. They then get its open rules. Google's own secure-by-"
+             "default organizations do not create it.",
+             "Workloads placed in the project by default get SSH and RDP rules open to the internet.",
              ("Confirm nothing runs in the default network: gcloud compute instances list "
               "--filter='networkInterfaces.network ~ default'.",
-              "Delete it: gcloud compute networks delete default (its firewall rules go with it).",
+              "Delete it: gcloud compute networks delete default (its firewall rules are deleted with it).",
               "Enforce the organization policy compute.skipDefaultNetworkCreation."),
              "networks", "list VPC networks"),
     G.define("GCP-NET-02", SECTION, "LOW", G.CONFIG,
              "gcloud compute networks create <NETWORK> --subnet-mode=custom",
              "The network is a legacy network (no subnets, one global range) or an auto-mode "
              "network. A legacy network cannot use subnets, firewall rule targeting by "
-             "service account, Private Google Access, VPC flow logs or VPC peering, and "
-             "Google has deprecated it; an auto-mode network creates a subnet in every "
-             "region whether used or not, with overlapping ranges across projects that "
-             "block peering later. Custom-mode networks are the only ones where the address "
-             "plan is the organization's.",
-             "The network cannot carry the controls the other checks rely on.",
+             "service account, Private Google Access, VPC flow logs or VPC peering. Google "
+             "has deprecated it. An auto-mode network creates a subnet in every region, "
+             "used or not. Its ranges overlap across projects, and that blocks peering "
+             "later. Only in a custom-mode network does the organization decide the "
+             "address plan.",
+             "The network cannot use the controls that the other checks depend on.",
              ("Create a custom-mode network with the subnets actually needed: gcloud compute "
               "networks create <NETWORK> --subnet-mode=custom.",
               "Migrate workloads, or convert auto-mode to custom: gcloud compute networks "
@@ -132,13 +132,13 @@ _D = [
     G.define("GCP-NET-03", SECTION, "HIGH", G.NETWORK,
              "gcloud compute firewall-rules update <RULE> --source-ranges=<CORPORATE_CIDR>",
              "An enabled ingress firewall rule allows TCP 22 (SSH) from a source range that "
-             "covers the whole internet. Every instance the rule targets is then a password "
-             "or key brute-force target for the entire internet, and Google's threat "
-             "reports put weak or missing credentials on exposed services as the leading "
-             "initial-access vector in GCP intrusions year after year. SSH should reach a VM "
+             "covers the whole internet. Anyone on the internet can then try to guess the "
+             "password or key of every instance the rule targets. Google's threat reports "
+             "say, year after year, that weak or missing credentials on exposed services are "
+             "the most common way attackers first get into GCP. SSH should reach a VM "
              "through IAP TCP forwarding (source 35.235.240.0/20) or a bastion, never from "
              "0.0.0.0/0.",
-             "Every targeted instance is an internet-wide SSH brute-force target.",
+             "Anyone on the internet can run SSH brute-force attacks on every targeted instance.",
              ("Replace the source range with IAP's: gcloud compute firewall-rules update <RULE> "
               "--source-ranges=35.235.240.0/20, and connect with gcloud compute ssh --tunnel-through-iap.",
               "Or restrict it to the corporate egress ranges.",
@@ -148,12 +148,12 @@ _D = [
     G.define("GCP-NET-04", SECTION, "HIGH", G.NETWORK,
              "gcloud compute firewall-rules update <RULE> --source-ranges=35.235.240.0/20",
              "An enabled ingress firewall rule allows TCP 3389 (RDP) from a source range that "
-             "covers the whole internet. Internet-exposed RDP is the ransomware operator's "
-             "first choice: credential stuffing against it is automated, and a single weak "
-             "local administrator password is a domain or project compromise. Windows VMs "
+             "covers the whole internet. Ransomware attackers choose internet-exposed RDP "
+             "first. Credential stuffing against it is automated. One weak local "
+             "administrator password means a domain or project compromise. Windows VMs "
              "should be reached through IAP TCP forwarding or a bastion, never from "
              "0.0.0.0/0.",
-             "Every targeted Windows instance is an internet-wide RDP brute-force target.",
+             "Anyone on the internet can run RDP brute-force attacks on every targeted Windows instance.",
              ("Replace the source range with IAP's: gcloud compute firewall-rules update <RULE> "
               "--source-ranges=35.235.240.0/20, and connect through IAP.",
               "Or restrict it to the corporate egress ranges.",
@@ -162,12 +162,12 @@ _D = [
     G.define("GCP-NET-05", SECTION, "CRITICAL", G.NETWORK,
              "gcloud compute firewall-rules delete <RULE>",
              "An enabled ingress firewall rule allows every protocol and port (or all TCP/UDP "
-             "ports) from a source range that covers the whole internet. Whatever the "
-             "targeted instances run is reachable by anyone: databases bound to 0.0.0.0, "
-             "debug ports, management consoles, the lot. This is the rule behind the "
-             "cryptomining intrusions that make up most GCP compromises in Google's reports: "
-             "an exposed service with a weak or missing credential, found by a scanner within "
-             "minutes.",
+             "ports) from a source range that covers the whole internet. Anyone can reach "
+             "everything the targeted instances run: databases bound to 0.0.0.0, debug "
+             "ports, management consoles and all other services. This kind of rule is "
+             "behind the cryptomining intrusions that make up most GCP compromises in "
+             "Google's reports. In those, a scanner finds an exposed service with a weak or "
+             "missing credential within minutes.",
              "Every service on every targeted instance is reachable from the internet.",
              ("Delete the rule, or narrow it to the specific ports and sources needed: gcloud "
               "compute firewall-rules update <RULE> --allow=tcp:443 --source-ranges=<CIDR>.",
@@ -180,9 +180,9 @@ _D = [
              "An enabled ingress firewall rule allows a sensitive service port (a database, "
              "cache, message broker, remote console or container/Kubernetes management port) "
              "from a source range that covers the whole internet. These services were "
-             "designed for a trusted network and most ship with no authentication or a "
-             "default credential; an internet-exposed Redis, MongoDB, Elasticsearch or Docker "
-             "daemon is compromised by automated scanners within hours of appearing.",
+             "designed for a trusted network. Most come with no authentication or with a "
+             "default credential. Automated scanners compromise an internet-exposed Redis, "
+             "MongoDB, Elasticsearch or Docker daemon within hours of it appearing.",
              "An internal service on every targeted instance is reachable from the internet.",
              ("Restrict the source to the subnets or ranges of the clients: gcloud compute "
               "firewall-rules update <RULE> --source-ranges=<INTERNAL_CIDR>.",
@@ -193,12 +193,12 @@ _D = [
     G.define("GCP-NET-07", SECTION, "LOW", G.LOGGING,
              "gcloud compute firewall-rules update <RULE> --enable-logging",
              "The firewall rule has logging disabled. Firewall rule logging is the only "
-             "record of which connections a rule actually admitted or refused, per source, "
+             "record of which connections a rule really allowed or refused, by source, "
              "destination and port. Without it an investigation cannot say whether an "
-             "attacker's traffic reached a VM, and a scope-down of an over-broad rule is "
-             "guesswork. Logs cost money per connection, so the recommendation is to enable "
-             "it on the rules that admit sensitive or broad traffic.",
-             "Admitted and refused connections leave no record.",
+             "attacker's traffic reached a VM. Narrowing a rule that is too broad also "
+             "becomes a guess. Logs cost money per connection, so the recommendation is to "
+             "enable it on the rules that allow sensitive or broad traffic.",
+             "There is no record of allowed and refused connections.",
              ("Enable logging: gcloud compute firewall-rules update <RULE> --enable-logging "
               "--logging-metadata=include-all.",
               "Route the logs to the organization's log sink (Cloud Logging, SIEM).",
@@ -207,13 +207,13 @@ _D = [
     G.define("GCP-NET-08", SECTION, "LOW", G.LOGGING,
              "gcloud compute networks subnets update <SUBNET> --region=<REGION> "
              "--enable-flow-logs",
-             "VPC Flow Logs are disabled on the subnet. Flow logs are the record of which "
-             "address talked to which, when and how much, for every VM in the subnet; they "
-             "are what an investigation uses to scope a compromise and what network "
-             "micro-segmentation is derived from. Without them lateral movement inside the "
-             "VPC is invisible, and the first evidence of a breach is the attacker's own "
-             "effect. Sampling and aggregation keep the cost bounded.",
-             "Traffic inside the subnet leaves no record.",
+             "VPC Flow Logs are disabled on the subnet. Flow logs record which address "
+             "talked to which, when and how much, for every VM in the subnet. An "
+             "investigation uses them to find how far a compromise went. Network "
+             "micro-segmentation is also built from them. Without them nobody can see "
+             "lateral movement inside the VPC, and the first evidence of a breach is the "
+             "damage the attacker does. Sampling and aggregation keep the cost limited.",
+             "There is no record of traffic inside the subnet.",
              ("Enable flow logs with sampling: gcloud compute networks subnets update <SUBNET> "
               "--region=<REGION> --enable-flow-logs --logging-flow-sampling=0.5 "
               "--logging-aggregation-interval=interval-10-min.",
@@ -223,13 +223,13 @@ _D = [
     G.define("GCP-NET-09", SECTION, "LOW", G.BOUNDARY,
              "gcloud compute networks subnets update <SUBNET> --region=<REGION> "
              "--enable-private-ip-google-access",
-             "Private Google Access is off on the subnet, so a VM without a public address "
-             "cannot reach Google APIs (Cloud Storage, BigQuery, Logging) at all, and the "
+             "Private Google Access is off on the subnet. A VM without a public address "
+             "then cannot reach Google APIs (Cloud Storage, BigQuery, Logging) at all. The "
              "usual fix is to give it a public address or route it through NAT to the "
              "internet. Private Google Access lets private VMs reach Google APIs over "
-             "Google's network, which is what removing public addresses (GCP-VM-08) and "
-             "restricting egress depend on.",
-             "Private workloads are pushed toward public addresses to reach Google APIs.",
+             "Google's network. Removing public addresses (GCP-VM-08) and restricting "
+             "egress both depend on it.",
+             "Teams tend to give private workloads public addresses so they can reach Google APIs.",
              ("Enable it: gcloud compute networks subnets update <SUBNET> --region=<REGION> "
               "--enable-private-ip-google-access.",
               "Pair it with Private Service Connect or restricted.googleapis.com DNS where VPC "
@@ -240,8 +240,8 @@ _D = [
              "gcloud dns managed-zones update <ZONE> --dnssec-state=on",
              "DNSSEC is not enabled on the public Cloud DNS zone. Without it resolvers cannot "
              "verify that the records they receive for the organization's domain are the "
-             "ones it published, so a cache-poisoning or on-path attacker can redirect the "
-             "domain's users to a server they control, intercept mail, and obtain "
+             "ones it published. A cache-poisoning or on-path attacker can then send the "
+             "domain's users to a server the attacker controls, intercept mail, and get "
              "certificates by passing domain validation. DNSSEC signs the zone so a forged "
              "answer is rejected.",
              "The domain's records can be forged to users and certificate authorities.",
@@ -253,8 +253,8 @@ _D = [
              "gcloud dns managed-zones update <ZONE> --ksk-algorithm=rsasha256 "
              "--zsk-algorithm=rsasha256",
              "The DNSSEC key-signing or zone-signing key uses RSASHA1, which relies on SHA-1. "
-             "SHA-1 collisions are practical, and a signature algorithm a resolver treats as "
-             "insecure gives the zone none of DNSSEC's protection while it appears signed. "
+             "SHA-1 collisions are practical. When a resolver treats a signature algorithm "
+             "as insecure, the zone gets none of DNSSEC's protection but still looks signed. "
              "RSASHA256 or ECDSAP256SHA256 are the current algorithms.",
              "The zone's DNSSEC signatures do not protect it.",
              ("Rotate to a modern algorithm: gcloud dns managed-zones update <ZONE> "
@@ -266,10 +266,11 @@ _D = [
     G.define("GCP-NET-12", SECTION, "LOW", G.LOGGING,
              "gcloud dns policies update <POLICY> --enable-logging --networks=<NETWORK>",
              "Cloud DNS query logging is not enabled for the VPC network (no DNS policy with "
-             "logging). DNS queries are the earliest and cheapest indicator of compromise: "
-             "command-and-control domains, DNS tunnelling and lookups of newly registered "
-             "domains all show there first. Without the logs that signal is lost and a "
-             "beaconing host is found only by its later effects.",
+             "logging). DNS queries are the earliest and cheapest sign of a compromise. "
+             "Command-and-control domains, DNS tunnelling and lookups of newly registered "
+             "domains all appear there first. Without the logs that sign is lost, and a "
+             "beaconing host (one that calls out to an attacker) is found only by what it "
+             "does later.",
              "DNS-based indicators of compromise are not recorded.",
              ("Create or update a DNS policy with logging for the network: gcloud dns "
               "policies create <POLICY> --enable-logging --networks=<NETWORK>.",
@@ -281,8 +282,8 @@ _D = [
              "&& gcloud compute target-https-proxies update <PROXY> --ssl-policy=<POLICY>",
              "The external HTTPS or SSL proxy load balancer uses the default SSL policy, or a "
              "policy whose minimum TLS version is below 1.2 or whose profile is COMPATIBLE. "
-             "The default admits TLS 1.0 and 1.1 and their weak cipher suites, which "
-             "downgrade and padding-oracle attacks exploit and which PCI DSS has prohibited "
+             "The default allows TLS 1.0 and 1.1 and their weak cipher suites. Downgrade "
+             "and padding-oracle attacks exploit these, and PCI DSS has prohibited them "
              "since 2018. The load balancer terminates TLS for every backend behind it, so "
              "one policy decides the transport security of all of them.",
              "Clients can negotiate deprecated TLS versions and weak ciphers to the load balancer.",
@@ -311,8 +312,8 @@ _D = [
              "An external load balancer's backend service has no Cloud Armor security policy. "
              "Cloud Armor is where volumetric and application-layer DDoS protection, the "
              "preconfigured WAF rules (OWASP CRS: SQL injection, XSS, RCE, LFI), geo and "
-             "IP-range controls and rate limiting are applied to an external application; "
-             "without a policy the backends receive every request the internet sends, and the "
+             "IP-range controls and rate limiting are applied to an external application. "
+             "Without a policy the backends receive every request the internet sends, and the "
              "only protection is the application's own.",
              "Internet-facing backends have no WAF, rate limit or DDoS filtering.",
              ("Create a policy with the preconfigured WAF rules: gcloud compute "
@@ -326,9 +327,9 @@ _D = [
              "The Cloud Armor security policy does not have Adaptive Protection (layer-7 DDoS "
              "defence) enabled. Adaptive Protection learns the application's normal traffic "
              "and alerts on, or blocks, an attack that a static rate limit would miss, "
-             "including distributed low-rate floods. Without it the policy's rules are only "
-             "as good as what was anticipated when they were written.",
-             "Application-layer DDoS attacks are detected only if a static rule anticipated them.",
+             "including distributed low-rate floods. Without it the policy's rules cover "
+             "only the attacks someone expected when the rules were written.",
+             "Application-layer DDoS attacks are detected only if a static rule was written for them.",
              ("Enable it: gcloud compute security-policies update <POLICY> "
               "--enable-layer7-ddos-defense.",
               "Route its alerts to the on-call channel.",
@@ -337,11 +338,11 @@ _D = [
     G.define("GCP-NET-17", SECTION, "LOW", G.INVENTORY,
              "gcloud compute addresses delete <ADDRESS> --region=<REGION>",
              "A reserved external IP address is not in use (status RESERVED). An unused "
-             "public address costs money every hour and, more to the point, is a public "
-             "address the organization owns that nothing is watching: when it is later "
-             "attached to a test VM it comes with whatever DNS records and allow-lists still "
-             "point at it. Reserved addresses should exist for the resources that need a "
-             "stable address, and be released when those are gone.",
+             "public address costs money every hour. More important, the organization owns "
+             "it and nothing is watching it. When it is later attached to a test VM, every "
+             "DNS record and allow-list that still points at it then applies to that VM. "
+             "Reserved addresses should exist for the resources that need a stable address, "
+             "and be released when those are gone.",
              "An owned public address exists that nothing uses and nothing watches.",
              ("List unused addresses: gcloud compute addresses list --filter='status=RESERVED'.",
               "Release them: gcloud compute addresses delete <ADDRESS> --region=<REGION>.",
@@ -354,10 +355,10 @@ _D = [
              "internet and names no target (no targetTags and no targetServiceAccounts), so "
              "it applies to EVERY instance in the VPC network, including ones created later "
              "by someone who never saw the rule. A rule written to expose one web tier "
-             "silently exposes the database and bastion tiers on the same network the day "
-             "they are created; the exposure engine cannot even scope it, because there is "
-             "nothing to scope it to.",
-             "Every current and future instance in the network inherits the internet-facing rule.",
+             "also exposes the database and bastion tiers on the same network, without any "
+             "warning, on the day they are created. The exposure engine cannot even limit "
+             "the rule to a set of instances, because the rule names none.",
+             "Every current and future instance in the network gets the internet-facing rule.",
              ("Add a target so the rule reaches only the intended instances: gcloud compute "
               "firewall-rules update <RULE> --target-tags=<TAG> (or --target-service-accounts).",
               "Tag the instances that should receive the traffic and confirm the others no "
@@ -371,18 +372,18 @@ _D = [
              "An enabled egress firewall rule allows every protocol and port (or every TCP/UDP "
              "port) to a destination range covering the whole internet. The implied egress "
              "rule already allows this, so an explicit allow-all egress rule exists only to "
-             "defeat a lower-priority egress deny: it is the rule that re-opens the exit after "
-             "someone closed it. A VM that can reach any host on any port exfiltrates data, "
-             "fetches second-stage payloads and beacons to command-and-control without "
-             "constraint, which is why egress restriction is the control that turns a "
-             "compromised VM into a contained one.",
+             "override a lower-priority egress deny. It opens outbound traffic again after "
+             "someone blocked it. A VM that can reach any host on any port exfiltrates data, "
+             "downloads second-stage payloads and contacts command-and-control with no "
+             "limit. This is why restricting egress is the control that keeps a "
+             "compromised VM contained.",
              "Compromised instances can exfiltrate data and reach any command-and-control host.",
              ("Narrow the rule to the destinations and ports the workload needs: gcloud compute "
               "firewall-rules update <RULE> --destination-ranges=<CIDR> --rules=tcp:443.",
               "Add a lower-priority egress deny to the internet (GCP-NET-43) and route Google "
               "API traffic through Private Google Access.",
               "Enable logging on the egress rules and review which destinations are actually "
-              "used before tightening further."),
+              "used before restricting further."),
              "firewalls", "list firewall rules"),
     G.define("GCP-NET-20", SECTION, "MEDIUM", G.NETWORK,
              "gcloud compute firewall-rules delete default-allow-ssh default-allow-rdp "
@@ -391,10 +392,10 @@ _D = [
              "(default-allow-ssh, default-allow-rdp, default-allow-icmp, default-allow-internal) "
              "is present and enabled. Together they admit SSH and RDP from the whole internet to "
              "every instance in the network and every protocol between instances. They exist "
-             "so a first VM works without thought; an estate that still carries them has never "
-             "decided what should reach what, and an attacker who lands on any VM in the network "
+             "so a first VM works with no setup. An estate that still has them has never "
+             "decided what should reach what. An attacker who gets onto any VM in the network "
              "reaches every other one on every port.",
-             "Internet-wide SSH/RDP and unrestricted east-west traffic in the network.",
+             "SSH/RDP open to the whole internet, and unrestricted traffic between instances in the network.",
              ("Replace them with rules scoped to the real sources and targets, then delete "
               "them: gcloud compute firewall-rules delete default-allow-ssh default-allow-rdp "
               "default-allow-icmp default-allow-internal.",
@@ -407,16 +408,17 @@ _D = [
              "An enabled ingress firewall rule allows a database or cache port (MySQL, "
              "PostgreSQL, SQL Server, Oracle, MongoDB, Redis, memcached, Cassandra, "
              "Elasticsearch, CouchDB, Neo4j, InfluxDB, CockroachDB) from a source range that "
-             "covers the whole internet. These engines were built for a trusted network: "
-             "several bind without authentication by default and the rest accept a password "
-             "brute force at wire speed. An internet-exposed MongoDB or Redis is found by "
-             "Shodan-style scanners within hours, dumped, wiped and held for ransom; exposed "
-             "Redis is also a remote-code-execution path through its config-rewrite primitives.",
+             "covers the whole internet. These engines were built for a trusted network. "
+             "Several listen without authentication by default. The rest let an attacker "
+             "guess passwords as fast as the network allows. Shodan-style scanners find an "
+             "internet-exposed MongoDB or Redis within hours. Attackers then copy it, wipe "
+             "it and demand a ransom. Exposed Redis also allows remote code execution "
+             "through its config-rewrite functions.",
              "The data store on every targeted instance can be read, wiped or taken over from the internet.",
              ("Restrict the source to the application subnets: gcloud compute firewall-rules "
               "update <RULE> --source-ranges=<APP_SUBNET_CIDR>.",
               "Where a managed equivalent exists (Cloud SQL, Memorystore), move the data store "
-              "behind private IP and drop the rule.",
+              "behind private IP and delete the rule.",
               "Check the engine's logs for unknown clients and rotate its credentials if any "
               "appear."),
              "firewalls", "list firewall rules"),
@@ -425,9 +427,9 @@ _D = [
              "An enabled ingress firewall rule allows a remote-administration port other than "
              "SSH or RDP (Telnet, VNC, WinRM, the Berkeley r-services, SNMP, Salt, Puppet or "
              "Webmin) from a source range that covers the whole internet. Telnet and rlogin "
-             "carry credentials in cleartext, VNC servers commonly run with no or a weak "
-             "password and have a long history of authentication-bypass bugs, and WinRM/Salt/"
-             "Puppet are remote command execution by design. Each is a login path into the "
+             "send credentials in cleartext. VNC servers commonly run with no password or a "
+             "weak one, and have had authentication-bypass bugs for many years. WinRM/Salt/"
+             "Puppet are remote command execution by design. Each is a way to log in to the "
              "instance that the SSH and RDP controls (GCP-NET-03/04) never see.",
              "Administrative access to every targeted instance from the whole internet.",
              ("Replace the source with IAP TCP forwarding's range and tunnel through IAP: "
@@ -442,15 +444,15 @@ _D = [
              "(kube-apiserver 6443, etcd 2379/2380, kubelet 10250, the kubelet read-only port "
              "10255, kube-proxy, controller-manager, scheduler) from a source range that "
              "covers the whole internet. An exposed kubelet executes commands in any pod on "
-             "the node when anonymous auth is on, the read-only port lists every pod, "
-             "environment variable and image, and etcd holds every Secret of the cluster in "
+             "the node when anonymous auth is on. The read-only port lists every pod, "
+             "environment variable and image. etcd holds every Secret of the cluster in "
              "plaintext unless encryption at rest was configured. On GKE nodes these ports are "
              "meant to be reached only from the control plane and the node range.",
              "Cluster workloads and their secrets are reachable from the internet on every targeted node.",
              ("Restrict the source to the control-plane and node ranges: gcloud compute "
               "firewall-rules update <RULE> --source-ranges=<NODE_CIDR>.",
               "On GKE, let the cluster manage its own node rules and delete hand-written "
-              "ones; on self-managed clusters disable anonymous kubelet auth and the 10255 port.",
+              "ones. On self-managed clusters disable anonymous kubelet auth and the 10255 port.",
               "Audit the cluster for workloads created from outside while the rule was open."),
              "firewalls", "list firewall rules"),
     G.define("GCP-NET-24", SECTION, "CRITICAL", G.NETWORK,
@@ -458,11 +460,12 @@ _D = [
              "An enabled ingress firewall rule allows the Docker daemon API (2375 plain, 2376 "
              "TLS, 4243), Docker Swarm management (2377) or a registry port (5000) from a "
              "source range that covers the whole internet. The plain Docker API has no "
-             "authentication: anyone who reaches it starts a privileged container with the "
+             "authentication. Anyone who reaches it starts a privileged container with the "
              "host filesystem mounted and is root on the VM in one request. Botnets scan for "
-             "port 2375 continuously and deploy cryptominers within minutes of a daemon "
-             "appearing; the TLS port is only as strong as a client certificate nobody "
-             "usually configures, and an open registry leaks or poisons every image.",
+             "port 2375 all the time and deploy cryptominers within minutes of a daemon "
+             "appearing. The TLS port is protected only by a client certificate, which "
+             "usually nobody configures. An open registry exposes every image or lets an "
+             "attacker change it.",
              "Root on every targeted instance, from the internet, without a credential.",
              ("Delete the rule: gcloud compute firewall-rules delete <RULE>; the Docker API "
               "should listen on a Unix socket or be reached over SSH, never on a public port.",
@@ -476,15 +479,15 @@ _D = [
              "An enabled ingress firewall rule allows a mail or DNS port (SMTP 25/465/587, "
              "POP3 110/995, IMAP 143/993, DNS 53) from a source range that covers the whole "
              "internet. An internet-reachable mail server on a VM becomes an open relay or a "
-             "credential-stuffing target for every mailbox, and Google blocks outbound port 25 "
-             "from Compute Engine precisely because of abuse; an open resolver on port 53 is "
-             "recruited into DNS amplification attacks and lets an attacker poison the "
-             "answers the VPC's own workloads receive. Neither service should face the "
+             "credential-stuffing target for every mailbox. Google blocks outbound port 25 "
+             "from Compute Engine precisely because of abuse. An open resolver on port 53 "
+             "gets used in DNS amplification attacks and lets an attacker poison the "
+             "answers the VPC's own workloads receive. Neither service should be open to the "
              "internet from a VM when Google's managed equivalents exist.",
              "Open-relay, amplification and credential-stuffing exposure on every targeted instance.",
              ("Restrict the source to the clients that need it: gcloud compute firewall-rules "
               "update <RULE> --source-ranges=<CLIENT_CIDR>.",
-              "Serve public DNS from Cloud DNS and mail through a managed provider; keep VM "
+              "Serve public DNS from Cloud DNS and mail through a managed provider. Keep VM "
               "resolvers recursive only for the VPC.",
               "Check the mail server's queue and the resolver's query log for abuse."),
              "firewalls", "list firewall rules"),
@@ -493,10 +496,10 @@ _D = [
              "An enabled ingress firewall rule allows a Windows file-sharing or directory "
              "port (SMB 445, NetBIOS 137-139, MS-RPC 135, LDAP 389/636, Kerberos 88, Global "
              "Catalog 3268/3269) from a source range that covers the whole internet. Exposed "
-             "SMB is how EternalBlue-class worms and most ransomware families spread, and "
-             "anonymous or password-sprayable LDAP enumerates every user and group of the "
-             "directory. A domain controller or file server reachable on these ports from "
-             "the internet is the single highest-value target an attacker can find.",
+             "SMB is how EternalBlue-class worms and most ransomware families spread. "
+             "LDAP that accepts anonymous access or password spraying lists every user and "
+             "group of the directory. A domain controller or file server reachable on these "
+             "ports from the internet is the most valuable target an attacker can find.",
              "Lateral-movement and directory-enumeration ports are reachable from the internet.",
              ("Restrict the source to the internal ranges that need the service: gcloud "
               "compute firewall-rules update <RULE> --source-ranges=<INTERNAL_CIDR>.",
@@ -507,12 +510,12 @@ _D = [
     G.define("GCP-NET-27", SECTION, "LOW", G.IN_TRANSIT,
              "gcloud compute firewall-rules update <RULE> --allow=tcp:443",
              "An enabled ingress firewall rule allows plain HTTP (TCP 80) from a source range "
-             "that covers the whole internet. Everything a client sends on port 80 - session "
-             "cookies, credentials, form data - crosses the internet in cleartext and can be "
-             "read or altered by anyone on the path, and a VM serving HTTP directly also skips "
-             "the load balancer where TLS, Cloud Armor and logging live. The recommended "
-             "pattern is HTTPS only, with port 80 answered by a load-balancer redirect rather "
-             "than by the instance.",
+             "that covers the whole internet. Everything a client sends on port 80 (session "
+             "cookies, credentials, form data) crosses the internet in cleartext. Anyone on "
+             "the path can read or change it. A VM serving HTTP directly also bypasses the "
+             "load balancer, which is where TLS, Cloud Armor and logging are applied. The "
+             "recommended pattern is HTTPS only, with port 80 answered by a load-balancer "
+             "redirect and not by the instance.",
              "Client traffic to the targeted instances is readable and modifiable in transit.",
              ("Serve the application on HTTPS and remove port 80 from the rule: gcloud compute "
               "firewall-rules update <RULE> --allow=tcp:443.",
@@ -527,8 +530,8 @@ _D = [
              "ActiveMQ consoles, HDFS and YARN web UIs, ZooKeeper, Java RMI, alternate HTTP "
              "ports) from a source range that covers the whole internet. These interfaces are "
              "deployed with default or no credentials far more often than production "
-             "front-ends, several have unauthenticated code-execution paths (Jupyter, AJP "
-             "'Ghostcat', RMI deserialisation), and all of them reveal the internals an "
+             "front-ends. Several allow code execution without authentication (Jupyter, AJP "
+             "'Ghostcat', RMI deserialisation). All of them show the internal details an "
              "attacker needs for the next step.",
              "Internal consoles on the targeted instances are reachable from the internet.",
              ("Restrict the source to IAP TCP forwarding or the corporate ranges: gcloud "
@@ -543,30 +546,31 @@ _D = [
              "--allow=tcp:<PORT>",
              "An enabled ingress firewall rule allows every protocol and port from a broad "
              "private range (an RFC 1918 block of /16 or wider, such as the default network's "
-             "10.128.0.0/9). The network is then flat: an attacker who compromises any one "
-             "VM - a public web server, a forgotten test box - reaches every other VM on every "
-             "port, including databases and management interfaces that were never meant to "
-             "see traffic from the web tier. Segmenting east-west traffic by tier is what "
-             "stops a single compromised instance becoming the whole network.",
+             "10.128.0.0/9). The network then has no internal separation. An attacker who "
+             "compromises any one VM (a public web server, a forgotten test machine) reaches "
+             "every other VM on every port. That includes databases and management interfaces "
+             "that were never meant to receive traffic from the web tier. Separating traffic "
+             "between instances by tier is what stops one compromised instance from "
+             "becoming a compromise of the whole network.",
              "A compromise of any instance in the range reaches every other instance on every port.",
              ("Replace the rule with per-tier rules naming the source tier and the ports it "
               "needs: gcloud compute firewall-rules update <RULE> --source-ranges=<TIER_CIDR> "
               "--allow=tcp:<PORT>.",
               "Use target tags or service accounts so the rule reaches only the receiving tier.",
-              "Use VPC Flow Logs (GCP-NET-08) to derive the flows that actually occur before "
-              "tightening."),
+              "Use VPC Flow Logs (GCP-NET-08) to find the flows that really occur before "
+              "restricting the rule."),
              "firewalls", "list firewall rules"),
     G.define("GCP-NET-30", SECTION, "HIGH", G.NETWORK,
              "gcloud compute firewall-policies rules update <PRIORITY> "
              "--firewall-policy=<POLICY> --src-ip-ranges=<CORPORATE_CIDR>",
              "A hierarchical or network firewall policy contains an enabled ingress allow rule "
              "whose source ranges cover the whole internet. Policy rules are evaluated BEFORE "
-             "the VPC's own firewall rules and a project cannot override an allow that its "
-             "organization or folder set, so a single rule here opens the admitted ports on "
+             "the VPC's own firewall rules. A project cannot override an allow that its "
+             "organization or folder set. So a single rule here opens the allowed ports on "
              "every VM in every project the policy is associated with, whatever those projects' "
-             "own rules say. It is the widest-reaching firewall misconfiguration in GCP and the "
-             "one project owners are least likely to see.",
-             "Every project under the policy admits the rule's ports from the internet, overriding its own rules.",
+             "own rules say. It is the firewall misconfiguration that reaches furthest in GCP "
+             "and the one project owners are least likely to see.",
+             "Every project under the policy allows the rule's ports from the internet, whatever its own rules say.",
              ("Narrow the rule's source: gcloud compute firewall-policies rules update "
               "<PRIORITY> --firewall-policy=<POLICY> --src-ip-ranges=<CORPORATE_CIDR>, or "
               "delete it.",
@@ -582,9 +586,9 @@ _D = [
              "VMs without public addresses, so its log is the only record that maps an "
              "outbound connection seen by an external party (a command-and-control server, an "
              "abuse report, a data-exfiltration destination) back to the internal VM that made "
-             "it. Without it a NAT address shared by hundreds of instances is a dead end for an "
-             "investigation, and egress to a known-bad host is invisible until the damage "
-             "shows elsewhere.",
+             "it. Without it an investigation cannot go further than a NAT address shared by "
+             "hundreds of instances, and egress to a known-bad host is not seen until the "
+             "damage appears somewhere else.",
              "Outbound connections through the NAT cannot be attributed to the instance that made them.",
              ("Enable logging on the gateway: gcloud compute routers nats update <NAT> "
               "--router=<ROUTER> --region=<REGION> --enable-logging --log-filter=ALL "
@@ -599,13 +603,13 @@ _D = [
              "gcloud compute url-maps import <URL_MAP> --global --source=<redirect.yaml>",
              "An external forwarding rule sends internet traffic to a target HTTP proxy, so the "
              "load balancer serves plain HTTP, and no URL map in the project redirects HTTP to "
-             "HTTPS. Every request and response on that front end - cookies, credentials, the "
-             "application's data - crosses the internet in cleartext and can be read or "
-             "rewritten by anyone on the path, and the HTTPS front end beside it protects "
-             "nobody who was sent the HTTP link. Google's recommended pattern is an HTTP "
+             "HTTPS. Every request and response on that front end (cookies, credentials, the "
+             "application's data) crosses the internet in cleartext. Anyone on the path can "
+             "read or change it. The HTTPS front end next to it does not protect anyone who "
+             "was sent the HTTP link. Google's recommended pattern is an HTTP "
              "front end whose URL map only answers with a 301 to HTTPS.",
              "Clients can be served, or downgraded to, cleartext HTTP at the load balancer.",
-             ("Give the HTTP proxy a URL map whose only job is the redirect: gcloud compute "
+             ("Give the HTTP proxy a URL map that only does the redirect: gcloud compute "
               "url-maps import <URL_MAP> --global --source=<redirect.yaml> with "
               "defaultUrlRedirect.httpsRedirect=true and redirectResponseCode=MOVED_PERMANENTLY_DEFAULT.",
               "Or delete the HTTP forwarding rule and serve HTTPS only: gcloud compute "
@@ -617,10 +621,10 @@ _D = [
              "An external forwarding rule publishes a sensitive service port (a database, "
              "remote-administration, container or Kubernetes port) or every port (allPorts) "
              "on an internet-facing address. A network or passthrough load balancer forwards "
-             "the raw connection to the backends, so the service behind it faces the internet "
-             "exactly as if the VM had the public address itself, with a stable, "
-             "well-advertised address that scanners find at once. Load balancers exist to "
-             "publish HTTP(S) and purpose-built public protocols, not to expose an "
+             "the raw connection to the backends. The service behind it is then open to the "
+             "internet exactly as if the VM had the public address itself. The address is "
+             "stable and widely published, so scanners find it at once. Load balancers exist "
+             "to publish HTTP(S) and purpose-built public protocols, not to expose an "
              "administrative or data port.",
              "An internal service is published to the internet on a stable public address.",
              ("Delete the forwarding rule or change it to the ports the service is meant to "
@@ -635,10 +639,10 @@ _D = [
              "--logging-sample-rate=1.0",
              "Request logging is disabled on the HTTP(S) load balancer's backend service (CIS "
              "GCP 2.17). The load balancer log is the only record of every request an "
-             "internet client made - path, status, client address, latency, the Cloud Armor "
-             "rule that matched - so without it a web attack, a credential-stuffing run or a "
-             "data scrape against the application leaves no trace at the edge, and an "
-             "investigation falls back to whatever the application itself chose to write.",
+             "internet client made: path, status, client address, latency, the Cloud Armor "
+             "rule that matched. Without it a web attack, a credential-stuffing run or a "
+             "data scrape against the application leaves no record at the edge. An "
+             "investigation then has only what the application itself chose to write.",
              "Requests to the internet-facing application are not recorded at the edge.",
              ("Enable logging: gcloud compute backend-services update <BACKEND> --global "
               "--enable-logging --logging-sample-rate=1.0 (lower the rate for very high-volume "
@@ -651,11 +655,11 @@ _D = [
              "gcloud compute backend-services update <BACKEND> --global --iap=enabled,"
              "oauth2-client-id=<ID>,oauth2-client-secret=<SECRET>",
              "An external HTTP(S) load balancer's backend service does not have Identity-Aware "
-             "Proxy enabled. IAP is Google's zero-trust front door: it authenticates every "
+             "Proxy enabled. IAP is Google's zero-trust access proxy. It authenticates every "
              "request against Cloud Identity before it reaches the backend and enforces an IAM "
-             "allow-list, so an internal tool, admin console or pre-production environment can "
-             "be published on the internet without being reachable by anyone outside the "
-             "organization. Without it the application's own login page is the only barrier, "
+             "allow-list. An internal tool, admin console or pre-production environment can "
+             "then be published on the internet without being reachable by anyone outside the "
+             "organization. Without it the application's own login page is the only protection, "
              "and every vulnerability in it is exposed to the whole internet.",
              "The backend is reachable by anyone on the internet before any identity is checked.",
              ("Enable IAP on the backend service: gcloud compute backend-services update "
@@ -667,10 +671,10 @@ _D = [
     G.define("GCP-NET-36", SECTION, "MEDIUM", G.IN_TRANSIT,
              "gcloud compute target-ssl-proxies update <PROXY> --ssl-policy=<POLICY>",
              "The external SSL proxy load balancer uses the default SSL policy. The default "
-             "admits TLS 1.0 and 1.1 and their weak cipher suites, which downgrade and "
-             "padding-oracle attacks exploit and which PCI DSS has prohibited since 2018; "
-             "CIS GCP 3.11 names the SSL proxy alongside the HTTPS proxy for exactly this "
-             "reason, and the two are read from different resources, so a policy fixed on the "
+             "allows TLS 1.0 and 1.1 and their weak cipher suites. Downgrade and "
+             "padding-oracle attacks exploit these, and PCI DSS has prohibited them since "
+             "2018. CIS GCP 3.11 names the SSL proxy together with the HTTPS proxy for exactly "
+             "this reason. The two are read from different resources, so a policy fixed on the "
              "HTTPS proxies (GCP-NET-13) does nothing for this one. The proxy terminates TLS "
              "for every TCP backend behind it.",
              "Clients can negotiate deprecated TLS versions and weak ciphers to the SSL proxy.",
@@ -683,11 +687,11 @@ _D = [
              "gcloud compute ssl-policies update <POLICY> --profile=MODERN --min-tls-version=1.2",
              "The SSL policy uses the CUSTOM profile and enables a cipher suite without forward "
              "secrecy (static RSA key exchange) or with 3DES (TLS_RSA_WITH_3DES_EDE_CBC_SHA and "
-             "the TLS_RSA_WITH_AES_* suites CIS GCP 3.11 lists). Without forward secrecy a "
-             "recorded session is decryptable later by anyone who obtains the server's private "
-             "key, and 3DES is subject to the Sweet32 birthday attack on long-lived "
-             "connections. GCP-NET-14 catches the COMPATIBLE profile and TLS below 1.2; this is "
-             "the CUSTOM profile re-introducing the same suites one by one.",
+             "the TLS_RSA_WITH_AES_* suites CIS GCP 3.11 lists). Without forward secrecy, "
+             "anyone who later gets the server's private key can decrypt a recorded session. "
+             "3DES is open to the Sweet32 birthday attack on long-lived "
+             "connections. GCP-NET-14 covers the COMPATIBLE profile and TLS below 1.2. This "
+             "check covers the CUSTOM profile adding the same suites back one by one.",
              "Load balancers using this policy accept non-forward-secret or 3DES cipher suites.",
              ("Switch to a Google-curated profile: gcloud compute ssl-policies update <POLICY> "
               "--profile=MODERN --min-tls-version=1.2 (or RESTRICTED).",
@@ -702,12 +706,12 @@ _D = [
              "--expression=\"evaluatePreconfiguredWaf('cve-canary')\" --action=deny-403",
              "The Cloud Armor security policy has no enforced rule that evaluates the "
              "'cve-canary' preconfigured WAF rule set. cve-canary is the rule set Google "
-             "updates within hours of a widely exploited vulnerability (it shipped the Log4j "
-             "JNDI-lookup signatures for CVE-2021-44228 the day they were needed), so it is the "
-             "one virtual patch an operator gets for free while the application itself is "
+             "updates within hours of a widely exploited vulnerability (it released the Log4j "
+             "JNDI-lookup signatures for CVE-2021-44228 the day they were needed). It is the "
+             "one virtual patch an operator gets at no cost while the application itself is "
              "still unpatched. A policy without it, or with it in preview or on an allow "
-             "action, gives the backends none of that protection during the window that "
-             "matters.",
+             "action, gives the backends none of that protection in the period when they "
+             "need it.",
              "Backends receive mass-exploited request patterns Google already knows how to block.",
              ("Add a blocking rule: gcloud compute security-policies rules create 1000 "
               "--security-policy=<POLICY> --expression=\"evaluatePreconfiguredWaf('cve-canary')\" "
@@ -719,14 +723,14 @@ _D = [
     G.define("GCP-NET-39", SECTION, "MEDIUM", G.NETWORK,
              "gcloud compute security-policies rules update <PRIORITY> --security-policy=<POLICY> "
              "--no-preview",
-             "The Cloud Armor security policy enforces nothing: it has no blocking rule (every "
-             "rule allows, or the only rule is the default allow) or every blocking rule is in "
+             "The Cloud Armor security policy enforces nothing. It has no blocking rule (every "
+             "rule allows, or the only rule is the default allow), or every blocking rule is in "
              "preview mode, which logs matches and lets the request through. A backend service "
-             "with such a policy attached satisfies a 'Cloud Armor attached' check (GCP-NET-15) "
-             "while receiving every request the internet sends, which is worse than no policy "
-             "because the dashboard reads as protected. Preview is for tuning; a policy that "
-             "stays there is a WAF that was never switched on.",
-             "The attached backends are unprotected while appearing to have a WAF.",
+             "with such a policy attached passes a 'Cloud Armor attached' check (GCP-NET-15) "
+             "but still receives every request the internet sends. This is worse than no policy "
+             "because the dashboard shows it as protected. Preview is for tuning. A policy that "
+             "stays in preview is a WAF that was never turned on.",
+             "The attached backends are unprotected but appear to have a WAF.",
              ("Take tuned rules out of preview: gcloud compute security-policies rules update "
               "<PRIORITY> --security-policy=<POLICY> --no-preview.",
               "Add at least the preconfigured WAF rules (GCP-NET-38) and a rate limit, or set "
@@ -738,12 +742,12 @@ _D = [
              "gcloud compute target-https-proxies update <PROXY> --quic-override=ENABLE",
              "QUIC (HTTP/3) is explicitly disabled on the external HTTPS proxy. HTTP/3 runs only "
              "over TLS 1.3, so a client that negotiates it cannot be downgraded to an older "
-             "protocol version or a weak cipher suite regardless of the SSL policy; disabling "
-             "it forces every client back onto TCP, where the proxy's SSL policy is the only "
-             "floor and where a weak policy (GCP-NET-13/14) is reachable. Google's default "
+             "protocol version or a weak cipher suite, whatever the SSL policy says. Disabling "
+             "it forces every client back onto TCP. There the proxy's SSL policy is the only "
+             "lower limit, and a weak policy (GCP-NET-13/14) can be used. Google's default "
              "(quicOverride NONE) enables HTTP/3, so a DISABLE is a deliberate choice that "
              "should have a recorded reason.",
-             "All clients are held on the TCP/TLS path whose floor is the SSL policy.",
+             "All clients stay on the TCP/TLS path, where the SSL policy is the only lower limit.",
              ("Re-enable it: gcloud compute target-https-proxies update <PROXY> "
               "--quic-override=ENABLE (or NONE for the platform default).",
               "If it was disabled for a client compatibility reason, record it and make sure "
@@ -754,12 +758,12 @@ _D = [
     G.define("GCP-NET-41", SECTION, "LOW", G.LOGGING,
              "gcloud dns managed-zones update <ZONE> --log-dns-queries",
              "Query logging is off on the public Cloud DNS zone. For a public zone the log is "
-             "the record of who resolved the organization's names and when: it shows "
+             "the record of who resolved the organization's names and when. It shows "
              "reconnaissance (enumeration of hosts before an attack), a subdomain being "
              "resolved after its target was deleted (takeover), and the first lookups of a "
              "phishing domain impersonating a service. GCP-NET-12 covers the VPC's private "
-             "resolution through DNS policies; a public zone's logging is set on the zone "
-             "itself and is a separate switch.",
+             "resolution through DNS policies. A public zone's logging is set on the zone "
+             "itself and is a separate setting.",
              "Resolution of the organization's public names leaves no record.",
              ("Enable it: gcloud dns managed-zones update <ZONE> --log-dns-queries.",
               "Route the logs to the SIEM and alert on lookups of records that should not "
@@ -773,10 +777,10 @@ _D = [
              "The VPC network exports its custom routes to a peered network. Custom routes "
              "include static routes to network appliances, routes learned from on-premises "
              "over VPN or Interconnect and any 0.0.0.0/0 default sending traffic through a "
-             "proxy, so exporting them hands the peer a path into every network this one can "
-             "reach, far beyond the subnet ranges peering shares by default. With a partner's "
-             "or another team's VPC on the other side, a compromise there now has a route "
-             "into the corporate network.",
+             "proxy. Exporting them gives the peer a path into every network this one can "
+             "reach, which is much more than the subnet ranges peering shares by default. If "
+             "the peer is a partner's or another team's VPC, a compromise there now has a "
+             "route into the corporate network.",
              "The peered network can reach everything this network's custom routes reach.",
              ("Stop exporting: gcloud compute networks peerings update <PEERING> "
               "--network=<NETWORK> --no-export-custom-routes.",
@@ -789,13 +793,13 @@ _D = [
              "--direction=EGRESS --action=DENY --rules=all --destination-ranges=0.0.0.0/0 "
              "--priority=65000",
              "The VPC network has no egress deny rule to the internet, so the implied "
-             "allow-all egress rule stands and every VM can open a connection to any address "
-             "on any port. Egress control is what contains a compromised instance: without it "
-             "the attacker downloads tooling, exfiltrates data to a bucket they own and beacons "
-             "to command-and-control without hindrance, while every ingress control in the "
-             "network was satisfied. Google's own detector (EGRESS_DENY_RULE_NOT_SET) flags "
+             "allow-all egress rule applies and every VM can open a connection to any address "
+             "on any port. Egress control is what contains a compromised instance. Without it "
+             "the attacker downloads tools, exfiltrates data to a bucket they own and contacts "
+             "command-and-control with nothing to stop them, even though every ingress control "
+             "in the network passed. Google's own detector (EGRESS_DENY_RULE_NOT_SET) reports "
              "exactly this.",
-             "A compromised instance can reach any internet host; exfiltration is unconstrained.",
+             "A compromised instance can reach any internet host. Nothing limits exfiltration.",
              ("Add a low-priority egress deny: gcloud compute firewall-rules create "
               "deny-egress-internet --network=<NETWORK> --direction=EGRESS --action=DENY "
               "--rules=all --destination-ranges=0.0.0.0/0 --priority=65000.",

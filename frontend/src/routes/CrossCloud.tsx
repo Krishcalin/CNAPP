@@ -94,7 +94,7 @@ function Coverage({ v }: { v: CrossCloudView }) {
           {gaps.map((g) => <div key={g} className="break-words">{g}</div>)}
           {said.map((s) => <div key={s} className="text-xs text-ink3 break-words">{s}</div>)}
           <div className="text-xs text-ink3">
-            Joined: {v.accounts.length} AWS account(s) and {v.scopes.length} other scope(s). An issuer no connected scope
+            Joined: {v.accounts.length} AWS account(s) and {v.scopes.length} other scope(s). An issuer that no connected scope
             holds is listed below as an open trust boundary. It is not established, and it is not clean.
           </div>
         </div>
@@ -166,13 +166,13 @@ function Chokes({ v }: { v: CrossCloudView }) {
   if (c.total === 0) return null
   return (
     <Section icon={<Scissors size={16} style={{ color: 'var(--gold)' }} />} title="Where to cut" count={c.shown.length} total={v.choke_points_total ?? c.total}
-      note="One change at each of these removes the paths it carries.">
+      note="One change at each of these removes the paths that pass through it.">
       <div className="flex flex-col divide-y divide-line">
         {c.shown.map((k) => (
           <div key={k.node_id} className="py-2 flex flex-col gap-1">
             <div className="flex items-center gap-3 flex-wrap">
               <NodeRef id={k.node_id} nodes={v.nodes} />
-              <span className="text-xs text-ink3">severs {k.paths_severed} of {k.total_paths} path(s)</span>
+              <span className="text-xs text-ink3">cuts {k.paths_severed} of {k.total_paths} path(s)</span>
               {k.is_true_choke && <Chip fg="var(--gold)">every path passes here</Chip>}
             </div>
             {k.remediation_hint && <div className="text-xs text-ink2">{k.remediation_hint}</div>}
@@ -218,10 +218,10 @@ function Groups({ v }: { v: CrossCloudView }) {
   const read = v.coverage?.identity_center.read
   return (
     <Section icon={<Users size={16} className="text-accent" />} title="Identity-provider groups in more than one cloud" count={c.shown.length} total={v.shared_groups_total ?? c.total}
-      note="A group is how people sign in. It is joined only when the id another cloud stores equals the object id of a group a connected directory read.">
+      note="People sign in through a group. A group is joined only when the id that another cloud stores equals the object id of a group that a connected directory read.">
       {c.shown.length === 0 ? (
         <div className="text-sm text-ink3">
-          No group was joined across clouds.{read === false && ' IAM Identity Center was not read, so this is not a statement that no group is shared with AWS.'}
+          No group was joined across clouds.{read === false && ' IAM Identity Center was not read, so this does not mean that no group is shared with AWS.'}
         </div>
       ) : (
         <div className="flex flex-col divide-y divide-line">
@@ -260,7 +260,7 @@ function Edges({ v }: { v: CrossCloudView }) {
   const total = (v.federation_edges_total ?? v.federation_edges.length) + v.workload_identity_edges.length
   return (
     <Section icon={<Link2 size={16} className="text-accent" />} title="Trusts matched to a scanned identity" count={c.shown.length} total={total}
-      note="The evidence behind the paths: who can obtain a token, and what accepts it. Read from the accepting cloud.">
+      note="The evidence for the paths: who can obtain a token, and what accepts it. This is read from the accepting cloud.">
       {c.shown.length === 0 ? <div className="text-sm text-ink3">No trust was matched to a scanned identity.</div> : (
         <div className="flex flex-col divide-y divide-line">
           {c.shown.map((e) => (
@@ -285,7 +285,7 @@ function Boundaries({ v }: { v: CrossCloudView }) {
   const c = cap(v.open_boundaries, ROWS)
   return (
     <Section icon={<CircleDashed size={16} style={{ color: 'var(--med)' }} />} title="Open trust boundaries" count={c.shown.length} total={v.open_boundaries_total ?? c.total}
-      note="Trusts that name an issuer or a subject nothing connected holds. Not established: connect the other side to find out what can use them.">
+      note="Trusts that name an issuer or a subject that no connected scope holds. Not established: connect the other side to learn what can use them.">
       {c.shown.length === 0 ? <div className="text-sm text-ink3">Every trust that was read is matched.</div> : (
         <div className="flex flex-col divide-y divide-line">
           {c.shown.map((b, i) => (
@@ -312,7 +312,7 @@ export function CrossCloud() {
       <div className="mb-5">
         <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2"><ShieldAlert size={22} className="text-accent" /> Cross-Cloud</h1>
         <p className="text-ink2 text-sm mt-1">
-          What one cloud lets another do. The whole workspace, whatever scope is selected.
+          What one cloud lets another cloud do. This screen covers the whole workspace, whatever scope is selected.
         </p>
       </div>
       {loading ? <Loader /> : error ? <ErrorNote msg={error} /> : !v ? null : v.note ? (

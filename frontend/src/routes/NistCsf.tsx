@@ -129,13 +129,13 @@ function SubPanel({ s, onClose }: { s: CsfSubcategory; onClose: () => void }) {
                 ))}
               </div>
               {s.status === 'NOT_ESTABLISHED' && (
-                <p className="text-[12px] text-ink3 mt-2">No contributing control was recorded as passed or failed in a completed scan. A non-AWS scope carries no passed-control baseline, so the absence of a finding there is not a pass.</p>
+                <p className="text-[12px] text-ink3 mt-2">No contributing control was recorded as passed or failed in a completed scan. A non-AWS scope has no passed-control baseline, so having no finding there is not a pass.</p>
               )}
             </section>
 
             {s.findings.length > 0 && (
               <section>
-                <div className="text-[12px] font-bold uppercase tracking-wide text-ink3 mb-2">Findings behind it ({s.findings.length})</div>
+                <div className="text-[12px] font-bold uppercase tracking-wide text-ink3 mb-2">Findings for this subcategory ({s.findings.length})</div>
                 <div className="rounded-xl border border-line divide-y divide-line/60">
                   {findings.shown.map((f, i) => {
                     const row = (
@@ -243,7 +243,7 @@ export function NistCsf() {
     return (
       <div className="p-6 md:p-8 max-w-[1440px] mx-auto">
         <div className="mb-4">{head}</div>
-        <Card><Empty icon={<Landmark size={26} />}>No account or scope has a completed scan, so no control has been assessed. That is not a clean estate.</Empty></Card>
+        <Card><Empty icon={<Landmark size={26} />}>No account or scope has a completed scan, so no control has been assessed. This does not mean the estate is clean.</Empty></Card>
       </div>
     )
   }
@@ -278,14 +278,14 @@ export function NistCsf() {
         </div>
       </div>
       <p className="text-ink2 text-sm mb-3">
-        {v.assessedSubcats} of the {v.mappedSubcats} CSF&nbsp;2.0 subcategories MonitorCloud maps have a verdict or a finding · {v.clouds.map((c) => `${c.scopes} ${PROVIDER_LABEL[c.provider as Provider] ?? c.provider}`).join(' · ')}
+        {v.assessedSubcats} of the {v.mappedSubcats} CSF&nbsp;2.0 subcategories MonitorCloud maps have a result or a finding · {v.clouds.map((c) => `${c.scopes} ${PROVIDER_LABEL[c.provider as Provider] ?? c.provider}`).join(' · ')}
       </p>
 
       {/* coverage honesty: a configuration scanner reaches only part of CSF */}
       <Card className="p-3 mb-4 text-sm text-ink2 flex items-start gap-2.5">
         <ShieldAlert size={16} className="shrink-0 mt-0.5" style={{ color: 'var(--high)' }} />
         <span>
-          MonitorCloud’s checks map to <b className="text-ink">{v.mappedSubcats} of the {v.catalogSize}</b> CSF&nbsp;2.0 subcategories — those reachable from the NIST&nbsp;800-53 controls its checks test. The remaining {v.catalogSize - v.mappedSubcats} are reached by no control those checks test, and are neither passed nor failed here. A subcategory is <b className="text-ink">Passing</b> only where a scan assessed its controls and none failed; a non-AWS scope has no passed-control baseline, so an unflagged subcategory there reads <b className="text-ink">Not established</b>, never a pass.
+          MonitorCloud’s checks map to <b className="text-ink">{v.mappedSubcats} of the {v.catalogSize}</b> CSF&nbsp;2.0 subcategories. These are the ones linked to the NIST&nbsp;800-53 controls that its checks test. No control that those checks test is linked to the remaining {v.catalogSize - v.mappedSubcats}, so they are neither passed nor failed here. A subcategory is <b className="text-ink">Passing</b> only where a scan assessed its controls and none failed. A non-AWS scope has no passed-control baseline, so a subcategory with no finding there shows <b className="text-ink">Not established</b>, never a pass.
       </span>
       </Card>
 
@@ -307,7 +307,7 @@ export function NistCsf() {
                       {f.counts.fail > 0 && (f.counts.pass > 0 || f.counts.notEstablished > 0) && ' · '}
                       {f.counts.pass > 0 && <span style={{ color: ST.PASS.color }}>{f.counts.pass} passing</span>}
                       {f.counts.pass > 0 && f.counts.notEstablished > 0 && ' · '}
-                      {f.counts.notEstablished > 0 && <span>{f.counts.notEstablished} n/e</span>}
+                      {f.counts.notEstablished > 0 && <span>{f.counts.notEstablished} not established</span>}
                     </span>
                   </div>
                   <StackBar parts={statusParts(f.counts).length ? statusParts(f.counts) : [{ value: 1, color: 'var(--line)' }]} height={7} />
@@ -389,13 +389,13 @@ export function NistCsf() {
 
       {v.unscanned.length > 0 && (
         <Card className="p-3 mt-5 text-sm text-ink2">
-          <b style={{ color: 'var(--high)' }}>Not scanned:</b> {v.unscanned.length} account{v.unscanned.length === 1 ? '' : 's'}/scope{v.unscanned.length === 1 ? '' : 's'} with no completed scan ({v.unscanned.map((u) => u.label).join(', ')}). They are in none of the figures above, which is not the same as passing.
+          <b style={{ color: 'var(--high)' }}>Not scanned:</b> {v.unscanned.length} account{v.unscanned.length === 1 ? '' : 's'}/scope{v.unscanned.length === 1 ? '' : 's'} with no completed scan ({v.unscanned.map((u) => u.label).join(', ')}). They are not in any figure above. This does not mean they pass.
         </Card>
       )}
 
       {v.unread.length > 0 && (
         <Card className="p-3 mt-5 text-sm text-ink2">
-          <b style={{ color: 'var(--high)' }}>Not counted:</b> {v.unread.length} account{v.unread.length === 1 ? '' : 's'}/scope{v.unread.length === 1 ? '' : 's'} whose data could not be read ({v.unread.map((u) => u.label).join(', ')}). The figures above leave them out rather than assume them clean.
+          <b style={{ color: 'var(--high)' }}>Not counted:</b> {v.unread.length} account{v.unread.length === 1 ? '' : 's'}/scope{v.unread.length === 1 ? '' : 's'} whose data could not be read ({v.unread.map((u) => u.label).join(', ')}). The figures above do not include them. They are not assumed to be clean.
         </Card>
       )}
 

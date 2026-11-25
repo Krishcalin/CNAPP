@@ -362,24 +362,24 @@ CHECKS = _cd.register(
        compliance={"CIS-DB": "4.2", "PCI-DSS": "7.2.1", "HIPAA": "164.312(a)(1)",
                    "SOC2": "CC6.3", "NIST": "AC-6"},
        remediation=(
-           "Scope the grant to the tables the identity actually uses, and add a "
-           "fine-grained condition where rows belong to different tenants or users: "
+           "Limit the grant to the tables the identity really uses. Where rows belong to "
+           "different tenants or users, add a fine-grained condition: "
            "aws iam put-role-policy --role-name <ROLE> --policy-name ddb-scoped "
            "--policy-document file://scoped.json , with Resource set to the specific "
            "table ARNs and a Condition of ForAllValues:StringEquals on "
            "dynamodb:LeadingKeys. Confirm what the identity holds today with "
            "aws iam list-attached-role-policies --role-name <ROLE>"),
        risk=("A policy granting DynamoDB item-level actions on every table in the account "
-             "gives whatever assumes that identity the ability to read and write every row "
-             "of every table, including tables that did not exist when the grant was "
-             "written. DynamoDB supports narrowing this at the row and attribute level "
-             "through the dynamodb:LeadingKeys and dynamodb:Attributes condition keys, so "
-             "a multi-tenant table can be restricted to the caller's own partition key "
-             "rather than trusting application code to filter. This check is deliberately "
-             "scoped to grants that reach EVERY table with no such condition: a role with "
-             "GetItem on one named table is the normal, correct shape for a service that "
-             "owns its data, and reporting it would put a finding on nearly every "
-             "application role in the estate."),
+             "lets anything that assumes that identity read and write every row of every "
+             "table. This includes tables that did not exist when the grant was written. "
+             "DynamoDB can narrow this at the row and attribute level with the "
+             "dynamodb:LeadingKeys and dynamodb:Attributes condition keys. So a "
+             "multi-tenant table can be restricted to the caller's own partition key, "
+             "with no need to trust application code to filter. This check covers only "
+             "grants that reach EVERY table with no such condition, and this is intended. "
+             "A role with GetItem on one named table is the normal, correct design for a "
+             "service that owns its data. Reporting it would put a finding on nearly "
+             "every application role in the estate."),
        impact=("Anything assuming this identity can read and write every row of every "
                "DynamoDB table in the account, including tables created later."),
        steps=("List what the identity holds: aws iam list-attached-role-policies "
@@ -388,7 +388,7 @@ CHECKS = _cd.register(
               "uses",
               "Where rows belong to different tenants or users, add a "
               "ForAllValues:StringEquals condition on dynamodb:LeadingKeys",
-              "Re-run the scan and confirm DDB-06 no longer fires for the identity"),
+              "Run the scan again and confirm DDB-06 no longer reports the identity"),
        permissions=(_P("iam:GetPolicyVersion",
                        "reads the policy document behind an attached managed policy; the "
                        "Condition block is what decides 4.2, and no listing API returns "
@@ -399,21 +399,21 @@ CHECKS = _cd.register(
                    "SOC2": "CC6.6", "NIST": "SC-7"},
        remediation=(
            "Create a gateway endpoint for DynamoDB and attach it to the VPC's route "
-           "tables — gateway endpoints are free: aws ec2 create-vpc-endpoint --vpc-id "
+           "tables. Gateway endpoints are free: aws ec2 create-vpc-endpoint --vpc-id "
            "<VPC_ID> --service-name com.amazonaws.<REGION>.dynamodb --route-table-ids "
            "<RTB_IDS> . Then restrict what it can reach with an endpoint policy: "
            "aws ec2 modify-vpc-endpoint --vpc-endpoint-id <VPCE_ID> --policy-document "
            "file://endpoint-policy.json"),
        risk=("Without a gateway endpoint, every DynamoDB call a workload makes leaves the "
-             "VPC through its internet gateway or NAT and traverses the public network to "
-             "reach the service endpoint. Two consequences follow. The traffic is exposed "
-             "to whatever sits on that path, and — the part that is a security control "
-             "rather than a routing preference — there is no endpoint policy, so nothing "
-             "constrains WHICH tables the VPC may reach. An endpoint policy is the only "
+             "VPC through its internet gateway or NAT and crosses the public network to "
+             "reach the service endpoint. This has two results. First, the traffic is "
+             "exposed to anything on that path. Second, there is no endpoint policy, so "
+             "nothing limits WHICH tables the VPC may reach. The second result concerns a "
+             "security control, not a routing preference. An endpoint policy is the only "
              "mechanism that can say 'workloads in this VPC may reach these tables and no "
              "others', independently of what any instance role permits. DynamoDB uses "
-             "gateway endpoints rather than interface endpoints, so there is no hourly "
-             "charge for this."),
+             "gateway endpoints, not interface endpoints, so there is no hourly charge "
+             "for this."),
        impact=("DynamoDB traffic crosses the public network and cannot be restricted to "
                "specific tables by an endpoint policy."),
        steps=("List the VPC's endpoints: aws ec2 describe-vpc-endpoints --filters "
@@ -438,15 +438,15 @@ CHECKS = _cd.register(
            "\"DestinationDetails\":{\"CloudWatchLogsDetails\":{\"LogGroup\":\"<GROUP>\"}},"
            "\"LogFormat\":\"json\",\"Enabled\":true}]' --apply-immediately"),
        risk=("An ElastiCache replication group with no log delivery keeps its slow log and "
-             "engine log inside the node, where they are lost when the node is replaced — "
-             "which happens on every failover, scaling event and maintenance window. The "
-             "slow log is the only record of what the cache was actually asked to do, so "
-             "an unexplained latency incident, an unexpected access pattern or a "
-             "key-enumeration sweep leaves nothing behind to investigate. This is rated "
-             "LOW rather than alongside the DocumentDB and Neptune audit-log checks on "
-             "purpose: those carry a record of who connected and what they ran, whereas "
-             "ElastiCache log delivery is observability rather than an access audit trail, "
-             "and rating them the same would overstate this one."),
+             "engine log inside the node. They are lost when the node is replaced, and "
+             "that happens on every failover, scaling event and maintenance window. The "
+             "slow log is the only record of what the cache was really asked to do. So an "
+             "unexplained latency incident, an unexpected access pattern or a scan that "
+             "enumerates keys leaves nothing to investigate. This is rated LOW on "
+             "purpose, and not at the same level as the DocumentDB and Neptune audit-log "
+             "checks. Those logs record who connected and what they ran. ElastiCache log "
+             "delivery is observability, not an access audit trail. Rating them the same "
+             "would overstate this one."),
        impact=("The slow and engine logs are lost with the node, so cache incidents cannot "
                "be reconstructed afterwards."),
        steps=("Create or choose a CloudWatch log group for the cache logs",
@@ -471,14 +471,15 @@ CHECKS = _cd.register(
            "aws memorydb describe-clusters --cluster-name <NAME>"),
        risk=("A MemoryDB cluster with no SNS topic records its failovers, node "
              "replacements, scheduled maintenance and scaling events in the event log and "
-             "announces them to nobody. The event log is read only by somebody who already "
-             "suspects a problem, which is the opposite of what an alert is for. MemoryDB "
-             "matters more here than ElastiCache does: it is a durable primary datastore "
-             "rather than a cache, so an unnoticed failover is an availability event with "
-             "real data behind it rather than a warm-up cost. A topic that is attached but "
-             "whose status is not active is reported separately and is arguably worse than "
-             "none, because the console shows a topic while nothing is being delivered."),
-       impact=("Failovers and maintenance on a primary datastore happen unannounced."),
+             "tells nobody. Only somebody who already suspects a problem reads the event "
+             "log. An alert is meant to do the opposite. This matters more for MemoryDB "
+             "than for ElastiCache. MemoryDB is a durable primary datastore, not a cache. "
+             "So an unnoticed failover is an availability event that affects real data, "
+             "not only the cost of warming a cache again. A topic that is attached but "
+             "whose status is not active is reported separately. It is arguably worse "
+             "than none, because the console shows a topic while nothing is delivered."),
+       impact=("Failovers and maintenance on a primary datastore happen and nobody is "
+               "told."),
        steps=("Create or choose an SNS topic that routes to an on-call destination",
               "Attach it: aws memorydb update-cluster --cluster-name <NAME> "
               "--sns-topic-arn <TOPIC_ARN>",
@@ -494,26 +495,27 @@ CHECKS = _cd.register(
        compliance={"CIS-DB": "7.7", "PCI-DSS": "6.3.3", "HIPAA": "164.308(a)(5)(ii)(B)",
                    "SOC2": "CC7.1", "NIST": "SI-2"},
        remediation=(
-           "Apply the queued action, in a window you choose rather than the one AWS "
-           "eventually forces: aws docdb apply-pending-maintenance-action "
+           "Apply the queued action in a window you choose, not the one AWS "
+           "later forces: aws docdb apply-pending-maintenance-action "
            "--resource-identifier <CLUSTER_ARN> --apply-action system-update "
            "--opt-in-type immediate . Review what is queued first with "
            "aws docdb describe-pending-maintenance-actions"),
        risk=("AWS queues engine updates for a DocumentDB cluster as pending maintenance "
-             "actions, and they stay pending until a maintenance window runs or somebody "
-             "applies them. Security fixes arrive this way, so a cluster can sit on a "
-             "known-vulnerable engine version indefinitely while every other health "
-             "signal reads normal. The recommendation this answers is written as a process "
-             "control — stay informed, plan a window — with nothing to inspect; the "
-             "decidable fact underneath it is whether AWS has queued something this "
-             "cluster has not taken, which is a real, dated, per-cluster signal and the "
-             "closest the control plane comes to answering whether the engine is patched."),
-       impact=("The cluster may be running a known-vulnerable engine version with the fix "
-               "already queued and unapplied."),
+             "actions. They stay pending until a maintenance window runs or somebody "
+             "applies them. Security fixes arrive this way. So a cluster can stay on an "
+             "engine version with known vulnerabilities for an unlimited time, while "
+             "every other health signal reads normal. The recommendation this check "
+             "answers is written as a process control: stay informed and plan a window. "
+             "It gives nothing to inspect. The fact under it that can be decided is "
+             "whether AWS has queued something this cluster has not applied. That is a "
+             "real, dated, per-cluster signal. It is the closest the control plane comes "
+             "to answering whether the engine is patched."),
+       impact=("The cluster may be running an engine version with known vulnerabilities "
+               "while the fix is already queued and not applied."),
        steps=("List what is queued: aws docdb describe-pending-maintenance-actions",
-              "Read the action's description and its auto-applied-after date — that date "
-              "is when AWS will force it whether or not the window suits you",
-              "Apply it deliberately: aws docdb apply-pending-maintenance-action "
+              "Read the action's description and its auto-applied-after date. On that "
+              "date AWS will force the action, even if the window does not suit you",
+              "Apply it at a time you choose: aws docdb apply-pending-maintenance-action "
               "--resource-identifier <CLUSTER_ARN> --apply-action system-update "
               "--opt-in-type immediate",
               "Re-run describe-pending-maintenance-actions and confirm it is gone"),
@@ -538,14 +540,14 @@ CHECKS = _cd.register(
            "including ones created later"),
        risk=("A DocumentDB cluster covered by no event subscription writes its failovers, "
              "parameter-group changes, deletions and maintenance events to the event log "
-             "and tells nobody. The event log is only ever read by somebody who already "
-             "suspects a problem, which is the opposite of what an alert is for. This is "
-             "distinct from the audit-log control DOCDB-03 covers: that one asks whether "
-             "the cluster RECORDS what happened inside it, this one asks whether anyone is "
+             "and tells nobody. Only somebody who already suspects a problem reads the "
+             "event log. An alert is meant to do the opposite. This is different from "
+             "the audit-log control that DOCDB-03 covers. That one asks whether the "
+             "cluster RECORDS what happened inside it. This one asks whether anyone is "
              "TOLD when something happens to it. A cluster can log perfectly and notify "
-             "nobody, and the two failures need different fixes."),
-       impact=("Failover, deletion and configuration events on the cluster are recorded "
-               "but never announced."),
+             "nobody. The two failures need different fixes."),
+       impact=("Failover, deletion and configuration events on the cluster are recorded, "
+               "but nobody is told about them."),
        steps=("Create or choose an SNS topic routed to an on-call destination",
               "Subscribe to cluster events: aws docdb create-event-subscription "
               "--subscription-name docdb-events --sns-topic-arn <TOPIC_ARN> --source-type "
@@ -569,15 +571,15 @@ CHECKS = _cd.register(
            "describe-event-subscriptions"),
        risk=("A Neptune cluster covered by no event subscription writes its failovers, "
              "parameter-group changes, deletions and maintenance events to the event log "
-             "and announces them to nobody, so the first sign of a problem is usually an "
-             "application error rather than an alert. This is distinct from the audit-log "
-             "control NEP-09 covers: that asks whether the cluster records the queries run "
-             "against it, this asks whether anyone is told when something happens to the "
-             "cluster itself. Neptune deserves the notification more than most, because a "
-             "graph database is usually a single cluster with no read-replica fleet to "
-             "absorb a failover quietly."),
+             "and tells nobody. So the first sign of a problem is usually an application "
+             "error, not an alert. This is different from the audit-log control that "
+             "NEP-09 covers. That one asks whether the cluster records the queries run "
+             "against it. This one asks whether anyone is told when something happens to "
+             "the cluster itself. Neptune needs the notification more than most services. "
+             "A graph database is usually a single cluster, with no group of read "
+             "replicas that can take a failover with little effect."),
        impact=("Failover, deletion and configuration events on the graph cluster are "
-               "recorded but never announced."),
+               "recorded, but nobody is told about them."),
        steps=("Create or choose an SNS topic routed to an on-call destination",
               "Subscribe to cluster events: aws neptune create-event-subscription "
               "--subscription-name neptune-events --sns-topic-arn <TOPIC_ARN> "
@@ -594,28 +596,28 @@ CHECKS = _cd.register(
        compliance={"CIS-DB": "10.5", "PCI-DSS": "7.2.1", "HIPAA": "164.312(a)(1)",
                    "SOC2": "CC6.3", "NIST": "AC-6"},
        remediation=(
-           "Scope the grant to the databases and tables the identity actually queries: "
+           "Limit the grant to the databases and tables the identity really queries: "
            "aws iam put-role-policy --role-name <ROLE> --policy-name timestream-scoped "
            "--policy-document file://scoped.json , with Resource set to the specific "
            "table ARNs rather than '*'. Review what is held today with "
            "aws iam list-attached-role-policies --role-name <ROLE>"),
        risk=("A policy granting Timestream data actions across every database and table "
-             "lets whatever assumes that identity query all of the estate's time-series "
-             "data. That data is operational and monitoring telemetry, which is precisely "
-             "what an intruder reads to learn what is instrumented, how often it is "
-             "sampled and therefore what would and would not be noticed. As with the "
-             "DynamoDB equivalent, this is scoped to grants that reach EVERY table with no "
-             "narrowing condition — a role querying one named table is the normal shape "
-             "for a dashboard or an alerting job, and reporting it would bury the real "
-             "finding."),
+             "lets anything that assumes that identity query all of the estate's "
+             "time-series data. That data is operational and monitoring telemetry. An "
+             "intruder reads exactly this data to learn what is measured and how often it "
+             "is sampled, and so what would and would not be noticed. Like the DynamoDB "
+             "equivalent, this check covers only grants that reach EVERY table with no "
+             "narrowing condition. A role querying one named table is the normal design "
+             "for a dashboard or an alerting job. Reporting it would hide the real "
+             "finding among many others."),
        impact=("Anything assuming this identity can query every time series in the "
                "account, including the telemetry that would reveal it."),
        steps=("List what the identity holds: aws iam list-attached-role-policies "
               "--role-name <ROLE>",
               "Replace the wildcard Resource with the specific database and table ARNs",
-              "Where a consumer only reads, drop the timestream:WriteRecords action "
-              "entirely",
-              "Re-run the scan and confirm TS-03 no longer fires for the identity"),
+              "Where a consumer only reads, remove the timestream:WriteRecords action "
+              "completely",
+              "Run the scan again and confirm TS-03 no longer reports the identity"),
        permissions=(_P("iam:GetPolicyVersion",
                        "reads the policy document behind an attached managed policy. The "
                        "Condition block is what decides 10.5, and no listing API returns "
@@ -625,22 +627,22 @@ CHECKS = _cd.register(
        compliance={"CIS-DB": "10.10", "PCI-DSS": "10.5.1", "HIPAA": "164.308(a)(7)(ii)(A)",
                    "SOC2": "A1.2", "NIST": "CP-9"},
        remediation=(
-           "Bring the table into an AWS Backup plan: aws backup create-backup-selection "
+           "Add the table to an AWS Backup plan: aws backup create-backup-selection "
            "--backup-plan-id <PLAN_ID> --backup-selection "
            "'{\"SelectionName\":\"timestream\",\"IamRoleArn\":\"<ROLE_ARN>\","
            "\"Resources\":[\"<TABLE_ARN>\"]}' . Confirm the table appears with "
            "aws backup list-protected-resources"),
        risk=("Amazon Timestream has no native backup: no snapshot, no point-in-time "
              "restore, no automated backup of its own. AWS Backup is the only recovery "
-             "path the service has, so a table that no backup plan selects cannot be "
-             "restored at all — an accidental DeleteTable, a bad ingest that overwrites "
-             "measures, or a retention-policy change that ages data out early are all "
+             "path the service has. So a table that no backup plan selects cannot be "
+             "restored at all. An accidental DeleteTable, a bad ingest that overwrites "
+             "measures, or a retention-policy change that removes data early are all "
              "final. That is why this is rated above the backup-retention checks elsewhere "
-             "in this benchmark: for RDS, Aurora, DocumentDB and Neptune a short retention "
-             "period limits how far back you can go, whereas here the absence of a plan "
-             "means there is no 'back' at all."),
-       impact=("The table has no recovery path whatsoever; a delete or a bad ingest is "
-               "unrecoverable."),
+             "in this benchmark. For RDS, Aurora, DocumentDB and Neptune, a short "
+             "retention period limits how far back you can restore. Here, with no plan, "
+             "you cannot restore to any earlier point at all."),
+       impact=("The table has no recovery path at all. A delete or a bad ingest cannot "
+               "be recovered."),
        steps=("Confirm the table is unprotected: aws backup list-protected-resources "
               "--query \"Results[?ResourceType=='Timestream']\"",
               "Create or choose a backup plan with a schedule and lifecycle suited to the "

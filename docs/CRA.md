@@ -1,14 +1,14 @@
 # MonitorCloud and the EU Cyber Resilience Act
 
-**Regulation (EU) 2024/2847.** What MonitorCloud does and does not help with, and the two
-dates that are routinely conflated.
+**Regulation (EU) 2024/2847.** This page says what MonitorCloud helps with and what it does
+not. It also explains two dates that people often mix up.
 
 ---
 
 ## Two obligations, two dates
 
-Almost every summary of the CRA runs these together. They are different duties with
-different deadlines, and only one of them is close.
+Almost every summary of the CRA treats these as one. They are different duties with
+different deadlines. Only one of the deadlines is close.
 
 | Obligation | Applies from | What it actually requires |
 |---|---|---|
@@ -17,11 +17,11 @@ different deadlines, and only one of them is close.
 
 Chapter IV (notification of conformity assessment bodies) applied from 11 June 2026.
 
-**The distinction matters commercially.** MonitorCloud's SBOM machinery — `aws_ingest.py`
-(CycloneDX/SPDX), `aws_sbom_diff.py`, `aws_vex.py` — addresses **Annex I II(1)**, which
-is the **2027** date. It does nothing for the Article 14 reporting clock. Anyone
-presenting an SBOM feature as an answer to the September 2026 deadline has merged two
-unrelated obligations.
+**The distinction matters commercially.** MonitorCloud's SBOM modules are `aws_ingest.py`
+(CycloneDX/SPDX), `aws_sbom_diff.py` and `aws_vex.py`. They address **Annex I II(1)**,
+which is the **2027** date. The SBOM work does nothing for the Article 14 reporting clock.
+Anyone who presents an SBOM feature as an answer to the September 2026 deadline has mixed
+up two unrelated obligations.
 
 ---
 
@@ -30,24 +30,25 @@ unrelated obligations.
 CRA obligations attach to the **product with digital elements** that a manufacturer
 places on the EU market. MonitorCloud assesses the **AWS estate that product runs on**.
 
-Those are not the same object. A perfectly configured account tells you nothing about
-whether the software shipped from it has a secure-by-default configuration, and a
-failing check does not by itself put a manufacturer out of conformity.
+These are two different things. A perfectly configured account tells you nothing about
+whether the software shipped from it has a secure-by-default configuration. A failing
+check does not by itself put a manufacturer out of conformity.
 
 So the crosswalk below produces **supporting evidence for a conformity argument**,
-never conformity itself. It is the same stance the rest of MonitorCloud's compliance
-mapping takes — informational, confirm with your assessor — and it is worth stating
-twice here because CRA carries administrative fines up to **€15 million or 2.5% of
-worldwide annual turnover**.
+never conformity itself. The rest of MonitorCloud's compliance mapping takes the same
+position: it is informational, so confirm with your assessor. It is stated twice here
+because CRA carries administrative fines up to **€15 million or 2.5% of worldwide annual
+turnover**.
 
 ---
 
 ## What the crosswalk covers
 
-`EU-CRA` is a derived framework in `compliance/crosswalk.json`, projected from the
-NIST SP 800-53 Rev 5 spine like the other derived frameworks. 39 edges, one from every
-control in the 42-control universe except AC-4, AC-20 and CA-3: information flow,
-external systems and information exchange are not Annex I requirements of a product.
+`EU-CRA` is a derived framework in `compliance/crosswalk.json`. Like the other derived
+frameworks, it is mapped from NIST SP 800-53 Rev 5, which is the base. It has 39 edges, one
+from every control in the 42-control universe except AC-4, AC-20 and CA-3. Those three
+cover information flow, external systems and information exchange, which are not Annex I
+requirements of a product.
 
 **11 of the 21 Annex I requirements are reachable** from cloud configuration:
 
@@ -67,9 +68,9 @@ external systems and information exchange are not Annex I requirements of a prod
 
 ### What it does not reach, and why
 
-The other ten are outside what an agentless cloud-configuration scanner can see. This
-is not a backlog — most of them are properties of a development and support process,
-not of infrastructure:
+The other ten are outside what an agentless cloud-configuration scanner can see. They
+are not work that is waiting to be done. Most of them are properties of a development and
+support process, not of infrastructure:
 
 | Requirement | Why not |
 |---|---|
@@ -86,28 +87,28 @@ not of infrastructure:
 
 **Article 14 reporting appears nowhere in that table**, because it is not an Annex I
 requirement and not a technical control. It is a duty to notice, decide and file
-within a clock. No scanner discharges it.
+within a time limit. No scanner fulfils it.
 
 ---
 
 ## If you are a CRA manufacturer
 
-Two things MonitorCloud genuinely gives you, and one it does not.
+MonitorCloud really gives you two things. There is one thing it does not give you.
 
-**It gives you the SBOM artefact.** `aws_ingest.py` consumes CycloneDX and SPDX;
-`aws_sbom_diff.py` shows what changed between builds; `aws_vex.py` records exploitability
-statements so a component that is present but unreachable can be documented as such
-rather than remediated pointlessly. That is the II(1) artefact, and it is already built
-and tested. Its deadline is December 2027.
+**It gives you the SBOM artefact.** `aws_ingest.py` reads CycloneDX and SPDX.
+`aws_sbom_diff.py` shows what changed between builds. `aws_vex.py` records exploitability
+statements. With them, a component that is present but unreachable can be documented as
+unreachable, and nobody has to fix it for no reason. That is the II(1) artefact, and it is
+already built and tested. Its deadline is December 2027.
 
 **It gives you the evidence trail** for the eleven Annex I requirements above, mapped to
 controls and exportable through the existing reporting pipeline.
 
 **It does not give you an Article 14 process.** By 11 September 2026 a manufacturer needs
 a named owner, a decision rule for what counts as *actively exploited* or *severe*, an
-enrolled route to the Single Reporting Platform, and the ability to move inside 24 hours.
-That is organisational work. MonitorCloud can tell you a vulnerability is present and
-reachable, which shortens the *decide* step — it cannot file for you.
+enrolled route to the Single Reporting Platform, and the ability to act within 24 hours.
+That is organisational work. MonitorCloud can tell you that a vulnerability is present and
+reachable, which shortens the *decide* step. It cannot file for you.
 
 ---
 

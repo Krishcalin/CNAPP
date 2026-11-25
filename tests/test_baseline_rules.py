@@ -54,7 +54,7 @@ def test_the_gap_reaches_the_rule_name_not_only_this_file():
 
 def test_the_root_usage_rule_records_that_five_minutes_is_not_its_to_promise():
     d = [r for r in C.BASELINE_RULES if r["srs"] == "OW2-AR-002(d)"][0]
-    assert "scan cadence" in d["gap"], (
+    assert "how often scans run" in d["gap"], (
         "the <=5-minute window is a delivery-latency property, not a predicate")
 
 

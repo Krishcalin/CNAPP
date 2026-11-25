@@ -20,7 +20,7 @@
         "CIS-K8S": "5.3.2"
       },
       "remediation_cmd": "kubectl apply -n <NS> -f default-deny.yaml",
-      "risk": "A namespace has no NetworkPolicy at all. Kubernetes lets every pod reach every other pod in the cluster by default, so any compromised pod anywhere can connect to the workloads in this namespace, and they to anything else, with nothing in the cluster's own configuration to stop it.",
+      "risk": "A namespace has no NetworkPolicy at all. Kubernetes lets every pod reach every other pod in the cluster by default. So any compromised pod anywhere can connect to the workloads in this namespace, and they can connect to anything else. Nothing in the cluster's own configuration stops it.",
       "impact": "Every pod in the cluster can reach the namespace's workloads.",
       "steps": [
         "Apply a default-deny NetworkPolicy to the namespace.",
@@ -55,12 +55,12 @@
         "CIS-K8S": "5.2.7"
       },
       "remediation_cmd": "kubectl edit deployment <NAME> -n <NS>",
-      "risk": "A container may run as root: neither it nor its pod sets runAsNonRoot: true, and it names no non-zero runAsUser, so it runs as whatever user the image chose, usually root. Root in a container is root on the node for anything the container can reach: a mounted volume, a kernel bug, a misconfigured device.",
-      "impact": "A container escape lands as root on the node.",
+      "risk": "A container may run as root. Neither it nor its pod sets runAsNonRoot: true, and it names no non-zero runAsUser. So it runs as whatever user the image chose, usually root. Root in a container is root on the node for anything the container can reach: a mounted volume, a kernel bug, a misconfigured device.",
+      "impact": "After a container escape, the attacker is root on the node.",
       "steps": [
         "Set runAsNonRoot: true and a non-zero runAsUser in the pod's security context.",
         "Change the setting in the workload's pod template and roll it out.",
-        "Enforce it for the namespace with Pod Security, so the next pod cannot regress: kubectl label namespace <NS> pod-security.kubernetes.io/enforce=restricted."
+        "Enforce it for the namespace with Pod Security, so the next pod cannot go back to the old setting: kubectl label namespace <NS> pod-security.kubernetes.io/enforce=restricted."
       ],
       "affected": [
         "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x44",
@@ -108,7 +108,7 @@
         "CIS-K8S": "5.2.1"
       },
       "remediation_cmd": "kubectl label namespace <NS> pod-security.kubernetes.io/enforce=baseline",
-      "risk": "No admission control over pods is visible: no namespace outside the system ones carries a Pod Security enforce label, and no validating webhook that fails closed matches pod creation. Without one, every setting the pod checks look for is a matter of each team's discipline, and a pod that breaks them is admitted.",
+      "risk": "No admission control over pods is visible. No namespace outside the system ones carries a Pod Security enforce label, and no validating webhook that fails closed matches pod creation. Without one, every setting the pod checks look for depends on each team following the rules, and a pod that breaks them is admitted.",
       "impact": "Nothing stops a privileged pod from being admitted.",
       "steps": [
         "Label each application namespace with pod-security.kubernetes.io/enforce=baseline (or restricted).",
@@ -142,7 +142,7 @@
         "NIST": "SC-7"
       },
       "remediation_cmd": "kubectl apply -n <NS> -f default-deny.yaml",
-      "risk": "A namespace's NetworkPolicies do not deny by default in both directions. Policies that only allow specific traffic leave pods they do not select open, and egress unrestricted unless a policy names it; a default-deny policy (an empty podSelector with no rules) is what makes every allow intentional.",
+      "risk": "A namespace's NetworkPolicies do not deny by default in both directions. Policies that only allow specific traffic leave the pods they do not select open. They also leave egress unrestricted unless a policy names it. A default-deny policy (an empty podSelector with no rules) is what makes every allow intentional.",
       "impact": "Pods the policies do not select accept and send any traffic.",
       "steps": [
         "Apply a NetworkPolicy with podSelector: {} and policyTypes [Ingress, Egress].",
@@ -177,12 +177,12 @@
         "CIS-K8S": "5.2.8"
       },
       "remediation_cmd": "kubectl edit deployment <NAME> -n <NS>",
-      "risk": "A container does not drop NET_RAW. Container runtimes grant it by default, and it lets a process craft raw packets: spoofing, ARP and DNS poisoning of neighbouring pods on the same node. Almost no application needs it, which is why Pod Security's restricted profile requires dropping it.",
-      "impact": "The container can spoof traffic to its neighbours on the node.",
+      "risk": "A container does not drop NET_RAW. Container runtimes grant it by default. It lets a process build raw packets, which allows spoofing and ARP and DNS poisoning of neighbouring pods on the same node. Almost no application needs it. That is why Pod Security's restricted profile requires dropping it.",
+      "impact": "The container can spoof traffic to neighbouring pods on the node.",
       "steps": [
         "Add capabilities.drop: [\"ALL\"] (or at least NET_RAW) to the container.",
         "Change the setting in the workload's pod template and roll it out.",
-        "Enforce it for the namespace with Pod Security, so the next pod cannot regress: kubectl label namespace <NS> pod-security.kubernetes.io/enforce=restricted."
+        "Enforce it for the namespace with Pod Security, so the next pod cannot go back to the old setting: kubectl label namespace <NS> pod-security.kubernetes.io/enforce=restricted."
       ],
       "affected": [
         "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x44",
@@ -230,12 +230,12 @@
         "CIS-K8S": "5.6.2"
       },
       "remediation_cmd": "kubectl edit deployment <NAME> -n <NS>",
-      "risk": "A container runs without a seccomp profile (neither RuntimeDefault nor a Localhost profile is set on it or its pod), so it runs Unconfined and every system call is open to it, including the rarely used ones most kernel exploits depend on.",
+      "risk": "A container runs without a seccomp profile. Neither RuntimeDefault nor a Localhost profile is set on it or its pod. So it runs Unconfined and can make every system call, including the rarely used ones that most kernel exploits depend on.",
       "impact": "Every system call, and every kernel bug behind one, is reachable.",
       "steps": [
         "Set securityContext.seccompProfile.type: RuntimeDefault on the pod.",
         "Change the setting in the workload's pod template and roll it out.",
-        "Enforce it for the namespace with Pod Security, so the next pod cannot regress: kubectl label namespace <NS> pod-security.kubernetes.io/enforce=restricted."
+        "Enforce it for the namespace with Pod Security, so the next pod cannot go back to the old setting: kubectl label namespace <NS> pod-security.kubernetes.io/enforce=restricted."
       ],
       "affected": [
         "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x44",
@@ -282,7 +282,7 @@
         "NIST": "CM-7"
       },
       "remediation_cmd": "kubectl label namespace <NS> pod-security.kubernetes.io/enforce=baseline",
-      "risk": "A namespace has no admission control that this scan can see: Pod Security enforces nothing there, or has no enforce label and no fail-closed webhook selects it. A cluster-wide Pod Security default would not be visible through the API, so an unlabelled namespace is a warning, and one set to privileged is a failure.",
+      "risk": "A namespace has no admission control that this scan can see. Pod Security enforces nothing there, or the namespace has no enforce label and no fail-closed webhook selects it. A cluster-wide Pod Security default would not be visible through the API, so an unlabelled namespace is a warning, and one set to privileged is a failure.",
       "impact": "Pods in the namespace are admitted whatever they ask for.",
       "steps": [
         "Label the namespace with pod-security.kubernetes.io/enforce=baseline (or restricted).",

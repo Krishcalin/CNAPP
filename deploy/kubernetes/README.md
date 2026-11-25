@@ -17,7 +17,8 @@ account. It needs no agent, never reads a Secret, and never reaches a node.
    | `admissionregistration.k8s.io` | validatingwebhookconfigurations |
 
    Never Secrets, because listing them returns their values. Never `nodes/proxy`, because
-   it reaches the kubelet. `tests/test_k8s_iac.py` fails if the role and the reads drift apart.
+   it reaches the kubelet. `tests/test_k8s_iac.py` fails if the role and the reads are
+   different.
 
 2. **Create a token.**
 
@@ -26,10 +27,10 @@ account. It needs no agent, never reads a Secret, and never reaches a node.
    kubectl create token overwatch-reader -n overwatch --duration=720h
    ```
 
-   The API server may cap the duration (`--service-account-max-token-expiration`). A token is
-   a long-lived shared secret, so MonitorCloud rates the connection DEGRADED until a keyless
-   method is available for the cluster. Rotate it by creating a new token and connecting
-   again.
+   The API server may limit the duration (`--service-account-max-token-expiration`). A token
+   is a long-lived shared secret. For that reason MonitorCloud rates the connection DEGRADED
+   until a keyless method is available for the cluster. To rotate the token, create a new
+   one and connect again.
 
 3. **Connect.** `POST /api/connections/kubernetes` with the API server address, the cluster
    CA and the token:
@@ -42,27 +43,34 @@ account. It needs no agent, never reads a Secret, and never reaches a node.
    ```
 
    The hub reaches the API server once and identifies the cluster by its `kube-system`
-   namespace UID (`k8s.cluster.<uid>`), which survives renames. It stores the token and CA
-   behind a secret reference and never returns them. The connection pins the CA by its
-   SHA-256, and every scan checks that the cluster still answers with the same UID. Then
-   *Validate* on Cloud Connections checks every read a scan makes.
+   namespace UID (`k8s.cluster.<uid>`). The UID stays the same when the cluster is renamed.
+   The hub stores the token and CA behind a secret reference and never returns them. The
+   connection pins the CA by its SHA-256. Every scan checks that the cluster still answers
+   with the same UID. Then *Validate* on Cloud Connections checks every read a scan makes.
 
 ## What the hub will not connect to
 
 The address must be `https`, with no credentials, query or fragment in it. A path prefix is
-fine, for a proxy that serves clusters under one. Loopback, link-local and cloud metadata
-addresses are refused in every encoding. A private address is accepted, because on-premises
-clusters have them. TLS is verified against the cluster's own CA only, and redirects are
-refused, because the request carries the token.
+allowed, for a proxy that serves clusters under a prefix. Loopback, link-local and cloud
+metadata addresses are refused in every encoding. A private address is accepted, because
+on-premises clusters have them. TLS is verified against the cluster's own CA only. Redirects
+are refused, because the request carries the token.
 
 ## What is checked
 
 The checks cover RBAC, service accounts, Pod Security, admission control, network policy,
 Secrets in environment variables, and the default namespace (`engine/k8s_checks.py`). Each
 check cites the CIS Kubernetes Benchmark recommendation it decides, edition 2.0
-(`engine/k8s_cis.py`). Recommendations about files and flags on the nodes, the packages in a
-node's and a running image's filesystem, the TLS posture of in-cluster Services and the AI
-inference servers running in the cluster need a process inside the cluster: the in-cluster
-runner, [`deploy/helm/overwatch-cluster-runner`](../helm/overwatch-cluster-runner/README.md).
-It is a separate install with its own, equally exact read-only role; this reader role does not
-change.
+(`engine/k8s_cis.py`).
+
+Some subjects need a process inside the cluster:
+
+- recommendations about files and flags on the nodes;
+- the packages in a node's filesystem and in a running image's filesystem;
+- the TLS posture of in-cluster Services;
+- the AI inference servers running in the cluster.
+
+That process is the in-cluster runner,
+[`deploy/helm/overwatch-cluster-runner`](../helm/overwatch-cluster-runner/README.md).
+It is a separate install. It has its own read-only role, which is just as exact. This reader
+role does not change.

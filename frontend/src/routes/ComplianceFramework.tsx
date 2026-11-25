@@ -91,7 +91,7 @@ function Finding({ d, open, onToggle, findingsHref }: {
             <TypeChip t={d.type} />
             <CloudChip p={d.provider} />
             <Chip>{d.section}</Chip>
-            {d.status === 'WARN' && <span title="The scan could not confirm this either way; the record does not state the fact."><Chip fg="var(--med)" bg="var(--medbg)">warning</Chip></span>}
+            {d.status === 'WARN' && <span title="The scan could not confirm this as true or as false. The record does not state the fact."><Chip fg="var(--med)" bg="var(--medbg)">warning</Chip></span>}
           </div>
           <div className={`text-sm text-ink2 mt-1.5 ${open ? '' : 'line-clamp-2'}`}>{d.risk || 'This check has no written risk description.'}</div>
         </div>
@@ -277,7 +277,7 @@ export function FrameworkDetail() {
                     <i className="inline-block h-2 w-2 rounded-sm" style={{ background: sevColor(s) }} />{SEV_LABEL[s]} {sum.bySeverity[s] ?? 0}
                   </span>
                 ))}
-                <span>A finding is counted once, however many controls it fails.</span>
+                <span>A finding is counted once, even when it fails several controls.</span>
               </div>
               {sum.unlisted > 0 && (
                 <div className="mt-2 text-[12px] text-ink3">
@@ -286,7 +286,7 @@ export function FrameworkDetail() {
               )}
               {sum.controlsWithoutFindings > 0 && (
                 <div className="mt-2 text-[12px] text-ink3">
-                  {plural(sum.controlsWithoutFindings, 'failing control')} {sum.controlsWithoutFindings === 1 ? 'has' : 'have'} no finding listed in this scope; each says why below.
+                  {plural(sum.controlsWithoutFindings, 'failing control')} {sum.controlsWithoutFindings === 1 ? 'has' : 'have'} no finding listed in this scope. Each one gives the reason below.
                 </div>
               )}
             </Card>
@@ -377,7 +377,7 @@ export function FrameworkDetail() {
                       </div>
                     ) : (
                       <div className="text-xs text-ink3">{card.derived
-                        ? 'Failed transitively through its NIST 800-53 mapping; open the directly-tested frameworks for the underlying findings.'
+                        ? 'This control failed through its NIST 800-53 mapping. Open the directly-tested frameworks to see the findings behind it.'
                         : 'No finding detail is mapped to this control in the current scope.'}</div>
                     )}
                   </Card>

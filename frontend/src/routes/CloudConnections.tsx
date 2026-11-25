@@ -87,13 +87,13 @@ function SampleMode() {
       <div className="flex items-start gap-3">
         <Network size={20} className="text-accent mt-0.5 shrink-0" />
         <div className="text-sm text-ink2 flex flex-col gap-2">
-          <div className="font-semibold text-ink">Cloud connections live on the hub</div>
+          <div className="font-semibold text-ink">Cloud connections need a live hub</div>
           <p>
             This console is showing sample data, so there is no hub to connect a tenant to. Connecting Azure
             takes three steps on a live hub: a Global Administrator consents to MonitorCloud's read-only Graph
             permissions, you grant it Reader at the Tenant Root Group, and you validate the connection.
           </p>
-          <p className="text-xs text-ink3">Build the console with <code className="font-mono">VITE_DATA_SOURCE=live</code>, or use the hub's own.</p>
+          <p className="text-xs text-ink3">Build the console with <code className="font-mono">VITE_DATA_SOURCE=live</code>, or use the console that the hub serves.</p>
         </div>
       </div>
     </Card>

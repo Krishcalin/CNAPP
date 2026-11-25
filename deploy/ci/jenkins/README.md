@@ -48,14 +48,14 @@ a command line.
 
 * `runnerImage` must be pinned by digest. A tag stops the build with `error()` before
   anything runs.
-* An unknown setting stops the build, so a misspelt key fails rather than being ignored.
-* Every value travels through `withEnv`, and the `sh` script is a single-quoted Groovy
-  string. No value is spliced into shell source.
-* Exit codes are not masked. `0` returns `0`. `1` (findings at or above `failOn`) and `2`
+* An unknown setting stops the build, so a misspelt key fails and is not ignored.
+* Every value is passed through `withEnv`, and the `sh` script is a single-quoted Groovy
+  string. No value is inserted into shell source.
+* Exit codes are not hidden. `0` returns `0`. `1` (findings at or above `failOn`) and `2`
   (INCOMPLETE, never a pass) fail the build with `error()`. Nothing catches the error,
   marks the build UNSTABLE or continues. To let findings through, pass `failOn: 'none'`.
-  Do not catch the exit-1 error: a run that found something and also failed to deliver
-  exits 1 (D5: a breach takes precedence), so catching 1 would pass it.
+  Do not catch the exit-1 error. A run that found something and also failed to deliver
+  exits 1 (D5: a breach comes first), so catching 1 would pass it.
 
 Settings: `runnerImage`, `path`, `hubUrl`, `accountId`, `tokenCredentialsId`,
 `saltCredentialsId`, `workspaceId`, `targetResource`, `hubCaFile`, `failOn`, `offline`,

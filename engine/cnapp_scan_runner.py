@@ -1372,7 +1372,7 @@ def validate_hub(hub_url: str, account_id: str, workspace_id: Optional[str],
     never resolved is refused by its shape, without echoing it."""
     parts = urllib.parse.urlsplit(hub_url or "")
     if parts.scheme != "https":
-        raise PostRefused("hub URL must be https:// (the bearer token never travels in clear)")
+        raise PostRefused("hub URL must be https:// (the bearer token is never sent unencrypted)")
     if not parts.hostname or parts.username or parts.password or parts.query or parts.fragment:
         raise PostRefused("the hub URL must name a host (optionally a port and a path) "
                           "with no credentials, query or fragment")
@@ -1830,7 +1830,7 @@ def build_parser(environ: Optional[Dict[str, str]] = None) -> argparse.ArgumentP
                     help="the resource this code/image deploys to (ARN or image ref)")
     ap.add_argument("--repo-uri", default=env("OW_REPO_URI"),
                     help="the repository --target is a checkout of (e.g. https://github.com/"
-                         "acme/api); stamped into every repository engine's SARIF so the hub "
+                         "acme/api); written into every repository engine's SARIF so the hub "
                          "can trace a finding to the image built from it")
     ap.add_argument("--commit", default=env("OW_COMMIT"),
                     help="the full commit id --target is checked out at (40 or 64 hex)")
@@ -1865,8 +1865,8 @@ def build_parser(environ: Optional[Dict[str, str]] = None) -> argparse.ArgumentP
     ap.add_argument("--trivy-db-repository", default=env("OW_TRIVY_DB_REPOSITORY"),
                     help="mirror for Trivy's vulnerability database")
     ap.add_argument("--trivy-cache-dir", default=env("OW_TRIVY_CACHE_DIR"),
-                    help="Trivy's cache directory (with --offline: where the database you "
-                         "copied in lives)")
+                    help="Trivy's cache directory (with --offline: the place that holds the "
+                         "database you copied in)")
     ap.add_argument("--rules-dir", default=env("OW_RULES_DIR") or os.path.join(
         os.path.dirname(os.path.abspath(__file__)), "rules"))
     ap.add_argument("--list-engines", action="store_true")
@@ -1896,7 +1896,8 @@ def main(argv: Optional[Sequence[str]] = None, *,
         runner_image = environ.get("OW_RUNNER_IMAGE") or ""    # not stripped: "x\n" is not a pin
         if runner_image and not PINNED_IMAGE.match(runner_image):
             raise ValueError("OW_RUNNER_IMAGE (the image this run was started from) is not "
-                             "pinned by digest (name@sha256:<64 hex>): a tag can move")
+                             "pinned by digest (name@sha256:<64 hex>): a tag can be "
+                             "changed to point to another image")
         only = [x.strip() for x in args.engines.split(",") if x.strip()]
         skip = [x.strip() for x in args.skip_engines.split(",") if x.strip()]
         if args.target and not os.path.isdir(args.target):
@@ -1921,8 +1922,8 @@ def main(argv: Optional[Sequence[str]] = None, *,
         if not specs:
             raise ValueError("no engine selected: a run that scans nothing is not a pass")
         if args.commit and not _COMMIT_RE.match(args.commit.strip()):
-            raise ValueError("--commit must be a full commit id (40 or 64 hex characters); "
-                             "a branch, a tag or a short SHA names something that moves")
+            raise ValueError("--commit must be a full commit id (40 or 64 hex characters). "
+                             "A branch, a tag or a short SHA names something that can change")
         if (args.commit or args.ref) and not args.repo_uri:
             raise ValueError("--commit and --ref need --repo-uri: a commit alone names no code")
         if args.repo_uri and not args.target:

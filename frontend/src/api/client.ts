@@ -1220,7 +1220,7 @@ export const api = {
   // What was read to establish each hop of each ranked path. The hub works it out from
   // the stored scan; sample mode has no hub, so it shows no proof rather than a made one.
   pathProofs: (id: string): Promise<PathProofs> =>
-    SAMPLE ? Promise.reject(new Error('The proof is worked out by a live hub from its stored scan. Sample mode has no hub, so none is shown.'))
+    SAMPLE ? Promise.reject(new Error('The proof is calculated by a live hub from its stored scan. Sample mode has no hub, so no proof is shown.'))
       : get<PathProofs>(API_BASE + safePath`/accounts/${id}/paths/proof`),
   // Signed compliance evidence bundle. LIVE-ONLY BY DESIGN: signing happens on the hub,
   // where the key lives. There is no sample fixture because a fake signature that

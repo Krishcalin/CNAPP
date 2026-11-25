@@ -47,7 +47,7 @@ export function ComplianceHeatmap({ map, singleScope }: {
       <div className="flex items-baseline justify-between gap-3 flex-wrap mb-3">
         <div className="text-xs font-bold uppercase tracking-wide text-ink3">Compliance heatmap</div>
         <div className="text-[12px] text-ink3">
-          {map.rows.length > 1 ? 'Accounts down, frameworks across' : 'One cell per framework'} · pass rate of the controls that could be assessed · worst on the left
+          {map.rows.length > 1 ? 'Accounts down, frameworks across' : 'One cell per framework'} · pass rate of the controls that could be assessed · lowest pass rate on the left
         </div>
       </div>
 
@@ -117,7 +117,7 @@ export function ComplianceHeatmap({ map, singleScope }: {
         </span>
       </div>
       <div className="mt-2 text-xs min-h-[1.25rem]" style={{ color: at ? 'var(--ink)' : 'var(--ink3)' }} aria-live="polite">
-        {at ? at.text : 'Point at a cell to read it; select one to open that framework.'}
+        {at ? at.text : 'Point at a cell to read its value. Select a cell to open that framework.'}
       </div>
     </Card>
   )

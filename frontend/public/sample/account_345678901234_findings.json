@@ -13,10 +13,10 @@
   },
   "remediation_cmd": "Disable credentials unused for 45+ days: aws iam update-access-key --access-key-id <KEY_ID> --status Inactive --user-name <USER> (and remove console access if the password is unused)",
   "risk": "This check flags IAM credentials that are still active but have gone unused for more than 45 days: a console password unused >45 days, or an access key unused >45 days (credential report idle-days computation). Dormant-but-enabled credentials expand the attack surface for no benefit; nobody is watching them, yet they still work if stolen, and they commonly belong to departed employees or decommissioned scripts. CIS 1.12 requires disabling credentials unused for 45 or more days.",
-  "impact": "Forgotten live credentials become a stealthy, unmonitored backdoor for attackers or former staff -- each one an unwatched path into the account.",
+  "impact": "Forgotten credentials that still work are a hidden, unmonitored way in for attackers or former staff. Each one is an unwatched path into the account.",
   "steps": [
    "Identify idle credentials: aws iam generate-credential-report then decode aws iam get-credential-report and review last-used dates beyond 45 days.",
-   "Confirm with the owning team that the user or key is genuinely unneeded before disabling.",
+   "Confirm with the owning team that the user or key is really not needed before disabling.",
    "Deactivate an unused access key: aws iam update-access-key --access-key-id <KEY_ID> --status Inactive --user-name <USER>; for an unused console password, remove console access: aws iam delete-login-profile --user-name <USER>.",
    "After a grace period with no impact, delete the key (aws iam delete-access-key --access-key-id <KEY_ID> --user-name <USER>) and/or the user.",
    "Verify with a fresh credential report that the credential is inactive.",
@@ -47,11 +47,11 @@
    "NIST": "SC-12"
   },
   "remediation_cmd": "Re-request the failed/revoked certificate: aws acm request-certificate --domain-name <DOMAIN> --validation-method DNS",
-  "risk": "The certificate is in a broken state: FAILED or VALIDATION_TIMED_OUT (validation never completed) or REVOKED (trust withdrawn). In all three cases the certificate cannot serve valid TLS, so any endpoint relying on it either cannot start TLS or presents a certificate clients reject. VALIDATION_TIMED_OUT means DNS/email validation was not completed within 72 hours; FAILED often means the domain could not be validated or was flagged; REVOKED means the CA pulled trust (e.g. key compromise). A revoked or failed cert left associated with a listener is a live outage or, worse, a signal that a private key may be compromised.",
-  "impact": "TLS is broken for the domain (the fronted service is unreachable over HTTPS or actively distrusted by clients), and a REVOKED status may indicate private-key compromise requiring rotation.",
+  "risk": "The certificate is in a broken state: FAILED or VALIDATION_TIMED_OUT (validation never completed) or REVOKED (trust withdrawn). In all three cases the certificate cannot serve valid TLS, so any endpoint relying on it either cannot start TLS or presents a certificate clients reject. VALIDATION_TIMED_OUT means DNS/email validation was not completed within 72 hours. FAILED often means the domain could not be validated or was flagged. REVOKED means the CA withdrew trust (e.g. key compromise). A revoked or failed cert left associated with a listener is a live outage or, worse, a sign that a private key may be compromised.",
+  "impact": "TLS is broken for the domain (the service behind it is unreachable over HTTPS or actively distrusted by clients). A REVOKED status may indicate private-key compromise that requires rotation.",
   "steps": [
    "Determine the exact status and reason: aws acm describe-certificate --certificate-arn <ARN> --query 'Certificate.[Status,FailureReason,DomainValidationOptions]'",
-   "For VALIDATION_TIMED_OUT/FAILED, request a fresh certificate and complete validation promptly: aws acm request-certificate --domain-name <DOMAIN> --validation-method DNS",
+   "For VALIDATION_TIMED_OUT/FAILED, request a new certificate and complete validation quickly: aws acm request-certificate --domain-name <DOMAIN> --validation-method DNS",
    "Add the CNAME validation record returned by ACM to your DNS zone and wait for Status=ISSUED (validation must finish within 72 hours).",
    "For REVOKED, treat the key as compromised: issue a new certificate, replace it on all listeners/distributions, and rotate any related material.",
    "Associate the new ISSUED certificate, then delete the broken one after detaching it: aws acm delete-certificate --certificate-arn <OLD_ARN>",
@@ -83,13 +83,13 @@
    "NIST": "CP-9"
   },
   "remediation_cmd": "Enable versioning for rollback protection against overwrite/ransomware: aws s3api put-bucket-versioning --bucket <BUCKET> --versioning-configuration Status=Enabled",
-  "risk": "This check WARNs when bucket versioning is not enabled, meaning there is no rollback point after an object is overwritten or deleted. Modern ransomware and destructive-intent attackers who obtain write access encrypt-in-place or overwrite objects and delete originals; without versioning the prior clean copies are gone permanently. Versioning (ideally with MFA Delete and Object Lock) preserves immutable prior versions so data can be restored after malicious or accidental modification.",
-  "impact": "A single compromised writer or ransomware event can irreversibly destroy or encrypt the bucket's data with no recovery path, causing permanent data loss and business disruption.",
+  "risk": "This check WARNs when bucket versioning is not enabled, meaning there is no rollback point after an object is overwritten or deleted. Modern ransomware and attackers who intend destruction, once they obtain write access, encrypt objects in place or overwrite them and delete the originals. Without versioning, the earlier clean copies are lost permanently. Versioning (ideally with MFA Delete and Object Lock) preserves immutable prior versions so data can be restored after malicious or accidental modification.",
+  "impact": "A single compromised writer or ransomware event can destroy or encrypt the bucket's data with no way to recover it. This causes permanent data loss and business disruption.",
   "steps": [
    "Confirm scope: aws s3api get-bucket-versioning --bucket <BUCKET> returns no Status (or Suspended) when versioning is off.",
    "Enable versioning: aws s3api put-bucket-versioning --bucket <BUCKET> --versioning-configuration Status=Enabled",
-   "Add a lifecycle rule to expire noncurrent versions after a retention window so storage cost stays bounded: aws s3api put-bucket-lifecycle-configuration --bucket <BUCKET> --lifecycle-configuration file://noncurrent-expiry.json",
-   "For high-value buckets, layer immutability with Object Lock (governance/compliance mode) or MFA Delete to block version deletion even by compromised admins.",
+   "Add a lifecycle rule to expire noncurrent versions after a retention window so storage cost stays limited: aws s3api put-bucket-lifecycle-configuration --bucket <BUCKET> --lifecycle-configuration file://noncurrent-expiry.json",
+   "For high-value buckets, add immutability with Object Lock (governance/compliance mode) or MFA Delete to block version deletion even by compromised admins.",
    "Verify: aws s3api get-bucket-versioning --bucket <BUCKET> now returns Status=Enabled, and overwrite a test object to confirm the prior version is retained (aws s3api list-object-versions --bucket <BUCKET> --prefix <KEY>).",
    "Prevent recurrence: enforce the AWS Config rule s3-bucket-versioning-enabled across the account/org."
   ],
@@ -118,14 +118,14 @@
    "NIST": "AU-2"
   },
   "remediation_cmd": "Turn on model invocation logging so LLM calls leave an audit trail: aws bedrock put-model-invocation-logging-configuration --logging-config '{\"cloudWatchConfig\":{\"logGroupName\":\"/aws/bedrock/modelinvocations\",\"roleArn\":\"<LOGGING_ROLE_ARN>\"},\"textDataDeliveryEnabled\":true}'",
-  "risk": "Amazon Bedrock model invocation logging is disabled, so there is no record of which identity invoked which model, with what input, or what came back. Every other control in the AI pillar is preventive; this is the only one that produces evidence after the fact. Without it a suspected prompt-injection, a data-exfiltration attempt through a model, or a stolen-credential LLMjacking spree leaves nothing to investigate \u2014 and GuardDuty AI Protection, which derives its detections from these CloudTrail data events, has nothing to analyse either.",
-  "impact": "Model abuse, prompt injection and credential-driven inference cannot be detected, investigated or evidenced to an auditor, and cloud-native AI threat detection is blinded.",
+  "risk": "Amazon Bedrock model invocation logging is disabled, so there is no record of which identity invoked which model, with what input, or what came back. Every other control in the AI pillar is preventive. This is the only one that produces evidence after the event. Without it, a suspected prompt-injection, a data-exfiltration attempt through a model, or a period of LLMjacking with stolen credentials leaves nothing to investigate. GuardDuty AI Protection derives its detections from these CloudTrail data events, so it also has nothing to analyse.",
+  "impact": "Model abuse, prompt injection and credential-driven inference cannot be detected, investigated or evidenced to an auditor, and cloud-native AI threat detection does not see them.",
   "steps": [
    "Create (or choose) a destination: a CloudWatch log group, an S3 bucket, or both.",
    "Grant Bedrock permission to write there via a service role trusted by bedrock.amazonaws.com.",
    "Enable logging: aws bedrock put-model-invocation-logging-configuration --logging-config '{\"cloudWatchConfig\":{\"logGroupName\":\"/aws/bedrock/modelinvocations\",\"roleArn\":\"<LOGGING_ROLE_ARN>\"},\"textDataDeliveryEnabled\":true}'",
    "Confirm it took effect: aws bedrock get-model-invocation-logging-configuration",
-   "Decide deliberately whether textDataDeliveryEnabled should be true \u2014 it captures prompt and completion CONTENT, which is powerful for investigation and is itself sensitive data subject to your retention and access rules.",
+   "Decide deliberately whether textDataDeliveryEnabled should be true. It captures prompt and completion CONTENT. That content is very useful for investigation and is itself sensitive data subject to your retention and access rules.",
    "Set a retention policy on the destination so the evidence survives long enough to be useful: aws logs put-retention-policy --log-group-name /aws/bedrock/modelinvocations --retention-in-days 365"
   ],
   "affected": [
@@ -146,13 +146,13 @@
    "NIST": "CM-6"
   },
   "remediation_cmd": "Attach a guardrail to the agent and shorten its idle session TTL: aws bedrock-agent update-agent --agent-id <AGENT_ID> --agent-name <NAME> --agent-resource-role-arn <ROLE_ARN> --foundation-model <MODEL_ID> --guardrail-configuration '{\"guardrailIdentifier\":\"<GUARDRAIL_ID>\",\"guardrailVersion\":\"DRAFT\"}' --idle-session-ttl-in-seconds 600",
-  "risk": "A Bedrock agent has no guardrail attached, or an over-long idle session TTL. The guardrail is the only in-line inspection between untrusted input and an agent that can call tools, and the session TTL bounds how long a manipulated conversational state stays usable. An agent with tools and no guardrail is the configuration in which prompt injection produces action rather than text.",
-  "impact": "Injection and jailbreak attempts reach a tool-calling agent unfiltered and unrecorded, and a poisoned session persists far longer than it needs to.",
+  "risk": "A Bedrock agent has no guardrail attached, or an over-long idle session TTL. The guardrail is the only in-line inspection between untrusted input and an agent that can call tools. The session TTL limits how long a manipulated conversational state stays usable. An agent with tools and no guardrail is the configuration in which prompt injection produces action rather than text.",
+  "impact": "Injection and jailbreak attempts reach a tool-calling agent unfiltered and unrecorded, and a manipulated session lasts far longer than it needs to.",
   "steps": [
    "Attach a guardrail and shorten the session: aws bedrock-agent update-agent --agent-id <AGENT_ID> --agent-name <NAME> --agent-resource-role-arn <ROLE_ARN> --foundation-model <MODEL_ID> --guardrail-configuration '{\"guardrailIdentifier\":\"<GUARDRAIL_ID>\",\"guardrailVersion\":\"DRAFT\"}' --idle-session-ttl-in-seconds 600",
    "Prepare the agent so the change is live: aws bedrock-agent prepare-agent --agent-id <AGENT_ID>",
-   "Confirm the guardrail includes a PROMPT_ATTACK filter \u2014 a guardrail configured only for profanity does not address injection.",
-   "Treat the guardrail as necessary but not sufficient: assume a determined injection succeeds, and make sure AGT-02 and AGT-04 have bounded what it could then do.",
+   "Confirm the guardrail includes a PROMPT_ATTACK filter. A guardrail configured only for profanity does not address injection.",
+   "The guardrail is needed but is not enough on its own. Assume a determined injection succeeds, and make sure AGT-02 and AGT-04 have limited what it could then do.",
    "Verify attachment rather than assuming it: aws bedrock-agent get-agent --agent-id <AGENT_ID> and check guardrailConfiguration is populated."
   ],
   "affected": [

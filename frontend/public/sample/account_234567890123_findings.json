@@ -12,12 +12,12 @@
    "NIST": "SC-7"
   },
   "remediation_cmd": "Restrict the security group ingress from 0.0.0.0/0 to known source ranges: aws ec2 revoke-security-group-ingress --group-id <SG_ID> --protocol tcp --port <PORT> --cidr 0.0.0.0/0  (then re-add a scoped CIDR)",
-  "risk": "The scanner has confirmed a workload is genuinely reachable from the internet on a sensitive port by correlating every network layer that must line up: a public IPv4/IPv6 address on the ENI, an internet-gateway route, a permissive security group, and a stateless NACL that allows both the request and the reply. Unlike a single misconfigured SG rule, this means an attacker on the open internet can actually establish a connection to the exposed service (SSH, RDP, a database, or a management port) right now. Automated internet scanners locate and probe such services within minutes, enabling brute-force, exploitation of the listening service, or use as an initial-access foothold.",
-  "impact": "A live, end-to-end internet path to a sensitive service is an immediate initial-access opportunity that can lead to workload compromise, data theft, and pivoting deeper into the VPC and account.",
+  "risk": "The scanner has confirmed that a workload can really be reached from the internet on a sensitive port. It checked every network layer that must agree: a public IPv4/IPv6 address on the ENI, an internet-gateway route, a permissive security group, and a stateless NACL that allows both the request and the reply. This is different from a single misconfigured SG rule. An attacker on the open internet can connect to the exposed service (SSH, RDP, a database, or a management port) right now. Automated internet scanners find and probe such services within minutes. This allows brute-force attacks, exploitation of the listening service, or use of the service as a first point of access.",
+  "impact": "A working, complete internet path to a sensitive service gives an attacker a way in right now. It can lead to workload compromise, data theft, and movement deeper into the VPC and account.",
   "steps": [
    "Identify the exposed resource and effective open port from the finding, then map its ENI, public IP, and security groups: aws ec2 describe-instances --instance-ids <INSTANCE_ID> --query \"Reservations[].Instances[].{Eni:NetworkInterfaces[].NetworkInterfaceId,SGs:SecurityGroups,Pub:PublicIpAddress}\"",
-   "Contain fastest via the security-group path: aws ec2 revoke-security-group-ingress --group-id <SG_ID> --protocol tcp --port <PORT> --cidr 0.0.0.0/0 (and the ::/0 rule if present)",
-   "Re-add access only from trusted CIDRs, or eliminate the public entry point by moving the instance to a private subnet and releasing its public IP / EIP: aws ec2 authorize-security-group-ingress --group-id <SG_ID> --protocol tcp --port <PORT> --cidr <TRUSTED_CIDR>",
+   "The fastest way to contain this is through the security group: aws ec2 revoke-security-group-ingress --group-id <SG_ID> --protocol tcp --port <PORT> --cidr 0.0.0.0/0 (and the ::/0 rule if present)",
+   "Re-add access only from trusted CIDRs, or remove the public entry point by moving the instance to a private subnet and releasing its public IP / EIP: aws ec2 authorize-security-group-ingress --group-id <SG_ID> --protocol tcp --port <PORT> --cidr <TRUSTED_CIDR>",
    "Where remote administration is required, replace direct exposure with SSM Session Manager (no inbound ports) or an audited bastion host",
    "Verify the path is closed by re-running the exposure scan or checking the SG: aws ec2 describe-security-groups --group-ids <SG_ID> --query \"SecurityGroups[].IpPermissions\" (VPC Reachability Analyzer via aws ec2 create-network-insights-path can also confirm no path)",
    "Prevent recurrence by enforcing a Firewall Manager security-group policy that blocks 0.0.0.0/0 on sensitive ports and requiring new workloads to launch in private subnets behind a load balancer"
@@ -47,13 +47,13 @@
    "NIST": "SI-2"
   },
   "remediation_cmd": "Patch the affected package to fixedInVersion, e.g. run the patch baseline: aws ssm send-command --document-name AWS-RunPatchBaseline --targets Key=InstanceIds,Values=<INSTANCE_ID> --parameters Operation=Install, then re-scan in Inspector.",
-  "risk": "Amazon Inspector v2 flagged an ACTIVE, HIGH/CRITICAL package-level CVE in software installed on this EC2 instance's OS. An attacker who reaches the host (or an existing foothold on it) can exploit the vulnerable package for remote code execution, privilege escalation, or denial of service; when the finding is tagged 'exploitable' it means the CVE is on KEV, has a public exploit, or a high EPSS score, so weaponization is likely. Unpatched OS/library CVEs are the single most common initial-access and lateral-movement vector in cloud breaches.",
-  "impact": "One exploitable host CVE can hand an attacker code execution on the instance, its instance-profile credentials, and a pivot deeper into the VPC.",
+  "risk": "Amazon Inspector v2 flagged an ACTIVE, HIGH/CRITICAL package-level CVE in software installed on this EC2 instance's OS. An attacker who reaches the host (or who already has access to it) can exploit the vulnerable package for remote code execution, privilege escalation, or denial of service. When the finding is tagged 'exploitable', the CVE is on KEV, has a public exploit, or has a high EPSS score, so attackers are likely to build an exploit for it. Unpatched OS/library CVEs are the most common way attackers get first access and move laterally in cloud breaches.",
+  "impact": "One exploitable host CVE can give an attacker code execution on the instance, its instance-profile credentials, and a way to move further into the VPC.",
   "steps": [
    "Confirm the finding and its fixed version: aws inspector2 list-findings --filter-criteria '{\"resourceId\":[{\"comparison\":\"EQUALS\",\"value\":\"<INSTANCE_ID>\"}]}' --query 'findings[].{cve:vulnerabilityId,pkg:packageVulnerabilityDetails.vulnerablePackages,fix:remediation.recommendation.text}'",
    "Verify the host is SSM-managed so it can be patched: aws ssm describe-instance-information --filters Key=InstanceIds,Values=<INSTANCE_ID>",
    "Apply the vendor fix via the patch baseline: aws ssm send-command --document-name AWS-RunPatchBaseline --targets Key=InstanceIds,Values=<INSTANCE_ID> --parameters Operation=Install",
-   "Bake the patched state into a new golden AMI and roll it out so replacement/autoscaled hosts are not reintroduced vulnerable",
+   "Build the patched state into a new golden AMI and deploy it, so replacement/autoscaled hosts do not start with the vulnerability again",
    "Re-scan and confirm closure: aws inspector2 list-findings --filter-criteria '{\"resourceId\":[{\"comparison\":\"EQUALS\",\"value\":\"<INSTANCE_ID>\"}],\"findingStatus\":[{\"comparison\":\"EQUALS\",\"value\":\"ACTIVE\"}]}'",
    "Prevent recurrence: add AWS Config rule ec2-managedinstance-patch-compliance-status-check and enforce a Patch Manager patch policy / maintenance window across the org so hosts auto-patch on schedule"
   ],
@@ -84,7 +84,7 @@
   },
   "remediation_cmd": "Update password policy: aws iam update-account-password-policy --minimum-password-length 14 --require-symbols --require-numbers --require-uppercase-characters --max-password-age 90 --password-reuse-prevention 24",
   "risk": "This check flags an account password policy that is weaker than CIS 1.8 or absent entirely: minimum length under 14, missing symbol/number/uppercase requirements, maximum age over 90 days, or password-reuse prevention under 24. Weak policies let users choose short, simple, or recycled passwords that fall quickly to dictionary, brute-force, and credential-stuffing attacks, and a long max-age keeps a compromised password valid for months.",
-  "impact": "Elevated likelihood of console credential compromise across all IAM users, plus a direct compliance failure against CIS, PCI-DSS, and NIST password controls.",
+  "impact": "Console credential compromise becomes more likely for all IAM users. It is also a direct compliance failure against CIS, PCI-DSS, and NIST password controls.",
   "steps": [
    "Review the current policy: aws iam get-account-password-policy (a NoSuchEntity error means no policy is set).",
    "Apply a compliant policy: aws iam update-account-password-policy --minimum-password-length 14 --require-symbols --require-numbers --require-uppercase-characters --require-lowercase-characters --max-password-age 90 --password-reuse-prevention 24.",
@@ -126,7 +126,7 @@
    "Remove the default allow-all egress rule: aws ec2 revoke-security-group-egress --group-id <SG_ID> --ip-permissions 'IpProtocol=-1,IpRanges=[{CidrIp=0.0.0.0/0}]'",
    "Migrate any workload that relied on the default SG to a purpose-built least-privilege SG: aws ec2 modify-instance-attribute --instance-id <INSTANCE_ID> --groups <PURPOSE_BUILT_SG_ID>",
    "Verify the default SG now has zero rules: aws ec2 describe-security-groups --group-ids <SG_ID> --query \"SecurityGroups[].[length(IpPermissions),length(IpPermissionsEgress)]\"",
-   "Prevent recurrence by enabling the auto-remediable AWS Config rule vpc-default-security-group-closed org-wide so any re-added rule is flagged and stripped"
+   "Prevent recurrence by enabling the auto-remediable AWS Config rule vpc-default-security-group-closed org-wide so any re-added rule is flagged and removed"
   ],
   "affected": [
    "sg-default"
@@ -153,8 +153,8 @@
    "NIST": "IA-2"
   },
   "remediation_cmd": "Enable IAM database authentication so short-lived IAM tokens replace static passwords: aws rds modify-db-instance --db-instance-identifier <DB_ID> --enable-iam-database-authentication --apply-immediately",
-  "risk": "IAM database authentication is disabled on a MySQL/PostgreSQL/MariaDB/Aurora-family instance, so the database relies solely on static, long-lived DB passwords. Static credentials get hardcoded in app config, committed to repositories, and shared across services; once leaked they grant persistent database access until manually rotated and are hard to audit per-identity. IAM auth instead issues short-lived (15-minute) tokens tied to IAM principals, centralizing authentication and enabling per-role, revocable access. This is a defense-in-depth gap rather than an open door.",
-  "impact": "A larger blast radius from credential leakage -- a single exposed static DB password grants durable, poorly-audited access to the database.",
+  "risk": "IAM database authentication is disabled on a MySQL/PostgreSQL/MariaDB/Aurora-family instance, so the database relies only on static, long-lived DB passwords. Static credentials get hardcoded in app config, committed to repositories, and shared across services. Once leaked, they grant database access that lasts until someone rotates them manually, and they are hard to audit per-identity. IAM auth instead issues short-lived (15-minute) tokens tied to IAM principals. It centralizes authentication and enables per-role access that can be revoked. This is a missing extra layer of defense, not a direct exposure.",
+  "impact": "A leaked credential lets an attacker reach more. A single exposed static DB password grants long-lasting, poorly-audited access to the database.",
   "steps": [
    "Confirm which eligible engines lack IAM auth: aws rds describe-db-instances --query \"DBInstances[?IAMDatabaseAuthenticationEnabled==`false`].[DBInstanceIdentifier,Engine]\"",
    "Enable IAM database authentication: aws rds modify-db-instance --db-instance-identifier <DB_ID> --enable-iam-database-authentication --apply-immediately",
@@ -188,11 +188,11 @@
    "NIST": "SC-8"
   },
   "remediation_cmd": "Attach a bucket policy that denies non-TLS requests (Effect=Deny, Condition Bool aws:SecureTransport=false) and apply it: aws s3api put-bucket-policy --bucket <BUCKET> --policy file://tls-only.json",
-  "risk": "This check WARNs when a bucket policy does not effectively deny non-TLS access -- either there is no bucket policy at all, or none of the statements denies requests where aws:SecureTransport is false for all principals, all S3 actions, and the object-level resource. Without a TLS-only deny, clients may reach the bucket over plaintext HTTP, exposing object data and, critically, SigV4 request metadata to on-path (man-in-the-middle) attackers who can intercept or tamper with traffic. Enforcing TLS at the policy layer removes reliance on every client choosing HTTPS.",
-  "impact": "Data and request credentials can traverse the network in cleartext, enabling interception, tampering, or session hijacking, and violating PCI-DSS 4.1 / HIPAA transmission-security requirements.",
+  "risk": "This check WARNs when a bucket policy does not effectively deny non-TLS access. Either there is no bucket policy at all, or none of the statements denies requests where aws:SecureTransport is false for all principals, all S3 actions, and the object-level resource. Without a TLS-only deny, clients may reach the bucket over plaintext HTTP. This exposes object data and, critically, SigV4 request metadata to on-path (man-in-the-middle) attackers who can intercept or tamper with traffic. Enforcing TLS at the policy layer means you do not depend on every client choosing HTTPS.",
+  "impact": "Data and request credentials can cross the network in cleartext. This allows interception, tampering, or session hijacking, and violates PCI-DSS 4.1 / HIPAA transmission-security requirements.",
   "steps": [
    "Confirm scope: aws s3api get-bucket-policy --bucket <BUCKET> and check for a Deny statement conditioned on Bool aws:SecureTransport=false covering Principal '*', Action 's3:*', and Resource arn:aws:s3:::<BUCKET>/*.",
-   "Author a tls-only.json statement: {\"Sid\":\"DenyInsecureTransport\",\"Effect\":\"Deny\",\"Principal\":\"*\",\"Action\":\"s3:*\",\"Resource\":[\"arn:aws:s3:::<BUCKET>\",\"arn:aws:s3:::<BUCKET>/*\"],\"Condition\":{\"Bool\":{\"aws:SecureTransport\":\"false\"}}} -- merge it into the existing policy rather than overwriting other statements.",
+   "Author a tls-only.json statement: {\"Sid\":\"DenyInsecureTransport\",\"Effect\":\"Deny\",\"Principal\":\"*\",\"Action\":\"s3:*\",\"Resource\":[\"arn:aws:s3:::<BUCKET>\",\"arn:aws:s3:::<BUCKET>/*\"],\"Condition\":{\"Bool\":{\"aws:SecureTransport\":\"false\"}}}. Merge it into the existing policy and do not overwrite other statements.",
    "Apply it: aws s3api put-bucket-policy --bucket <BUCKET> --policy file://tls-only.json",
    "Ensure the Resource list includes BOTH the bucket ARN and the /* object ARN so the deny covers list and object operations (a bucket-only or object-only scope leaves a gap).",
    "Verify: attempt a plaintext request (e.g. curl http://<BUCKET>.s3.amazonaws.com/) and confirm a 403 AccessDenied, while HTTPS still succeeds.",
@@ -223,14 +223,14 @@
    "NIST": "AU-2"
   },
   "remediation_cmd": "Turn on model invocation logging so LLM calls leave an audit trail: aws bedrock put-model-invocation-logging-configuration --logging-config '{\"cloudWatchConfig\":{\"logGroupName\":\"/aws/bedrock/modelinvocations\",\"roleArn\":\"<LOGGING_ROLE_ARN>\"},\"textDataDeliveryEnabled\":true}'",
-  "risk": "Amazon Bedrock model invocation logging is disabled, so there is no record of which identity invoked which model, with what input, or what came back. Every other control in the AI pillar is preventive; this is the only one that produces evidence after the fact. Without it a suspected prompt-injection, a data-exfiltration attempt through a model, or a stolen-credential LLMjacking spree leaves nothing to investigate \u2014 and GuardDuty AI Protection, which derives its detections from these CloudTrail data events, has nothing to analyse either.",
-  "impact": "Model abuse, prompt injection and credential-driven inference cannot be detected, investigated or evidenced to an auditor, and cloud-native AI threat detection is blinded.",
+  "risk": "Amazon Bedrock model invocation logging is disabled, so there is no record of which identity invoked which model, with what input, or what came back. Every other control in the AI pillar is preventive. This is the only one that produces evidence after the event. Without it, a suspected prompt-injection, a data-exfiltration attempt through a model, or a period of LLMjacking with stolen credentials leaves nothing to investigate. GuardDuty AI Protection derives its detections from these CloudTrail data events, so it also has nothing to analyse.",
+  "impact": "Model abuse, prompt injection and credential-driven inference cannot be detected, investigated or evidenced to an auditor, and cloud-native AI threat detection does not see them.",
   "steps": [
    "Create (or choose) a destination: a CloudWatch log group, an S3 bucket, or both.",
    "Grant Bedrock permission to write there via a service role trusted by bedrock.amazonaws.com.",
    "Enable logging: aws bedrock put-model-invocation-logging-configuration --logging-config '{\"cloudWatchConfig\":{\"logGroupName\":\"/aws/bedrock/modelinvocations\",\"roleArn\":\"<LOGGING_ROLE_ARN>\"},\"textDataDeliveryEnabled\":true}'",
    "Confirm it took effect: aws bedrock get-model-invocation-logging-configuration",
-   "Decide deliberately whether textDataDeliveryEnabled should be true \u2014 it captures prompt and completion CONTENT, which is powerful for investigation and is itself sensitive data subject to your retention and access rules.",
+   "Decide deliberately whether textDataDeliveryEnabled should be true. It captures prompt and completion CONTENT. That content is very useful for investigation and is itself sensitive data subject to your retention and access rules.",
    "Set a retention policy on the destination so the evidence survives long enough to be useful: aws logs put-retention-policy --log-group-name /aws/bedrock/modelinvocations --retention-in-days 365"
   ],
   "affected": [
@@ -250,13 +250,13 @@
    "SOC2": "CC6.1",
    "NIST": "SC-28"
   },
-  "remediation_cmd": "The key is set on the DATA SOURCE, not the knowledge base -- update-knowledge-base has no --server-side-encryption-configuration. For each source: aws bedrock-agent update-data-source --knowledge-base-id <KB_ID> --data-source-id <DS_ID> --name <NAME> --data-source-configuration file://ds-config.json --server-side-encryption-configuration '{\"kmsKeyArn\":\"<CMK_ARN>\"}', then encrypt the vector store and the S3 bucket behind it with the same key",
-  "risk": "A Bedrock knowledge base or one of its data sources is not encrypted with a customer-managed key. The knowledge base IS the retrieval corpus: whatever it contains can be surfaced verbatim in a model response, which makes it the highest-value target in a RAG deployment. Its vector store and ingested documents hold the source content, and under an AWS-managed key you cannot scope, audit or revoke access to them.",
-  "impact": "The retrieval corpus \u2014 the material a model will quote back on request \u2014 is protected by a key you cannot control, and its exposure is invisible to your own key auditing.",
+  "remediation_cmd": "The key is set on the DATA SOURCE, not the knowledge base. update-knowledge-base has no --server-side-encryption-configuration. For each source: aws bedrock-agent update-data-source --knowledge-base-id <KB_ID> --data-source-id <DS_ID> --name <NAME> --data-source-configuration file://ds-config.json --server-side-encryption-configuration '{\"kmsKeyArn\":\"<CMK_ARN>\"}', then encrypt the vector store and the S3 bucket behind it with the same key",
+  "risk": "A Bedrock knowledge base or one of its data sources is not encrypted with a customer-managed key. The knowledge base IS the retrieval corpus. Whatever it contains can appear word for word in a model response, which makes it the most valuable target in a RAG deployment. Its vector store and ingested documents hold the source content, and under an AWS-managed key you cannot scope, audit or revoke access to them.",
+  "impact": "The retrieval corpus is the material a model will quote back on request. It is protected by a key you cannot control, and your own key auditing does not show its exposure.",
   "steps": [
    "Create a CMK for the RAG corpus: aws kms create-key --description 'Bedrock knowledge bases'",
-   "Set it on each DATA SOURCE, which is where the key lives -- not on the knowledge base: aws bedrock-agent update-data-source --knowledge-base-id <KB_ID> --data-source-id <DS_ID> --name <NAME> --data-source-configuration file://ds-config.json --server-side-encryption-configuration '{\"kmsKeyArn\":\"<CMK_ARN>\"}'",
-   "Apply encryption to each data source as well \u2014 an encrypted knowledge base fed by an unencrypted source still leaves the source readable.",
+   "Set it on each DATA SOURCE, not on the knowledge base. The data source is where the key is set: aws bedrock-agent update-data-source --knowledge-base-id <KB_ID> --data-source-id <DS_ID> --name <NAME> --data-source-configuration file://ds-config.json --server-side-encryption-configuration '{\"kmsKeyArn\":\"<CMK_ARN>\"}'",
+   "Apply encryption to each data source as well. An encrypted knowledge base fed by an unencrypted source still leaves the source readable.",
    "Encrypt the underlying vector store (OpenSearch Serverless collection, Aurora cluster or S3 vector bucket) with the same key.",
    "Confirm the S3 bucket holding the ingested documents uses the same CMK, so the whole retrieval chain shares one control."
   ],

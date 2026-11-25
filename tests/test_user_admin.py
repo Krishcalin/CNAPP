@@ -161,7 +161,7 @@ def test_a_failed_grant_rolls_the_account_back(hub, monkeypatch):
     r = _admin(app).post("/api/auth/users", json={
         "username": "ghost@acme.example", "role": "analyst"})
     assert r.status_code == 500
-    assert "rolled back" in r.json()["detail"]
+    assert "was removed again" in r.json()["detail"]
     assert store.get_user("ghost@acme.example") is None
 
 

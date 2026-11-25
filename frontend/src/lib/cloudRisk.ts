@@ -114,10 +114,10 @@ export function coverageNotes(c: CloudRisk): string[] {
   }
   const noVulns = k.accounts_scanned - k.accounts_with_vulnerability_data
   if (noVulns > 0 && k.accounts_with_vulnerability_data > 0) {
-    out.push(`${plural(noVulns, 'scanned account')} ${noVulns === 1 ? 'has' : 'have'} no ingested vulnerability data; exploitability rests on the ${k.accounts_with_vulnerability_data} that ${k.accounts_with_vulnerability_data === 1 ? 'does' : 'do'}.`)
+    out.push(`${plural(noVulns, 'scanned account')} ${noVulns === 1 ? 'has' : 'have'} no ingested vulnerability data. Exploitability uses only the ${k.accounts_with_vulnerability_data} that ${k.accounts_with_vulnerability_data === 1 ? 'does' : 'do'}.`)
   }
   if (k.non_aws_scopes_not_scored > 0) {
-    out.push(`${plural(k.non_aws_scopes_not_scored, 'Azure, Google Cloud or Kubernetes scope')} ${k.non_aws_scopes_not_scored === 1 ? 'is' : 'are'} not in this score: it weighs AWS accounts only.`)
+    out.push(`${plural(k.non_aws_scopes_not_scored, 'Azure, Google Cloud or Kubernetes scope')} ${k.non_aws_scopes_not_scored === 1 ? 'is' : 'are'} not in this score. The score covers AWS accounts only.`)
   }
   if (c.signals.attack_paths?.lower_bound) {
     out.push('At least one scan kept only its top-ranked attack paths, so the exposure factor is a lower bound.')

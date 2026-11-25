@@ -1295,25 +1295,25 @@ _COMPUTE_CHECKS = _cd.register(
               "read the names of AMIs this account owns so they can be checked against "
               "the organisation's naming convention"),),
        remediation=(
-           "Rename the image by re-registering it under a conforming name and deregistering "
-           "the old one, since an AMI name is immutable: aws ec2 copy-image --source-image-id "
+           "An AMI name cannot be changed. Copy the image under a name that follows the "
+           "convention, then deregister the old one: aws ec2 copy-image --source-image-id "
            "<AMI_ID> --source-region <REGION> --name <CONFORMING_NAME>, then aws ec2 "
-           "deregister-image --image-id <AMI_ID> once nothing references it"),
+           "deregister-image --image-id <AMI_ID> when nothing uses it any more"),
        risk=(
            "This AMI's name does not match the naming convention configured for this "
-           "account. A name is the only thing about an image that a human reads when "
-           "deciding whether it is current, what it contains, and whether the launch "
-           "template pointing at it should be moved on. When names are inconsistent, "
-           "nobody can tell from a list of images which are the golden builds and which "
-           "are somebody's forgotten experiment, so stale images are never deregistered "
-           "and instances keep launching from whichever one a template happens to name."),
-       impact="Images cannot be triaged by name, so stale builds are never retired.",
+           "account. The name is the only part of an image that a person reads to decide "
+           "whether it is current, what it contains, and whether the launch template that "
+           "points at it should move to a newer image. When names are not consistent, "
+           "nobody can tell from a list of images which are the approved standard builds "
+           "and which are experiments that somebody forgot. So old images are never "
+           "deregistered, and instances keep launching from whichever image a template names."),
+       impact="Images cannot be sorted by name, so old builds are never removed.",
        steps=(
-           "Decide the convention and record it, then set it on the scan so this check "
-           "evaluates: OVERWATCH_AMI_NAME_PATTERN or the ami_name_pattern option.",
-           "Copy the image under a conforming name: aws ec2 copy-image --source-image-id "
-           "<AMI_ID> --source-region <REGION> --name <CONFORMING_NAME>",
-           "Re-point launch templates and Auto Scaling groups at the new image id, then "
+           "Decide the convention and record it. Then set it on the scan so that this check "
+           "is evaluated: OVERWATCH_AMI_NAME_PATTERN or the ami_name_pattern option.",
+           "Copy the image under a name that follows the convention: aws ec2 copy-image "
+           "--source-image-id <AMI_ID> --source-region <REGION> --name <CONFORMING_NAME>",
+           "Change launch templates and Auto Scaling groups to use the new image id. Then "
            "deregister the old one: aws ec2 deregister-image --image-id <AMI_ID>")),
 
     _C(id="AMI-05", section="AMI", severity="MEDIUM", compliance=_cis(_INT, "2.1.3"),
@@ -1326,26 +1326,28 @@ _COMPUTE_CHECKS = _cd.register(
        remediation=(
            "Rebuild the instance from an image you own or from an Amazon-owned base: aws ec2 "
            "describe-images --image-ids <AMI_ID> --query 'Images[0].[OwnerId,Name]' to "
-           "confirm the origin, then relaunch from an approved image and terminate the "
-           "instance. Where the third-party image is genuinely required, add its account to "
-           "the trusted-account list so the finding records a decision"),
+           "confirm where the image came from. Then launch again from an approved image and "
+           "terminate the instance. If the third-party image is really required, add its "
+           "account to the trusted-account list so that the finding records a decision"),
        risk=(
-           "This instance was launched from an AMI owned by an account that is neither this "
-           "one, nor an Amazon or AWS Marketplace alias, nor on the trusted-account list. An "
-           "AMI is not a package: it is a complete root volume, and whoever published it "
-           "chose every binary, every service that starts at boot, every trusted CA in the "
-           "store and every account in /etc/passwd. A malicious or merely abandoned public "
-           "image gives its publisher a foothold on every instance launched from it, and "
-           "nothing in the running instance will ever report where its disk came from."),
+           "This instance was launched from an AMI owned by another account. That account is "
+           "not this one, is not an Amazon or AWS Marketplace alias, and is not on the "
+           "trusted-account list. An AMI is not a package. It is a complete root volume. The "
+           "publisher chose every binary, every service that starts at boot, every trusted "
+           "CA in the store and every account in /etc/passwd. A public image that is "
+           "malicious, or only abandoned, gives its publisher first access to every instance "
+           "launched from it. Nothing in the running instance will ever report where its "
+           "disk came from."),
        impact="The image publisher chose everything on the root volume, including what "
               "runs at boot.",
        steps=(
-           "Establish where the image came from: aws ec2 describe-images --image-ids "
+           "Find out where the image came from: aws ec2 describe-images --image-ids "
            "<AMI_ID> --query 'Images[0].[OwnerId,ImageOwnerAlias,Name,CreationDate]'",
-           "If the origin is not one you can vouch for, rebuild from an image you own and "
-           "terminate the instance.",
+           "If you cannot confirm that the origin is trustworthy, rebuild from an image you "
+           "own and terminate the instance.",
            "If the third-party image is required, add the owning account to the "
-           "trusted-account list so the exception is recorded rather than re-discovered")),
+           "trusted-account list so that the exception is recorded and is not found again "
+           "as a new finding")),
 
     # ── Organizations tag policy ─────────────────────────────────────────────
     _C(id="EC2-10", section="EC2", severity="LOW", compliance=_cis(_INV, "2.3"),
@@ -1360,19 +1362,20 @@ _COMPUTE_CHECKS = _cd.register(
            "and attach it with aws organizations attach-policy --policy-id <ID> --target-id "
            "<ROOT_OR_OU>"),
        risk=(
-           "The organisation has no tag policy, so every tag in every account is whatever "
-           "the person who created the resource happened to type. Tag policies are the only "
-           "AWS mechanism that makes a tag key mandatory and its values a fixed set; without "
-           "one, 'Environment=prod', 'env=Prod' and 'ENV=production' coexist, and every "
-           "control that selects resources by tag under-selects silently. That includes "
-           "backup plans, cost allocation, and any SCP or IAM policy conditioned on a tag: "
-           "each of them quietly skips the resources whose tags do not match, and nothing "
-           "reports the misses."),
-       impact="Tag-scoped backup, cost and access controls silently skip mistyped resources.",
+           "The organisation has no tag policy. So every tag in every account is whatever "
+           "the person who created the resource typed. Tag policies are the only AWS "
+           "mechanism that makes a tag key mandatory and limits its values to a fixed set. "
+           "Without one, 'Environment=prod', 'env=Prod' and 'ENV=production' exist together, "
+           "and every control that selects resources by tag selects too few of them, without "
+           "any warning. That includes backup plans, cost allocation, and any SCP or IAM "
+           "policy conditioned on a tag. Each of them skips the resources whose tags do not "
+           "match, and nothing reports the skipped resources."),
+       impact="Backup, cost and access controls that select by tag skip resources with "
+              "mistyped tags, without any warning.",
        steps=(
            "Enable the policy type on the root: aws organizations enable-policy-type "
            "--root-id <ROOT_ID> --policy-type TAG_POLICY",
-           "Author the policy with the required keys and their permitted values, then "
+           "Write the policy with the required keys and their permitted values. Then "
            "create it: aws organizations create-policy --type TAG_POLICY --name org-tags "
            "--content file://tag-policy.json",
            "Attach it and check compliance before enforcing: aws organizations attach-policy "
@@ -1388,18 +1391,19 @@ _COMPUTE_CHECKS = _cd.register(
        remediation=(
            "Add ec2 resource types to the tag policy's enforced_for list and update it: aws "
            "organizations update-policy --policy-id <ID> --content file://tag-policy.json, "
-           "naming ec2:instance, ec2:volume, ec2:snapshot and ec2:image so the policy covers "
-           "the resources that outlive their creator"),
+           "naming ec2:instance, ec2:volume, ec2:snapshot and ec2:image so that the policy "
+           "covers the resources that remain after their creator is gone"),
        risk=(
-           "Tag policies exist in this organisation but none of them enforces tags for any "
-           "ec2: resource type, so compute is outside the one control that makes tagging "
-           "mandatory. EC2 is where that costs the most, because its resources outlive the "
-           "thing that created them: a volume and its snapshots survive the instance, and "
-           "an AMI survives the volume. Without an enforced owner or environment tag on "
-           "those, there is nobody to ask whether a four-year-old snapshot of a production "
-           "database is still needed, and no way to select it into a deletion or "
-           "encryption campaign."),
-       impact="EC2 volumes, snapshots and images outlive their creator with no enforced owner.",
+           "Tag policies exist in this organisation, but none of them enforces tags for any "
+           "ec2: resource type. So compute is outside the one control that makes tagging "
+           "mandatory. This matters most for EC2, because its resources remain after the "
+           "thing that created them is gone. A volume and its snapshots remain after the "
+           "instance, and an AMI remains after the volume. Without an enforced owner or "
+           "environment tag on those resources, there is nobody to ask whether a "
+           "four-year-old snapshot of a production database is still needed. There is also "
+           "no way to select it for a deletion or encryption project."),
+       impact="EC2 volumes, snapshots and images remain after their creator is gone, with "
+              "no enforced owner.",
        steps=(
            "Read the current policy: aws organizations describe-policy --policy-id <ID> "
            "--query 'Policy.Content'",
@@ -1412,24 +1416,26 @@ _COMPUTE_CHECKS = _cd.register(
     _C(id="EC2-12", section="EC2", severity="LOW", compliance=_cis(_PAT, "2.5"),
        permissions=_EC2_READ,
        remediation=(
-           "Replace the host rather than patching it further: build a current AMI, move the "
-           "launch template to it, and cycle the instance -- aws ec2 describe-instances "
+           "Replace the host instead of patching it more. Build a current AMI, change the "
+           "launch template to use it, and replace the instance. Run aws ec2 describe-instances "
            "--instance-ids <ID> --query 'Reservations[0].Instances[0].[ImageId,LaunchTime]' "
-           "to see what it was built from, then terminate it once its replacement is serving"),
+           "to see what it was built from. Then terminate it when its replacement is in "
+           "service"),
        risk=(
-           "This instance has been running continuously for longer than the 180-day mark, "
-           "which means it has never been rebuilt from a current image. Every change made to "
-           "it since launch was made in place: packages installed by hand, configuration "
-           "edited during an incident, a debugging tool left behind. None of that is in any "
-           "template, so the host cannot be reproduced, and the only record of how it came "
-           "to be in its present state is the memory of whoever touched it last. Long-lived "
-           "hosts are also where persistence survives, because nothing ever wipes them."),
+           "This instance has been running without a stop for longer than the 180-day mark. "
+           "That means it has never been rebuilt from a current image. Every change made to "
+           "it since launch was made directly on the host: packages installed by hand, "
+           "configuration edited during an incident, a debugging tool that was not removed. "
+           "None of that is in any template, so the host cannot be reproduced. The only "
+           "record of how it reached its present state is the memory of the last person who "
+           "changed it. Long-running hosts are also where an attacker's persistent access "
+           "survives, because nothing ever wipes them."),
        impact="The host cannot be reproduced from any template, and nothing ever wipes it.",
        steps=(
            "Confirm what it was built from: aws ec2 describe-instances --instance-ids <ID> "
            "--query 'Reservations[0].Instances[0].[ImageId,LaunchTime]'",
            "Build a current AMI and point the launch template or Auto Scaling group at it.",
-           "Cycle the instance and terminate the old one once its replacement is healthy: "
+           "Replace the instance, and terminate the old one when its replacement is healthy: "
            "aws ec2 terminate-instances --instance-ids <ID>")),
 
     _C(id="EC2-13", section="EC2", severity="LOW", compliance=_cis(_MON, "2.6"),
@@ -1440,14 +1446,14 @@ _COMPUTE_CHECKS = _cd.register(
            "describe-instances --instance-ids <ID> --query "
            "'Reservations[0].Instances[0].Monitoring'"),
        risk=(
-           "This instance publishes CloudWatch metrics at the basic 5-minute interval rather "
-           "than the detailed 1-minute one. Every alarm built on those metrics inherits the "
-           "resolution: a spike in CPU, network out or disk activity that lasts four minutes "
-           "is averaged across a five-minute bucket and may never cross a threshold at all. "
-           "Four minutes is long enough to compress and exfiltrate a great deal of data, and "
-           "long enough for a cryptominer to be started, observed and stopped. The alarms "
-           "still exist and still report healthy, which is worse than having none."),
-       impact="Short bursts are averaged away, so alarms report healthy through them.",
+           "This instance publishes CloudWatch metrics at the basic 5-minute interval, not "
+           "the detailed 1-minute interval. Every alarm built on those metrics has the same "
+           "resolution. A spike in CPU, network out or disk activity that lasts four minutes "
+           "is averaged across a five-minute period and may never cross a threshold. Four "
+           "minutes is long enough to compress and exfiltrate a large amount of data. It is "
+           "also long enough for a cryptominer to be started, observed and stopped. The "
+           "alarms still exist and still report healthy, which is worse than having none."),
+       impact="Short spikes are lost in the average, so alarms report healthy during them.",
        steps=(
            "Enable it: aws ec2 monitor-instances --instance-ids <ID>",
            "For instances launched from a template, set Monitoring.Enabled=true in the "
@@ -1461,19 +1467,21 @@ _COMPUTE_CHECKS = _cd.register(
               "identify which group in each VPC is the default one, since 'default' is a "
               "name and the group id differs per VPC"),),
        remediation=(
-           "Move the instance to a purpose-built security group and detach the default: aws "
+           "Move the instance to a security group made for this workload and detach the "
+           "default group: aws "
            "ec2 modify-instance-attribute --instance-id <ID> --groups <PURPOSE_BUILT_SG>. "
-           "Leave the default group in place but empty -- VPC-04 covers keeping it ruleless"),
+           "Keep the default group but leave it empty. VPC-04 covers keeping it without rules"),
        risk=(
-           "This instance is attached to its VPC's default security group. The default group "
-           "is where every resource that did not choose one ends up, which makes it a shared "
-           "container with no owner and no stated purpose: a rule opened for one workload is "
-           "inherited by every other member, and nothing in the group records who asked for "
-           "it or whether they still need it. Because membership is accidental rather than "
-           "designed, the set of things a rule applies to changes over time without anyone "
-           "editing the rule, and the group grows monotonically because nobody can safely "
-           "remove a rule they cannot attribute."),
-       impact="A rule opened for one workload silently applies to every other member.",
+           "This instance is attached to its VPC's default security group. Every resource "
+           "that did not choose a group is placed in the default group. So it is a shared "
+           "group with no owner and no stated purpose. A rule opened for one workload "
+           "applies to every other member, and nothing in the group records who asked for "
+           "the rule or whether they still need it. Membership happens by accident and not "
+           "by design, so the set of resources a rule applies to changes over time without "
+           "anyone editing the rule. The group only grows, because nobody can safely remove "
+           "a rule when they do not know who it belongs to."),
+       impact="A rule opened for one workload applies to every other member, without any "
+              "warning.",
        steps=(
            "Create or identify a security group whose purpose is this workload.",
            "Reassign the instance: aws ec2 modify-instance-attribute --instance-id <ID> "
@@ -1488,26 +1496,27 @@ _COMPUTE_CHECKS = _cd.register(
               "find interfaces in the 'available' state -- detached, still holding an "
               "address and security groups, and attached to nothing that is managed"),),
        remediation=(
-           "Delete the detached interface once you have confirmed nothing is waiting to "
+           "Delete the detached interface after you have confirmed that nothing is waiting to "
            "reattach it: aws ec2 describe-network-interfaces --network-interface-ids <ENI> "
            "to check its description and requester, then aws ec2 delete-network-interface "
            "--network-interface-id <ENI>"),
        risk=(
-           "This network interface is in the 'available' state: detached from any instance "
-           "yet still holding a private address, a place in its subnet and its security "
-           "group memberships. Detached ENIs accumulate because nothing deletes them "
-           "automatically, and each one consumes an address from a subnet whose CIDR was "
-           "sized for the workload rather than for its debris. They also carry security "
-           "group associations forward, so a group that looks in use — and therefore is not "
-           "cleaned up — may be referenced only by interfaces attached to nothing."),
-       impact="Subnet addresses and security-group references are held by nothing.",
+           "This network interface is in the 'available' state. It is detached from any "
+           "instance but still holds a private address, a place in its subnet and its "
+           "security group memberships. Detached ENIs build up because nothing deletes them "
+           "automatically. Each one uses an address from a subnet whose CIDR was sized for "
+           "the workload, not for its unused leftovers. They also keep their security group "
+           "associations. So a group that looks in use, and for that reason is not cleaned "
+           "up, may be referenced only by interfaces that are attached to nothing."),
+       impact="Subnet addresses and security-group references are held by an interface "
+              "that is attached to nothing.",
        steps=(
            "Check what created it before deleting: aws ec2 describe-network-interfaces "
            "--network-interface-ids <ENI> --query "
            "'NetworkInterfaces[0].[Description,RequesterId,Status]'",
-           "Service-managed interfaces (RDS, Lambda, VPC endpoints) reattach themselves -- "
-           "leave those alone.",
-           "Delete a genuinely orphaned one: aws ec2 delete-network-interface "
+           "Service-managed interfaces (RDS, Lambda, VPC endpoints) reattach themselves. "
+           "Do not delete those.",
+           "Delete one that is really unused: aws ec2 delete-network-interface "
            "--network-interface-id <ENI>")),
 
     _C(id="EC2-16", section="EC2", severity="LOW", compliance=_cis(_PAT, "2.11"),
@@ -1516,22 +1525,21 @@ _COMPUTE_CHECKS = _cd.register(
            "Snapshot anything worth keeping and terminate the instance: aws ec2 "
            "create-snapshot --volume-id <VOL> --description 'pre-termination <ID>', then aws "
            "ec2 terminate-instances --instance-ids <ID>. If it must stay, tag it with an "
-           "owner and a review date so it is a decision rather than an oversight"),
+           "owner and a review date so that keeping it is a decision and not a mistake"),
        risk=(
            "This instance has been stopped for longer than 90 days. A stopped instance is "
-           "not dormant in the ways that matter: it keeps its EBS volumes and pays for them, "
-           "it keeps its IAM instance profile, and it keeps its place in every inventory "
-           "that counts hosts. What it does not keep is patches — nothing updates a stopped "
-           "instance, and no vulnerability scanner reaches it — so it accrues every "
-           "vulnerability published since it stopped and applies all of them at once the "
-           "moment somebody starts it, typically without anyone re-reviewing what it is "
-           "allowed to reach."),
-       impact="It returns to service carrying every vulnerability published while it slept.",
+           "not inactive in the ways that matter. It keeps its EBS volumes and they are "
+           "still charged for. It keeps its IAM instance profile. It keeps its place in "
+           "every inventory that counts hosts. It does not stay patched. Nothing updates a "
+           "stopped instance, and no vulnerability scanner reaches it. So it collects every "
+           "vulnerability published since it stopped, and all of them apply at once when "
+           "somebody starts it. Usually nobody reviews again what it is allowed to reach."),
+       impact="It returns to service with every vulnerability published while it was stopped.",
        steps=(
-           "Establish whether anything still depends on it, and snapshot what matters: aws "
+           "Find out whether anything still depends on it, and snapshot what is needed: aws "
            "ec2 create-snapshot --volume-id <VOL> --description 'pre-termination <ID>'",
            "Terminate it: aws ec2 terminate-instances --instance-ids <ID>",
-           "If it must be retained, tag it with an owner and a review date, and patch it "
+           "If it must be kept, tag it with an owner and a review date, and patch it "
            "before it is started")),
 
     _C(id="EC2-17", section="EC2", severity="LOW", compliance=_cis(_INV, "2.12"),
@@ -1539,24 +1547,27 @@ _COMPUTE_CHECKS = _cd.register(
        remediation=(
            "Set the volume to be deleted with its instance: aws ec2 "
            "modify-instance-attribute --instance-id <ID> --block-device-mappings "
-           "'[{\"DeviceName\":\"<DEV>\",\"Ebs\":{\"DeleteOnTermination\":true}}]'. Where the "
-           "volume genuinely must survive, move its data to a service that has an owner"),
+           "'[{\"DeviceName\":\"<DEV>\",\"Ebs\":{\"DeleteOnTermination\":true}}]'. If the "
+           "volume really must remain, move its data to a service that has an owner"),
        risk=(
-           "An EBS volume attached to this instance is configured to survive its "
-           "termination. When the instance goes, the volume stays: still holding whatever "
-           "was written to it, attached to nothing, patched by nothing, scanned by nothing, "
-           "and named in no inventory that has an owner. This is the ordinary route by which "
-           "production data ends up sitting unencrypted in an account years after the "
-           "workload that produced it was decommissioned, because the only thing that would "
-           "have prompted anyone to look at it — the instance — no longer exists."),
-       impact="Data outlives the workload with no owner, no scanning and no review.",
+           "An EBS volume attached to this instance is configured to remain after the "
+           "instance is terminated. When the instance is terminated, the volume stays. It "
+           "still holds whatever was written to it. It is attached to nothing, patched by "
+           "nothing, scanned by nothing, and named in no inventory that has an owner. This "
+           "is the usual way that production data ends up unencrypted in an account, years "
+           "after the workload that produced it was decommissioned. The instance was the "
+           "only thing that would have caused anyone to look at the volume, and the "
+           "instance no longer exists."),
+       impact="Data remains after the workload is gone, with no owner, no scanning and no "
+              "review.",
        steps=(
-           "Decide whether the volume genuinely needs to outlive the instance. Usually it "
-           "does not, and the data belongs somewhere with a lifecycle.",
+           "Decide whether the volume really needs to remain after the instance. Usually it "
+           "does not, and the data belongs in a place that has a lifecycle.",
            "Set the flag: aws ec2 modify-instance-attribute --instance-id <ID> "
            "--block-device-mappings "
            "'[{\"DeviceName\":\"<DEV>\",\"Ebs\":{\"DeleteOnTermination\":true}}]'",
-           "Set the same in the launch template so replacement instances inherit it")),
+           "Set the same in the launch template so that replacement instances get the same "
+           "setting")),
 
     _C(id="ASG-02", section="EC2", severity="LOW", compliance=_cis(_INV, "2.14"),
        permissions=(
@@ -1564,27 +1575,27 @@ _COMPUTE_CHECKS = _cd.register(
               "read each group's tags and their PropagateAtLaunch flag -- an untagged "
               "group launches untagged instances continuously"),),
        remediation=(
-           "Set PropagateAtLaunch on every tag the group carries: aws autoscaling "
+           "Set PropagateAtLaunch on every tag the group has: aws autoscaling "
            "create-or-update-tags --tags "
            "ResourceId=<ASG>,ResourceType=auto-scaling-group,Key=Environment,Value=prod,"
            "PropagateAtLaunch=true. Existing instances are not retagged, so tag those "
            "separately with aws ec2 create-tags"),
        risk=(
-           "This Auto Scaling group either carries no tags or carries tags that do not "
-           "propagate at launch, so every instance it creates arrives untagged. An Auto "
-           "Scaling group is not a one-off: it replaces instances on health-check failures, "
-           "on scaling events and on every deployment, which means the untagged population "
-           "regenerates continuously and cannot be fixed by tagging what is there today. "
-           "Everything that selects resources by tag — backup plans, cost allocation, "
-           "patch groups, and any policy conditioned on an environment tag — therefore "
-           "skips a set of instances that keeps refilling itself."),
-       impact="Every replacement instance arrives outside every tag-scoped control.",
+           "This Auto Scaling group either has no tags or has tags that do not propagate at "
+           "launch. So every instance it creates has no tags. An Auto Scaling group does "
+           "not launch instances only once. It replaces instances on health-check failures, "
+           "on scaling events and on every deployment. So new untagged instances keep "
+           "appearing, and tagging the instances that exist today does not fix the problem. "
+           "Everything that selects resources by tag skips these instances, and new ones "
+           "keep being created. That includes backup plans, cost allocation, patch groups, "
+           "and any policy conditioned on an environment tag."),
+       impact="Every replacement instance is outside every control that selects by tag.",
        steps=(
            "Add the tags with propagation on: aws autoscaling create-or-update-tags --tags "
            "ResourceId=<ASG>,ResourceType=auto-scaling-group,Key=<K>,Value=<V>,"
            "PropagateAtLaunch=true",
-           "Tag the instances that are already running, which propagation does not "
-           "retroactively cover: aws ec2 create-tags --resources <IDS> --tags Key=<K>,Value=<V>",
+           "Tag the instances that are already running. Propagation does not apply to "
+           "them: aws ec2 create-tags --resources <IDS> --tags Key=<K>,Value=<V>",
            "Confirm: aws autoscaling describe-auto-scaling-groups "
            "--auto-scaling-group-names <ASG> --query "
            "'AutoScalingGroups[0].Tags[].[Key,PropagateAtLaunch]'")),
@@ -1605,46 +1616,47 @@ _ECS_CHECKS = _cd.register(
               "read each service's launch type and pinned Fargate platform version, which "
               "is the only place the runtime version is visible"),),
        remediation=(
-           "Move the service to the LATEST platform version so Fargate resumes patching the "
-           "runtime beneath it: aws ecs update-service --cluster <CLUSTER> --service "
+           "Move the service to the LATEST platform version so that Fargate patches the "
+           "runtime under it again: aws ecs update-service --cluster <CLUSTER> --service "
            "<SERVICE> --platform-version LATEST --force-new-deployment, then confirm with "
            "aws ecs describe-services --cluster <CLUSTER> --services <SERVICE> --query "
            "'services[0].platformVersion'"),
        risk=(
-           "This Fargate service is pinned to a platform version below the supported floor. "
-           "The Fargate platform is the kernel, the container runtime and the agent that AWS "
-           "operates on your behalf, and the only reason it is normally not your problem is "
-           "that LATEST is patched continuously without you doing anything. Pinning opts out "
-           "of that. Nothing else covers the gap: there is no host to run an agent on, SSM "
+           "This Fargate service is pinned to a platform version below the lowest supported "
+           "version. The Fargate platform is the kernel, the container runtime and the agent "
+           "that AWS operates for you. Normally you do not need to manage it, only because "
+           "LATEST is patched all the time without any action from you. Pinning stops that "
+           "patching. Nothing else replaces it. There is no host to run an agent on, SSM "
            "does not see a Fargate task, and no vulnerability scanner in the account reports "
-           "on a Fargate platform version — so a pinned service silently runs an unpatched "
-           "runtime for as long as the pin stands, which is usually until someone notices "
-           "for an unrelated reason."),
+           "on a Fargate platform version. So a pinned service runs an unpatched runtime "
+           "without any warning for as long as the pin remains. That is usually until "
+           "someone notices for an unrelated reason."),
        impact="The task runtime stops receiving patches and nothing in the account reports it.",
        steps=(
            "Confirm the pin: aws ecs describe-services --cluster <CLUSTER> --services "
            "<SERVICE> --query 'services[0].[platformFamily,platformVersion]'",
            "Move to LATEST and redeploy: aws ecs update-service --cluster <CLUSTER> "
            "--service <SERVICE> --platform-version LATEST --force-new-deployment",
-           "If the pin exists to work around a platform regression, record which one and a "
-           "date to revisit it, so the pin is a decision with an owner")),
+           "If the pin exists to avoid a platform regression, record which regression and a "
+           "date to review it again, so that the pin is a decision with an owner")),
 
     _C(id="ECS-10", section="ECS", severity="LOW", compliance=_cis(_MON, "3.9"),
        permissions=_ECS_READ,
        remediation=(
            "Turn Container Insights on for the cluster: aws ecs update-cluster-settings "
            "--cluster <CLUSTER> --settings name=containerInsights,value=enhanced, and set "
-           "the account default so new clusters inherit it: aws ecs put-account-setting "
+           "the account default so that new clusters get it too: aws ecs put-account-setting "
            "--name containerInsights --value enhanced"),
        risk=(
            "Container Insights is disabled on this cluster, so the only metrics published "
            "are cluster-level counts. Per-task CPU, memory, network and restart counts are "
-           "not collected at all, which means a task that is being killed and restarted "
-           "continuously is indistinguishable from a healthy one: the desired count is "
-           "eventually met either way, and that is the only thing the cluster reports. The "
-           "same blindness covers a task consuming far more CPU or network than its "
-           "siblings, which is what a compromised container looks like from outside."),
-       impact="A crash-looping or resource-abusing task is invisible at the reported level.",
+           "not collected at all. So a task that is killed and restarted again and again "
+           "looks the same as a healthy one. The desired count is reached in the end in "
+           "both cases, and that is the only thing the cluster reports. In the same way, "
+           "nothing shows a task that uses far more CPU or network than the other tasks. "
+           "That is what a compromised container looks like from outside."),
+       impact="A task that keeps crashing or uses too many resources cannot be seen in the "
+              "reported metrics.",
        steps=(
            "Enable it on the cluster: aws ecs update-cluster-settings --cluster <CLUSTER> "
            "--settings name=containerInsights,value=enhanced",
@@ -1661,20 +1673,21 @@ _ECS_CHECKS = _cd.register(
        remediation=(
            "Tag the service: aws ecs tag-resource --resource-arn <SERVICE_ARN> --tags "
            "key=Owner,value=<TEAM> key=Environment,value=<ENV>, and set the cluster's "
-           "propagateTags so tasks inherit them"),
+           "propagateTags so that tasks get the same tags"),
        risk=(
-           "This ECS service carries no tags. A service is the long-lived object in ECS — it "
-           "is what owns the desired count, the deployment configuration and the load "
-           "balancer registration — so it is the natural place for ownership to be recorded, "
-           "and when it is absent there is nothing anywhere in the cluster that says which "
-           "team runs this workload. Cost allocation attributes its spend to nobody, "
-           "tag-conditioned IAM policies do not apply to it, and an incident that starts "
-           "with 'who owns this service' starts with a search through deployment history."),
-       impact="No owner is recorded anywhere, and tag-scoped policy and cost reporting miss it.",
+           "This ECS service has no tags. A service is the long-lived object in ECS. It "
+           "holds the desired count, the deployment configuration and the load balancer "
+           "registration. So it is the natural place to record ownership. When the tags "
+           "are absent, nothing anywhere in the cluster says which team runs this workload. "
+           "Cost allocation assigns its spend to nobody, and tag-conditioned IAM policies "
+           "do not apply to it. An incident that starts with 'who owns this service' "
+           "starts with a search through deployment history."),
+       impact="No owner is recorded anywhere, and policy and cost reporting that select by "
+              "tag do not include it.",
        steps=(
            "Tag it: aws ecs tag-resource --resource-arn <SERVICE_ARN> --tags "
            "key=Owner,value=<TEAM> key=Environment,value=<ENV>",
-           "Set propagateTags on the service so its tasks inherit them: aws ecs "
+           "Set propagateTags on the service so that its tasks get the same tags: aws ecs "
            "update-service --cluster <CLUSTER> --service <SERVICE> --propagate-tags SERVICE",
            "Confirm: aws ecs describe-services --cluster <CLUSTER> --services <SERVICE> "
            "--include TAGS --query 'services[0].tags'")),
@@ -1686,19 +1699,19 @@ _ECS_CHECKS = _cd.register(
            "key=Owner,value=<TEAM> key=Environment,value=<ENV>, then confirm with aws ecs "
            "describe-clusters --clusters <CLUSTER> --include TAGS"),
        risk=(
-           "This ECS cluster carries no tags. The cluster is the boundary that container "
-           "instances, services and tasks all sit inside, so it is the coarsest and most "
-           "useful place to record which environment this compute belongs to. Without it, "
-           "nothing distinguishes a production cluster from a scratch one in any report "
-           "built from tags, and any guardrail written as 'deny this action where "
-           "Environment=prod' does not apply here — not because someone decided it should "
-           "not, but because the condition never matches."),
-       impact="Environment-conditioned guardrails do not match, so they do not apply.",
+           "This ECS cluster has no tags. Container instances, services and tasks are all "
+           "inside the cluster. So it is the broadest and most useful place to record which "
+           "environment this compute belongs to. Without tags, no report built from tags "
+           "can tell a production cluster from a temporary test cluster. Also, any "
+           "guardrail written as 'deny this action where Environment=prod' does not apply "
+           "here. Nobody decided that it should not apply. The condition simply never "
+           "matches."),
+       impact="Guardrails conditioned on the environment do not match, so they do not apply.",
        steps=(
            "Tag it: aws ecs tag-resource --resource-arn <CLUSTER_ARN> --tags "
            "key=Owner,value=<TEAM> key=Environment,value=<ENV>",
-           "Check which guardrails were meant to apply to this cluster and confirm the tag "
-           "values they test for match exactly.",
+           "Check which guardrails were meant to apply to this cluster. Confirm that the "
+           "tag values they test for match exactly.",
            "Confirm: aws ecs describe-clusters --clusters <CLUSTER> --include TAGS --query "
            "'clusters[0].tags'")),
 
@@ -1710,25 +1723,25 @@ _ECS_CHECKS = _cd.register(
               "owns the workload the definition describes"),),
        remediation=(
            "Tag the revision: aws ecs tag-resource --resource-arn <TASKDEF_ARN> --tags "
-           "key=Owner,value=<TEAM>, and add the tags to the register call so future "
-           "revisions carry them: aws ecs register-task-definition --tags "
+           "key=Owner,value=<TEAM>, and add the tags to the register call so that future "
+           "revisions have them: aws ecs register-task-definition --tags "
            "key=Owner,value=<TEAM> --cli-input-json file://taskdef.json"),
        risk=(
-           "This task definition carries no tags. Task definitions accumulate faster than "
-           "any other ECS object because every deployment registers a new revision, and an "
-           "account commonly holds hundreds or thousands of them. Untagged, there is no way "
-           "to tell which belong to a live workload and which are the sediment of a service "
-           "deleted years ago — so nobody deregisters any of them, and the list stops being "
-           "usable for the thing it is needed for, which is finding every definition that "
-           "still references a vulnerable image or a role that should have been removed."),
-       impact="Stale revisions cannot be told from live ones, so none are ever deregistered.",
+           "This task definition has no tags. Task definitions build up faster than any "
+           "other ECS object because every deployment registers a new revision. An account "
+           "commonly holds hundreds or thousands of them. Without tags, there is no way to "
+           "tell which belong to a running workload and which are left from a service "
+           "deleted years ago. So nobody deregisters any of them. The list then cannot be "
+           "used for its real purpose, which is to find every definition that still "
+           "references a vulnerable image or a role that should have been removed."),
+       impact="Old revisions cannot be told from ones in use, so none are ever deregistered.",
        steps=(
            "Tag the current revision: aws ecs tag-resource --resource-arn <TASKDEF_ARN> "
            "--tags key=Owner,value=<TEAM>",
-           "Add tags to the registration itself so every future revision carries them: aws "
+           "Add tags to the registration itself so that every future revision has them: aws "
            "ecs register-task-definition --tags key=Owner,value=<TEAM> --cli-input-json "
            "file://taskdef.json",
-           "Deregister revisions nothing references: aws ecs deregister-task-definition "
+           "Deregister revisions that nothing references: aws ecs deregister-task-definition "
            "--task-definition <FAMILY>:<REVISION>")),
 
     _C(id="ECS-14", section="ECS", severity="MEDIUM", compliance=_cis(_INT, "3.13"),
@@ -1738,28 +1751,29 @@ _ECS_CHECKS = _cd.register(
               "read each container definition's image reference, which is the only record "
               "of which registry the running code is pulled from"),),
        remediation=(
-           "Mirror the image into an ECR repository in this account and pin it by digest: "
+           "Copy the image into an ECR repository in this account and pin it by digest: "
            "aws ecr create-repository --repository-name <REPO>, push the image, then "
            "register a revision whose image is "
            "<ACCOUNT>.dkr.ecr.<REGION>.amazonaws.com/<REPO>@sha256:<DIGEST> using aws ecs "
            "register-task-definition --cli-input-json file://taskdef.json"),
        risk=(
-           "This task definition pulls its image from a registry outside this account. What "
-           "runs is therefore decided at task start by whoever controls that registry: a "
-           "tag can be repointed at different content without the task definition changing "
-           "at all, so the deployment that is reviewed and the image that runs are two "
-           "different things separated by however long the tag stays put. Mirroring into "
-           "ECR moves the decision back inside the account, and pinning by digest makes the "
-           "reviewed artefact and the executed artefact the same object rather than the same "
-           "name."),
-       impact="A tag can be repointed at new content with no change to any reviewed artefact.",
+           "This task definition pulls its image from a registry outside this account. So "
+           "whoever controls that registry decides what runs when the task starts. A tag "
+           "can be changed to point at different content without any change to the task "
+           "definition. So the deployment that is reviewed and the image that runs are two "
+           "different things, and they stay the same only while the tag is not changed. "
+           "Copying the image into ECR moves the decision back inside the account. Pinning "
+           "by digest makes the reviewed artefact and the executed artefact the same "
+           "object, not only the same name."),
+       impact="A tag can be changed to point at new content with no change to any reviewed "
+              "artefact.",
        steps=(
-           "Mirror the image into ECR: aws ecr create-repository --repository-name <REPO>, "
+           "Copy the image into ECR: aws ecr create-repository --repository-name <REPO>, "
            "then docker pull / tag / push against the ECR registry.",
-           "Resolve and record the digest: aws ecr describe-images --repository-name <REPO> "
+           "Find and record the digest: aws ecr describe-images --repository-name <REPO> "
            "--image-ids imageTag=<TAG> --query 'imageDetails[0].imageDigest'",
-           "Register a revision pinned by digest rather than by tag, and redeploy the "
-           "service onto it")),
+           "Register a revision pinned by digest, not by tag, and redeploy the service "
+           "with it")),
 
     _C(id="ECS-15", section="ECS", severity="HIGH", compliance=_cis(_NET, "3.14"),
        permissions=_ECS_READ + (
@@ -1774,23 +1788,24 @@ _ECS_CHECKS = _cd.register(
            "'awsvpcConfiguration={subnets=[<PRIVATE_SUBNETS>],securityGroups=[<SG>],"
            "assignPublicIp=DISABLED}', then delete the old one"),
        risk=(
-           "This ECS task set assigns public IP addresses to its tasks. Under awsvpc "
-           "networking the address lands on the task's own ENI, so every port the container "
-           "listens on is reachable from the internet subject only to the security group — "
-           "there is no load balancer in front of it deciding what gets through, and no NAT "
-           "boundary. What makes a task set the dangerous place for this is that it carries "
-           "its own network configuration, separate from the service's: an operator who "
-           "corrects the service, verifies it, and closes the ticket has not changed the "
-           "task set, and a blue/green or external deployment controller will keep launching "
-           "public tasks from it."),
-       impact="Container ports are internet-reachable, and fixing the service does not fix it.",
+           "This ECS task set assigns public IP addresses to its tasks. With awsvpc "
+           "networking the address is placed on the task's own ENI. So every port the "
+           "container listens on is reachable from the internet, limited only by the "
+           "security group. No load balancer in front of it decides what traffic is "
+           "allowed, and there is no NAT boundary. A task set is a dangerous place for this "
+           "because it has its own network configuration, separate from the service's. An "
+           "operator who corrects the service, verifies it, and closes the ticket has not "
+           "changed the task set. A blue/green or external deployment controller will keep "
+           "launching public tasks from it."),
+       impact="Container ports are reachable from the internet, and fixing the service does "
+              "not fix it.",
        steps=(
            "List the task sets and their configuration: aws ecs describe-task-sets --cluster "
            "<CLUSTER> --service <SERVICE> --query "
            "'taskSets[].[id,networkConfiguration.awsvpcConfiguration.assignPublicIp]'",
-           "Create a replacement with assignPublicIp=DISABLED in private subnets, and put a "
+           "Create a replacement with assignPublicIp=DISABLED in private subnets. Put a "
            "load balancer in front if the workload must be reachable.",
-           "Delete the public task set once the replacement is serving: aws ecs "
+           "Delete the public task set when the replacement is in service: aws ecs "
            "delete-task-set --cluster <CLUSTER> --service <SERVICE> --task-set <ID>")),
 
     _C(id="ECS-16", section="ECS", severity="LOW", compliance=_cis(_NET, "3.15"),
@@ -1805,25 +1820,25 @@ _ECS_CHECKS = _cd.register(
            "--cli-input-json file://taskdef.json, then update the service to it with a "
            "networkConfiguration naming the subnets and security groups"),
        risk=(
-           "This task definition uses bridge or none networking rather than awsvpc. Under "
-           "bridge, every task on a container instance shares that instance's ENI and "
-           "therefore its security groups, so the network policy is a property of the host "
-           "rather than of the workload: two unrelated tasks scheduled onto the same "
-           "instance get identical network access, and a rule opened for one of them is "
-           "opened for whatever else lands there later. It also means no flow log, security "
-           "group or NACL can distinguish traffic from one task from traffic from another, "
-           "because as far as the VPC is concerned there is only the host."),
-       impact="Network policy attaches to the host, so unrelated tasks share it.",
+           "This task definition uses bridge or none networking, not awsvpc. With bridge, "
+           "every task on a container instance shares that instance's ENI and so shares its "
+           "security groups. The network policy then belongs to the host and not to the "
+           "workload. Two unrelated tasks scheduled onto the same instance get identical "
+           "network access, and a rule opened for one of them is opened for any other task "
+           "that is placed there later. Also, no flow log, security group or NACL can tell "
+           "traffic from one task from traffic from another, because the VPC sees only the "
+           "host."),
+       impact="Network policy belongs to the host, so unrelated tasks share it.",
        steps=(
            "Register a revision with awsvpc: aws ecs register-task-definition --network-mode "
            "awsvpc --cli-input-json file://taskdef.json",
-           "Give the service a networkConfiguration naming its subnets and a security group "
-           "scoped to this workload: aws ecs update-service --cluster <CLUSTER> --service "
+           "Give the service a networkConfiguration that names its subnets and a security "
+           "group for this workload only: aws ecs update-service --cluster <CLUSTER> --service "
            "<SERVICE> --task-definition <NEW> --network-configuration "
            "'awsvpcConfiguration={subnets=[<SUBNETS>],securityGroups=[<SG>],"
            "assignPublicIp=DISABLED}'",
-           "Check the ENI budget first -- awsvpc consumes one ENI per task, which is capped "
-           "per instance type")),
+           "Check the ENI limit first. awsvpc uses one ENI per task, and the number of ENIs "
+           "is limited per instance type")),
 
     _C(id="ECS-17", section="ECS", severity="HIGH", compliance=_cis(_LOG, "3.16"),
        permissions=_ECS_READ + (
@@ -1839,13 +1854,13 @@ _ECS_CHECKS = _cd.register(
            "with aws ecs describe-clusters --clusters <CLUSTER> --include CONFIGURATIONS"),
        risk=(
            "Services on this cluster have ECS Exec enabled and the cluster does not log the "
-           "sessions. ECS Exec is an interactive shell inside a running container: anyone "
-           "holding ecs:ExecuteCommand can read the task's environment variables, its "
-           "mounted secrets and the credentials its task role is currently holding, and can "
-           "run whatever the container's filesystem allows. With logging set to DEFAULT or "
-           "NONE, CloudTrail records that a session was opened and nothing about what "
-           "happened inside it, so an investigation can establish who connected and to which "
-           "task, and nothing at all about what they did once they were there."),
+           "sessions. ECS Exec is an interactive shell inside a running container. Anyone "
+           "who has ecs:ExecuteCommand can read the task's environment variables, its "
+           "mounted secrets and the credentials its task role holds at that time. They can "
+           "also run whatever the container's filesystem allows. With logging set to "
+           "DEFAULT or NONE, CloudTrail records that a session was opened and nothing about "
+           "what happened inside it. So an investigation can establish who connected and to "
+           "which task, and nothing at all about what they did after they connected."),
        impact="Interactive shells into production containers leave no record of what was run.",
        steps=(
            "Create or choose a log group for the sessions, and encrypt it.",
@@ -1853,32 +1868,33 @@ _ECS_CHECKS = _cd.register(
            "--configuration 'executeCommandConfiguration={logging=OVERRIDE,"
            "logConfiguration={cloudWatchLogGroupName=<GROUP>,"
            "cloudWatchEncryptionEnabled=true}}'",
-           "Review who holds ecs:ExecuteCommand at the same time -- logging a session is "
+           "At the same time, review who has ecs:ExecuteCommand. Logging a session is "
            "worth much less than not granting it: aws iam simulate-principal-policy "
            "--policy-source-arn <PRINCIPAL> --action-names ecs:ExecuteCommand")),
 
     _C(id="FARGATE-03", section="ECS", severity="LOW", compliance=_cis(_CRY, "11.1"),
        permissions=_ECS_READ,
        remediation=(
-           "Point the cluster's managed storage at a customer-managed key: aws ecs "
+           "Set the cluster's managed storage to use a customer-managed key: aws ecs "
            "update-cluster --cluster <CLUSTER> --configuration "
-           "'managedStorageConfiguration={fargateEphemeralStorageKmsKeyId=<KEY_ARN>}', "
-           "having first granted the Fargate service principal usage of the key in its key "
+           "'managedStorageConfiguration={fargateEphemeralStorageKmsKeyId=<KEY_ARN>}'. "
+           "Before that, allow the Fargate service principal to use the key in its key "
            "policy"),
        risk=(
            "This cluster encrypts Fargate ephemeral storage with an AWS-owned key. The data "
-           "is encrypted either way, so the exposure is not confidentiality at rest — it is "
-           "control and evidence. An AWS-owned key has no key policy you can read or narrow, "
-           "no grants you can revoke, and produces no CloudTrail entry in your account when "
-           "it is used, which means there is no way to demonstrate afterwards who could "
-           "decrypt a task's scratch volume, and no way to make it undecryptable quickly if "
-           "you need to. Task scratch space routinely holds decrypted secrets, downloaded "
-           "artefacts and intermediate copies of whatever the task is processing."),
-       impact="No key policy, no revocable grant and no CloudTrail record for task scratch space.",
+           "is encrypted in both cases, so the problem is not confidentiality at rest. The "
+           "problem is control and evidence. An AWS-owned key has no key policy you can "
+           "read or restrict and no grants you can revoke. It produces no CloudTrail entry "
+           "in your account when it is used. So there is no way to show later who could "
+           "decrypt a task's temporary volume, and no way to quickly make it impossible to "
+           "decrypt if you need to. Task temporary storage often holds decrypted secrets, "
+           "downloaded artefacts and intermediate copies of whatever the task is processing."),
+       impact="No key policy, no grant you can revoke and no CloudTrail record for task "
+              "temporary storage.",
        steps=(
            "Create or choose a CMK and allow the Fargate service principal to use it in the "
            "key policy.",
-           "Point the cluster at it: aws ecs update-cluster --cluster <CLUSTER> "
+           "Set the cluster to use it: aws ecs update-cluster --cluster <CLUSTER> "
            "--configuration 'managedStorageConfiguration="
            "{fargateEphemeralStorageKmsKeyId=<KEY_ARN>}'",
            "Confirm: aws ecs describe-clusters --clusters <CLUSTER> --include CONFIGURATIONS "
@@ -1896,7 +1912,7 @@ _LAMBDA_CHECKS = _cd.register(
     _C(id="LMB-10", section="LAMBDA", severity="LOW", compliance=_cis(_MON, "12.2"),
        permissions=_LMB_READ,
        remediation=(
-           "Attach the CloudWatch Lambda Insights extension layer and grant the execution "
+           "Attach the CloudWatch Lambda Insights extension layer and give the execution "
            "role the managed policy it needs: aws lambda update-function-configuration "
            "--function-name <FUNC> --layers "
            "arn:aws:lambda:<REGION>:580247275435:layer:LambdaInsightsExtension:<VERSION>, "
@@ -1906,47 +1922,48 @@ _LAMBDA_CHECKS = _cd.register(
            "This function has no CloudWatch Lambda Insights extension attached, so the only "
            "telemetry it produces is invocation count, duration, errors and throttles. Those "
            "describe whether the function finished, not what it did. Insights adds "
-           "per-invocation CPU, memory, network and init-duration series, which is the only "
-           "in-band way to notice that a function's resource profile changed while its code "
-           "did not — the signature of a swapped dependency, an injected payload, or a "
-           "function being used as a proxy for something it was never meant to reach. "
-           "Without it, a function can behave entirely differently and still look identical "
-           "in every metric that is being collected."),
-       impact="A function whose behaviour changed looks identical in every collected metric.",
+           "per-invocation CPU, memory, network and init-duration series. These are the "
+           "only built-in way to notice that a function's resource use changed while its "
+           "code did not. That change is the sign of a replaced dependency, an injected "
+           "payload, or a function used as a proxy to reach something it was never meant to "
+           "reach. Without Insights, a function can behave in a completely different way "
+           "and still look the same in every metric that is collected."),
+       impact="A function whose behaviour changed looks the same in every collected metric.",
        steps=(
            "Attach the layer for your region and architecture: aws lambda "
            "update-function-configuration --function-name <FUNC> --layers "
            "arn:aws:lambda:<REGION>:580247275435:layer:LambdaInsightsExtension:<VERSION>",
-           "Grant the execution role the managed policy: aws iam attach-role-policy "
+           "Give the execution role the managed policy: aws iam attach-role-policy "
            "--role-name <ROLE> --policy-arn "
            "arn:aws:iam::aws:policy/CloudWatchLambdaInsightsExecutionRolePolicy",
-           "Confirm metrics arrive in the /aws/lambda-insights log group before relying on "
-           "any alarm built from them")),
+           "Confirm that metrics arrive in the /aws/lambda-insights log group before you "
+           "depend on any alarm built from them")),
 
     _C(id="LMB-11", section="LAMBDA", severity="MEDIUM", compliance=_cis(_PRIV, "12.5"),
        permissions=_LMB_READ,
        remediation=(
-           "Give each function its own role holding only what that function needs: aws iam "
+           "Give each function its own role with only what that function needs: aws iam "
            "create-role --role-name <FUNC>-exec --assume-role-policy-document "
-           "file://trust.json, attach a scoped policy, then aws lambda "
+           "file://trust.json, attach a policy limited to that function, then aws lambda "
            "update-function-configuration --function-name <FUNC> --role <NEW_ROLE_ARN>"),
        risk=(
-           "Several functions share one execution role, so the role holds the union of "
-           "everything any of them needs and each function runs with all of it. A function "
-           "that only reads one queue is therefore holding whatever permissions the "
-           "reporting function beside it required, and any code-execution bug in the "
-           "smallest of them yields the largest one's access. The second cost is "
-           "attributional and shows up during an incident: CloudTrail records the role "
-           "session, so a suspicious call can be traced to the role and no further, and "
-           "there is no way to tell which of the functions sharing it made the call."),
-       impact="Each function runs with the union of every sharer's permissions, "
-              "and CloudTrail cannot say which one acted.",
+           "Several functions share one execution role. So the role holds all the "
+           "permissions that any of them needs, and each function runs with all of them. A "
+           "function that only reads one queue also holds the permissions that the "
+           "reporting function next to it required. Any code-execution bug in the smallest "
+           "function gives the access of the largest one. The second problem is "
+           "attribution, and it appears during an incident. CloudTrail records the role "
+           "session, so a suspicious call can be traced to the role and no further. There "
+           "is no way to tell which of the functions that share the role made the call."),
+       impact="Each function runs with the combined permissions of every function that "
+              "shares the role, and CloudTrail cannot say which one acted.",
        steps=(
-           "List the sharers: aws lambda list-functions --query "
+           "List the functions that share the role: aws lambda list-functions --query "
            "'Functions[?Role==`<ROLE_ARN>`].FunctionName'",
            "Create a role per function with only that function's permissions: aws iam "
            "create-role --role-name <FUNC>-exec --assume-role-policy-document file://trust.json",
-           "Repoint each function and confirm it still works before deleting the shared "
+           "Change each function to its new role and confirm it still works before deleting "
+           "the shared "
            "role: aws lambda update-function-configuration --function-name <FUNC> --role "
            "<NEW_ROLE_ARN>")),
 
@@ -1956,27 +1973,27 @@ _LAMBDA_CHECKS = _cd.register(
               "establish whether the execution role a function names still exists -- a "
               "deleted role is not visible from the function's own configuration"),),
        remediation=(
-           "Point the function at a role that exists, or recreate the one it names: aws iam "
+           "Set the function to use a role that exists, or recreate the one it names: aws iam "
            "create-role --role-name <ROLE> --assume-role-policy-document file://trust.json "
            "with a lambda.amazonaws.com trust, then aws lambda "
            "update-function-configuration --function-name <FUNC> --role <ROLE_ARN>"),
        risk=(
            "This function names an execution role that does not exist. Lambda does not "
-           "validate the role continuously, so the function stays deployed and looks healthy "
-           "in every listing; it fails at assume-role time, on invocation. That timing is "
-           "the problem: the breakage surfaces whenever the next trigger fires, which for a "
-           "scheduled job or an error-handling path can be days or weeks after the role was "
-           "deleted, and by then the change that caused it is far outside the window anyone "
-           "is looking at. Worse, an error-handling or alerting function that fails this way "
-           "fails silently at exactly the moment it was needed."),
+           "check the role all the time, so the function stays deployed and looks healthy "
+           "in every listing. It fails when it is invoked, at the assume-role step. The "
+           "timing is the problem. The failure appears only when the next trigger runs. For "
+           "a scheduled job or an error-handling path, that can be days or weeks after the "
+           "role was deleted. By then the change that caused it is much older than the "
+           "period anyone is examining. It is worse for an error-handling or alerting "
+           "function: it fails without any warning at the exact time it is needed."),
        impact="The function fails at invocation, long after the change that broke it.",
        steps=(
-           "Confirm the role is genuinely gone rather than merely unreadable: aws iam "
+           "Confirm that the role is really deleted and not only unreadable: aws iam "
            "get-role --role-name <ROLE>",
            "Recreate it with a lambda.amazonaws.com trust and its former permissions, or "
-           "point the function at an existing role: aws lambda "
+           "set the function to use an existing role: aws lambda "
            "update-function-configuration --function-name <FUNC> --role <ROLE_ARN>",
-           "Invoke the function once and check the result rather than assuming: aws lambda "
+           "Invoke the function once and check the result. Do not assume it works: aws lambda "
            "invoke --function-name <FUNC> /dev/stdout")),
 
     _C(id="LMB-13", section="LAMBDA", severity="HIGH", compliance=_cis(_PRIV, "12.9"),
@@ -1991,26 +2008,27 @@ _LAMBDA_CHECKS = _cd.register(
               "most often ends up"),
            _P("iam:GetRolePolicy", "read each inline policy document"),),
        remediation=(
-           "Replace the wildcard with the actions the function actually calls: aws iam "
+           "Replace the wildcard with the actions the function really calls: aws iam "
            "detach-role-policy --role-name <ROLE> --policy-arn <ADMIN_POLICY>, then attach a "
-           "policy built from the function's real usage -- aws iam "
+           "policy built from what the function really uses. aws iam "
            "generate-service-last-accessed-details --arn <ROLE_ARN> shows which services it "
            "has used"),
        risk=(
            "This function's execution role allows Action '*' on Resource '*'. A Lambda "
-           "execution role is not a credential a person holds carefully: it is assumed "
-           "automatically on every invocation and its session credentials are available to "
-           "the function's own process. That makes it exactly what an attacker obtains from "
-           "any code-execution flaw in the handler — a vulnerable dependency, an unsafe "
-           "deserialisation, a field of the event that reaches an interpreter — and the "
-           "distance from 'this function parses untrusted input' to 'this account has been "
-           "taken over' is a single bug, because the role is an administrator."),
-       impact="Any code execution inside the handler becomes account-wide administrative access.",
+           "execution role is not a credential that a person keeps carefully. It is assumed "
+           "automatically on every invocation, and its session credentials are available to "
+           "the function's own process. So it is exactly what an attacker gets from any "
+           "code-execution flaw in the handler. Examples are a vulnerable dependency, an "
+           "unsafe deserialisation, or a field of the event that reaches an interpreter. "
+           "Only one bug separates 'this function parses untrusted input' from 'this "
+           "account has been taken over', because the role is an administrator."),
+       impact="Any code execution inside the handler gives administrative access to the "
+              "whole account.",
        steps=(
-           "Find out what the function has actually used: aws iam "
+           "Find out what the function has really used: aws iam "
            "generate-service-last-accessed-details --arn <ROLE_ARN>, then aws iam "
            "get-service-last-accessed-details --job-id <JOB_ID>",
-           "Write a policy naming those actions on those resources and attach it.",
+           "Write a policy that names those actions on those resources and attach it.",
            "Remove the wildcard policy: aws iam detach-role-policy --role-name <ROLE> "
            "--policy-arn <ADMIN_POLICY> (or delete-role-policy for an inline one)")),
 
@@ -2026,23 +2044,23 @@ _LAMBDA_CHECKS = _cd.register(
            "Remove the grant to the unrecognised account: aws lambda get-policy "
            "--function-name <FUNC> to find the statement id, then aws lambda "
            "remove-permission --function-name <FUNC> --statement-id <SID>. If the access is "
-           "genuinely required, add the account to the trusted-account list so it is an "
+           "really required, add the account to the trusted-account list so that it is a "
            "recorded decision"),
        risk=(
            "This function's resource policy grants invoke permission to an AWS account that "
-           "is neither this one nor on the trusted-account list. A resource-policy grant is "
-           "the quietest kind of cross-account access there is: it does not appear in any "
-           "IAM report about this account's principals, it has no expiry, nothing reviews it "
-           "on a schedule, and the account it names does not have to do anything for it to "
-           "keep working. Grants like this are typically added for a partner or a "
-           "cross-account integration and then outlive it by years, at which point the "
-           "external account may have changed hands, been sold, or been closed and its id "
-           "recycled."),
-       impact="An outside account can invoke this function indefinitely, with no review.",
+           "is not this one and is not on the trusted-account list. A resource-policy grant "
+           "is the least visible kind of cross-account access. It does not appear in any "
+           "IAM report about this account's principals. It has no expiry. Nothing reviews "
+           "it on a schedule. The account it names does not have to do anything for it to "
+           "keep working. Grants like this are usually added for a partner or a "
+           "cross-account integration, and then remain for years after it ends. By then "
+           "the external account may have a new owner, may have been sold, or may have been "
+           "closed and its id used again."),
+       impact="An outside account can invoke this function with no time limit and no review.",
        steps=(
            "Read the policy and identify the statement: aws lambda get-policy "
            "--function-name <FUNC> --query Policy --output text",
-           "Establish whether the integration it was added for still exists. Usually it "
+           "Find out whether the integration it was added for still exists. Usually it "
            "does not.",
            "Remove it: aws lambda remove-permission --function-name <FUNC> --statement-id "
            "<SID>, or record the account on the trusted list if the access is required")),
@@ -2053,24 +2071,24 @@ _LAMBDA_CHECKS = _cd.register(
            "Encrypt the environment with a customer-managed key: aws kms create-key "
            "--description 'lambda env <FUNC>', then aws lambda "
            "update-function-configuration --function-name <FUNC> --kms-key-arn <KEY_ARN>, "
-           "and narrow who may Decrypt in the key policy"),
+           "and limit who may Decrypt in the key policy"),
        risk=(
            "This function's environment variables are encrypted with the AWS-managed Lambda "
-           "key rather than a customer-managed one. The values are encrypted at rest either "
-           "way, so what this actually decides is who can read them: with the AWS-managed "
-           "key, decryption is transparent to any caller, so every principal holding "
-           "lambda:GetFunctionConfiguration — a permission commonly granted broadly because "
-           "it reads as harmless configuration access — sees the plaintext of every "
-           "variable. A customer-managed key moves that decision into a key policy that can "
-           "be narrowed to a named set of principals and produces a CloudTrail Decrypt event "
-           "each time it is used."),
+           "key, not a customer-managed key. The values are encrypted at rest in both "
+           "cases, so the real difference is who can read them. With the AWS-managed key, "
+           "decryption happens automatically for any caller. So every principal that has "
+           "lambda:GetFunctionConfiguration sees the plaintext of every variable. That "
+           "permission is commonly granted widely because it looks like harmless "
+           "configuration access. A customer-managed key moves that decision into a key "
+           "policy that can be limited to a named set of principals. It also produces a "
+           "CloudTrail Decrypt event each time it is used."),
        impact="Anyone with GetFunctionConfiguration reads the plaintext values.",
        steps=(
            "Create a key for it: aws kms create-key --description 'lambda env <FUNC>'",
-           "Point the function at it: aws lambda update-function-configuration "
+           "Set the function to use it: aws lambda update-function-configuration "
            "--function-name <FUNC> --kms-key-arn <KEY_ARN>",
-           "Narrow the key policy to the execution role and the deployers, and take the "
-           "opportunity to move any actual secret out of the environment entirely and into "
+           "Limit the key policy to the execution role and the deployers. At the same time, "
+           "move any real secret out of the environment completely and into "
            "Secrets Manager")),
 
     _C(id="LMB-16", section="LAMBDA", severity="HIGH", compliance=_cis(_ACC, "12.13"),
@@ -2080,27 +2098,28 @@ _LAMBDA_CHECKS = _cd.register(
               "read a layer version's permission policy, which is the only place a "
               "wildcard principal on published code is recorded"),),
        remediation=(
-           "Revoke the public grant: aws lambda get-layer-version-policy --layer-name "
+           "Remove the public grant: aws lambda get-layer-version-policy --layer-name "
            "<LAYER> --version-number <N> to find the statement id, then aws lambda "
            "remove-layer-version-permission --layer-name <LAYER> --version-number <N> "
            "--statement-id <SID>"),
        risk=(
            "This Lambda layer version is shared with every AWS account. A layer is not a "
-           "manifest or a reference — it is a zip of a filesystem that gets unpacked into "
-           "/opt in front of the function's own code, so publishing one publicly publishes "
-           "whatever was in the build directory when it was created. That is a materially "
-           "different exposure from a public S3 object, because nobody re-reads a layer "
-           "before shipping it: it is built once by a pipeline, and configuration files, "
-           "test fixtures, private packages and occasionally credentials go in with the "
-           "dependencies. Revoking the grant later does not un-download anything."),
+           "manifest or a reference. It is a zip of a filesystem that is unpacked into /opt "
+           "before the function's own code. So publishing a layer publicly publishes "
+           "whatever was in the build directory when it was created. This exposure is "
+           "significantly different from a public S3 object, because nobody reads a layer "
+           "again before releasing it. A pipeline builds it once. Configuration files, test "
+           "fixtures, private packages and sometimes credentials are included with the "
+           "dependencies. Removing the grant later does not remove copies that were "
+           "already downloaded."),
        impact="Every AWS account can download whatever the build put in the layer.",
        steps=(
            "Read the policy and find the wildcard statement: aws lambda "
            "get-layer-version-policy --layer-name <LAYER> --version-number <N>",
            "Remove it: aws lambda remove-layer-version-permission --layer-name <LAYER> "
            "--version-number <N> --statement-id <SID>",
-           "Treat the contents as disclosed: unpack the published layer, look at what was "
-           "actually in it, and rotate anything that should not have been")),
+           "Treat the contents as disclosed. Unpack the published layer, look at what was "
+           "really in it, and rotate anything that should not have been there")),
 
     _C(id="LMB-17", section="LAMBDA", severity="MEDIUM", compliance=_cis(_CFG, "12.14"),
        permissions=_LMB_READ + (
@@ -2108,24 +2127,26 @@ _LAMBDA_CHECKS = _cd.register(
               "read whether recursive-loop detection is on for a function; the account "
               "default is Terminate, so Allow is always an explicit opt-out"),),
        remediation=(
-           "Turn detection back on: aws lambda put-function-recursion-config --function-name "
+           "Turn detection on again: aws lambda put-function-recursion-config --function-name "
            "<FUNC> --recursive-loop Terminate, then confirm with aws lambda "
            "get-function-recursion-config --function-name <FUNC>"),
        risk=(
-           "Recursive-loop detection is set to Allow on this function, which is an explicit "
-           "opt-out from the account default of Terminate. The control exists for a specific "
-           "and common failure: a function whose output feeds a trigger that invokes the "
-           "same function — writing to the bucket that triggers it, publishing to the topic "
-           "it subscribes to — recurses without any bug being visible in the code, because "
-           "each individual invocation is correct. With detection off there is nothing to "
-           "stop it, and the loop consumes the account's shared concurrency pool, so every "
-           "other function in the account is throttled while it runs."),
-       impact="A self-triggering loop exhausts the account's shared concurrency pool.",
+           "Recursive-loop detection is set to Allow on this function. Someone chose this "
+           "explicitly, because the account default is Terminate. The control exists for a "
+           "specific and common failure. A function's output goes to a trigger that invokes "
+           "the same function. For example, it writes to the bucket that triggers it, or "
+           "publishes to the topic it subscribes to. The function then calls itself again "
+           "and again, and no bug is visible in the code, because each single invocation is "
+           "correct. With detection off, nothing stops the loop. The loop uses up the "
+           "account's shared concurrency pool, so every other function in the account is "
+           "throttled while it runs."),
+       impact="A function that triggers itself in a loop uses up the account's shared "
+              "concurrency pool.",
        steps=(
            "Restore the default: aws lambda put-function-recursion-config --function-name "
            "<FUNC> --recursive-loop Terminate",
-           "If Allow is genuinely required by the design, set a reserved concurrency limit "
-           "so the loop cannot consume the account pool: aws lambda put-function-concurrency "
+           "If the design really requires Allow, set a reserved concurrency limit so that "
+           "the loop cannot use up the account pool: aws lambda put-function-concurrency "
            "--function-name <FUNC> --reserved-concurrent-executions <N>",
            "Confirm: aws lambda get-function-recursion-config --function-name <FUNC>")),
 )
@@ -2145,50 +2166,52 @@ _SVC_CHECKS = _cd.register(
               "address family with a separate firewall rule list"),),
        remediation=(
            "Turn IPv6 off where nothing uses it: aws lightsail disable-add-on "
-           "--resource-name <NAME> --add-on-request addOnType=... is not the path -- use aws "
+           "--resource-name <NAME> --add-on-request addOnType=... is not the correct command. "
+           "Use aws "
            "lightsail set-ip-address-type --resource-name <NAME> --resource-type Instance "
-           "--ip-address-type ipv4, then re-check the firewall with aws lightsail "
+           "--ip-address-type ipv4, then check the firewall again with aws lightsail "
            "get-instance-port-states --instance-name <NAME>"),
        risk=(
-           "This Lightsail instance has IPv6 networking enabled. The exposure is not IPv6 "
-           "itself but how Lightsail presents it: every firewall port entry carries a "
-           "separate IPv6 rule list beside its IPv4 one, in a different column of the same "
-           "row. An operator restricting SSH to an office range edits the IPv4 side, sees "
-           "the port go from open to restricted, and closes the task — while the IPv6 side "
-           "of the same entry still says ::/0. The instance is then reachable from the whole "
-           "internet on an address that no IPv4 scan of the estate will ever return, and "
-           "which most internal tooling does not enumerate at all."),
-       impact="Firewall restrictions applied to IPv4 leave the IPv6 rule list wide open.",
+           "This Lightsail instance has IPv6 networking enabled. The problem is not IPv6 "
+           "itself. The problem is how Lightsail shows it. Every firewall port entry has a "
+           "separate IPv6 rule list next to its IPv4 list, in a different column of the "
+           "same row. An operator who restricts SSH to an office range edits the IPv4 side, "
+           "sees the port change from open to restricted, and closes the task. The IPv6 "
+           "side of the same entry still says ::/0. The instance is then reachable from the "
+           "whole internet on an address that no IPv4 scan of the estate will ever return. "
+           "Most internal tools do not list that address at all."),
+       impact="Firewall restrictions applied to IPv4 leave the IPv6 rule list fully open.",
        steps=(
            "Check both address families on every port: aws lightsail "
            "get-instance-port-states --instance-name <NAME> --query "
            "'portStates[].[fromPort,protocol,cidrs,ipv6Cidrs]'",
            "If nothing needs IPv6, disable it: aws lightsail set-ip-address-type "
            "--resource-name <NAME> --resource-type Instance --ip-address-type ipv4",
-           "If it is needed, mirror every IPv4 restriction into ipv6Cidrs with aws lightsail "
+           "If it is needed, copy every IPv4 restriction into ipv6Cidrs with aws lightsail "
            "put-instance-public-ports")),
 
     _C(id="LSAIL-04", section="LIGHTSAIL", severity="MEDIUM", compliance=_cis(_ACC, "5.7"),
        permissions=_LS_BUCKET,
        remediation=(
-           "Delete the bucket access keys and grant access through IAM or resource "
+           "Delete the bucket access keys and give access through IAM or resource "
            "attachment instead: aws lightsail get-bucket-access-keys --bucket-name <BUCKET> "
            "to list them, then aws lightsail delete-bucket-access-key --bucket-name <BUCKET> "
-           "--access-key-id <ID> once the consumers have been moved"),
+           "--access-key-id <ID> after the users of the keys have been moved"),
        risk=(
            "This Lightsail bucket is reachable through bucket access keys. A bucket access "
-           "key is a static credential with none of the controls an IAM principal has: no "
-           "attached policy, so it cannot be scoped to a prefix or a set of actions; no "
-           "condition keys, so it cannot be limited by source IP, VPC endpoint or MFA; and "
-           "no expiry, so it works until somebody deletes it. Because the key is what "
-           "authenticates, CloudTrail records the key id rather than a principal anyone can "
-           "look up, so a key that leaks into a repository or a container image is "
-           "indistinguishable in the logs from legitimate use."),
-       impact="A static, unscopeable, non-expiring credential authenticates as itself.",
+           "key is a static credential with none of the controls an IAM principal has. It "
+           "has no attached policy, so it cannot be limited to a prefix or a set of "
+           "actions. It has no condition keys, so it cannot be limited by source IP, VPC "
+           "endpoint or MFA. It has no expiry, so it works until somebody deletes it. The "
+           "key is what authenticates, so CloudTrail records the key id and not a principal "
+           "that anyone can look up. So in the logs, a key that leaks into a repository or "
+           "a container image looks the same as legitimate use."),
+       impact="A static credential that cannot be limited and never expires authenticates "
+              "as itself.",
        steps=(
            "List what exists: aws lightsail get-bucket-access-keys --bucket-name <BUCKET>",
-           "Move consumers to IAM access on the bucket ARN, or attach the Lightsail "
-           "instance to the bucket so it uses its own identity: aws lightsail "
+           "Move the users of the keys to IAM access on the bucket ARN, or attach the "
+           "Lightsail instance to the bucket so that it uses its own identity: aws lightsail "
            "set-resource-access-for-bucket --resource-name <INSTANCE> --bucket-name "
            "<BUCKET> --access allow",
            "Delete the keys: aws lightsail delete-bucket-access-key --bucket-name <BUCKET> "
@@ -2197,22 +2220,22 @@ _SVC_CHECKS = _cd.register(
     _C(id="LSAIL-05", section="LIGHTSAIL", severity="LOW", compliance=_cis(_ACC, "5.8"),
        permissions=_LS_BUCKET,
        remediation=(
-           "Attach the instance that uses the bucket so it authenticates as itself: aws "
+           "Attach the instance that uses the bucket so that it authenticates as itself: aws "
            "lightsail set-resource-access-for-bucket --resource-name <INSTANCE> "
            "--bucket-name <BUCKET> --access allow, then confirm with aws lightsail "
            "get-buckets --bucket-name <BUCKET>"),
        risk=(
            "No Lightsail resource is attached to this bucket. Attachment is the mechanism "
-           "that lets a Lightsail instance read and write a bucket using its own identity, "
-           "the way an instance profile works in EC2. A bucket that is in use with nothing "
-           "attached is therefore being reached some other way, and in Lightsail that means "
-           "a bucket access key — a static credential sitting in a configuration file or an "
-           "environment variable on the instance, where it is copied into every snapshot and "
-           "every image made from that instance, and where it survives being handed to "
-           "whoever inherits the workload."),
-       impact="The bucket is being reached by a static key stored on a host instead.",
+           "that lets a Lightsail instance read and write a bucket with its own identity, "
+           "in the same way an instance profile works in EC2. So a bucket that is in use "
+           "with nothing attached is reached in some other way. In Lightsail that means a "
+           "bucket access key. That key is a static credential stored in a configuration "
+           "file or an environment variable on the instance. There it is copied into every "
+           "snapshot and every image made from that instance. It also stays in place when "
+           "the workload is passed to a new owner."),
+       impact="The bucket is reached with a static key stored on a host instead.",
        steps=(
-           "Confirm the bucket is genuinely in use before changing anything: aws lightsail "
+           "Confirm that the bucket is really in use before changing anything: aws lightsail "
            "get-bucket-metric-data --bucket-name <BUCKET> --metric-name BucketSizeBytes "
            "--period 86400 --start-time <T0> --end-time <T1> --statistics Maximum "
            "--unit Bytes",
@@ -2231,20 +2254,20 @@ _SVC_CHECKS = _cd.register(
        risk=(
            "This Lightsail bucket is readable anonymously, either because getObject is set "
            "to public or because allowPublicOverrides permits individual objects to be made "
-           "public. What makes a Lightsail bucket a worse place for this than S3 is that it "
-           "is invisible to the controls people rely on: it does not appear in the S3 "
-           "console, S3 Block Public Access does not apply to it, and an audit that "
-           "enumerates buckets through the S3 API will not list it at all. So an account "
-           "that has correctly locked down every S3 bucket, and can demonstrate it, can "
-           "still be serving data anonymously from here with nothing reporting the fact."),
+           "public. This is worse in a Lightsail bucket than in S3, because the controls "
+           "that people depend on do not see it. It does not appear in the S3 console. S3 "
+           "Block Public Access does not apply to it. An audit that lists buckets through "
+           "the S3 API will not list it at all. So an account that has correctly restricted "
+           "every S3 bucket, and can show this, can still serve data anonymously from this "
+           "bucket, and nothing reports it."),
        impact="Anonymous read access that S3 Block Public Access and S3 audits do not cover.",
        steps=(
-           "Establish what is in it before changing access, since something may depend on "
+           "Find out what is in it before changing access, because something may depend on "
            "the public read: aws lightsail get-buckets --bucket-name <BUCKET>",
            "Make it private: aws lightsail update-bucket --bucket-name <BUCKET> "
            "--access-rules getObject=private,allowPublicOverrides=false",
-           "If public distribution is genuinely required, put it behind a CDN with an origin "
-           "the bucket only trusts, rather than serving anonymously from the bucket")),
+           "If public distribution is really required, put it behind a CDN with an origin "
+           "the bucket only trusts. Do not serve anonymously from the bucket")),
 
     _C(id="LSAIL-07", section="LIGHTSAIL", severity="MEDIUM", compliance=_cis(_LOG, "5.10"),
        permissions=_LS_BUCKET,
@@ -2256,19 +2279,20 @@ _SVC_CHECKS = _cd.register(
            "'buckets[0].accessLogConfig'"),
        risk=(
            "Access logging is disabled on this Lightsail bucket, so there is no record of "
-           "which objects were read or by whom. The consequence only becomes visible at the "
-           "worst moment: if the bucket is ever found to have been public, or a bucket "
-           "access key is found to have leaked, the question is not whether it was exposed "
-           "but whether anything was actually taken — and with no logs that question cannot "
-           "be answered at all. An organisation that cannot rule out exposure has to assume "
-           "it, which turns a misconfiguration that may have harmed nobody into a disclosure "
-           "that must be notified."),
-       impact="An exposure cannot be shown to have been unexploited, so it must be assumed.",
+           "which objects were read or by whom. The consequence appears only at the worst "
+           "time. Suppose the bucket is found to have been public, or a bucket access key "
+           "is found to have leaked. The question then is not whether it was exposed. The "
+           "question is whether anything was really taken. With no logs, that question "
+           "cannot be answered at all. An organisation that cannot exclude exposure has to "
+           "assume it. So a misconfiguration that may have harmed nobody becomes a "
+           "disclosure that must be notified."),
+       impact="Nobody can show that an exposure was not exploited, so exploitation must be "
+              "assumed.",
        steps=(
            "Create or choose a destination bucket that is itself private.",
            "Enable logging: aws lightsail update-bucket --bucket-name <BUCKET> "
            "--access-log-config enabled=true,destination=<LOG_BUCKET>,prefix=<BUCKET>/",
-           "Confirm entries are arriving before relying on it: aws lightsail get-buckets "
+           "Confirm that entries arrive before you depend on it: aws lightsail get-buckets "
            "--bucket-name <BUCKET> --query 'buckets[0].accessLogConfig'")),
 
     # ── AWS App Runner ───────────────────────────────────────────────────────
@@ -2279,31 +2303,32 @@ _SVC_CHECKS = _cd.register(
               "read the service's network configuration -- whether egress goes through a "
               "VPC connector or straight out to the internet"),),
        remediation=(
-           "Route the service's egress through your VPC: aws apprunner "
+           "Send the service's outbound traffic through your VPC: aws apprunner "
            "create-vpc-connector --vpc-connector-name <NAME> --subnets <SUBNETS> "
            "--security-groups <SG>, then aws apprunner update-service --service-arn <ARN> "
            "--network-configuration "
            "'EgressConfiguration={EgressType=VPC,VpcConnectorArn=<CONNECTOR_ARN>}'"),
        risk=(
-           "This App Runner service uses default egress, so everything it initiates — "
-           "pulling source or images, reaching its database, calling third-party APIs — "
-           "leaves over the public internet from an AWS-managed address outside your "
-           "account. Nothing you own is in that path: no security group restricts where it "
-           "can connect, no route table constrains it, no VPC endpoint keeps AWS API traffic "
-           "off the internet, and no flow log records any of it. That means the service can "
-           "reach anything on the internet and you have neither a control to prevent it nor "
-           "a record afterwards, which is the property that matters if the code running "
-           "there is ever made to fetch or send something it should not."),
-       impact="Outbound traffic is unrestricted and unlogged by anything in your account.",
+           "This App Runner service uses default egress. So every connection it starts "
+           "goes out over the public internet from an AWS-managed address outside your "
+           "account. That includes pulling source or images, reaching its database, and "
+           "calling third-party APIs. Nothing you own is in that path. No security group "
+           "restricts where it can connect, no route table limits it, no VPC endpoint keeps "
+           "AWS API traffic off the internet, and no flow log records any of it. So the "
+           "service can reach anything on the internet, and you have no control to prevent "
+           "it and no record afterwards. This matters if the code that runs there is ever "
+           "made to fetch or send something it should not."),
+       impact="Nothing in your account restricts or logs the outbound traffic.",
        steps=(
-           "Create a VPC connector in the subnets the service should egress from: aws "
+           "Create a VPC connector in the subnets the service's outbound traffic should "
+           "leave from: aws "
            "apprunner create-vpc-connector --vpc-connector-name <NAME> --subnets <SUBNETS> "
            "--security-groups <SG>",
-           "Point the service at it: aws apprunner update-service --service-arn <ARN> "
+           "Set the service to use it: aws apprunner update-service --service-arn <ARN> "
            "--network-configuration 'EgressConfiguration={EgressType=VPC,"
            "VpcConnectorArn=<CONNECTOR_ARN>}'",
-           "Add interface VPC endpoints for the AWS services it calls, so that traffic "
-           "stays off the internet too")),
+           "Add interface VPC endpoints for the AWS services it calls, so that this traffic "
+           "also stays off the internet")),
 
     # ── AWS Batch ────────────────────────────────────────────────────────────
     _C(id="BATCH-01", section="BATCH", severity="MEDIUM", compliance=_cis(_LOG, "8.1"),
@@ -2318,20 +2343,20 @@ _SVC_CHECKS = _cd.register(
            "{\"awslogs-group\":\"/aws/batch/job\"}}}' merged with the existing properties"),
        risk=(
            "This Batch job definition has a container with no log configuration. A Batch job "
-           "is ephemeral by design: the container starts, runs once, and is destroyed, and "
-           "with no log driver its stdout and stderr are destroyed with it. Batch is "
-           "normally used for exactly the workloads where that hurts most — data processing "
-           "and ETL runs that touch large volumes of production data on a schedule, often "
-           "unattended — so a job that failed halfway, processed the wrong input, or was "
-           "made to do something else leaves behind an exit code and nothing else. There is "
-           "no host to log into afterwards, because there is no host."),
-       impact="A job's entire output is destroyed with the container that produced it.",
+           "is temporary by design. The container starts, runs once, and is destroyed. With "
+           "no log driver, its stdout and stderr are destroyed with it. Batch is normally "
+           "used for the workloads where this causes the most harm. These are data "
+           "processing and ETL runs that handle large volumes of production data on a "
+           "schedule, often with nobody watching. So a job that failed halfway, processed "
+           "the wrong input, or was made to do something else leaves only an exit code. "
+           "There is no host to log into afterwards, because there is no host."),
+       impact="All of a job's output is destroyed with the container that produced it.",
        steps=(
            "Read the current definition: aws batch describe-job-definitions "
            "--job-definition-name <NAME> --status ACTIVE",
-           "Register a revision adding logConfiguration with the awslogs driver and a log "
-           "group, keeping the rest of the container properties unchanged.",
-           "Point the job queue's submissions at the new revision and deregister the old "
+           "Register a revision that adds logConfiguration with the awslogs driver and a log "
+           "group. Keep the rest of the container properties unchanged.",
+           "Change the job queue's submissions to use the new revision and deregister the old "
            "one: aws batch deregister-job-definition --job-definition <NAME>:<REVISION>")),
 
     _C(id="BATCH-02", section="BATCH", severity="MEDIUM", compliance=_cis(_ACC, "8.2"),
@@ -2342,27 +2367,27 @@ _SVC_CHECKS = _cd.register(
               "aws:SourceAccount are what stop a service role being usable on behalf of "
               "somebody else's Batch request"),),
        remediation=(
-           "Add a source condition to the trust policy so the role can only be assumed for "
-           "your own Batch resources: aws iam update-assume-role-policy --role-name <ROLE> "
+           "Add a source condition to the trust policy so that the role can only be assumed "
+           "for your own Batch resources: aws iam update-assume-role-policy --role-name <ROLE> "
            "--policy-document file://trust.json, with an ArnLike condition on aws:SourceArn "
-           "naming the specific compute environment or job queue"),
+           "that names the specific compute environment or job queue"),
        risk=(
-           "This role is assumable by the Batch service principal with no aws:SourceArn or "
+           "The Batch service principal can assume this role with no aws:SourceArn or "
            "aws:SourceAccount condition, or with one whose value is a wildcard. A service "
-           "principal is shared: batch.amazonaws.com acts for every Batch customer, not only "
-           "for you, so a trust policy that names the service and nothing else says 'any "
-           "Batch request may assume me'. This is the confused-deputy shape AWS documents "
-           "for every service trust — the service is trusted, is asked to act, and cannot "
-           "tell on whose behalf it should be acting. The source condition is what supplies "
-           "the missing half, by naming the specific resource in your account that the "
-           "assumption must be for."),
-       impact="A shared service principal can be induced to use this role for another party.",
+           "principal is shared. batch.amazonaws.com acts for every Batch customer, not "
+           "only for you. So a trust policy that names the service and nothing else says "
+           "'any Batch request may assume me'. This is the confused-deputy pattern that AWS "
+           "documents for every service trust. The service is trusted, is asked to act, and "
+           "cannot tell for whom it should act. The source condition adds the missing "
+           "part. It names the specific resource in your account that the role must be "
+           "assumed for."),
+       impact="A shared service principal can be made to use this role for another party.",
        steps=(
            "Read the current trust: aws iam get-role --role-name <ROLE> --query "
            "'Role.AssumeRolePolicyDocument'",
-           "Add an ArnLike condition on aws:SourceArn naming the compute environment or job "
-           "queue, not a wildcard over the resource type.",
-           "Apply and re-check: aws iam update-assume-role-policy --role-name <ROLE> "
+           "Add an ArnLike condition on aws:SourceArn that names the compute environment or "
+           "job queue, not a wildcard over the resource type.",
+           "Apply and check again: aws iam update-assume-role-policy --role-name <ROLE> "
            "--policy-document file://trust.json")),
 
     # ── AWS Elastic Beanstalk ────────────────────────────────────────────────
@@ -2382,25 +2407,26 @@ _SVC_CHECKS = _cd.register(
            "Namespace=aws:elasticbeanstalk:managedactions:platformupdate,"
            "OptionName=UpdateLevel,Value=minor"),
        risk=(
-           "Managed platform updates are disabled on this Beanstalk environment. Beanstalk's "
-           "whole proposition is that it owns the layer beneath the application — the AMI, "
-           "the language runtime, the web server and the proxy in front of it — and managed "
-           "updates are the mechanism by which that layer gets patched. Switched off, the "
-           "platform version freezes at whatever it was when the environment was created, "
-           "and nothing else covers it: the instances are not in a patch group anybody "
-           "manages, no vulnerability scanner in the account reports a Beanstalk platform "
-           "version, and the application team reasonably believes the platform is somebody "
-           "else's responsibility, which it was until this was turned off."),
-       impact="The runtime and proxy freeze at their creation-day version, unpatched and unreported.",
+           "Managed platform updates are disabled on this Beanstalk environment. The purpose "
+           "of Beanstalk is that it manages the layer under the application: the AMI, the "
+           "language runtime, the web server and the proxy in front of it. Managed updates "
+           "are the mechanism that patches that layer. When they are off, the platform "
+           "version stays at whatever it was when the environment was created, and nothing "
+           "else patches it. The instances are not in a patch group that anybody manages. "
+           "No vulnerability scanner in the account reports a Beanstalk platform version. "
+           "The application team reasonably believes the platform is somebody else's "
+           "responsibility, and it was until this was turned off."),
+       impact="The runtime and proxy stay at the version from the day the environment was "
+              "created, unpatched and unreported.",
        steps=(
-           "Check how far behind it is: aws elasticbeanstalk describe-environments "
+           "Check how old the platform version is: aws elasticbeanstalk describe-environments "
            "--environment-names <ENV> --query 'Environments[0].PlatformArn'",
            "Enable managed updates with a maintenance window: aws elasticbeanstalk "
            "update-environment --environment-name <ENV> --option-settings "
            "Namespace=aws:elasticbeanstalk:managedactions,OptionName=ManagedActionsEnabled,"
            "Value=true",
-           "Set the update level to minor so patch and minor platform releases apply "
-           "without a manual step")),
+           "Set the update level to minor so that patch and minor platform releases are "
+           "applied without a manual step")),
 
     _C(id="EB-02", section="BEANSTALK", severity="MEDIUM", compliance=_cis(_LOG, "10.2"),
        permissions=(
@@ -2417,22 +2443,21 @@ _SVC_CHECKS = _cd.register(
            "Value=90"),
        risk=(
            "This Beanstalk environment does not stream instance logs off the host. Beanstalk "
-           "replaces instances constantly and by design — on every deployment, on every "
-           "scaling event, and whenever a health check decides an instance is unhealthy — "
-           "and logs held only on the instance are destroyed with it. The result is "
-           "perverse: the logs most likely to be lost are the ones explaining why an "
-           "instance was replaced, because the replacement is what deletes them. An "
-           "investigation into a crash, an intrusion or a bad deploy therefore arrives to "
-           "find that the platform has already tidied away the evidence as part of "
-           "recovering."),
-       impact="The logs explaining a failure are deleted by the recovery from that failure.",
+           "replaces instances all the time, by design. It does so on every deployment, on "
+           "every scaling event, and whenever a health check decides an instance is "
+           "unhealthy. Logs kept only on the instance are destroyed with it. The result is "
+           "the opposite of what is needed. The logs most likely to be lost are the ones "
+           "that explain why an instance was replaced, because the replacement deletes "
+           "them. So an investigation into a crash, an intrusion or a bad deploy finds "
+           "that the platform has already removed the evidence as part of recovering."),
+       impact="The logs that explain a failure are deleted by the recovery from that failure.",
        steps=(
            "Enable streaming: aws elasticbeanstalk update-environment --environment-name "
            "<ENV> --option-settings Namespace=aws:elasticbeanstalk:cloudwatch:logs,"
            "OptionName=StreamLogs,Value=true",
-           "Set a retention period so the group does not keep everything forever: "
+           "Set a retention period so that the group does not keep everything forever: "
            "OptionName=RetentionInDays,Value=90",
-           "Confirm the log groups appear and are receiving events: aws logs "
+           "Confirm that the log groups appear and receive events: aws logs "
            "describe-log-groups --log-group-name-prefix /aws/elasticbeanstalk/<ENV>")),
 
     _C(id="EB-03", section="BEANSTALK", severity="MEDIUM", compliance=_cis(_LOG, "10.3"),
@@ -2451,20 +2476,20 @@ _SVC_CHECKS = _cd.register(
            "The load balancer in front of this Beanstalk environment does not write access "
            "logs. The access log is the only per-request record of what reached the "
            "application: which path, from which client address, with what user agent, and "
-           "what the application returned. Without it the environment can report how many "
-           "requests failed and nothing about which ones, so an investigation into a "
-           "suspected injection, a credential-stuffing run or a scraped endpoint has counts "
-           "and no requests. Application logs do not substitute, because the requests that "
-           "matter most are frequently the ones the application rejected or never handled."),
+           "what the application returned. Without it, the environment can report how many "
+           "requests failed and nothing about which ones. So an investigation into a "
+           "suspected injection, a credential-stuffing attack or a scraped endpoint has "
+           "counts and no requests. Application logs do not replace it, because the most "
+           "important requests are often the ones the application rejected or never handled."),
        impact="No per-request record exists, so an investigation has counts and no requests.",
        steps=(
-           "Create an S3 bucket for the logs with a policy allowing the ELB log-delivery "
+           "Create an S3 bucket for the logs with a policy that allows the ELB log-delivery "
            "principal to write to it.",
            "Enable it: aws elasticbeanstalk update-environment --environment-name <ENV> "
            "--option-settings Namespace=aws:elbv2:loadbalancer,"
            "OptionName=AccessLogsS3Enabled,Value=true "
            "Namespace=aws:elbv2:loadbalancer,OptionName=AccessLogsS3Bucket,Value=<BUCKET>",
-           "Confirm objects are landing in the bucket before relying on them")),
+           "Confirm that objects arrive in the bucket before you depend on them")),
 
     _C(id="EB-04", section="BEANSTALK", severity="HIGH", compliance=_cis(_TLS, "10.4"),
        permissions=(
@@ -2482,13 +2507,13 @@ _SVC_CHECKS = _cd.register(
        risk=(
            "This Beanstalk environment's load balancer has no HTTPS listener, so the "
            "application is served over plaintext HTTP. A Beanstalk environment terminates "
-           "TLS at the load balancer or not at all, which means every credential, session "
-           "cookie, API token and piece of submitted data crosses the public internet "
-           "readable by anything on the path. Nothing inside the environment can detect "
-           "this: the application sees ordinary requests arriving and has no way to know "
-           "they were readable in transit, and the health checks stay green throughout. It "
-           "also makes session hijacking trivial on any shared network, because the session "
-           "cookie is transmitted in clear on every request."),
+           "TLS at the load balancer or not at all. So every credential, session cookie, "
+           "API token and piece of submitted data crosses the public internet, and anything "
+           "on the path can read it. Nothing inside the environment can detect this. The "
+           "application sees ordinary requests arrive and cannot know that they were "
+           "readable in transit. The health checks stay healthy the whole time. It also "
+           "makes session hijacking very easy on any shared network, because the session "
+           "cookie is sent in clear text on every request."),
        impact="Credentials and session cookies cross the internet in clear text.",
        steps=(
            "Request or import a certificate: aws acm request-certificate --domain-name "
@@ -2497,8 +2522,8 @@ _SVC_CHECKS = _cd.register(
            "--environment-name <ENV> --option-settings "
            "Namespace=aws:elbv2:listener:443,OptionName=Protocol,Value=HTTPS "
            "Namespace=aws:elbv2:listener:443,OptionName=SSLCertificateArns,Value=<ACM_ARN>",
-           "Redirect port 80 to 443 rather than leaving it serving, and set HSTS in the "
-           "application so browsers stop trying plaintext first")),
+           "Redirect port 80 to 443 so that it does not keep serving content. Set HSTS in "
+           "the application so that browsers stop trying plaintext first")),
 
     # ── EC2 Image Builder ────────────────────────────────────────────────────
     _C(id="IMGB-02", section="IMAGEBUILDER", severity="HIGH", compliance=_cis(_ACC, "17.1"),
@@ -2514,23 +2539,25 @@ _SVC_CHECKS = _cd.register(
            "<ARN> --distributions file://distributions.json with launchPermission naming "
            "specific userIds or organizationArns instead of userGroups: [all]"),
        risk=(
-           "This Image Builder distribution configuration grants public launch permission, "
-           "so every AMI produced by any pipeline that uses it becomes readable by all AWS "
-           "accounts. The distinction from a single public AMI matters: a public AMI is one "
-           "mistake with a known blast radius, whereas a public distribution configuration "
-           "is a standing instruction that applies to builds that do not exist yet and have "
-           "been reviewed by nobody. An AMI is a complete root volume, so whatever the next "
-           "build bakes in — configuration, agent credentials, a private package, a "
-           "developer's key left in the golden image — is published automatically on the "
-           "day it is built."),
-       impact="Every future build is published automatically, including unreviewed ones.",
+           "This Image Builder distribution configuration grants public launch permission. "
+           "So every AMI produced by any pipeline that uses it becomes readable by all AWS "
+           "accounts. This is different from a single public AMI, and the difference "
+           "matters. A public AMI is one mistake, and how much it exposes is known. A "
+           "public distribution configuration is a permanent instruction. It applies to "
+           "builds that do not exist yet and that nobody has reviewed. An AMI is a complete "
+           "root volume. So whatever the next build includes is published automatically on "
+           "the day it is built. That can be configuration, agent credentials, a private "
+           "package, or a developer's key left in the standard base image."),
+       impact="Every future build is published automatically, including builds that nobody "
+              "reviewed.",
        steps=(
            "Read the current configuration: aws imagebuilder get-distribution-configuration "
            "--distribution-configuration-arn <ARN>",
            "Replace userGroups: [all] with explicit userIds or organizationArns, and apply: "
            "aws imagebuilder update-distribution-configuration "
            "--distribution-configuration-arn <ARN> --distributions file://distributions.json",
-           "Find AMIs already published by it and revoke their launch permission: aws ec2 "
+           "Find AMIs that it already published and remove their public launch permission: "
+           "aws ec2 "
            "modify-image-attribute --image-id <AMI_ID> --launch-permission "
            "'{\"Remove\":[{\"Group\":\"all\"}]}'")),
 
@@ -2542,31 +2569,31 @@ _SVC_CHECKS = _cd.register(
               "read additionalInstanceConfiguration.userDataOverride, which replaces the "
               "boot script that arranges the built-in build cleanup"),),
        remediation=(
-           "Have the override re-enable the cleanup by creating the sentinel file the "
+           "Make the override turn the cleanup on again by creating the marker file the "
            "builder looks for, then update the recipe: add 'mkdir -p /var/lib/amazon/toe && "
            "touch /var/lib/amazon/toe/perform_cleanup' to the user data and register a new "
            "recipe version with aws imagebuilder create-image-recipe --cli-input-json "
            "file://recipe.json"),
        risk=(
-           "This image recipe sets a userDataOverride that does not re-enable Image "
-           "Builder's built-in cleanup. That cleanup is what removes the build's leftovers "
+           "This image recipe sets a userDataOverride that does not turn Image Builder's "
+           "built-in cleanup on again. That cleanup removes what the build leaves behind "
            "before the AMI is finalised: component logs, the task-orchestrator working "
            "directory, and the temporary credentials the build used to fetch components and "
-           "artefacts. Supplying user data replaces the boot script that arranges it, and "
-           "unless the replacement creates the sentinel file the builder checks for, all of "
-           "that is baked into the finished image. Every instance launched from that AMI "
-           "then carries a copy, including the build logs — which routinely record the "
-           "parameters, URLs and occasionally the secrets the build was given."),
-       impact="Build logs, working state and temporary credentials are baked into every AMI.",
+           "artefacts. When you supply user data, it replaces the boot script that sets up "
+           "the cleanup. Unless the replacement creates the marker file the builder checks "
+           "for, all of that stays in the finished image. Every instance launched from that "
+           "AMI then has a copy, including the build logs. Those logs often record the "
+           "parameters, URLs and sometimes the secrets the build was given."),
+       impact="Build logs, working state and temporary credentials are included in every AMI.",
        steps=(
-           "Decode and read the override to see what it actually does: aws imagebuilder "
+           "Decode and read the override to see what it really does: aws imagebuilder "
            "get-image-recipe --image-recipe-arn <ARN> --query "
            "'imageRecipe.additionalInstanceConfiguration.userDataOverride'",
            "Add 'mkdir -p /var/lib/amazon/toe && touch "
-           "/var/lib/amazon/toe/perform_cleanup' to the user data, or implement an "
-           "equivalent cleanup of your own before finalisation.",
-           "Register the new recipe version and rebuild, then treat images built from the "
-           "old recipe as containing build-time material")),
+           "/var/lib/amazon/toe/perform_cleanup' to the user data, or write your own "
+           "equivalent cleanup that runs before finalisation.",
+           "Register the new recipe version and rebuild. Then treat images built from the "
+           "old recipe as images that contain build-time material")),
 )
 
 #: Every check this module declares, in declaration order. The scanner imports this to

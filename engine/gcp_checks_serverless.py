@@ -26,10 +26,11 @@ _D = [
              "--member=allUsers --role=roles/cloudfunctions.invoker",
              "The Cloud Function's IAM policy lets allUsers or allAuthenticatedUsers invoke "
              "it. Anyone on the internet can then call it, and the function runs with its "
-             "service account's permissions: an unauthenticated public function on a "
-             "privileged account is a remote command with a URL. Google's threat reports "
-             "name public cloudfunctions.net endpoints being abused by named actors to host "
-             "malware and phishing; a public invoker is also how they were reachable.",
+             "service account's permissions. An unauthenticated public function on a "
+             "privileged account lets anyone run a command remotely through a URL. Google's "
+             "threat reports name public cloudfunctions.net endpoints that named actors "
+             "abused to host malware and phishing. A public invoker is also how those "
+             "endpoints could be reached.",
              "Anyone can run the function with its service account's permissions.",
              ("Read the policy: gcloud functions get-iam-policy <FUNCTION> --region=<REGION>.",
               "Remove the public binding and grant invoker to the specific callers "
@@ -40,8 +41,8 @@ _D = [
     G.define("GCP-FN-02", SECTION, "MEDIUM", G.BOUNDARY,
              "gcloud functions deploy <FUNCTION> --ingress-settings=internal-only",
              "The Cloud Function accepts traffic from the internet (ingress ALLOW_ALL). "
-             "Ingress is the network layer of the function's exposure: with internal-only, "
-             "a function that is invokable by allUsers by mistake is still unreachable from "
+             "Ingress is the network layer of the function's exposure. With internal-only, "
+             "a function that allUsers can invoke by mistake still cannot be reached from "
              "outside the VPC. Functions called only by other Google Cloud services or from "
              "the VPC should not be routable from the internet at all.",
              "The function's endpoint is routable from the internet.",
@@ -55,10 +56,10 @@ _D = [
              "The Cloud Function runs as the App Engine or Compute Engine default service "
              "account, which Google grants roles/editor on the project. Any request that "
              "makes the function misbehave (an injection in its input, a dependency "
-             "vulnerability) then executes with project-editor permissions, and a public "
-             "function (GCP-FN-01) hands that to the internet. Each function should run as a "
+             "vulnerability) then runs with project-editor permissions, and a public "
+             "function (GCP-FN-01) gives that to the internet. Each function should run as a "
              "dedicated account with only the permissions its code uses.",
-             "A compromised function is a project editor.",
+             "A compromised function has project-editor permissions.",
              ("Create a dedicated service account with the roles the function uses.",
               "Redeploy with --service-account=<DEDICATED_SA>.",
               "Remove roles/editor from the default accounts once nothing depends on it."),
@@ -67,7 +68,7 @@ _D = [
              "gcloud functions deploy <FUNCTION> --security-level=secure-always",
              "The HTTP-triggered Cloud Function accepts plain HTTP (security level "
              "SECURE_OPTIONAL). A caller that uses plain HTTP sends the request, including any "
-             "credential in it, in the clear and receives the response the same way. "
+             "credential in it, without encryption and receives the response the same way. "
              "secure-always redirects HTTP to HTTPS so an unencrypted call cannot succeed.",
              "The function can be called over unencrypted HTTP.",
              ("Redeploy with --security-level=secure-always.",
@@ -79,10 +80,10 @@ _D = [
              "--member=allUsers --role=roles/run.invoker",
              "The Cloud Run service's IAM policy lets allUsers invoke it. Anyone on the "
              "internet can then send requests to the container, which runs with its "
-             "service account's permissions; an unauthenticated service on the default "
-             "compute account is a project editor behind a URL. Public services should be "
-             "deliberate, fronted by a load balancer with Cloud Armor, and run as a "
-             "minimally privileged account.",
+             "service account's permissions. An unauthenticated service on the default "
+             "compute account gives project-editor access through a URL. Public services "
+             "should be deliberate, placed behind a load balancer with Cloud Armor, and run "
+             "as an account with minimal privileges.",
              "Anyone can call the service with its service account's permissions.",
              ("Read the policy: gcloud run services get-iam-policy <SERVICE> --region=<REGION>.",
               "Remove allUsers and grant run.invoker to the specific callers, or put IAP in front.",
@@ -92,23 +93,23 @@ _D = [
     G.define("GCP-RUN-02", SECTION, "MEDIUM", G.BOUNDARY,
              "gcloud run services update <SERVICE> --region=<REGION> --ingress=internal",
              "The Cloud Run service accepts traffic from the internet (ingress all). As with "
-             "functions, ingress is the network layer of exposure: a service meant for other "
-             "services or the VPC should not have an internet-routable endpoint, and one "
-             "meant for the public should sit behind an external load balancer (ingress "
+             "functions, ingress is the network layer of exposure. A service meant for other "
+             "services or the VPC should not have an internet-routable endpoint. A service "
+             "meant for the public should be behind an external load balancer (ingress "
              "internal-and-cloud-load-balancing) where Cloud Armor and IAP apply.",
              "The service's run.app endpoint is routable from the internet.",
              ("Set ingress: gcloud run services update <SERVICE> --region=<REGION> "
               "--ingress=internal (or internal-and-cloud-load-balancing).",
-              "Front public services with an external HTTPS load balancer and Cloud Armor.",
+              "Put public services behind an external HTTPS load balancer and Cloud Armor.",
               "Re-run the scan."),
              "run_services", "list Cloud Run services"),
     G.define("GCP-RUN-03", SECTION, "MEDIUM", G.LEAST_PRIV,
              "gcloud run services update <SERVICE> --region=<REGION> --service-account=<DEDICATED_SA>",
              "The Cloud Run service runs as the Compute Engine default service account, which "
              "Google grants roles/editor on the project. A vulnerability in the container, "
-             "or a public invoker binding, then yields project-editor permissions. Each "
+             "or a public invoker binding, then gives project-editor permissions. Each "
              "service should run as a dedicated account with only the roles its code uses.",
-             "A compromised service is a project editor.",
+             "A compromised service has project-editor permissions.",
              ("Create a dedicated service account with the roles the service uses.",
               "Update the service: gcloud run services update <SERVICE> --region=<REGION> "
               "--service-account=<DEDICATED_SA>.",
@@ -118,7 +119,7 @@ _D = [
              "gcloud run services update <SERVICE> --region=<REGION> --binary-authorization=default",
              "The Cloud Run service does not enforce Binary Authorization, so any image from "
              "any registry can be deployed to it. Binary Authorization requires images to "
-             "carry the pipeline's attestations before they run, which is the supply-chain "
+             "carry the pipeline's attestations before they run. This is the supply-chain "
              "control against a compromised registry or an image pushed from a laptop.",
              "Unsigned, unscanned images can be deployed to the service.",
              ("Define a Binary Authorization policy with the pipeline's attestor.",
@@ -129,26 +130,26 @@ _D = [
     G.define("GCP-GAE-01", SECTION, "LOW", G.AUTHZ,
              "gcloud iap web enable --resource-type=app-engine",
              "The App Engine application is not protected by Identity-Aware Proxy. Without "
-             "IAP every version's URL is reachable by anyone and authentication is the "
-             "application's own problem; IAP puts Google sign-in and IAM authorization in "
-             "front of the whole application, so an internal tool is not one missing "
-             "auth check away from being public.",
+             "IAP, anyone can reach every version's URL, and the application must do all "
+             "authentication itself. IAP puts Google sign-in and IAM authorization in "
+             "front of the whole application. Then one missing authentication check does "
+             "not make an internal tool public.",
              "The application relies entirely on its own authentication.",
              ("Enable IAP for App Engine: gcloud iap web enable --resource-type=app-engine.",
               "Grant roles/iap.httpsResourceAccessor to the users and groups who need access.",
-              "Scope to applications meant for internal users."),
+              "Apply this to applications meant for internal users."),
              "appengine", "list App Engine resources"),
     G.define("GCP-CB-01", SECTION, "MEDIUM", G.LEAST_PRIV,
              "gcloud builds triggers update <TRIGGER> --service-account=projects/<PROJECT>/"
              "serviceAccounts/<DEDICATED_SA>",
              "The Cloud Build trigger runs builds as the legacy Cloud Build service account "
-             "(no serviceAccount set), which holds broad project permissions including the "
-             "ability to push to Artifact Registry and, historically, to impersonate other "
+             "(no serviceAccount set), which holds broad project permissions. These include "
+             "the ability to push to Artifact Registry and, historically, to impersonate other "
              "accounts. Orca's Bad.Build research showed a principal with only "
-             "cloudbuild.builds.create reaching the build account's token and poisoning the "
-             "images the organization deploys. A trigger-specific account with only the "
-             "permissions the build needs removes that lever.",
-             "Anyone who can start a build inherits the build account's broad permissions.",
+             "cloudbuild.builds.create reaching the build account's token and tampering with "
+             "the images the organization deploys. A trigger-specific account with only the "
+             "permissions the build needs removes that route.",
+             "Anyone who can start a build gets the build account's broad permissions.",
              ("Create a build service account with the narrow roles the pipeline needs.",
               "Set it on the trigger: gcloud builds triggers update <TRIGGER> "
               "--service-account=projects/<PROJECT>/serviceAccounts/<DEDICATED_SA>.",
@@ -156,14 +157,14 @@ _D = [
              "cloudbuild_triggers", "list Cloud Build triggers"),
     G.define("GCP-FN-05", SECTION, "LOW", G.BOUNDARY,
              "gcloud functions deploy <FUNCTION> --vpc-connector=<CONNECTOR> --egress-settings=all-traffic",
-             "The Cloud Function's outbound traffic does not go through the VPC: it has no "
+             "The Cloud Function's outbound traffic does not go through the VPC. It has no "
              "Serverless VPC Access connector, or the connector carries only private ranges "
              "while internet-bound traffic leaves directly from Google's shared egress. The "
              "function's egress is then outside every control the VPC has: no firewall egress "
              "rules, no Cloud NAT with a fixed address, no VPC Flow Logs, no Cloud Armor or "
              "DNS policy. A function that is made to misbehave (a dependency with a "
-             "backdoor, an injection in its input) can exfiltrate whatever it holds to any "
-             "host with nothing recording the connection. Prowler, CloudSploit and Steampipe "
+             "backdoor, an injection in its input) can send whatever it holds to any "
+             "host, and nothing records the connection. Prowler, CloudSploit and Steampipe "
              "all flag a function without a connector.",
              "Function egress bypasses VPC firewall rules, NAT and flow logs.",
              ("Create a Serverless VPC Access connector in the function's region.",
@@ -178,11 +179,11 @@ _D = [
              "The Cloud Function carries an environment variable whose name says it is a "
              "secret (a key, token, password or credential) with a literal value. The "
              "function's configuration, including every environment variable's value, is "
-             "returned to anyone with cloudfunctions.functions.get, is exported by Cloud "
-             "Asset Inventory and Terraform state, and appears in deployment logs; a "
-             "credential there is a credential held by every viewer of the project. CIS GCP "
-             "Foundations 1.18 asks that secrets be mounted from Secret Manager instead, "
-             "which keeps the value out of configuration and audits every read of it. This "
+             "returned to anyone with cloudfunctions.functions.get. It is exported by Cloud "
+             "Asset Inventory and Terraform state, and it appears in deployment logs. A "
+             "credential there is held by every viewer of the project. CIS GCP "
+             "Foundations 1.18 asks that secrets be mounted from Secret Manager instead. "
+             "That keeps the value out of configuration and audits every read of it. This "
              "check matches the variable NAME only and never records the value.",
              "A credential is readable by everyone who can view the function's configuration.",
              ("Create the secret in Secret Manager and grant the function's service account "
@@ -196,11 +197,12 @@ _D = [
              "The Cloud Function runs on a runtime Google has decommissioned. Google's Cloud "
              "Functions runtime support schedule lists Node.js 6, 8, 10, 12, 14 and 16, Python "
              "3.7 and 3.8, Go 1.11, 1.13 and 1.16, Ruby 2.6 and 2.7, .NET Core 3.1 and PHP 7.4 as "
-             "past their decommission date: the language runtime and its base image receive "
-             "no security patches, so every vulnerability published since in the interpreter, "
-             "its TLS stack and its standard library is exploitable through the function's "
-             "inputs, and Google may refuse to redeploy or stop executing the function at any "
-             "time. A decommissioned runtime is unpatched code on an internet-reachable URL.",
+             "past their decommission date. The language runtime and its base image receive "
+             "no security patches. So every vulnerability published since then in the "
+             "interpreter, its TLS stack and its standard library can be exploited through the "
+             "function's inputs. Google may refuse to redeploy the function, or may stop "
+             "executing it, at any time. A decommissioned runtime is unpatched code on an "
+             "internet-reachable URL.",
              "The function runs an interpreter that no longer receives security patches.",
              ("Update the code for a supported runtime and redeploy: gcloud functions deploy "
               "<FUNCTION> --runtime=<SUPPORTED_RUNTIME>.",
@@ -210,13 +212,13 @@ _D = [
     G.define("GCP-FN-08", SECTION, "LOW", G.CONFIG,
              "gcloud functions deploy <FUNCTION> --max-instances=<N>",
              "The Cloud Function has no maximum instance count (0, unlimited). Cloud "
-             "Functions scales to meet whatever request rate arrives, so a public or "
+             "Functions scales to meet whatever request rate arrives. So a public or "
              "guessable endpoint with no cap lets anyone on the internet make the project "
-             "pay for as many instances as they can drive traffic to, exhaust the "
-             "downstream database's connections, and drain the shared regional quota the "
-             "project's other functions depend on. A cap is the only brake on a denial-of-"
-             "wallet or a downstream denial-of-service through the function.",
-             "Anyone who can reach the function can scale it without bound at the project's expense.",
+             "pay for as many instances as they can drive traffic to. They can also use up "
+             "the downstream database's connections and the shared regional quota that the "
+             "project's other functions depend on. A cap is the only limit on a "
+             "denial-of-wallet or a downstream denial-of-service through the function.",
+             "Anyone who can reach the function can scale it without limit at the project's expense.",
              ("Set a cap sized to the function's real peak: gcloud functions deploy "
               "<FUNCTION> --max-instances=<N>.",
               "Alert on instance count and 429 responses.",
@@ -225,13 +227,13 @@ _D = [
     G.define("GCP-RUN-05", SECTION, "LOW", G.BOUNDARY,
              "gcloud run services update <SERVICE> --region=<REGION> --vpc-connector=<CONNECTOR> "
              "--vpc-egress=all-traffic",
-             "The Cloud Run service's outbound traffic does not go through the VPC: it has "
+             "The Cloud Run service's outbound traffic does not go through the VPC. It has "
              "neither a Serverless VPC Access connector nor Direct VPC egress, or its egress "
              "setting routes only private ranges through the VPC while internet-bound traffic "
              "leaves directly. The container's egress is then outside every VPC control (no "
-             "firewall egress rules, no Cloud NAT address, no flow logs), so a compromised "
-             "container, or a dependency that phones home, can send what it holds anywhere "
-             "with nothing recording the connection.",
+             "firewall egress rules, no Cloud NAT address, no flow logs). So a compromised "
+             "container, or a dependency that sends data back to its author, can send what "
+             "it holds anywhere, and nothing records the connection.",
              "Service egress bypasses VPC firewall rules, NAT and flow logs.",
              ("Attach Direct VPC egress or a connector: gcloud run services update <SERVICE> "
               "--region=<REGION> --vpc-connector=<CONNECTOR> --vpc-egress=all-traffic.",
@@ -244,9 +246,9 @@ _D = [
              "A container in the Cloud Run service carries an environment variable whose "
              "name says it is a secret (a key, token, password or credential) with a literal "
              "value. The service's revision template, including every environment "
-             "variable's value, is returned to anyone with run.services.get, exported by "
-             "Cloud Asset Inventory and Terraform state, and kept on every past revision; a "
-             "credential there is a credential held by every viewer of the project and is "
+             "variable's value, is returned to anyone with run.services.get. It is exported by "
+             "Cloud Asset Inventory and Terraform state, and it is kept on every past revision. "
+             "A credential there is held by every viewer of the project, and it is "
              "not rotated when the revision is. Secret Manager references keep the value out "
              "of configuration and audit every read. This check matches the variable NAME "
              "only and never records the value.",
@@ -261,10 +263,10 @@ _D = [
              "gcloud app deploy app.yaml  # with 'secure: always' on every handler",
              "A serving App Engine version has a handler whose security level is not "
              "SECURE_ALWAYS, so the handler answers plain HTTP. A request over HTTP carries "
-             "the session cookie, any token in a header and the form fields in the clear, "
-             "and the response the same way; a network attacker or a captive portal reads "
-             "or rewrites both. CIS GCP Foundations 4.10 asks that App Engine applications "
-             "enforce HTTPS; with 'secure: always' on every handler, App Engine redirects "
+             "the session cookie, any token in a header and the form fields without encryption, "
+             "and the response is sent the same way. A network attacker or a captive portal can "
+             "read or rewrite both. CIS GCP Foundations 4.10 asks that App Engine applications "
+             "enforce HTTPS. With 'secure: always' on every handler, App Engine redirects "
              "HTTP to HTTPS so an unencrypted request cannot be served.",
              "The application can be used over unencrypted HTTP.",
              ("Set secure: always on every handler in app.yaml (or securityLevel "
@@ -277,14 +279,14 @@ _D = [
              "A serving App Engine version runs on a runtime that has reached the end of "
              "Google's support. Google's App Engine runtime support schedule lists Python 2.7, "
              "3.7 and 3.8, Node.js 10, 12, 14 and 16, Go 1.11 through 1.16, Ruby 2.6 and 2.7, "
-             "PHP 5.5, 7.2, 7.3 and 7.4 and .NET Core 3.1 as past end of support: the "
-             "interpreter and its base image receive no security patches, so every "
-             "vulnerability published since in the language runtime, its TLS stack and its "
-             "standard library is exploitable through the application's requests. Prowler "
-             "flags the same condition for PHP; this check applies the schedule to every "
+             "PHP 5.5, 7.2, 7.3 and 7.4 and .NET Core 3.1 as past end of support. The "
+             "interpreter and its base image receive no security patches. So every "
+             "vulnerability published since then in the language runtime, its TLS stack and its "
+             "standard library can be exploited through the application's requests. Prowler "
+             "flags the same condition for PHP. This check applies the schedule to every "
              "language.",
              "The application runs an interpreter that no longer receives security patches.",
-             ("Port the service to a supported runtime and update the runtime field in app.yaml.",
+             ("Move the service to a supported runtime and update the runtime field in app.yaml.",
               "Deploy the new version with gcloud app deploy app.yaml, migrate traffic and "
               "stop the old version.",
               "Re-run the scan."),
@@ -293,24 +295,24 @@ _D = [
              "gcloud builds triggers update github <TRIGGER> --require-approval",
              "The Cloud Build trigger starts builds without manual approval. A build runs "
              "with the trigger's service account against the project, publishes images the "
-             "clusters deploy and often applies infrastructure; without an approval gate, a "
+             "clusters deploy and often applies infrastructure. Without an approval step, a "
              "commit from anyone who can push to the watched branch, or a pull request the "
              "trigger accepts, runs that build immediately. Approval puts a named person "
-             "between a change to the pipeline and its execution, which is the control "
+             "between a change to the pipeline and its execution. That is the control "
              "against a compromised developer account or a malicious pull request reaching "
              "production.",
-             "Any accepted commit runs a privileged build with no human in the loop.",
+             "Any accepted commit runs a privileged build with no person approving it.",
              ("Require approval: gcloud builds triggers update github <TRIGGER> --require-approval.",
               "Grant roles/cloudbuild.builds.approver to the release owners only.",
-              "Scope to triggers that deploy or publish artefacts."),
+              "Apply this to triggers that deploy or publish artefacts."),
              "cloudbuild_triggers", "list Cloud Build triggers"),
     G.define("GCP-CB-03", SECTION, "MEDIUM", G.INTEGRITY,
              "gcloud builds triggers update github <TRIGGER> --comment-control=COMMENTS_ENABLED",
-             "A pull-request trigger builds every pull request without comment control, so a "
+             "A pull-request trigger builds every pull request without comment control. So a "
              "pull request from anyone who can open one against the repository (on a public "
              "repository, anyone on the internet) runs the build with the trigger's service "
              "account, with the pull request's own code and build configuration. That is "
-             "remote code execution in the project's build environment: the build can read "
+             "remote code execution in the project's build environment. The build can read "
              "the account's token, push images to the registry the clusters pull from, and "
              "reach every secret the build is granted. Comment control makes a repository "
              "owner approve the run with /gcbrun first.",
@@ -322,14 +324,14 @@ _D = [
              "cloudbuild_triggers", "list Cloud Build triggers"),
     G.define("GCP-CB-04", SECTION, "LOW", G.INTEGRITY,
              "gcloud builds triggers update github <TRIGGER> --branch-pattern='^main$'",
-             "The Cloud Build trigger fires on every branch or tag (its pattern matches "
-             "everything), so any branch anyone pushes runs the pipeline with the trigger's "
-             "service account and its permissions. A deploy pipeline gated on a branch name "
-             "is gated only if the pattern names the branch; with a match-all pattern a "
+             "The Cloud Build trigger runs on every branch or tag (its pattern matches "
+             "everything). So any branch anyone pushes runs the pipeline with the trigger's "
+             "service account and its permissions. A deploy pipeline is restricted by a "
+             "branch name only if the pattern names the branch. With a match-all pattern, a "
              "developer's feature branch, or an attacker's branch pushed with a stolen "
              "repository credential, builds and deploys exactly as main does.",
              "Any pushed branch runs the privileged pipeline.",
-             ("Pin the pattern: gcloud builds triggers update github <TRIGGER> "
+             ("Set an exact pattern: gcloud builds triggers update github <TRIGGER> "
               "--branch-pattern='^main$' (or --tag-pattern for release tags).",
               "Protect the named branch in the repository so only reviewed merges reach it.",
               "Re-run the scan."),
@@ -339,9 +341,9 @@ _D = [
              "# and reference Secret Manager through availableSecrets in the build config",
              "The Cloud Build trigger carries a substitution whose name says it is a secret "
              "(a key, token, password or credential) with a literal value. Substitutions are "
-             "returned to anyone with cloudbuild.builds.get or cloudbuild.triggers.get, are "
-             "written into every build's record and its logs, and are exported by Cloud Asset "
-             "Inventory; a credential there is a credential held by every viewer of the "
+             "returned to anyone with cloudbuild.builds.get or cloudbuild.triggers.get. They are "
+             "written into every build's record and its logs, and they are exported by Cloud "
+             "Asset Inventory. A credential there is held by every viewer of the "
              "project's builds. Cloud Build's availableSecrets reads Secret Manager at build "
              "time and masks the value in logs instead. This check matches the substitution "
              "NAME only and never records the value.",

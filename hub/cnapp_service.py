@@ -754,13 +754,13 @@ class PlatformService(AspmService):
         if hub and template:
             if aws_partition.partition_of_arn(hub) != partition:
                 raise ValueError(
-                    f"the hub role configured for {partition} is not a {partition} ARN; "
+                    f"the hub role configured for {partition} is not a {partition} ARN. "
                     f"IAM cannot trust a principal across partitions")
             return hub, template
         if not cfg and partition == self._own_partition():
             return self.hub_role_arn, self.cfn_template_url
         raise ValueError(
-            f"this hub has no identity in AWS partition {partition}: configure its hub "
+            f"this hub has no identity in AWS partition {partition}. Configure its hub "
             f"role and scanner-role template URL for {partition} (CNAPP_AWS_PARTITIONS) "
             f"before onboarding an account there")
 
@@ -966,12 +966,12 @@ class PlatformService(AspmService):
         held = set(accounts) | set(scopes)
         pick = [uid for uid in accounts + scopes
                 if cnapp_visibility.group_selects(group, uid, self._scope_ancestors)]
-        warnings = [f"{m} is not an account or scope of this workspace today; it grants "
+        warnings = [f"{m} is not an account or scope of this workspace today. It grants "
                     "nothing until it is" for m in group.get("members") or []
                     if m not in held]
         if not pick:
-            warnings.append("this group selects nothing in the workspace today: a member "
-                            "restricted to it alone sees nothing")
+            warnings.append("this group selects nothing in the workspace today. A member "
+                            "restricted to only this group sees nothing")
         return {**group, "selects": {"accounts": [u for u in pick if u in set(accounts)],
                                      "scopes": [u for u in pick if u not in set(accounts)]},
                 "warnings": warnings}
@@ -989,7 +989,7 @@ class PlatformService(AspmService):
         if self.workspaces.member_role(workspace_id, principal) is None:
             raise cnapp_visibility.VisibilityError(
                 "that principal is not a member of this workspace, so there is nobody to "
-                "restrict; names are matched exactly")
+                "restrict. Names are matched exactly")
         if (self.workspaces.member_role(workspace_id, principal) == "admin"
                 and not self._other_unrestricted_admin(workspace_id, principal)):
             raise cnapp_visibility.VisibilityConflict(
@@ -1448,7 +1448,7 @@ class PlatformService(AspmService):
         if method == "workload_identity_federation":
             if self.gcp_assertion is None:
                 raise ValueError("this hub has no identity of its own to present to Google "
-                                 "Cloud, so it cannot use a keyless connection; run it in "
+                                 "Cloud, so it cannot use a keyless connection. Run the hub in "
                                  "AWS with outbound identity federation, or connect with a "
                                  "service account key")
             audience = str(body.get("audience") or "").strip()
@@ -1477,7 +1477,7 @@ class PlatformService(AspmService):
             if customer:
                 if not _GCP_WORKSPACE_CUSTOMER.match(customer) or "@" not in subject:
                     raise ValueError("workspace_customer_id is my_customer or a C... id, "
-                                     "and workspace_admin_subject an administrator's address")
+                                     "and workspace_admin_subject is an administrator's address")
                 trust["workspace_customer_id"] = customer
                 trust["workspace_admin_subject"] = subject
         else:
@@ -1486,8 +1486,8 @@ class PlatformService(AspmService):
         if (method == "workload_identity_federation"
                 and (body.get("workspace_customer_id") or body.get("workspace_admin_subject"))):
             raise ValueError("the Workspace directory read needs domain-wide delegation, "
-                             "which a federated credential cannot use; connect with a "
-                             "service account key to opt in")
+                             "which a federated credential cannot use. Connect with a "
+                             "service account key to turn this read on")
         root = cnapp_ref.scope_uid("gcp", kind, native)
         if self.scopes.get_scope(root) is not None:
             raise cnapp_scopes.ScopeConflict(f"scope {root} is already connected")
@@ -1789,7 +1789,7 @@ class PlatformService(AspmService):
                 observations.append((
                     int(r.get("ts_epoch") or 0), None, 0.0,
                     "this scan recorded no coverage rows, so what it inspected is "
-                    "unknown — excluded because unverifiable, not because it failed"))
+                    "unknown. It is excluded because it cannot be verified, not because it failed"))
 
         series = aws_trend.monthly_series(
             observations, metric="posture score", unit="points")
@@ -1801,7 +1801,7 @@ class PlatformService(AspmService):
             "usable": len(series.usable),
             "gaps": [{"start_epoch": s, "reason": why} for s, why in series.gaps],
             "coverage_basis": (
-                "%d checks — the most this account has executed in one scan" % best
+                "%d checks, the most this account has run in one scan" % best
                 if best else "no coverage recorded for this account"),
         }
         return out
@@ -1878,7 +1878,7 @@ class PlatformService(AspmService):
         if provider != "aws":
             # The proof rules read AWS edges. Run over another cloud's graph, every hop
             # fell through to "established" (review 2026-11-22 follow-up, PP-1).
-            raise ValueError(f"hop proofs are written for AWS paths only; {account_id} is "
+            raise ValueError(f"hop proofs are written for AWS paths only, but {account_id} is "
                              f"a {provider} scope")
         rules = [*als.IAM_PRIVESC_RULES, als.IAM_PRIVESC_FULL_ADMIN]
         graph = p.get("graph_full")
@@ -1944,7 +1944,7 @@ class PlatformService(AspmService):
                       "the organisation's accounts.")
         elif org.get("ou_path") is None:
             ou_why = (org.get("ou_gap") or "the latest scan of the management account "
-                      "did not walk the organisation's units")
+                      "did not read the organisation's units")
         else:
             ou_why = ""
         apps = ctx.get("apps")
@@ -2135,8 +2135,8 @@ class PlatformService(AspmService):
                                  self.surface_history.released_addresses(seen))
         if visible is not None:
             out["coverage"]["gaps"].append(
-                "Computed over the accounts in your visibility groups only: a record that "
-                "points at an account outside them reads as outside what is scanned.")
+                "Computed over the accounts in your visibility groups only. A record that "
+                "points at an account outside them is shown as outside what is scanned.")
             out["coverage"]["complete"] = False
         return out
 
@@ -2152,7 +2152,7 @@ class PlatformService(AspmService):
         if not payload:
             why = "no scan of this scope has completed"
         else:
-            why = "the latest scan carries no API inventory (it predates it, or read no API source)"
+            why = "the latest scan carries no API inventory (the scan was made before the inventory existed, or it read no API source)"
         not_read = [{"surface": "API inventory", "why": why}]
         if provider == "kubernetes":
             not_read.append(cnapp_api_inventory.KUBERNETES_NOT_READ)
@@ -2423,15 +2423,15 @@ class PlatformService(AspmService):
                 "remediation_cmd": ("Fix the flagged source locations and re-run the scanner, or "
                                     "triage false positives in the tool and re-upload the SARIF."),
                 "risk": (f"{len(members)} static-analysis finding(s) of {label} from "
-                         f"{', '.join(tools)} on deployed code ({exposed} on an internet-to-crown "
-                         f"path) — a code-level weakness on a reachable resource is an exploitable "
-                         f"entry point, not just a lint."),
-                "impact": ("A weakness like this on an internet-reachable, crown-bound resource is "
-                           "the source-code half of an attack path the graph already scores."),
+                         f"{', '.join(tools)} on deployed code ({exposed} on a path from the "
+                         f"internet to the most sensitive data). A code-level weakness on a reachable "
+                         f"resource is an entry point an attacker can use, not only a code-quality warning."),
+                "impact": ("A weakness like this on an internet-reachable resource that leads to the most "
+                           "sensitive data is the source-code part of an attack path the graph already scores."),
                 "steps": [f"Open /accounts/{account_id}/sast?cwe={cwe} for the ranked findings."
                           if cwe != "uncategorized" else
                           f"Open /accounts/{account_id}/sast for the ranked findings.",
-                          "Fix the on-path resources first (they carry real reachability).",
+                          "Fix the resources on an attack path first (an attacker can really reach them).",
                           "Re-upload the SARIF to confirm the weakness is resolved."],
                 **capped(nodes, 500, "affected"),
                 "count": len(members), "distinct": len(nodes), "account": account_id,
@@ -2759,8 +2759,8 @@ class PlatformService(AspmService):
         if len(graphs) < 2:
             # a cross-account picture needs at least two scanned accounts; say so honestly.
             return {"accounts": sorted(graphs), "cross_account_hops": [],
-                    "paths": [], "note": "need at least two scanned accounts for a "
-                    "cross-account picture" if len(graphs) < 2 else ""}
+                    "paths": [], "note": "a cross-account view needs at least two scanned "
+                    "accounts" if len(graphs) < 2 else ""}
         g, hops = aws_crossaccount.build_estate_graph(graphs)
         crown_ids = cnapp_correlate.crown_nodes(g)
         threatened = {e["dst"] for e in g.edges("THREAT_ON")}
@@ -2858,7 +2858,7 @@ class PlatformService(AspmService):
                     if len(aws_partitions.get(t, {})) + len(partitions.get(t, {})) >= 2]
         if not joinable:
             return {"scopes": scanned, "accounts": accounts, **empty,
-                    "note": "a cross-cloud picture needs at least two scanned scopes "
+                    "note": "a cross-cloud view needs at least two scanned scopes "
                             "(cloud accounts, subscriptions, projects or clusters) in "
                             "one workspace"}
         from engine import cnapp_stitch
@@ -2936,9 +2936,9 @@ class PlatformService(AspmService):
                              **ic, "note": "" if ic["read"] else (
                                  "no connected AWS account's scan read IAM Identity "
                                  "Center, so no identity-provider group is followed into "
-                                 "AWS (connect and scan the management or "
-                                 "delegated-administrator account; the read is on unless "
-                                 "the hub sets CNAPP_AWS_IDENTITY_CENTER=0)")},
+                                 "AWS. Connect and scan the management or "
+                                 "delegated-administrator account. The read is on unless "
+                                 "the hub sets CNAPP_AWS_IDENTITY_CENTER=0")},
                          **capped(truncated, 20, "truncated")},
             "note": "",
         }
@@ -3790,7 +3790,7 @@ class PlatformService(AspmService):
     # ── external-vuln ingest plane (SARIF/CycloneDX/SPDX) ───────────────────────
     def _require_state(self):
         if self.state is None:
-            raise RuntimeError("ingest requires a state store; none configured")
+            raise RuntimeError("ingest requires a state store, and none is configured")
         return self.state
 
     # ── vuln signature-DB refresh (opt-in live fetch of CISA KEV / EPSS / OSV) ──────
@@ -3809,8 +3809,8 @@ class PlatformService(AspmService):
         (the API turns that into a 409 with guidance)."""
         if self._vulndb_refresher is None:
             raise RuntimeError(
-                "live vuln-signature fetch is disabled; set CNAPP_VULNDB_LIVE_FETCH=1 to "
-                "enable it, or load a signed offline bundle via CNAPP_VULN_DB")
+                "live vuln-signature fetch is disabled. Set CNAPP_VULNDB_LIVE_FETCH=1 to "
+                "enable it, or load a signed offline bundle with CNAPP_VULN_DB")
         only = {feed} if feed else None
         before = self._held_kev()
         status = self._vulndb_refresher.refresh(triggered_by=triggered_by, only=only)
@@ -4133,7 +4133,7 @@ class PlatformService(AspmService):
         if getattr(self, "_scm", None) is None:
             be = getattr(self.registry, "_be", None)
             if be is None:
-                raise RuntimeError("the SCM integration needs the hub's database; none is "
+                raise RuntimeError("the SCM integration needs the hub's database, and none is "
                                    "configured on this service")
             from hub import cnapp_scm
             self._scm = cnapp_scm.ScmService(self, cnapp_scm.ScmStore(be))
@@ -4814,7 +4814,7 @@ class PlatformService(AspmService):
         API answers 409 with how to configure them)."""
         if self._threatintel_refresher is None:
             raise RuntimeError(
-                "live threat intelligence is not enabled on this hub; set "
+                "live threat intelligence is not enabled on this hub. Set "
                 "CNAPP_THREATINTEL_LIVE_FETCH=1 and at least one source "
                 "(CNAPP_THREATINTEL_MISP_FEEDS or CNAPP_THREATINTEL_OPENCTI_URL)")
         self._threatintel_refresher.refresh(triggered_by=triggered_by)
@@ -5099,7 +5099,7 @@ class PlatformService(AspmService):
         provider = self._scope_provider(account_id)
         owner = cnapp_signals.SOURCES.get(source)
         if owner not in (None, getattr(cnapp_signals, "SHARED", "shared"), provider):
-            raise ValueError(f"detection source {source!r} is a {owner} signal; {account_id} is a "
+            raise ValueError(f"detection source {source!r} is a {owner} signal, but {account_id} is a "
                              f"{provider} scope")
         raw = events if isinstance(events, list) else [events]
         detections, notes = [], []
@@ -5150,7 +5150,7 @@ class PlatformService(AspmService):
                 state.upsert_cdr_detection(account_id, v, now)
             n_closed = sum(1 for c in closed if state.archive_cdr_detection(account_id, c, now))
         if closed:
-            notes.append(f"{len(closed)} finding(s) reported INACTIVE or MUTED; "
+            notes.append(f"{len(closed)} finding(s) reported INACTIVE or MUTED. "
                          f"{n_closed} stored detection(s) closed")
         return {"accepted": len(raw), "normalized": len(detections),
                 "mapped": sum(1 for v in verdicts.values()
@@ -5398,8 +5398,8 @@ class PlatformService(AspmService):
         if rules or findings:
             parts = ([f"rule(s) {', '.join(sorted(rules))}"] if rules else []) + (
                 [f"{findings} finding(s)"] if findings else [])
-            raise W.WorkflowInUse(f"the status is in use by {' and '.join(parts)}; "
-                                  f"change those first")
+            raise W.WorkflowInUse(f"the status is in use by {' and '.join(parts)}. "
+                                  f"Change those first")
         return store.delete_status(workspace_id, status_id)
 
     def list_workflow_rules(self, *, workspace_id: Optional[str]) -> List[dict]:
@@ -5591,7 +5591,7 @@ class PlatformService(AspmService):
                 store.mark_delivery_noop(
                     nid, external_ref=(held or {}).get("external_ref"),
                     detail="this finding is already in the connector's delivery ledger "
-                           "(status %s); a ticket is not filed twice"
+                           "(status %s). A ticket is not filed twice"
                            % ((held or {}).get("status") or "unknown"))
                 return "noop"
         # the full digest: an event id the receiver dedups on, never a truncated list
@@ -5811,8 +5811,8 @@ class PlatformService(AspmService):
         crit = [r for r in cloud if (r.get("priority_band") or "").upper() == "CRITICAL"]
         rest = [r for r in cloud if (r.get("priority_band") or "").upper() != "CRITICAL"]
         buckets = (("THREAT-ING-KEV", "CRITICAL", crit,
-                    "on a critical internet→crown attack path"),
-                   ("THREAT-ING", "HIGH", rest, "on an attack path or a crown datastore"))
+                    "on a critical attack path from the internet to the most sensitive data"),
+                   ("THREAT-ING", "HIGH", rest, "on an attack path or on a store of the most sensitive data"))
         out: List[dict] = []
         if malware:
             # MAL-03 (malware IN a crown/sensitive store — the malware∩DSPM win) > MAL-01
@@ -5824,25 +5824,26 @@ class PlatformService(AspmService):
                         and (r.get("priority_band") or "").upper() != "CRITICAL"]
             for check_id, band, rows, blurb in (
                     ("MAL-03", "CRITICAL", mal_crown,
-                     "a malicious object detected IN a crown-jewel / sensitive-data store"),
+                     "a malicious object detected IN a store of the most sensitive data or of sensitive data"),
                     ("MAL-01", "CRITICAL", mal_crit,
-                     "malware on a workload on a critical internet→crown/admin attack path"),
+                     "malware on a workload on a critical attack path from the internet to the most "
+                     "sensitive data or to admin access"),
                     ("MAL-02", "HIGH", mal_rest, "confirmed malware on a reachable workload")):
                 if not rows:
                     continue
                 out.append({
                     "check_id": check_id, "section": "Malware", "severity": band, "status": "FAIL",
                     "compliance": {"NIST 800-53": "SI-3"},
-                    "remediation_cmd": ("Isolate/quarantine the affected resource, snapshot it for "
-                                        "forensics, remove the malicious file, and rotate any "
-                                        "credentials it held; re-scan to confirm."),
-                    "risk": (f"{len(rows)} confirmed malware detection(s) {blurb} — an attacker "
-                             f"already has code execution on a resource that matters, fused onto "
-                             f"the attack-path graph by reachability."),
-                    "impact": "Confirmed malware on a reachable, crown-bound resource is an active "
-                              "compromise, not a hypothetical misconfiguration.",
+                    "remediation_cmd": ("Isolate or quarantine the affected resource. Take a snapshot of it for "
+                                        "forensics. Remove the malicious file and rotate any "
+                                        "credentials it held. Scan again to confirm."),
+                    "risk": (f"{len(rows)} confirmed malware detection(s) {blurb}. An attacker "
+                             f"already runs code on an important resource. The detection is placed on "
+                             f"the attack-path graph by what an attacker can reach."),
+                    "impact": "Confirmed malware on a reachable resource that leads to the most sensitive "
+                              "data is an active compromise, not a theoretical misconfiguration.",
                     "steps": [f"Open /accounts/{account_id}/incidents (malware rows, ranked by reachability).",
-                              "Isolate the resource and snapshot it for forensics.",
+                              "Isolate the resource and take a snapshot of it for forensics.",
                               "Remove the malware, rotate credentials, and re-scan to confirm."],
                     **capped([f"{r['source']}:{str(r.get('node_id') or '').split('/')[-1]}"
                               for r in rows], 200, "affected"),
@@ -5855,16 +5856,17 @@ class PlatformService(AspmService):
                 "severity": "CRITICAL" if r_crit else "HIGH", "status": "FAIL",
                 "compliance": {"NIST 800-53": "SI-4"},
                 "remediation_cmd": ("Triage the runtime detection on the affected workload, "
-                                    "contain/isolate the host, and rotate any credentials it "
-                                    "held; re-scan to confirm the attack path is severed."),
+                                    "contain or isolate the host, and rotate any credentials it "
+                                    "held. Scan again to confirm the attack path is cut."),
                 "risk": (f"{len(runtime)} live runtime detection(s) from your endpoint sensor "
-                         f"landed on a reachable, attack-path workload — an in-progress "
-                         f"incident on a host an attacker can pivot through."),
-                "impact": "A runtime alert on an internet-reachable, crown-bound workload is an "
-                          "active incident, correlated onto the attack-path graph by reachability.",
+                         f"are on a reachable workload that is on an attack path. This is an incident in "
+                         f"progress on a host that an attacker can use to move to other resources."),
+                "impact": "A runtime alert on an internet-reachable workload that leads to the most sensitive "
+                          "data is an active incident. It is matched to the attack-path graph by what an "
+                          "attacker can reach.",
                 "steps": [f"Open /accounts/{account_id}/incidents (runtime rows, ranked by reachability).",
                           "Contain the affected workload and rotate its credentials.",
-                          "Re-scan to confirm the attack path is severed."],
+                          "Scan again to confirm the attack path is cut."],
                 **capped([f"{r['source']}:{str(r.get('node_id') or '').split('/')[-1]}"
                           for r in runtime], 200, "affected"),
                 "count": len(runtime), "distinct": len(runtime),
@@ -5876,15 +5878,15 @@ class PlatformService(AspmService):
                 "check_id": check_id, "section": "Threats", "severity": band,
                 "status": "FAIL", "compliance": {"NIST 800-53": "SI-4"},
                 "remediation_cmd": ("Triage the live detection, contain the affected resource, "
-                                    "and rotate any credentials it held; re-run the scan to "
-                                    "confirm the path is severed."),
-                "risk": (f"{len(rows)} live detection(s) {blurb} — active adversary signal fused "
-                         f"onto the attack-path graph, demanding triage now."),
-                "impact": "A live detection on a reachable, crown-bound resource is an in-progress "
-                          "incident, not a hypothetical misconfiguration.",
+                                    "and rotate any credentials it held. Run the scan again to "
+                                    "confirm the path is cut."),
+                "risk": (f"{len(rows)} live detection(s) {blurb}. This is a sign of an active attacker, "
+                         f"placed on the attack-path graph. Triage it now."),
+                "impact": "A live detection on a reachable resource that leads to the most sensitive data is "
+                          "an incident in progress, not a theoretical misconfiguration.",
                 "steps": [f"Open /accounts/{account_id}/incidents (ranked by reachability).",
                           "Contain the affected resource and rotate its credentials.",
-                          "Re-scan to confirm the attack path is severed."],
+                          "Scan again to confirm the attack path is cut."],
                 **capped([f"{r['source']}:{str(r.get('node_id') or '').split('/')[-1]}"
                           for r in rows], 200, "affected"),
                 "count": len(rows), "distinct": len(rows),
@@ -5958,8 +5960,8 @@ class PlatformService(AspmService):
     def _ensure_owned_sensor(self, workspace_id: Optional[str]) -> None:
         if not self.owned_sensor_entitled(workspace_id):
             raise PermissionError(
-                "the owned eBPF runtime-sensor SKU is not enabled for this workspace; "
-                "a workspace admin must enable it (it is opt-in and off by default)")
+                "the owned eBPF runtime-sensor SKU is not enabled for this workspace. "
+                "A workspace admin must enable it (it is opt-in and off by default)")
 
     def enroll_sensor(self, account_id: str, *, workspace_id: Optional[str], enroll: dict) -> dict:
         """Enroll an owned sensor against an account (SKU-gated). Returns the sensor's
@@ -6031,8 +6033,8 @@ class PlatformService(AspmService):
     def _ensure_remediation_write(self, workspace_id: Optional[str]) -> None:
         if not self.remediation_write_entitled(workspace_id):
             raise PermissionError(
-                "remediation write-mode is not enabled for this workspace; it crosses the "
-                "read-only charter and is opt-in + off by default (a workspace admin enables it)")
+                "remediation write-mode is not enabled for this workspace. It goes outside the "
+                "read-only charter and is opt-in and off by default (a workspace admin enables it)")
 
     def propose_remediations(self, account_id: str, *, workspace_id: Optional[str] = None) -> Optional[dict]:
         """Dry-run: build the applyable, REVERSIBLE remediation candidates from the account's
@@ -6073,14 +6075,14 @@ class PlatformService(AspmService):
             raise ValueError(f"remediation is '{rem['status']}', not 'proposed'")
         bg = self._break_glass_from(break_glass)
         if bg is None:
-            raise ValueError("approval requires an attributed, justified (>=20 chars), "
-                             "time-boxed sign-off: {actor, justification, expires_epoch, ticket}")
+            raise ValueError("approval requires a sign-off that names the actor, has a "
+                             "justification (>=20 chars) and has an end time: {actor, justification, expires_epoch, ticket}")
         now = self.clock()
         # Enforce the time-box, not just record it: an approval whose window is already in the
         # past must be rejected so "time-boxed" is a real control, not a cosmetic field.
         if not bg.valid_at(now):
-            raise ValueError("the approval window (expires_epoch) is already in the past — "
-                             "set expires_epoch to a future time")
+            raise ValueError("the approval window (expires_epoch) is already in the past. "
+                             "Set expires_epoch to a future time")
         audit = {"approved_by": bg.actor, "justification": bg.justification,
                  "expires_epoch": bg.expires_epoch, "ticket": bg.ticket, "approved_epoch": now}
         state.update_remediation(account_id, remediation_id, status="approved",
@@ -6109,10 +6111,10 @@ class PlatformService(AspmService):
         except (TypeError, ValueError):
             expires = 0
         if expires and now >= expires:
-            raise ValueError("the approval window has expired — re-approve before applying")
+            raise ValueError("the approval window has expired. Approve again before applying")
         if self.remediation_executor is None:
-            raise RuntimeError("remediation write-mode is entitled + approved, but NO executor "
-                               "is wired on this hub — the action is held, not applied")
+            raise RuntimeError("remediation write-mode is entitled and approved, but NO executor "
+                               "is configured on this hub. The action is held, not applied")
         spec = aws_remediate_apply.apply_spec(json.loads(rem.get("plan_json") or "{}"))
         spec["account"] = account_id
         try:
@@ -6145,7 +6147,7 @@ class PlatformService(AspmService):
         if rem["status"] != "applied":
             raise ValueError(f"remediation is '{rem['status']}', not 'applied'")
         if self.remediation_executor is None:
-            raise RuntimeError("no executor wired to revert")
+            raise RuntimeError("no executor is configured to revert")
         now = self.clock()
         res = self.remediation_executor(
             {"revert": json.loads(rem.get("revert_json") or "null"), "account": account_id,
@@ -6238,8 +6240,8 @@ class PlatformService(AspmService):
         if self.vcs_pr_opener is None:
             return {"status": "would_open", "opener_wired": False, "repo": repo, "pr": pr,
                     "patch": proposal.get("patch"),
-                    "detail": "No VCS opener is wired — this is the exact pull request MonitorCloud "
-                              "would open. Wire a scoped VCS client to open it automatically."}
+                    "detail": "No VCS opener is configured. This is the exact pull request MonitorCloud "
+                              "would open. Configure a scoped VCS client to open it automatically."}
         res = self.vcs_pr_opener(pr, repo=repo, secret_ref=None) or {}
         return {"status": "opened" if res.get("ok") else "failed", "opener_wired": True,
                 "repo": repo, "url": res.get("url"), "number": res.get("number"),
@@ -6263,7 +6265,7 @@ class PlatformService(AspmService):
     def _ensure_admission_webhook(self, workspace_id: Optional[str]) -> None:
         if not self.admission_webhook_entitled(workspace_id):
             raise PermissionError(
-                "the K8s admission webhook is not enabled for this workspace; it is an opt-in "
+                "the K8s admission webhook is not enabled for this workspace. It is an opt-in "
                 "in-cluster component, off by default (a workspace admin enables it)")
 
     def review_admission(self, cluster: str, review: dict, *,
@@ -6330,16 +6332,17 @@ class PlatformService(AspmService):
         return [{
             "check_id": "EDR-01", "section": "Runtime", "severity": "MEDIUM", "status": "WARN",
             "compliance": {"NIST 800-53": "SI-4"},
-            "remediation_cmd": ("Deploy your runtime/endpoint sensor to the uncovered workloads "
-                                "(or exclude intentionally sensor-less workloads from the baseline)."),
+            "remediation_cmd": ("Deploy your runtime/endpoint sensor to the workloads that have no sensor "
+                                "(or exclude from the baseline the workloads that have no sensor on purpose)."),
             "risk": (f"{len(gaps)} runtime-hostable workload(s) have no endpoint/runtime sensor "
-                     f"reporting ({exposed} of them internet-reachable or crown-bound) — an "
-                     f"attacker's actions there would be invisible to your EDR."),
-            "impact": "An unmonitored workload that is internet-reachable and on a path to crown "
-                      "data is a runtime blind spot on your most exposed asset.",
+                     f"reporting ({exposed} of them internet-reachable or leading to the most "
+                     f"sensitive data). Your EDR would not see an attacker's actions there."),
+            "impact": "An unmonitored workload that is internet-reachable and on a path to the most "
+                      "sensitive data is a place that runtime monitoring does not see, on your most "
+                      "exposed asset.",
             "steps": ["Open /accounts/" + account_id + "/runtime for the ranked coverage gaps.",
-                      "Roll out the sensor to the exposed, crown-bound workloads first.",
-                      "Re-push the sensor inventory to confirm coverage."],
+                      "Deploy the sensor first to the exposed workloads that lead to the most sensitive data.",
+                      "Push the sensor inventory again to confirm coverage."],
             **capped([g["node_id"] for g in gaps], 500, "affected"),
             "count": len(gaps), "distinct": len(gaps), "account": account_id,
         }]
@@ -6536,8 +6539,8 @@ class PlatformService(AspmService):
     def _ensure_deep_dspm(self, workspace_id: Optional[str]) -> None:
         if not self.deep_dspm_entitled(workspace_id):
             raise PermissionError(
-                "deep-content DSPM is not enabled for this workspace; a scoped sampler reads "
-                "object bytes, which crosses the read-only charter, so it is opt-in and off by "
+                "deep-content DSPM is not enabled for this workspace. A scoped sampler reads "
+                "object bytes, which goes outside the read-only charter, so it is opt-in and off by "
                 "default (a workspace admin must enable it)")
 
     def ingest_dspm_content(self, account_id: str, *, workspace_id: Optional[str],
@@ -6584,7 +6587,7 @@ class PlatformService(AspmService):
     def _ensure_aidr(self, workspace_id: Optional[str]) -> None:
         if not self.aidr_entitled(workspace_id):
             raise PermissionError(
-                "the AI-runtime-detection verdict lane is not enabled for this workspace; it is "
+                "the AI-runtime-detection verdict lane is not enabled for this workspace. It is "
                 "opt-in and off by default (a workspace admin must enable it)")
 
     def ingest_ai_detections(self, account_id: str, *, workspace_id: Optional[str],
@@ -6653,14 +6656,14 @@ class PlatformService(AspmService):
             "check_id": "DSPM-GAP", "section": "Data", "severity": "MEDIUM", "status": "WARN",
             "compliance": {"NIST 800-53": "RA-2"},
             "remediation_cmd": ("Enable Amazon Macie sensitive-data discovery on these stores (or "
-                                "apply a data-classification tag) so their data type is known — or "
+                                "apply a data-classification tag) so their data type is known. Or "
                                 "run the opt-in deep-content DSPM sampler to confirm the data "
                                 "classes from object content."),
-            "risk": (f"{len(gaps)} crown-jewel data store(s) hold sensitive data but their data "
-                     f"TYPE is unclassified ({exposed} of them public or internet-reachable) — you "
-                     f"can't prioritize protection for data you haven't categorized."),
-            "impact": "An unclassified, internet-reachable sensitive store is a data-breach blind "
-                      "spot: the exposure is known but the regulated-data type (PII/PCI/PHI) is not.",
+            "risk": (f"{len(gaps)} most-sensitive data store(s) hold sensitive data but their data "
+                     f"TYPE is unclassified ({exposed} of them public or internet-reachable). You "
+                     f"cannot decide what to protect first when the data is not categorized."),
+            "impact": "An unclassified, internet-reachable sensitive store is a data-breach risk that is "
+                      "only partly seen. The exposure is known but the regulated-data type (PII/PCI/PHI) is not.",
             "steps": ["Open /accounts/" + account_id + "/data for the classification gaps.",
                       "Enable Macie (or tag the store) on the exposed stores first.",
                       "Re-scan to confirm the data type is resolved."],
@@ -6671,7 +6674,7 @@ class PlatformService(AspmService):
     # ── multi-tenancy control plane (Phase-4 Slice-1) ───────────────────────────
     def _require_workspaces(self):
         if self.workspaces is None:
-            raise RuntimeError("workspace management requires a WorkspaceStore; none configured")
+            raise RuntimeError("workspace management requires a WorkspaceStore, and none is configured")
         return self.workspaces
 
     def create_workspace(self, workspace_id: str, *, name: str = "", slug: Optional[str] = None,
@@ -6830,8 +6833,8 @@ class PlatformService(AspmService):
                 config or {}, (workspace_id or DEFAULT_WORKSPACE)
                 if self.workspaces is not None else None)
         if cc.requires_secret(type) and not secret:
-            raise ValueError(f"a {type} connector needs its secret to deliver anything; "
-                             "supply it when creating the connector")
+            raise ValueError(f"a {type} connector needs its secret to deliver anything. "
+                             "Supply it when you create the connector")
         now = self.clock()
         cid = self.connector_id_gen()
         ref = cc.store_secret(cid, secret, secret_writer=self.secret_writer) if secret else None
@@ -6936,8 +6939,8 @@ class PlatformService(AspmService):
         first (the API's 409)."""
         users = self.report_schedules.list(connector_id=connector_id)
         if users:
-            raise ValueError("connector is used by %d report schedule(s) (%s); delete or "
-                             "repoint them first" % (len(users), ", ".join(
+            raise ValueError("connector is used by %d report schedule(s) (%s). Delete them or "
+                             "point them at another connector first" % (len(users), ", ".join(
                                  s.name for s in users)))
         self._require_connectors().delete_connector(connector_id)
 
@@ -7092,7 +7095,7 @@ class PlatformService(AspmService):
             raise F.CloudAuditError("events must be a list of audit records")
         if len(events) > CA.MAX_EVENTS_PER_BATCH:
             raise F.CloudAuditError(f"a batch holds at most {CA.MAX_EVENTS_PER_BATCH} "
-                                    f"records; split it")
+                                    f"records. Split it")
         state = self._require_state()
         g = aws_graph.SecurityGraph.from_dict(self.get_graph(scope_uid) or {})
         window = (int(start), int(end))
@@ -7153,7 +7156,7 @@ class PlatformService(AspmService):
                 root, root_uid, _t = self._azure_root(scope_uid)
                 if not root:
                     feeds.append({"source": source, "state": "not_applicable",
-                                  "reason": "Entra logs belong to the tenant; they are read "
+                                  "reason": "Entra logs belong to the tenant. They are read "
                                             "on the connection's root scope"
                                             + (f" ({root_uid})" if root_uid else "")})
                     continue
@@ -7181,7 +7184,7 @@ class PlatformService(AspmService):
             raise ValueError(
                 f"firewall and proxy logs attach to the cloud scope whose network the "
                 f"device protects (an AWS account, an Azure subscription, a Google Cloud "
-                f"project); {scope_uid} is a {provider} scope")
+                f"project), but {scope_uid} is a {provider} scope")
         return provider
 
     def _address_index(self, scope_uid: str):
@@ -7322,9 +7325,9 @@ class PlatformService(AspmService):
                      "gaps": list(block.get("gaps") or [])}
         else:
             index = {"present": False,
-                     "reason": "the scope's latest scan carries no address index (no scan "
-                               "yet, or one that predates it): firewall detections stay "
-                               "unmapped, and so never incidents, until the next scan"}
+                     "reason": "the scope's latest scan carries no address index (there is no scan "
+                               "yet, or the scan was made before the index existed). Firewall detections stay "
+                               "unmapped, and so never become incidents, until the next scan"}
         return {"scope_uid": scope_uid, "provider": provider, "state": state,
                 "reason": reason, "formats": list(cnapp_netlog.FORMATS), "feeds": feeds,
                 "address_index": index}
@@ -7370,8 +7373,8 @@ class PlatformService(AspmService):
         return {"scope_uid": scope_uid, "scanned": bool(p), "observations": len(rows),
                 **capped(j["rows"], 2000, "rows"), "counts": j["counts"],
                 "per_asset": j["per_asset"],
-                "rule": ("An outside scan corroborates configuration and never overrides "
-                         "it: a port seen closed where configuration says open is "
+                "rule": ("An outside scan supports configuration and never overrides "
+                         "it. A port seen closed where configuration says open is "
                          "not_observed, never a pass.")}
 
     def _plain_surface(self, scope_uid: str) -> Optional[dict]:
@@ -7535,7 +7538,7 @@ class PlatformService(AspmService):
         if conn is None:
             raise ValueError("connector not found")
         if conn.type not in cc.REPORT_CARRIERS:
-            raise ValueError("a %s connector cannot carry a report file; use an email "
+            raise ValueError("a %s connector cannot carry a report file. Use an email "
                              "connector" % conn.type)
         if account_id is not None and not self.account_in_scope(
                 account_id, workspace_id=workspace_id, is_superadmin=is_superadmin):
@@ -7587,8 +7590,8 @@ class PlatformService(AspmService):
                                    workspace_id=sched.workspace_id)
         if report is None:
             return {"status": "skipped",
-                    "detail": "the account has no stored scan; nothing was sent rather "
-                              "than an empty report"}
+                    "detail": "the account has no stored scan, so nothing was sent instead "
+                              "of an empty report"}
         conn = self._require_connectors().get_connector(sched.connector_id)
         if conn is None:
             return {"status": "failed", "detail": "the connector no longer exists"}
@@ -7668,7 +7671,7 @@ class PlatformService(AspmService):
         if not c:
             raise KeyError(f"connector {connector_id} not found")
         if c.type in cc.INBOUND_TYPES:
-            raise ValueError(f"a {c.type} connector reads findings and delivers nothing: a "
+            raise ValueError(f"a {c.type} connector reads findings and delivers nothing. A "
                              "delivery rule cannot be attached to it")
         spec = dict(spec or {}); spec["created_by"] = created_by
         rid = store.upsert_rule(connector_id, now_epoch=self.clock(), spec=spec)
@@ -7746,13 +7749,13 @@ class PlatformService(AspmService):
                 "check_id": check_id, "section": "Vulnerabilities", "severity": band,
                 "status": "FAIL", "compliance": {"NIST 800-53": "RA-5", "CIS": "7.x"},
                 "remediation_cmd": ("Upgrade the affected package to its fixed version and "
-                                    "rebuild/redeploy the image; re-scan to confirm the path "
-                                    "is severed."),
+                                    "rebuild and redeploy the image. Scan again to confirm the path "
+                                    "is cut."),
                 "risk": (f"{len(rows)} externally-reported {blurb} CVE(s) on internet-reachable "
-                         f"resources with a path to crown-jewel data."),
+                         f"resources with a path to the most sensitive data."),
                 "impact": "Reachable, exploitable vulnerability on an attack path to sensitive data.",
                 "steps": [f"Open /accounts/{account_id}/vulns (ranked by reachability).",
-                          "Patch to fixed_version; re-scan to confirm the path is severed."],
+                          "Patch to fixed_version. Scan again to confirm the path is cut."],
                 **capped([f"{r['cve']}@{str(r['node_id']).split('/')[-1]}"
                           for r in rows], 200, "affected"),
                 "count": len(rows), "distinct": len(rows),

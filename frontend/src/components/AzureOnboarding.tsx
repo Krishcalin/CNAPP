@@ -165,7 +165,7 @@ export function AzureConnectWizard({ workspace, options, onWorkspace, onClose }:
   const leave = () => {
     if (!consent) return
     if (!isConsentUrl(consent.consent_url, consent.state)) {
-      setErr('The hub returned a link that is not a Microsoft admin-consent link for this request; not following it.')
+      setErr('The hub returned a link that is not a Microsoft admin-consent link for this request. The console did not open it.')
       return
     }
     const now = Math.floor(Date.now() / 1000)

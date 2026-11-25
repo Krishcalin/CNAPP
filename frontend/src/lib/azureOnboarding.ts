@@ -175,7 +175,7 @@ export function explainCompletion(status: number, detail: string): { title: stri
         ? { title: 'This tenant is already connected',
             next: 'A tenant can be connected once. If you cannot see it, it belongs to another workspace.' }
         : { title: 'This consent has already been used',
-            next: 'If the tenant was connected, it is listed in Cloud Accounts, on the Azure & Google Cloud tab; otherwise start again.' }
+            next: 'If the tenant was connected, it is listed in Cloud Accounts, on the Azure & Google Cloud tab. If it is not listed, start again.' }
     case 410:
       return { title: 'This consent expired',
         next: `A consent link is valid for ${CONSENT_TTL_SECONDS / 60} minutes. Start again.` }

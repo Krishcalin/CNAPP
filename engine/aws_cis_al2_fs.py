@@ -3979,11 +3979,11 @@ def assess(ext, *, now_epoch: int, packages=None) -> Assessment:
 # the declarations
 # ══════════════════════════════════════════════════════════════════════════════
 def _steps(*extra: str) -> Tuple[str, ...]:
-    return ("Read the failing rows for this instance: each names the recommendation, what was "
-            "found on disk, and the exact shell that fixes it",
+    return ("Read the failing rows for this instance. Each row names the recommendation, what "
+            "was found on disk, and the exact shell command that fixes it",
             *extra,
-            "Bake the change into the golden AMI (EC2 Image Builder or Packer) so replacement "
-            "instances start compliant, and re-run the side-scan to confirm")
+            "Build the change into the golden AMI (EC2 Image Builder or Packer) so replacement "
+            "instances start compliant. Then run the side-scan again to confirm")
 
 
 #: The one ALWAYS-ON read on this path. The side-scan confirms the scanner-owned snapshot
@@ -4006,22 +4006,23 @@ CHECKS = _cd.register(
        compliance={"CIS-AL2": "5.2.20", "PCI-DSS": "2.2.6", "HIPAA": "164.312(d)",
                    "SOC2": "CC6.1", "NIST": "CM-6"},
        remediation=(
-           "Each failing row carries its own fix. sshd uses the FIRST value it reads for "
+           "Each failing row has its own fix. sshd uses the FIRST value it reads for "
            "most keywords, so a setting goes at the top of the file, not the bottom: "
            + _ssm("sed -i '1i PermitRootLogin no' /etc/ssh/sshd_config && sshd -t && "
                   "systemctl reload sshd")),
-       risk=("SSH is the administrative front door of every Linux instance, and these settings "
-             "decide who may knock and how long they may keep trying. Root logins, empty "
-             "passwords, unlimited authentication attempts, weak ciphers and MACs, and "
-             "forwarding that turns the host into a pivot are each a direct route from a stolen "
-             "or guessed credential to the host. The configuration is read the way sshd reads "
-             "it: Include files expanded in place, the first value of a keyword winning, and "
-             "Match blocks judged separately, because a Match block that re-enables root login "
-             "for one address range is exactly how a hardened global section is undone."),
-       impact=("A weakened SSH daemon turns a leaked key or a guessed password into an "
+       risk=("SSH is the main administrative entry to every Linux instance. These settings "
+             "decide who may try to log in and how long they may keep trying. Root logins, "
+             "empty passwords, unlimited authentication attempts, weak ciphers and MACs, and "
+             "forwarding that lets an attacker move from the host to other systems are each a "
+             "direct route from a stolen or guessed credential to the host. The configuration "
+             "is read the way sshd reads it: Include files are expanded in place, the first "
+             "value of a keyword is used, and Match blocks are judged separately. This matters "
+             "because a Match block that enables root login again for one address range is "
+             "exactly how a hardened global section is cancelled."),
+       impact=("With a weakened SSH daemon, a leaked key or a guessed password gives an "
                "interactive root shell on the instance."),
        steps=_steps("Test the edited configuration before reloading: sshd -t",
-                    "Reload rather than restart, so an existing session survives a mistake: "
+                    "Reload, do not restart, so an existing session stays open after a mistake: "
                     "systemctl reload sshd"),
        permissions=(_SNAPSHOT_READ,)),
     _C(id=FS02, section="SIDESCAN", severity="MEDIUM",
@@ -4037,13 +4038,13 @@ CHECKS = _cd.register(
              "accepts ICMP redirects that rewrite its routing table, follows source-routed "
              "packets, randomises its address space and lets one user trace another's "
              "processes. Filesystem and network modules that nothing on a server uses (cramfs, "
-             "hfs, udf, sctp, tipc and others) are kernel attack surface loadable on demand. "
-             "These rows read the configuration the host applies at its next boot. They do not "
-             "and cannot claim what the running kernel holds: a value set with sysctl -w and "
-             "never written down is invisible to a snapshot, which is why every finding says "
-             "'configured on disk'."),
+             "hfs, udf, sctp, tipc and others) are kernel code that can be loaded on demand "
+             "and attacked. These rows read the configuration the host applies at its next "
+             "boot. They do not and cannot claim what the running kernel holds. A value set "
+             "with sysctl -w and never written to a file cannot be seen in a snapshot. That "
+             "is why every finding says 'configured on disk'."),
        impact=("A host configured to forward, to trust redirects or to load unused kernel "
-               "modules boots into a larger attack surface every time it restarts."),
+               "modules starts with more ways to be attacked every time it restarts."),
        steps=_steps("Write the setting to /etc/sysctl.d or /etc/modprobe.d (a file in /etc "
                     "overrides a vendor file of the same name in /usr/lib)",
                     "Apply it to the running kernel too (sysctl -w, modprobe -r), because the "
@@ -4057,15 +4058,15 @@ CHECKS = _cd.register(
            + _ssm("echo 'tmpfs /dev/shm tmpfs defaults,nodev,nosuid,noexec 0 0' >> /etc/fstab "
                   "&& mount -o remount /dev/shm")),
        risk=("World-writable directories such as /tmp, /var/tmp and /dev/shm are where an "
-             "attacker without privileges stages tools. Mounting them nodev, nosuid and noexec "
-             "means a dropped binary cannot be executed in place, a setuid file planted there "
-             "grants nothing, and a device node created there opens nothing. Separate "
-             "filesystems for /var, /var/log and /var/log/audit keep a full log partition "
-             "from taking the root filesystem, and auditing, down with it. The rows read "
-             "/etc/fstab and systemd mount units: what is mounted right now is runtime state "
-             "and is not claimed."),
-       impact=("Writable scratch space that can execute programs and honour setuid bits is "
-               "the first foothold after any remote code execution."),
+             "attacker without privileges places tools. When they are mounted nodev, nosuid and "
+             "noexec, a binary copied there cannot be executed in place, a setuid file placed "
+             "there grants nothing, and a device node created there opens nothing. Separate "
+             "filesystems for /var, /var/log and /var/log/audit stop a full log partition "
+             "from also stopping the root filesystem and auditing. The rows read /etc/fstab "
+             "and systemd mount units. What is mounted now is runtime state and is not "
+             "claimed."),
+       impact=("Writable temporary space that can execute programs and honour setuid bits is "
+               "the first place an attacker uses after any remote code execution."),
        steps=_steps("Add or edit the /etc/fstab entry (or the systemd mount unit) for the mount "
                     "point named in the row",
                     "Remount to apply without a reboot: mount -o remount <MOUNTPOINT>"),
@@ -4074,42 +4075,43 @@ CHECKS = _cd.register(
        compliance={"CIS-AL2": "5.4.2.1.2", "PCI-DSS": "8.3.6",
                    "HIPAA": "164.308(a)(5)(ii)(D)", "SOC2": "CC6.1", "NIST": "IA-5"},
        remediation=(
-           "Each failing row carries its own fix (on Amazon Linux 2 the PAM stacks are "
-           "managed by authconfig, so lockout is set through it); password ageing, for "
-           "example: "
+           "Each failing row has its own fix. On Amazon Linux 2 the PAM stacks are "
+           "managed by authconfig, so lockout is set through it. An example for password "
+           "ageing: "
            + _ssm("sed -ri 's/^\\s*PASS_MAX_DAYS\\s+.*/PASS_MAX_DAYS 365/' /etc/login.defs "
                   "&& chage -M 365 <USER>")),
-       risk=("These settings are what stands between a guessed password and an account: "
+       risk=("These settings are what protects an account from a guessed password: "
              "account lockout after repeated failures (pam_faillock), password length and "
              "reuse rules (pam_pwquality, pam_pwhistory), password ageing in login.defs and "
              "/etc/shadow, how sudo authenticates (NOPASSWD rules, use_pty, a log of what was "
              "run), who may use su, and idle-shell timeouts and default file-creation masks. "
-             "A host that accepts empty passwords (nullok), never locks an account and grants "
-             "sudo without a password turns any one compromised login into root."),
-       impact=("Weak authentication policy lets password guessing, credential reuse and an "
-               "unattended terminal become privileged access."),
+             "On a host that accepts empty passwords (nullok), never locks an account and "
+             "grants sudo without a password, any one compromised login becomes root."),
+       impact=("With a weak authentication policy, password guessing, credential reuse and "
+               "an unattended terminal lead to privileged access."),
        steps=_steps("Change PAM through authconfig where it manages the stack, so the change "
-                    "survives the next authconfig --update",
+                    "is kept after the next authconfig --update",
                     "Validate sudoers after any edit: visudo -c"),
        permissions=(_SNAPSHOT_READ,)),
     _C(id=FS05, section="SIDESCAN", severity="HIGH",
        compliance={"CIS-AL2": "5.5.2.1", "PCI-DSS": "8.2.1", "HIPAA": "164.312(a)(2)(i)",
                    "SOC2": "CC6.2", "NIST": "IA-2"},
        remediation=(
-           "Each failing row names the accounts and the fix; for a second UID 0 account: "
+           "Each failing row names the accounts and the fix. For a second UID 0 account: "
            + _ssm("usermod -u <NEW_UID> <USER> && find / -xdev -uid 0 -user <USER> -ls")),
        risk=("The account files decide who exists on the host and what they are. A second "
-             "UID 0 account is root under another name and is invisible to anyone looking "
-             "for 'root'; an empty password field logs in without one; an account that is not "
-             "shadowed exposes its hash to every user; a system account with a login shell is "
-             "a service identity somebody can log in as; duplicate UIDs make two people one "
-             "for every access decision and every audit record. The findings name accounts "
-             "and facts about them — never a password hash or any other secret."),
+             "UID 0 account is root under another name, and anyone looking for 'root' does "
+             "not see it. An empty password field allows login without a password. An account "
+             "that is not shadowed exposes its hash to every user. A system account with a "
+             "login shell is a service identity somebody can log in as. Duplicate UIDs make "
+             "two people the same for every access decision and every audit record. The "
+             "findings name accounts and facts about them. They never contain a password hash "
+             "or any other secret."),
        impact=("A hidden root account, a passwordless login or a shared UID gives an attacker "
-               "persistent, unattributable access."),
+               "lasting access that cannot be attributed to a person."),
        steps=_steps("Investigate any unexpected UID 0 or empty-password account as a possible "
                     "compromise before changing it",
-                    "Lock rather than delete an account whose owner is unknown: usermod -L "
+                    "Lock, do not delete, an account whose owner is unknown: usermod -L "
                     "<USER>"),
        permissions=(_SNAPSHOT_READ,)),
     _C(id=FS06, section="SIDESCAN", severity="MEDIUM",
@@ -4124,15 +4126,15 @@ CHECKS = _cd.register(
        risk=("auditd is the host's record of who changed what: identity files, sudo scope, "
              "the clock, kernel modules, permissions, and every use of a privileged program. "
              "Without audit=1 at boot, processes that start before auditd are never "
-             "recorded; with the default disk-full action auditing quietly suspends when the "
-             "log partition fills, which an attacker can arrange; without -e 2 anyone with "
-             "root can remove the rules and leave no trace of having done so. The rules are "
-             "judged as configured on disk in /etc/audit/rules.d; the rule set the kernel has "
-             "loaded is runtime state a snapshot does not show."),
+             "recorded. With the default disk-full action, auditing stops without any warning "
+             "when the log partition fills, and an attacker can cause that. Without -e 2, "
+             "anyone with root can remove the rules and leave no record of doing so. The "
+             "rules are judged as configured on disk in /etc/audit/rules.d. The rule set the "
+             "kernel has loaded is runtime state a snapshot does not show."),
        impact=("Without these rules and settings an intrusion on the host leaves no record of "
                "what was changed or by whom."),
-       steps=_steps("Add rules under /etc/audit/rules.d (augenrules compiles them) rather than "
-                    "editing /etc/audit/audit.rules directly",
+       steps=_steps("Add rules under /etc/audit/rules.d (augenrules compiles them). Do not "
+                    "edit /etc/audit/audit.rules directly",
                     "Load them with augenrules --load; when -e 2 is already in force the new "
                     "rules take effect at the next boot"),
        permissions=(_SNAPSHOT_READ,)),
@@ -4144,15 +4146,15 @@ CHECKS = _cd.register(
            + _ssm("mkdir -p /etc/systemd/journald.conf.d && printf '[Journal]\\nStorage="
                   "persistent\\n' > /etc/systemd/journald.conf.d/60-cis.conf && systemctl "
                   "restart systemd-journald")),
-       risk=("Logs that live only on the instance die with it and can be edited by whoever "
-             "compromises it. These settings decide whether the journal survives a reboot, "
-             "whether rsyslog sends a copy to a host the attacker does not control, whether "
-             "log files are created readable by every user, and whether this host is quietly "
-             "accepting logs from others."),
-       impact=("A compromised or terminated instance takes the evidence of what happened on it "
-               "with it."),
-       steps=_steps("Choose one logging path (rsyslog or journald) per the benchmark's "
-                    "section 6.1 and configure the other to match",
+       risk=("Logs that exist only on the instance are lost when it is lost, and whoever "
+             "compromises it can edit them. These settings decide whether the journal is kept "
+             "after a reboot, whether rsyslog sends a copy to a host the attacker does not "
+             "control, whether log files are created readable by every user, and whether this "
+             "host is accepting logs from other hosts without anyone noticing."),
+       impact=("When an instance is compromised or terminated, the evidence of what happened "
+               "on it is lost with it."),
+       steps=_steps("Choose one logging path (rsyslog or journald) as the benchmark's "
+                    "section 6.1 describes, and configure the other to match",
                     "Restart the service the row names so the setting takes effect"),
        permissions=(_SNAPSHOT_READ,)),
     _C(id=FS08, section="SIDESCAN", severity="MEDIUM",
@@ -4161,36 +4163,36 @@ CHECKS = _cd.register(
        remediation=(
            "Each failing row names the file and its exact chown/chmod: "
            + _ssm("chown root:root /etc/shadow && chmod 0000 /etc/shadow")),
-       risk=("File permissions are the host's access control. /etc/shadow readable beyond root "
-             "hands every password hash to an offline cracker; a world-writable file in a "
-             "system path lets any user change what root later runs; a world-writable "
-             "directory without the sticky bit lets one user delete or replace another's "
-             "files; files owned by a UID no account holds are inherited by whoever is next "
-             "given that UID; cron directories and the cron/at allow lists decide who may "
-             "schedule code to run as root. Modes and owners are read from the inode records "
-             "on the snapshot."),
+       risk=("File permissions are the host's access control. If /etc/shadow is readable "
+             "beyond root, every password hash is available for offline cracking. A "
+             "world-writable file in a system path lets any user change what root later runs. "
+             "A world-writable directory without the sticky bit lets one user delete or "
+             "replace another's files. Files owned by a UID no account holds pass to whoever "
+             "is next given that UID. Cron directories and the cron/at allow lists decide who "
+             "may schedule code to run as root. Modes and owners are read from the inode "
+             "records on the snapshot."),
        impact=("Over-permissive system files let an unprivileged user read password hashes or "
                "change what root executes."),
        steps=_steps("Apply the chown/chmod the row names",
                     "For world-writable or unowned entries, find out what created them before "
-                    "changing them: an unexpected one is an indicator worth investigating"),
+                    "changing them. An unexpected one is a sign that should be investigated"),
        permissions=(_SNAPSHOT_READ,)),
     _C(id=FS09, section="SIDESCAN", severity="MEDIUM",
        compliance={"CIS-AL2": "1.2.2", "PCI-DSS": "2.2.6", "HIPAA": "164.308(a)(5)(ii)(B)",
                    "SOC2": "CC6.8", "NIST": "SI-7"},
        remediation=(
-           "Each failing row carries its own fix; for package signature checking: "
+           "Each failing row has its own fix. For package signature checking: "
            + _ssm("sed -ri 's/^\\s*gpgcheck\\s*=.*/gpgcheck=1/' /etc/yum.conf "
                   "/etc/yum.repos.d/*.repo")),
-       risk=("A set of platform settings that each close one door: yum installing packages "
+       risk=("A set of platform settings that each remove one weakness: yum installing packages "
              "without verifying their signatures, single-user mode giving a root shell without "
              "a password, SELinux configured off or permissive at boot, core dumps of setuid "
-             "programs written to disk, login banners that announce the exact OS release to an "
-             "attacker, an unsynchronised clock that breaks log correlation, and a mail agent "
+             "programs written to disk, login banners that tell an attacker the exact OS "
+             "release, an unsynchronised clock that breaks log correlation, and a mail agent "
              "listening on every interface. SELinux mode and the MTA's listening state are "
-             "judged as configured on disk; what is in effect now is runtime state."),
+             "judged as configured on disk. What is in effect now is runtime state."),
        impact=("Each of these is a small, independent weakness that an attacker already on "
-               "the network or the host can use to go further."),
+               "the network or the host can use to continue the attack."),
        steps=_steps("Apply the fix the row names",
                     "Where a setting only takes effect at boot (SELinux mode, kernel "
                     "arguments), schedule the reboot"),

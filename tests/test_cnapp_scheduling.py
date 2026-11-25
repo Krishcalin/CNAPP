@@ -269,7 +269,7 @@ def test_the_coverage_basis_is_published_rather_than_implied():
     svc, reg, store, state, clk = _svc(box, http_post=post)
     _months_of_scans(svc, reg, clk, [(2025, 1), (2025, 2), (2025, 3)])
     basis = svc.get_forecast("123456789012")["series"]["coverage_basis"]
-    assert "most this account has executed" in basis
+    assert "most this account has run" in basis
 
 
 def test_a_forecast_without_a_state_store_is_empty_not_a_crash():

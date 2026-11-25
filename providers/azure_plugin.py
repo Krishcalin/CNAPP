@@ -124,8 +124,8 @@ class AzureProvider:
                        for r in rows if r.get("subscriptionId")})
         if not subs:
             return {"subscriptions": subs, "healthy": False,
-                    "detail": "the connection works but sees no subscription; assign Reader "
-                              "at the management group the tenant's subscriptions sit under"}
+                    "detail": "the connection works but sees no subscription. Assign Reader "
+                              "at the management group that holds the tenant's subscriptions"}
         if session.directory is not None:
             # One cheap directory read: Resource Graph answering says nothing about Graph,
             # and a refused directory otherwise surfaces only at the first scan, as nine
@@ -137,7 +137,7 @@ class AzureProvider:
             except (ReadDenied, ReadUnavailable) as e:
                 return {"subscriptions": subs, "healthy": False,
                         "detail": f"{len(subs)} subscription(s) visible, but Microsoft Graph "
-                                  f"refused the directory read ({e}); grant admin consent "
+                                  f"refused the directory read ({e}). Grant admin consent "
                                   f"for the app's Graph permissions"}
         return {"subscriptions": subs, "healthy": True,
                 "detail": f"{len(subs)} subscription(s) visible"}

@@ -131,9 +131,9 @@ export function VisibilityGroups() {
           <Layers size={22} className="text-accent" /> Visibility Groups
         </h1>
         <p className="text-ink2 text-sm mt-1">
-          Groups control what a member sees; their role still controls what they may do.
-          Restrict a member to groups and every screen, list and roll-up they open covers
-          only those accounts and scopes. Anything else answers as if it did not exist.
+          Groups control what a member can see. The member's role still controls what they can do.
+          When you restrict a member to groups, every screen, list and total they open covers
+          only those accounts and scopes. Everything else is shown as if it did not exist.
           A member with no restriction sees the whole workspace.
         </p>
       </div>
@@ -169,7 +169,7 @@ export function VisibilityGroups() {
                    aria-label="Description" autoComplete="off"
                    onChange={e => setForm(f => ({ ...f, description: e.target.value }))} />
             <label className="flex flex-col gap-1 text-xs text-ink3">
-              Members: AWS account ids and scope uids (a scope brings its descendants)
+              Members: AWS account ids and scope uids (a scope includes its descendants)
               <textarea className={`${INPUT} font-mono min-h-[5rem]`} value={form.members}
                         spellCheck={false} aria-label="Members"
                         placeholder={'111111111111\nazure.tenant.<tenant-id>'}
@@ -289,7 +289,7 @@ export function VisibilityGroups() {
                   </div>
                   <div className="w-48 text-xs text-ink3">{setByLabel(r.set_by)}</div>
                   <button className={BTN} disabled={busy} onClick={() => lift(r)}>
-                    <UserMinus size={12} className="inline -mt-0.5 mr-1" />Lift
+                    <UserMinus size={12} className="inline -mt-0.5 mr-1" />Remove restriction
                   </button>
                 </div>
               ))}

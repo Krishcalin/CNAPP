@@ -28,7 +28,7 @@ To keep secret fingerprints stable across runs, add a second `secretManager` ent
 it pulls the step's image, so the step passes the same value as `OW_RUNNER_IMAGE`. The
 runner refuses a reference that is not a digest before any engine runs: exit 2, nothing
 scanned or posted. With `substitutionOption: MUST_MATCH`, an empty `_OW_RUNNER_IMAGE` fails
-the build outright.
+the build at once.
 
 ## Exit codes
 
@@ -50,5 +50,5 @@ No Cloud Build run has used this file. The following were not observed:
 * that `/workspace` is readable by it;
 * that `out`, if you set it, is writable by it.
 
-The test suite substitutes the variables, hands the resulting `args` and environment to the
+The test suite substitutes the variables, gives the resulting `args` and environment to the
 runner's parser, and runs it.

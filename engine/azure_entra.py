@@ -65,23 +65,23 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          + " --body '{\"isEnabled\": true}'",
          "Neither security defaults nor any enabled Conditional Access policy requires "
          "multi-factor authentication for every user. A password alone is then enough to "
-         "sign in to the tenant, and passwords are phished, sprayed and reused at scale; "
-         "this is how most Entra ID compromises begin.",
+         "sign in to the tenant. Passwords are phished, sprayed and reused in large numbers. "
+         "This is how most Entra ID compromises begin.",
          "Any phished or guessed password signs in to the tenant.",
          ["Create a Conditional Access policy that requires MFA for all users and all "
-          "cloud apps (exclude only break-glass accounts), or enable security defaults "
-          "if the tenant has no Entra ID P1 licence.",
+          "cloud apps (exclude only break-glass accounts). If the tenant has no Entra ID "
+          "P1 licence, enable security defaults instead.",
           "Start it in report-only mode, review the sign-in impact, then enforce it.",
           "Re-scan and confirm AZ-ENT-01 passes."],
          [_POLICY]),
     _def("AZ-ENT-02", "MEDIUM", _PRIVILEGED,
          _REST.format(verb="DELETE", path="/roleManagement/directory/roleAssignments/<ASSIGNMENT_ID>"),
          "More than four principals hold an active Global Administrator assignment. Global "
-         "Administrator controls every setting, identity and application in the tenant, "
-         "and each additional holder is one more account whose compromise is total. "
-         "Microsoft recommends fewer than five, with the rest of the work done in "
-         "narrower roles.",
-         "Each extra Global Administrator is another route to full tenant compromise.",
+         "Administrator controls every setting, identity and application in the tenant. "
+         "Each additional holder is one more account that gives full control of the tenant "
+         "if it is compromised. Microsoft recommends fewer than five, with the rest of the "
+         "work done in narrower roles.",
+         "Each extra Global Administrator is another way to compromise the whole tenant.",
          ["Move each holder that does not need tenant-wide control to a narrower role.",
           "Make the remaining assignments eligible through Privileged Identity Management "
           "rather than permanently active.",
@@ -90,11 +90,11 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
     _def("AZ-ENT-03", "HIGH", _PRIVILEGED,
          _REST.format(verb="DELETE", path="/roleManagement/directory/roleAssignments/<ASSIGNMENT_ID>"),
          "A guest user or a service principal holds Global Administrator. A guest's "
-         "account is governed by another organisation's security, and a service "
-         "principal's credential is a secret or certificate that sits in pipelines and "
-         "configuration, so either one hands control of the whole tenant to something "
+         "account is governed by another organisation's security. A service "
+         "principal's credential is a secret or certificate that is stored in pipelines and "
+         "configuration. So either one gives control of the whole tenant to something "
          "this tenant's administrators do not fully control.",
-         "Full tenant control rests on an identity the tenant does not govern.",
+         "Full tenant control depends on an identity that the tenant does not govern.",
          ["Remove the Global Administrator assignment from the guest or service principal.",
           "Grant the narrowest role that covers what it actually does.",
           "Re-scan and confirm AZ-ENT-03 passes."],
@@ -103,8 +103,8 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          _REST.format(verb="PATCH", path="/policies/authorizationPolicy")
          + " --body '{\"defaultUserRolePermissions\": {\"allowedToCreateApps\": false}}'",
          "Every user can register applications. A registered application can request "
-         "consent to read mail, files and directory data, and is the usual vehicle for "
-         "illicit-consent phishing; letting any user create one means nobody reviews an "
+         "consent to read mail, files and directory data, and it is the usual tool for "
+         "illicit-consent phishing. If any user can create one, nobody reviews an "
          "application before it starts asking users to trust it.",
          "Any user can create an application that phishes for consent.",
          ["Turn off application registration for users.",
@@ -116,8 +116,8 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          + " --body '{\"allowInvitesFrom\": \"adminsAndGuestInviters\"}'",
          "Anyone, including existing guests, can invite new guest users into the tenant. "
          "Each guest is an external identity whose password, MFA and offboarding are "
-         "controlled elsewhere, and an open invitation setting lets an attacker who has "
-         "compromised one guest bring in more.",
+         "controlled elsewhere. With an open invitation setting, an attacker who has "
+         "compromised one guest can bring in more.",
          "External identities can be added without an administrator involved.",
          ["Restrict guest invitations to administrators and the Guest Inviter role.",
           "Review the guests already in the tenant.",
@@ -126,11 +126,11 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
     _def("AZ-ENT-06", "MEDIUM", _ACCOUNTS,
          _REST.format(verb="PATCH", path="/policies/authorizationPolicy")
          + " --body '{\"guestUserRoleId\": \"10dae51f-b6af-4016-8d66-8c2a99b929b3\"}'",
-         "Guest users have the same directory access as members. They can enumerate every "
-         "user, group and application in the tenant, which is the reconnaissance an "
-         "attacker needs to pick targets for phishing and privilege escalation, granted to "
-         "every external account the tenant has ever invited.",
-         "Every guest can enumerate the whole directory.",
+         "Guest users have the same directory access as members. They can list every "
+         "user, group and application in the tenant. This is the information an "
+         "attacker needs to choose targets for phishing and privilege escalation. It is "
+         "given to every external account the tenant has ever invited.",
+         "Every guest can list the whole directory.",
          ["Set guest access to the limited (or restricted) level.",
           "Confirm no collaboration scenario relies on guests reading the directory.",
           "Re-scan and confirm AZ-ENT-06 passes."],
@@ -138,9 +138,9 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
     _def("AZ-ENT-07", "MEDIUM", _ROTATION,
          "az ad app credential delete --id <APP_ID> --key-id <KEY_ID>",
          "An app registration holds a client secret valid for more than a year. A client "
-         "secret is a bearer password for the application: it is copied into pipelines and "
+         "secret is a bearer password for the application. It is copied into pipelines and "
          "configuration, rarely rotated, and stays usable long after the people who knew it "
-         "have gone. A stale secret on a privileged application is a standing route to "
+         "have left. An old secret on a privileged application is a permanent way to do "
          "whatever that application can do.",
          "A long-lived secret keeps working long after it has leaked.",
          ["Move the application to a certificate or a federated credential.",
@@ -151,10 +151,10 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
     _def("AZ-ENT-08", "CRITICAL", _PRIVILEGED,
          _REST.format(verb="DELETE", path="/servicePrincipals/<SP_ID>/appRoleAssignments/<ASSIGNMENT_ID>"),
          "A service principal holds a Microsoft Graph application permission that lets it "
-         "make itself Global Administrator: assigning directory roles, granting itself any "
-         "permission, or adding credentials to an application that holds one. Whoever holds "
-         "that application's secret or certificate is one API call away from full control "
-         "of the tenant.",
+         "make itself Global Administrator. It can do this by assigning directory roles, by "
+         "granting itself any permission, or by adding credentials to an application that "
+         "holds one. Anyone who holds that application's secret or certificate needs only "
+         "one API call to get full control of the tenant.",
          "Whoever holds the application's credential can take over the tenant.",
          ["Remove the escalating permission, or replace it with the narrowest permission "
           "that does the job.",
@@ -165,8 +165,8 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          _REST.format(verb="POST", path="/users/<USER_ID>/revokeSignInSessions"),
          "A user who holds an administrative role has no MFA method registered. Whatever "
          "policy requires MFA, an administrator without a registered method is either "
-         "exempt or will register one at their next sign-in, which an attacker holding "
-         "their password can do first, binding the attacker's device to the account.",
+         "exempt or will register one at their next sign-in. An attacker who holds their "
+         "password can do that first, and this ties the attacker's device to the account.",
          "An administrator's password alone controls their account.",
          ["Require MFA registration through Conditional Access, from a trusted "
           "location, for every administrative role.",
@@ -180,14 +180,14 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
     _def("AZ-ENT-10", "MEDIUM", {**_MFA, "CIS-AZURE": "5.1.3"},
          _REST.format(verb="POST", path="/users/<USER_ID>/revokeSignInSessions"),
          "A member user has no MFA method registered. Unless something enforces MFA at "
-         "sign-in, their password alone opens the account; and if something does, the first "
-         "sign-in asks them to register a method, which whoever holds the password can do "
-         "first. Password spraying against a tenant finds exactly these accounts, and a "
+         "sign-in, their password alone opens the account. If something does enforce it, the "
+         "first sign-in asks them to register a method, and anyone who holds the password can "
+         "do that first. Password spraying against a tenant finds exactly these accounts. A "
          "member account reads the directory and every resource it was granted.",
          "A member user's password alone controls their account.",
          ["Require MFA registration for every member user, through security defaults or a "
           "Conditional Access registration policy from a trusted location.",
-          "Contact the user and confirm the account is theirs and in use; disable it if not.",
+          "Contact the user and confirm the account is theirs and in use. Disable it if not.",
           "Re-scan and confirm AZ-ENT-10 passes."],
          [_AUDIT]),
 )}

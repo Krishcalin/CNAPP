@@ -125,8 +125,8 @@ function TechPanel({ t, lens, onClose }: { t: MitreTechnique; lens: Lens; onClos
       </div>
       <p className="text-xs text-ink2">
         {lens === 'attack'
-          ? 'These findings leave this ATT&CK technique un-mitigated — an attacker could use it against this estate.'
-          : 'These findings are gaps in this D3FEND countermeasure — the defence it describes is not fully in place.'}
+          ? 'These findings mean this ATT&CK technique is not mitigated. An attacker could use it against this estate.'
+          : 'These findings are gaps in this D3FEND countermeasure. The defence it describes is not fully in place.'}
       </p>
       <div>
         <div className="text-[12px] font-bold uppercase tracking-wide text-ink3 mb-1.5">
@@ -161,8 +161,8 @@ export function MitreView({ lens }: { lens: Lens }) {
 
   const title = lens === 'attack' ? 'MITRE ATT&CK' : 'MITRE D3FEND'
   const subtitle = lens === 'attack'
-    ? 'Which adversary techniques your findings leave exposed, by tactic — the offence lens.'
-    : 'Which defensive countermeasures your findings leave as gaps, by defensive tactic — the defence lens.'
+    ? 'The adversary techniques that your findings leave open, grouped by tactic. This is the attacker view.'
+    : 'The defensive countermeasures that your findings show as gaps, grouped by defensive tactic. This is the defender view.'
   const unit = lens === 'attack' ? 'technique' : 'countermeasure'
 
   return (

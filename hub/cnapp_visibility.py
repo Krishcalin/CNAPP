@@ -74,8 +74,8 @@ _ACCOUNT_ID = re.compile(r"(?<!\d)\d{12}(?!\d)")
 #: Selector keys this hub has no data for, and why. A request naming one is refused rather
 #: than stored as a selector that can never match anything.
 DECLINED_SELECTORS = {
-    "tags": ("the hub stores no tags on an AWS account or a scope (accounts hold an alias "
-             "and an organisation id; scopes a kind and a display name), so a tag "
+    "tags": ("the hub stores no tags on an AWS account or a scope. Accounts hold an alias "
+             "and an organisation id. Scopes hold a kind and a display name. So a tag "
              "selector would match nothing"),
     "labels": ("the hub stores no labels on a Kubernetes cluster or any other scope, so a "
                "label selector would match nothing"),
@@ -85,7 +85,7 @@ DECLINED_SELECTORS = {
 SELECTORS = ("members", "account_globs", "providers")
 
 NOTE = ("Computed over the accounts and scopes your visibility groups grant. The workspace "
-        "may hold others; this is not a workspace total.")
+        "may hold others. This is not a workspace total.")
 
 
 class VisibilityError(ValueError):

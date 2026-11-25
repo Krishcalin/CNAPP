@@ -1,19 +1,21 @@
 # MonitorCloud IDE plugin — spec + reference stub
 
-A **shift-left VS Code extension** that runs MonitorCloud's offline IaC scanner on the file you're
-editing and surfaces findings **inline as diagnostics** — the exact "no AWS credentials, only code
-to review" persona, in the editor. Pure local static analysis: no hub, no token, no network.
+A **shift-left VS Code extension**. It runs MonitorCloud's offline IaC scanner on the file you
+are editing and shows findings **inline as diagnostics**. It serves, inside the editor, exactly
+the user who has "no AWS credentials, only code to review". It is pure local static analysis:
+no hub, no token, no network.
 
-> **Status: reference stub, not a published extension.** `vscode/` is a minimal, runnable
-> implementation that locks the design + the finding→diagnostic contract below. A polished,
-> marketplace-published extension (CloudFormation line anchoring, on-type scanning, its own vsce
-> release train) is a separate deliverable and is **deferred** — see *Deferred* below.
+> **Status: reference stub, not a published extension.** `vscode/` is a minimal implementation
+> that runs. It settles the design and the finding→diagnostic contract below. A finished extension
+> published on the marketplace (CloudFormation line anchoring, on-type scanning, its own vsce
+> release process) is a separate deliverable and is **deferred**. See *Deferred* below.
 
 ## Design (Design A — shift-left, local)
 
-The extension is a thin TypeScript client over the already-blessed offline scanner. It never
-opens a socket; its only I/O is spawning the scanner. It follows the same discipline as
-`.github/actions/` — a non-Python satellite that stays off MonitorCloud's Python network surface.
+The extension is a small TypeScript client over the offline scanner, which is already approved.
+It never opens a socket. Its only I/O is starting the scanner. It follows the same rule as
+`.github/actions/`: it is a separate non-Python part that stays outside MonitorCloud's Python
+network surface.
 
 ```
 save a .tf file
@@ -43,9 +45,10 @@ maps to a `vscode.Diagnostic`:
 | `recommendation` | `relatedInformation` / hover |
 | — | `Diagnostic.source = "MonitorCloud IaC"` |
 
-**Terraform-first.** Terraform findings carry a real 1-indexed line → crisp inline diagnostics.
-**CloudFormation** structural findings have `line: null` and anchor to a resource, not a source
-line; the stub surfaces those at line 1 (file-level). Full CFN line anchoring is deferred.
+**Terraform-first.** Terraform findings carry a real 1-indexed line, so their inline diagnostics
+are exact. **CloudFormation** structural findings have `line: null` and anchor to a resource,
+not a source line. The stub shows those at line 1 (file-level). Full CFN line anchoring is
+deferred.
 
 ## Running the reference stub
 
@@ -61,8 +64,8 @@ Set `overwatch.scannerPath` (default `aws_offline_scanner.py` on PATH / the repo
 
 ## Deferred (named, not built here)
 
-- A **published marketplace extension** (vsce packaging, icon, tests, CI release train).
+- A **published marketplace extension** (vsce packaging, icon, tests, CI release process).
 - **CloudFormation line anchoring** (structural findings → source lines).
 - **On-type / incremental** scanning (the stub scans on save only).
-- A **hub-viewer** mode (querying `GET /accounts/{id}/findings`) — deferred as lower-value
-  duplication of the web console and the only network-touching design.
+- A **hub-viewer** mode (querying `GET /accounts/{id}/findings`). It is deferred because it
+  repeats the web console with less value, and it is the only design that uses the network.

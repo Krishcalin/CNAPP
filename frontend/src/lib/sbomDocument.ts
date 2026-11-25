@@ -39,7 +39,7 @@ export function metaRows(d: SbomDocument): MetaRow[] {
     row('Format', `${d.snapshot.source_format}${m?.spec_version ? ` ${m.spec_version}` : ''}`, 'The format the document arrived in, and the specification version it says it follows.'),
     row('Serial number', m?.serial_number, 'A unique identifier for the document (serialNumber). The same number with a higher version is a revision of the same BOM.'),
     row('Document version', m?.bom_version, 'The revision of this BOM (version). It starts at 1 and goes up each time the same BOM is re-issued.'),
-    row('Created', m?.timestamp, 'When the tool wrote the document (metadata.timestamp), in the document’s own words.'),
+    row('Created', m?.timestamp, 'When the tool wrote the document (metadata.timestamp), written as the document states it.'),
     row('Made by', tools || d.snapshot.source_tool, 'The tool that produced the inventory (metadata.tools).'),
     row('Lifecycle phase', [(m?.lifecycles ?? []).join(', '),
       m?.lifecycles_dropped ? `${m.lifecycles_dropped} more stated in a form the CycloneDX schema does not allow, left out` : '']
@@ -69,7 +69,7 @@ export const FIELD_HELP: Record<string, FieldHelp> = {
   purl: {
     label: 'Package URL (purl)',
     what: 'A standard identifier that names the package, its ecosystem and its version in one string, such as pkg:npm/lodash@4.17.21.',
-    why: 'It is what MonitorCloud matches against vulnerability records. A component without one is listed but never matched.',
+    why: 'MonitorCloud matches it against vulnerability records. A component without one is listed but never matched.',
   },
   license: {
     label: 'License',
@@ -84,17 +84,17 @@ export const FIELD_HELP: Record<string, FieldHelp> = {
   supplier: {
     label: 'Supplier',
     what: 'The organization that supplied the component.',
-    why: 'It says who to go to for a fix or a statement about a vulnerability.',
+    why: 'It shows who to ask for a fix or a statement about a vulnerability.',
   },
   hashes: {
     label: 'Hash',
     what: 'A cryptographic digest of the component’s file, such as SHA-256.',
-    why: 'It ties the entry to one exact file, so a tampered or substituted package with the same name and version can be told apart.',
+    why: 'It ties the entry to one exact file, so a changed or replaced package with the same name and version can be detected.',
   },
   cpe: {
     label: 'CPE',
     what: 'A Common Platform Enumeration name, the older identifier scheme vulnerability databases use.',
-    why: 'Some advisories are published against a CPE only, so it widens what a component can be matched to.',
+    why: 'Some advisories are published against a CPE only, so a CPE lets a component match more advisories.',
   },
 }
 
@@ -139,7 +139,7 @@ export function cvesByComponent(d: Pick<SbomDocument, 'vulnerabilities'>): Map<s
 
 /** What the document says about dependencies, in one sentence. */
 export function dependencyText(d: Pick<SbomDocument, 'dependencies'>): string {
-  if (!d.dependencies) return 'The document declares no dependency graph, so which component pulls in which is not known from it.'
+  if (!d.dependencies) return 'The document declares no dependency graph, so it does not show which component depends on which.'
   const { entries, edges } = d.dependencies
   return `${entries.toLocaleString()} ${entries === 1 ? 'entry' : 'entries'} and ${edges.toLocaleString()} ${edges === 1 ? 'link' : 'links'} in the document’s dependency graph.`
 }
@@ -172,7 +172,7 @@ export function estateNotes(est: SbomEstate): string[] {
     out.push('A workload with "no SBOM yet" has not been side-scanned. Run a scan with the side-scan options enabled to build one.')
   }
   if (t.managed_resources > 0) {
-    out.push(`${t.managed_resources.toLocaleString()} fully managed resource${t.managed_resources === 1 ? '' : 's'} (such as S3 or RDS) run no software MonitorCloud can read, so ${t.managed_resources === 1 ? 'it has' : 'they have'} no SBOM by nature.`)
+    out.push(`${t.managed_resources.toLocaleString()} fully managed resource${t.managed_resources === 1 ? '' : 's'} (such as S3 or RDS) run no software MonitorCloud can read, so ${t.managed_resources === 1 ? 'it has' : 'they have'} no SBOM. This is expected.`)
   }
   return out
 }
@@ -182,9 +182,9 @@ export const GLOSSARY: { term: string; text: string }[] = [
   { term: 'SBOM', text: 'A software bill of materials: the list of every software component inside an application, image or host, with enough detail to identify each one.' },
   { term: 'CycloneDX', text: 'An open SBOM format. MonitorCloud reads CycloneDX and SPDX documents and can write any stored SBOM back out as CycloneDX 1.6 JSON.' },
   { term: 'Component', text: 'One entry in the list: a library, a package, an operating system, a file. It has a name and, usually, a version.' },
-  { term: 'bom-ref', text: 'A label a component is given inside one document so other parts of the document, such as the dependency graph or a vulnerability, can point at it.' },
-  { term: 'Dependency graph', text: 'Which component depends on which. It shows whether a vulnerable package is something you chose directly or something another package pulled in.' },
+  { term: 'bom-ref', text: 'A label a component is given inside one document so other parts of the document, such as the dependency graph or a vulnerability, can refer to it.' },
+  { term: 'Dependency graph', text: 'Which component depends on which. It shows whether a vulnerable package is something you chose directly or something another package depends on.' },
   { term: 'Scope', text: 'Whether a component is needed at run time: required, optional or excluded. A document that says nothing is to be read as required.' },
-  { term: 'VEX', text: 'A statement about whether a known vulnerability actually affects a product: not affected, affected, fixed or under investigation. It is how a finding that cannot be exploited is set aside with a recorded reason.' },
+  { term: 'VEX', text: 'A statement about whether a known vulnerability actually affects a product: not affected, affected, fixed or under investigation. A VEX statement excludes a finding that cannot be exploited, with a recorded reason.' },
   { term: 'Snapshot', text: 'One SBOM as MonitorCloud stored it at one moment. Two snapshots of the same subject can be compared on the SBOM Diff tab.' },
 ]

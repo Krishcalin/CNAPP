@@ -27,25 +27,27 @@ jobs:
           fail-on: HIGH
 ```
 
-* **The image must be pinned by digest.** A tag is refused before docker runs, exit 2.
-* **The token** is an `ingest`-tier token from `secrets`. The step's environment holds it,
-  and `docker run -e OW_TOKEN` passes the name only, so the token is on no command line.
+* **The image must be pinned by digest.** A tag is refused before docker runs, with exit 2.
+* **The token** is an `ingest`-tier token from `secrets`. The step's environment holds it.
+  `docker run -e OW_TOKEN` passes the name only, so the token is on no command line.
 * **Exit codes pass through:**
   * `0` complete;
   * `1` findings at or above `fail-on`;
   * `2` incomplete, never a pass.
 
-  To let findings through, set `fail-on: none`. Do not add `continue-on-error: true`: it
-  would tolerate `2` as well. Do not tolerate `1` either: a run that found something and
-  also failed to deliver exits 1, because D5 gives a breach precedence.
-* **Offline:** `offline: "true"` with `trivy-cache-dir` (a Trivy database copied in; it
-  must be writable by uid 10001), or `trivy-db-repository` for your mirror.
+  To let the job pass when there are findings, set `fail-on: none`. Do not add
+  `continue-on-error: true`, because it would also accept `2`. Do not accept `1` either. A
+  run that found something and also failed to deliver exits 1, because D5 puts a breach
+  first.
+* **Offline:** use `offline: "true"` with `trivy-cache-dir`, or use `trivy-db-repository`
+  for your mirror. `trivy-cache-dir` is a Trivy database that you copied in. It must be
+  writable by uid 10001.
 * **Images:** `image-archive` scans a `docker save` tarball, which must be readable by
   uid 10001. `image` would be pulled from inside the container without this job's
   `docker login`.
 * **Results:** `out: overwatch-results` copies every normalised document and
   `summary.json` back out of the container, for `actions/upload-artifact`.
 
-All inputs are in [`action.yml`](action.yml). This action supersedes the scanner mode of
-`overwatch-sast-scan`, which defaulted to Semgrep's registry rules and no longer runs a
-scanner.
+All inputs are in [`action.yml`](action.yml). This action replaces the scanner mode of
+`overwatch-sast-scan`. That mode used Semgrep's registry rules by default.
+`overwatch-sast-scan` no longer runs a scanner.

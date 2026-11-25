@@ -31,8 +31,8 @@ function VulnRollup({ id }: { id: string }) {
       <Card className="p-4 flex items-center gap-4 hover:border-accent/40 transition-colors">
         <span className="h-10 w-10 rounded-xl grid place-items-center shrink-0" style={{ background: 'var(--panel2)', color: 'var(--crit)' }}><ShieldAlert size={20} /></span>
         <div className="flex-1 min-w-0">
-          <div className="text-sm font-bold text-ink">External vulnerabilities · reachability-ranked</div>
-          <div className="text-xs text-ink3 mt-0.5">{rows.length} CVE{rows.length === 1 ? '' : 's'} owned from SARIF/CycloneDX/SPDX uploads</div>
+          <div className="text-sm font-bold text-ink">External vulnerabilities · ranked by reachability</div>
+          <div className="text-xs text-ink3 mt-0.5">{rows.length} CVE{rows.length === 1 ? '' : 's'} from SARIF/CycloneDX/SPDX uploads</div>
         </div>
         <div className="flex items-center gap-5">
           <div className="text-center"><div className="text-2xl font-extrabold tabular-nums" style={{ color: 'var(--high)' }}>{reachable}</div><div className="text-[11px] text-ink3 flex items-center gap-1"><Waypoints size={10} /> reachable</div></div>
@@ -282,7 +282,7 @@ function OrgView() {
         return (
           <Link to="/runtime" className="flex items-center gap-3 rounded-2xl border border-line bg-panel px-5 py-3 mb-4 hover:border-accent/50 transition-all">
             <Radar size={18} style={{ color: tone }} />
-            <span className="text-sm text-ink"><b style={{ color: tone }}>{rt.overall.pct ?? 0}%</b> runtime coverage · <b className="text-ink">{rt.overall.total - rt.overall.monitored}</b> workload{rt.overall.total - rt.overall.monitored === 1 ? '' : 's'} unwatched{gaps ? ` · ${gaps} runtime blind spot${gaps === 1 ? '' : 's'}` : ''}</span>
+            <span className="text-sm text-ink"><b style={{ color: tone }}>{rt.overall.pct ?? 0}%</b> runtime coverage · <b className="text-ink">{rt.overall.total - rt.overall.monitored}</b> workload{rt.overall.total - rt.overall.monitored === 1 ? '' : 's'} not monitored{gaps ? ` · ${gaps} runtime coverage gap${gaps === 1 ? '' : 's'}` : ''}</span>
             <span className="flex-1" />
             <span className="text-accent text-xs font-semibold inline-flex items-center gap-0.5">Runtime <ArrowRight size={12} /></span>
           </Link>
@@ -297,7 +297,7 @@ function OrgView() {
             {o.top_attack_paths.length === 0 ? <Empty icon={<Waypoints size={26} />}>{none ? 'No account has a completed scan yet, so there are no attack paths to rank.' : (o.accounts_without_scan_total ?? 0) > 0
               // some active accounts have no completed scan: no path among the rest is not a clean organization
               ? `No attack paths in the accounts scanned. ${o.accounts_without_scan_total} active account${o.accounts_without_scan_total === 1 ? ' has' : 's have'} no completed scan, so this is not the whole organization.`
-              : 'No attack paths — clean across the org.'}</Empty>
+              : 'No attack paths in the organization.'}</Empty>
               : o.top_attack_paths.slice(0, 5).map((p, i) => <PathRow key={i} p={p} dataTour={i === 0 ? 'top-path-0' : undefined} />)}
             {/* Two cuts stack: the server capped the list (top_attack_paths_total)
                 and this panel shows five of what survived. Report the wider one. */}
@@ -310,7 +310,7 @@ function OrgView() {
             {topChoke && (
               <div className="rounded-xl px-4 py-3 mb-1" style={{ background: 'var(--accentdim)' }}>
                 <div className="text-sm font-bold text-accent">Fix {Math.min(3, o.top_choke_points.length)} to cut the most paths</div>
-                <div className="text-xs text-ink2 mt-0.5">Top choke severs {topChoke.paths_severed}/{topChoke.total_paths} critical paths</div>
+                <div className="text-xs text-ink2 mt-0.5">The top choke point cuts {topChoke.paths_severed}/{topChoke.total_paths} critical paths</div>
               </div>
             )}
             {o.top_choke_points.length === 0 ? <Empty icon={<Scissors size={24} />}>{none ? 'No account scanned yet.' : 'No choke points.'}</Empty>
@@ -544,8 +544,8 @@ function SummaryBody({ s, sub, before, between }: { s: AccountSummary; sub: Reac
             })}
             {topChoke && (
               <div className="rounded-xl px-4 py-3 mt-1" style={{ background: 'var(--accentdim)' }}>
-                <div className="text-xs font-bold text-accent flex items-center gap-1.5"><CircleAlert size={13} />Fastest win</div>
-                <div className="text-xs text-ink2 mt-0.5">Fix <b className="text-ink">{topChoke.label}</b> → severs {topChoke.paths_severed}/{topChoke.total_paths} paths</div>
+                <div className="text-xs font-bold text-accent flex items-center gap-1.5"><CircleAlert size={13} />Fastest fix</div>
+                <div className="text-xs text-ink2 mt-0.5">Fix <b className="text-ink">{topChoke.label}</b> → cuts {topChoke.paths_severed}/{topChoke.total_paths} paths</div>
               </div>
             )}
           </div>

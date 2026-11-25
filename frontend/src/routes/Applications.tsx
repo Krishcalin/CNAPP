@@ -93,7 +93,7 @@ function NewForm({ onCreated }: { onCreated: () => void }) {
     } catch (e) {
       // The 400 carries the reason the registry refused; showing anything shorter
       // makes the author guess.
-      setErr(e instanceof Error ? e.message : 'could not create application')
+      setErr(e instanceof Error ? e.message : 'The application was not created.')
     } finally { setBusy(false) }
   }
 
@@ -119,12 +119,12 @@ function NewForm({ onCreated }: { onCreated: () => void }) {
           placeholder="Account ids, comma separated (12 digits each)"
           value={accounts} onChange={(e) => setAccounts(e.target.value)} />
       </div>
-      {err && <ErrorNote title="Couldn’t create the application." msg={err} />}
+      {err && <ErrorNote title="The application was not created." msg={err} />}
       {noWorkspace && (
         <div className="flex items-start gap-1.5 text-sm leading-snug" style={{ color: 'var(--high)' }}>
           <AlertTriangle size={14} className="mt-0.5 shrink-0" />
-          <span>You are viewing all workspaces. An application belongs to one: pick a
-            workspace in the top bar, then create it.</span>
+          <span>You are viewing all workspaces. An application belongs to one workspace.
+            Pick a workspace in the top bar, then create the application.</span>
         </div>
       )}
       <div className="flex items-center gap-3">
@@ -134,8 +134,8 @@ function NewForm({ onCreated }: { onCreated: () => void }) {
           <Plus size={14} />{busy ? 'Saving…' : 'Create'}
         </button>
         <span className="text-[12px] text-ink3">
-          An application with no owner or no selectors will save, and say why it
-          cannot work.
+          An application with no owner or no selectors is saved with a warning. The
+          warning says why it cannot work.
         </span>
       </div>
     </Card>
@@ -155,7 +155,7 @@ export function Applications() {
 
   const rows = data ?? []
   const remove = async (id: string) => {
-    if (!window.confirm('Delete this application? Its findings return to unowned.')) return
+    if (!window.confirm('Delete this application? Its findings become unowned again.')) return
     await api.deleteApplication(id)
     setNonce((n) => n + 1)
   }
@@ -177,8 +177,8 @@ export function Applications() {
       <div className="mb-4">
         <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2"><AppWindow size={22} className="text-accent" /> Applications</h1>
         <p className="text-ink2 text-sm mt-1">
-          Who owns what. Findings are attributed to these and scorecards are issued per
-          application{rows.length ? ` · ${rows.length} application${rows.length === 1 ? '' : 's'} · ${owners} owner${owners === 1 ? '' : 's'} · ${crown} crown-jewel` : ' — an empty registry has no owner to send anything to.'}
+          This registry records who owns each application. Findings are assigned to these
+          applications, and each application gets a scorecard{rows.length ? ` · ${rows.length} application${rows.length === 1 ? '' : 's'} · ${owners} owner${owners === 1 ? '' : 's'} · ${crown} crown-jewel` : '. The registry is empty, so there is no owner to send anything to.'}
         </p>
       </div>
 
@@ -206,7 +206,7 @@ export function Applications() {
           <NewForm onCreated={() => setNonce((n) => n + 1)} />
 
           {rows.length === 0 ? (
-            <Card className="p-5"><Empty icon={<Users size={22} />}>No applications yet. Until one exists every finding is unowned, and the scorecard pack is a single unowned row.</Empty></Card>
+            <Card className="p-5"><Empty icon={<Users size={22} />}>No applications yet. Until you define one, every finding is unowned, and the scorecard pack has a single unowned row.</Empty></Card>
           ) : (
             <>
               <div className="flex flex-wrap items-center gap-2">

@@ -73,7 +73,7 @@ describe('the estate', () => {
     expect(impactLines({ summary: summary() })).toEqual([
       '3 resources in 2 accounts carry this vulnerability.',
       '1 of them is reachable from the internet.',
-      '1 sits on an attack path, and 1 can reach crown-jewel data or admin.',
+      '1 is on an attack path, and 1 can reach crown-jewel data or admin.',
       'A fixed version is recorded for 2 of them; the rest have none recorded.',
     ])
   })
@@ -83,14 +83,14 @@ describe('the estate', () => {
     expect(quiet).toEqual([
       '1 resource in 1 account carries this vulnerability.',
       'None of them is reachable from the internet on a path MonitorCloud found.',
-      'None sits on a ranked attack path.',
+      'None is on a ranked attack path.',
       'No fixed version is recorded for any of them.',
     ])
     expect(impactLines({ summary: summary({ resources: 0 }) })).toEqual([])
   })
 
   it('tells nothing matched from everything matched being set aside', () => {
-    expect(noAffectedText({ summary: summary({ resources: 0 }) })).toMatch(/not software MonitorCloud has not inventoried/)
+    expect(noAffectedText({ summary: summary({ resources: 0 }) })).toMatch(/It does not cover software MonitorCloud has not inventoried/)
     expect(noAffectedText({ summary: summary({ resources: 0, suppressed: 2 }) })).toMatch(/^No resource is counted as affected: the 2 matches found are set aside/)
   })
 

@@ -99,7 +99,7 @@ function SpecCard({ s, entries }: { s: ApiSpec; entries: ApiEntry[] }) {
         <span className="h-8 w-8 rounded-lg grid place-items-center shrink-0" style={{ background: 'var(--panel2)', color: 'var(--accent)' }}><FileCode2 size={15} /></span>
         <div className="min-w-0 flex-1">
           <div className="text-sm font-bold text-ink">{s.title || 'Untitled spec'} <span className="font-normal text-ink3">{s.version}</span></div>
-          <div className="text-[12px] text-ink3">{s.source_format} · {s.operations} operation(s){s.operations_truncated ? ' (more than the judged limit)' : ''}</div>
+          <div className="text-[12px] text-ink3">{s.source_format} · {s.operations} operation(s){s.operations_truncated ? ' (more than the limit of operations that are checked)' : ''}</div>
         </div>
         <span className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-1 rounded-lg border"
           style={{ color: BIND_TONE[b.tone], borderColor: BIND_TONE[b.tone] }} title={b.detail}>
@@ -204,7 +204,7 @@ function Panel({ e, specs, onClose }: { e: ApiEntry; specs: ApiSpec[]; onClose: 
               <div className="text-[15px] font-bold leading-snug" style={{ color: H.fg }}>{head.text}</div>
               <div className="text-[12px] text-ink2 mt-1">
                 {est.established} of {est.total} posture properties were established by this scan.
-                {est.established < est.total && ' The rest are listed with their reasons below; none of them is counted as fine.'}
+                {est.established < est.total && ' The rest are listed below with their reasons. None of them is counted as fine.'}
               </div>
               {e.issues.length > 0 && (
                 <div className="flex flex-wrap gap-1 mt-2">{e.issues.map((i) => <Chip key={i} fg="var(--crit)" bg="var(--panel)">{issueLabel(i)}</Chip>)}</div>
@@ -230,14 +230,14 @@ function Panel({ e, specs, onClose }: { e: ApiEntry; specs: ApiSpec[]; onClose: 
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
-            <Block title="How it is reached" sub="The hosts that answer for it and the routes it serves" icon={<Globe size={15} className="text-ink3" />}>
+            <Block title="How it is reached" sub="Its hosts and the routes it serves" icon={<Globe size={15} className="text-ink3" />}>
               <div>
                 <div className="text-[12px] font-bold uppercase tracking-wide text-ink3 mb-1">Hosts</div>
                 {e.hosts.length
                   ? <div className="flex flex-col gap-1">{e.hosts.map((h) => (
                     <div key={hostText(h)} className="text-sm"><code className="font-mono text-ink2 break-all">{hostText(h)}</code> <span className="text-[12px] text-ink3">from {h.source}</span></div>))}
                   </div>
-                  : <div className="text-sm text-ink3">None in the read. The reason is below.</div>}
+                  : <div className="text-sm text-ink3">The scan read no host. The reason is below.</div>}
               </div>
               <RouteGroup label="Routes with no credential" list={e.unauthenticated_routes} tone="var(--crit)"
                 empty="None: every route asks for a credential." why={cellOf(e, 'unauthenticated')} />
@@ -269,7 +269,7 @@ function Panel({ e, specs, onClose }: { e: ApiEntry; specs: ApiSpec[]; onClose: 
 
           {gaps.length > 0 && (
             <Block title="What this scan could not establish" icon={<EyeOff size={15} className="text-ink3" />}
-              sub="Each of these is unknown, not fine. The reason is the hub's own.">
+              sub="Each of these is unknown. It is not counted as fine. The reason comes from the hub.">
               <dl className="grid grid-cols-1 sm:grid-cols-[minmax(8rem,12rem)_1fr] gap-x-4 gap-y-2">
                 {gaps.map((w) => (
                   <div key={w.prop} className="contents">
@@ -282,14 +282,14 @@ function Panel({ e, specs, onClose }: { e: ApiEntry; specs: ApiSpec[]; onClose: 
           )}
 
           <Block title="OpenAPI specs bound to this API" icon={<FileCode2 size={15} className="text-ink3" />}
-            sub="A spec is judged operation by operation against what the scan read">
+            sub="Each operation in a spec is checked against what the scan read">
             {bound.length
               ? bound.map((s) => (
                 <div key={s.doc_id} className="flex flex-col gap-1.5">
                   <div className="text-sm font-semibold text-ink">{s.title} <span className="font-normal text-ink3">{s.version}</span></div>
                   {sortFindings(s.findings).map((f) => <FindingRow key={f.rule} f={f} />)}
                 </div>))
-              : <div className="text-sm text-ink3">None bound. Post this API’s OpenAPI document to the ingest route to have its operations judged.</div>}
+              : <div className="text-sm text-ink3">No spec is bound. Post this API’s OpenAPI document to the ingest route to have its operations checked.</div>}
           </Block>
         </div>
       </aside>
@@ -342,7 +342,7 @@ export function Apis() {
       {!data.read && (
         <Card className="p-4 text-sm text-ink2 flex items-start gap-2.5">
           <EyeOff size={16} className="text-ink3 mt-0.5 shrink-0" />
-          <div>This scope's latest scan carries no API inventory, so nothing below is a clean result: it is a surface that was not read.</div>
+          <div>This scope's latest scan has no API inventory. Nothing below is a clean result: the APIs were not read.</div>
         </Card>
       )}
 
@@ -382,7 +382,7 @@ export function Apis() {
         </div>
 
         {rows.length === 0
-          ? <Empty icon={<Plug size={26} />}>{data.entries.length ? 'No API matches the filters.' : 'The scan read no API front door in this scope.'}</Empty>
+          ? <Empty icon={<Plug size={26} />}>{data.entries.length ? 'No API matches the filters.' : 'The scan read no API in this scope.'}</Empty>
           : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
@@ -455,7 +455,7 @@ export function Apis() {
             </span>
           </div>
           {data.specs.length === 0
-            ? <Card className="p-4 text-sm text-ink3">No spec has been ingested for this scope. Post an OpenAPI 3.x or Swagger 2.0 document to the ingest route; it is bound to the API whose host and base path its servers name, never to a guess.</Card>
+            ? <Card className="p-4 text-sm text-ink3">No spec has been ingested for this scope. Post an OpenAPI 3.x or Swagger 2.0 document to the ingest route. It is bound to the API whose host and base path its servers name. It is never bound by guessing.</Card>
             : <div className="grid gap-3 lg:grid-cols-2">{data.specs.map((sp) => <SpecCard key={sp.doc_id} s={sp} entries={data.entries} />)}</div>}
         </div>
       )}
@@ -469,7 +469,7 @@ export function Apis() {
           {data.not_read.map((n) => (
             <div key={n.surface} className="text-xs"><b className="text-ink2">{n.surface}</b> <span className="text-ink3">— {n.why}</span></div>
           ))}
-          <div className="text-[12px] text-ink3">APIs behind these surfaces are not in the list above, and their absence is not evidence that none exist.</div>
+          <div className="text-[12px] text-ink3">APIs behind these surfaces are not in the list above. This does not mean that none exist.</div>
         </Card>
       )}
 

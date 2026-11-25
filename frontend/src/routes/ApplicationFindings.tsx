@@ -173,18 +173,18 @@ export function ApplicationFindings() {
           <span>· {plural(data.counts.total, 'finding')}</span>
           {data.app.accounts.length > 0 && <span>· owns {plural(data.app.accounts.length, 'account')}</span>}
         </p>
-        {unowned && <p className="text-xs text-ink3 mt-1">No application claims these. Define one under Applications that names the account, a tag or the resource, and they move to its scorecard.</p>}
+        {unowned && <p className="text-xs text-ink3 mt-1">No application claims these findings. Under Applications, define one that names the account, a tag or the resource. The findings then move to its scorecard.</p>}
       </div>
 
       {data.findings_truncated && (
         <Card className="p-3 mb-4 text-sm" >
           <span style={{ color: 'var(--high)' }} className="font-semibold">This list is cut.</span>{' '}
-          <span className="text-ink2">It shows the first {rows.length} of {data.findings_total} findings, open and worst first. The five tiles are over all {data.findings_total}; the by-check panel, the filter counts and the list cover only the {rows.length} listed.</span>
+          <span className="text-ink2">It shows the first {rows.length} of {data.findings_total} findings, open and worst first. The five tiles count all {data.findings_total}. The by-check panel, the filter counts and the list cover only the {rows.length} listed.</span>
         </Card>
       )}
 
       {data.counts.total === 0 ? (
-        <Card><Empty icon={<ClipboardCheck size={26} />}>{unowned ? 'Every finding is claimed by an application.' : 'No finding is attributed to this application in this period. That is not a clean bill: it means no scanned finding matched its accounts, tags or pinned resources.'}</Empty></Card>
+        <Card><Empty icon={<ClipboardCheck size={26} />}>{unowned ? 'Every finding is claimed by an application.' : 'No finding is attributed to this application in this period. This does not mean the application is clean. It means no scanned finding matched its accounts, tags or pinned resources.'}</Empty></Card>
       ) : (
         <>
           {/* ── summary ── */}
@@ -205,7 +205,7 @@ export function ApplicationFindings() {
                     <i className="inline-block h-2 w-2 rounded-sm" style={{ background: sevColor(s) }} />{SEV_LABEL[s]} {sev[s] ?? 0}
                   </span>
                 ))}
-                <span>Open findings only; excepted and resolved are counted apart.</span>
+                <span>Open findings only. Excepted and resolved findings are counted separately.</span>
               </div>
               {data.counts.excepted > exceptedOpen && (
                 <div className="mt-2 text-[12px] text-ink3">

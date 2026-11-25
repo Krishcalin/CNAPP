@@ -309,38 +309,39 @@ CHECKS = _cd.register(
               "reference entity types that do not exist and will silently never match"),
        ),
        remediation=(
-           "Turn schema validation on so a policy referencing a nonexistent entity type "
-           "is rejected at write time rather than silently never matching: aws "
+           "Turn schema validation on. Then a policy that references an entity type that "
+           "does not exist is rejected when it is written, instead of never matching "
+           "without any warning: aws "
            "verifiedpermissions update-policy-store --policy-store-id <ID> "
            "--validation-settings mode=STRICT. Expect existing policies to fail "
-           "validation -- that is the point, and each failure is a policy that was not "
-           "doing what it appeared to"),
+           "validation. That is the purpose. Each failure is a policy that was not "
+           "doing what it appeared to do"),
        risk=(
            "This Verified Permissions policy store has Cedar schema validation set to "
-           "OFF. The consequence is specific and quiet. With validation off, a policy "
-           "that references an entity type or attribute which does not exist in the "
-           "schema is accepted without complaint. It does not error at write time and it "
-           "does not error at evaluation time -- it simply never matches. A policy that "
-           "never matches is indistinguishable, from the outside, from a policy that was "
-           "never written: the store lists it, a reviewer reads it and concludes the "
-           "rule is in force, and the authorization decision it was meant to govern "
-           "falls through to whatever else applies. Because a policy store IS the "
-           "authorization logic for the application using it, a typo in an entity type "
-           "is not a broken rule in a config file, it is an access control that exists "
-           "only on paper. Validation is the only thing that turns that from silent into "
-           "loud."),
+           "OFF. The consequence is specific and easy to miss. With validation off, a "
+           "policy that references an entity type or attribute which does not exist in "
+           "the schema is accepted without any warning. It does not give an error when "
+           "it is written. It does not give an error when it is evaluated. It never "
+           "matches. From the outside, a policy that never matches looks the same as a "
+           "policy that was never written. The store lists it. A reviewer reads it and "
+           "concludes the rule is in force. The authorization decision it was meant to "
+           "control is then made by whatever else applies. A policy store IS the "
+           "authorization logic for the application using it. So a typing mistake in an "
+           "entity type is not a broken rule in a config file. It is an access control "
+           "that exists only in the document and does nothing. Validation is the only "
+           "thing that makes this error visible."),
        impact=("A policy referencing a nonexistent entity is accepted and never matches, "
                "so an authorization rule that appears to be in force governs nothing."),
        steps=(
            "Read the current setting: aws verifiedpermissions get-policy-store "
            "--policy-store-id <ID>",
-           "Ensure a schema is actually defined first, or STRICT will reject everything: "
+           "First make sure a schema is defined. Without one, STRICT rejects everything: "
            "aws verifiedpermissions get-schema --policy-store-id <ID>",
            "Turn validation on: aws verifiedpermissions update-policy-store "
            "--policy-store-id <ID> --validation-settings mode=STRICT",
-           "Work through the policies that now fail validation -- each one is a rule "
-           "that was not doing what it appeared to, so treat the list as findings rather "
-           "than as breakage.")),
+           "Work through the policies that now fail validation. Each one is a rule "
+           "that was not doing what it appeared to do. Treat the list as findings, not "
+           "as something that broke.")),
 
     _C(id="VP-02", section="VERIFIEDPERMISSIONS", severity="MEDIUM", compliance=_AVL,
        permissions=(
@@ -355,24 +356,24 @@ CHECKS = _cd.register(
            "--policy-store-id <ID>"),
        risk=(
            "This Verified Permissions policy store has deletion protection disabled, so "
-           "it can be removed in a single API call. What makes that worth a check rather "
-           "than a shrug is what fails afterwards. A policy store is not data the "
-           "application can rebuild or do without -- it is the authorization logic, and "
-           "an application whose policy store has vanished does not fail open or closed "
-           "in some predictable way, it fails however that application happens to handle "
-           "an authorization backend that has stopped existing. For an errant script "
-           "that is an outage; for a compromised credential it is a way to disable "
-           "access control across an application without touching the application at "
-           "all, and without the noise that editing individual policies would make."),
-       impact=("The authorization logic for an application can be deleted in one call, "
-               "with the failure mode depending entirely on how that application handles "
+           "it can be removed in a single API call. This matters because of what fails "
+           "afterwards. A policy store is not data the application can rebuild or work "
+           "without. It is the authorization logic. An application whose policy store is "
+           "gone does not fail open or closed in a predictable way. It fails in whatever "
+           "way that application handles an authorization backend that no longer "
+           "exists. If a faulty script deletes the store, the result is an outage. If a "
+           "compromised credential deletes it, the attacker disables access control "
+           "across an application without touching the application at all, and without "
+           "the visible activity that editing individual policies would produce."),
+       impact=("The authorization logic for an application can be deleted in one call. "
+               "What happens next depends entirely on how that application handles "
                "a missing authorization backend."),
        steps=(
            "Enable it: aws verifiedpermissions update-policy-store --policy-store-id "
            "<ID> --deletion-protection mode=ENABLED",
            "Confirm: aws verifiedpermissions get-policy-store --policy-store-id <ID>",
-           "Check who holds verifiedpermissions:DeletePolicyStore while you are here; "
-           "protection raises the bar rather than removing the permission.")),
+           "Also check who holds verifiedpermissions:DeletePolicyStore. Protection "
+           "makes deletion harder. It does not remove the permission.")),
 
     _C(id="HSM-01", section="CLOUDHSM", severity="MEDIUM", compliance=_AVL,
        permissions=(
@@ -381,24 +382,23 @@ CHECKS = _cd.register(
               "the one artefact that leaves an HSM"),
        ),
        remediation=(
-           "Set an explicit backup retention policy rather than relying on whatever the "
-           "default happens to be: aws cloudhsmv2 modify-cluster --cluster-id "
+           "Set an explicit backup retention policy instead of relying on the service "
+           "default: aws cloudhsmv2 modify-cluster --cluster-id "
            "<CLUSTER_ID> --hsm-type <TYPE> --backup-retention-policy "
            "Type=DAYS,Value=<DAYS>. Review existing backups for ones marked NeverExpires "
            "with aws cloudhsmv2 describe-backups"),
        risk=(
-           "This CloudHSM cluster has no explicit backup retention policy, so how long "
-           "its backups persist is whatever the service default happens to be rather "
-           "than a decision anybody made. The reason this matters more for CloudHSM than "
-           "for an ordinary backup setting is the premise of the service: a hardware "
-           "security module exists so that key material never leaves it in usable form, "
-           "and the backup is the single exception -- an encrypted artefact that CAN be "
-           "restored into another cluster and therefore carries the keys with it. "
-           "Retention is thus not a storage question but the answer to how long "
-           "restorable copies of your key material exist and how many of them there are. "
-           "Backups marked NeverExpires are the sharp end of this: they persist "
-           "indefinitely, outliving the cluster, the workload and usually the people who "
-           "knew why they were kept."),
+           "This CloudHSM cluster has no explicit backup retention policy. How long its "
+           "backups are kept is the service default, not a decision anybody made. This "
+           "matters more for CloudHSM than for an ordinary backup setting because of the "
+           "purpose of the service. A hardware security module exists so that key "
+           "material never leaves it in usable form. The backup is the single "
+           "exception. It is an encrypted artefact that CAN be restored into another "
+           "cluster, so it carries the keys with it. Retention is therefore not a "
+           "storage question. It decides how long restorable copies of your key "
+           "material exist and how many of them there are. Backups marked NeverExpires "
+           "are the most serious case. They are kept indefinitely. They outlive the "
+           "cluster, the workload and usually the people who knew why they were kept."),
        impact=("The number and lifetime of restorable copies of the cluster's key "
                "material is set by a default rather than by a decision."),
        steps=(
@@ -408,8 +408,9 @@ CHECKS = _cd.register(
            "Type=DAYS,Value=<DAYS>",
            "Audit existing backups, particularly any with NeverExpires set: aws "
            "cloudhsmv2 describe-backups",
-           "Confirm who can call cloudhsm:RestoreBackup and cloudhsm:CopyBackupToRegion "
-           "-- retention bounds how long a backup exists, those bound who can use it.")),
+           "Confirm who can call cloudhsm:RestoreBackup and cloudhsm:CopyBackupToRegion. "
+           "Retention limits how long a backup exists. Those permissions limit who can "
+           "use it.")),
 
     _C(id="HSM-02", section="CLOUDHSM", severity="HIGH", compliance=_KEY,
        permissions=(
@@ -422,31 +423,30 @@ CHECKS = _cd.register(
            "cloudhsmv2 get-resource-policy --resource-arn <ARN> to read it, then aws "
            "cloudhsmv2 put-resource-policy --resource-arn <ARN> --policy "
            "file://scoped-policy.json naming specific accounts. Treat the key material "
-           "as having been shareable for as long as the policy stood"),
+           "as having been shareable for as long as the policy was in place"),
        risk=(
            "This CloudHSM resource has a policy granting a wildcard principal. A "
-           "CloudHSM backup is restorable into a different cluster, which means sharing "
-           "one is not sharing a copy of some data -- it is sharing the key material "
-           "itself, in a form the recipient can bring back to life. That is precisely "
-           "and only the thing the service exists to prevent: the entire security "
-           "argument for a hardware security module is that keys do not leave it in a "
-           "usable form, and a shared backup is an exception to that argument granted by "
-           "a policy statement. The consequences do not stop at the keys either. "
-           "Whatever those keys protect -- database encryption, payment processing, "
-           "certificate issuance, document signing -- inherits the exposure, and unlike "
-           "a leaked credential there is no rotation that undoes a backup somebody "
-           "already copied."),
-       impact=("Restorable key material is shared beyond the account, and everything "
-               "those keys protect inherits the exposure with no rotation that undoes a "
+           "CloudHSM backup can be restored into a different cluster. So sharing one is "
+           "not sharing a copy of some data. It is sharing the key material itself, in "
+           "a form the recipient can restore and use. That is exactly the thing the "
+           "service exists to prevent. The entire security argument for a hardware "
+           "security module is that keys do not leave it in a usable form. A shared "
+           "backup is an exception to that argument, granted by a policy statement. The "
+           "consequences are not limited to the keys. Whatever those keys protect is "
+           "exposed too: database encryption, payment processing, certificate issuance, "
+           "document signing. Unlike a leaked credential, no rotation undoes a backup "
+           "that somebody already copied."),
+       impact=("Restorable key material is shared beyond the account. Everything "
+               "those keys protect is exposed too, and no rotation undoes a "
                "copy already taken."),
        steps=(
            "Read the policy: aws cloudhsmv2 get-resource-policy --resource-arn <ARN>",
            "Replace it with one naming specific accounts, or remove it: aws cloudhsmv2 "
            "put-resource-policy --resource-arn <ARN> --policy file://scoped-policy.json",
-           "Establish how long it stood, from CloudTrail PutResourcePolicy events, and "
-           "treat the key material as exposed for that window.",
-           "Plan key rotation for anything the cluster protects -- a backup that was "
-           "copied cannot be un-copied, so the keys themselves are what has to change.")),
+           "Establish how long it was in place, from CloudTrail PutResourcePolicy "
+           "events, and treat the key material as exposed for that period.",
+           "Plan key rotation for anything the cluster protects. A backup that was "
+           "copied cannot be taken back, so the keys themselves must change.")),
 
     _C(id="NWM-01", section="CLOUDWAN", severity="MEDIUM", compliance=_ACC,
        permissions=(
@@ -464,27 +464,28 @@ CHECKS = _cd.register(
            "condition"),
        risk=(
            "This Cloud WAN global network has a resource policy granting a wildcard "
-           "principal. What that exposes is the core network policy, and a core network "
-           "policy is not configuration in the ordinary sense -- it is the segmentation "
-           "design of the entire global network written down in one document: which "
+           "principal. That exposes the core network policy. A core network policy is "
+           "not ordinary configuration. It is the segmentation design of the entire "
+           "global network in one document: which "
            "segments exist, which may route to which, where every VPC and every "
            "on-premises connection attaches, and which attachments are isolated from the "
-           "rest. For anyone planning lateral movement that is the map they would "
-           "otherwise have to assemble slowly and noisily from the inside, handed over "
-           "in a single read. It also reveals the shape of the organisation itself: "
-           "segment names and attachment layout tend to mirror business units, "
-           "environments and acquisitions in a way no diagram is ever kept as current as."),
-       impact=("The segmentation design of the whole global network -- segments, routing "
-               "between them, and every attachment -- is readable outside the account."),
+           "rest. An attacker planning lateral movement would otherwise have to collect "
+           "this information slowly from the inside, with activity that can be "
+           "detected. Here they get it in a single read. It also reveals the structure "
+           "of the organisation itself. Segment names and attachment layout usually "
+           "match business units, environments and acquisitions, and they are more "
+           "current than any diagram."),
+       impact=("The segmentation design of the whole global network is readable outside "
+               "the account: the segments, the routing between them, and every attachment."),
        steps=(
            "Read the policy: aws networkmanager get-resource-policy --resource-arn <ARN>",
-           "Replace it with one naming specific accounts, or gated on "
+           "Replace it with one naming specific accounts, or one that requires "
            "aws:PrincipalOrgID: aws networkmanager put-resource-policy --resource-arn "
            "<ARN> --policy-document file://scoped-policy.json",
-           "Review the core network policy itself while you are here for segments that "
+           "Also review the core network policy itself for segments that "
            "route more widely than intended: aws networkmanager get-core-network-policy "
            "--core-network-id <ID>",
-           "Confirm cross-account attachments were each approved deliberately: aws "
+           "Confirm each cross-account attachment was approved on purpose: aws "
            "networkmanager list-attachments --core-network-id <ID>")),
 
     _C(id="GRF-01", section="MANAGEDGRAFANA", severity="MEDIUM", compliance=_ACC,
@@ -496,35 +497,35 @@ CHECKS = _cd.register(
               "into other accounts to read data sources"),
        ),
        remediation=(
-           "Narrow the workspace to the current account unless organization-wide reach "
-           "is deliberate: aws grafana update-workspace --workspace-id <ID> "
+           "Limit the workspace to the current account unless organization-wide access "
+           "is intended: aws grafana update-workspace --workspace-id <ID> "
            "--account-access-type CURRENT_ACCOUNT. If it must stay organization-wide, "
-           "scope the workspace role and review who can sign in with aws grafana "
+           "limit the workspace role and review who can sign in with aws grafana "
            "describe-workspace-authentication --workspace-id <ID>"),
        risk=(
            "This Managed Grafana workspace uses ORGANIZATION account access, so its role "
-           "reaches into other accounts across the organization to read data sources. "
-           "That is a supported and sometimes intended configuration, which is why this "
-           "is worth reviewing rather than assuming wrong -- but the reach is easy to "
-           "underestimate. A Grafana workspace is a read path into observability data "
-           "across the estate: CloudWatch metrics and logs, Prometheus, OpenSearch, "
-           "Athena, Redshift. Logs in particular are the least curated data any "
-           "organisation holds, routinely containing request payloads, identifiers and "
-           "occasionally credentials that nobody intended to persist. Anyone who can "
-           "sign in to the workspace inherits that reach, so the effective audience is "
-           "decided by the workspace's authentication configuration rather than by IAM, "
-           "and the two are administered by different people more often than not."),
+           "reads data sources in other accounts across the organization. That is a "
+           "supported and sometimes intended configuration, so review it before you "
+           "assume it is wrong. But it is easy to underestimate how much the role can "
+           "reach. A Grafana workspace is a way to read observability data across all "
+           "the accounts: CloudWatch metrics and logs, Prometheus, OpenSearch, "
+           "Athena, Redshift. Logs are the least reviewed data any organisation holds. "
+           "They often contain request payloads and identifiers, and sometimes "
+           "credentials that nobody intended to keep. Anyone who can sign in to the "
+           "workspace gets the same access. So the workspace's authentication "
+           "configuration decides who the real audience is, not IAM. In most cases "
+           "different people administer the two."),
        impact=("The workspace role reads observability data across the organization, and "
-               "everyone who can sign in to the workspace inherits that reach."),
+               "everyone who can sign in to the workspace gets the same access."),
        steps=(
-           "Establish whether organization-wide access is deliberate before changing it "
-           "-- narrowing it will break dashboards.",
+           "Establish whether organization-wide access is intended before changing it. "
+           "Limiting it will break dashboards.",
            "If it is not: aws grafana update-workspace --workspace-id <ID> "
            "--account-access-type CURRENT_ACCOUNT",
-           "Review who can actually sign in, which is where the audience is really set: "
+           "Review who can sign in. This is what really decides the audience: "
            "aws grafana describe-workspace-authentication --workspace-id <ID>",
-           "Check the workspace role's permissions against the data sources it genuinely "
-           "needs rather than the ones it was granted at setup.")),
+           "Compare the workspace role's permissions with the data sources it really "
+           "needs, not the ones it was granted at setup.")),
 
     _C(id="DSQL-01", section="AURORADSQL", severity="MEDIUM", compliance=_AVL,
        permissions=(
@@ -540,24 +541,24 @@ CHECKS = _cd.register(
            "dsql get-cluster --identifier <CLUSTER_ID>"),
        risk=(
            "This Aurora DSQL cluster has deletion protection disabled, so it can be "
-           "deleted in a single API call. DSQL is a distributed SQL database aimed "
-           "squarely at workloads that are expected to stay up, which shapes both halves "
-           "of the risk: the data in it is usually operational rather than archival, and "
-           "the application in front of it usually has no path that tolerates the "
-           "database not being there. An accidental deletion by an over-broad script is "
-           "the common case and is bad enough. The deliberate case is worse and is why "
-           "this is a security check rather than an operational one: destroying data is "
-           "a recognised objective in its own right for ransomware and for an attacker "
-           "covering their tracks, and a cluster that deletes on one unprotected call is "
-           "the cheapest possible way to achieve it."),
-       impact=("The cluster and its data can be destroyed in a single API call, by an "
-               "errant script or by a credential holder who intends it."),
+           "deleted in a single API call. DSQL is a distributed SQL database built for "
+           "workloads that are expected to stay up. That affects both parts "
+           "of the risk. The data in it is usually operational, not archival. The "
+           "application in front of it usually cannot work when the database is not "
+           "there. An accidental deletion by a script with too many permissions is the "
+           "common case, and it is serious. The deliberate case is worse, and it is the "
+           "reason this is a security check and not an operational one. Destroying data "
+           "is a known goal for ransomware and for an attacker hiding their actions. A "
+           "cluster that deletes on one unprotected call is the easiest way to achieve "
+           "it."),
+       impact=("The cluster and its data can be destroyed in a single API call, by a "
+               "faulty script or by a credential holder who intends it."),
        steps=(
            "Enable protection: aws dsql update-cluster --identifier <CLUSTER_ID> "
            "--deletion-protection-enabled",
            "Confirm: aws dsql get-cluster --identifier <CLUSTER_ID>",
-           "Review who holds dsql:DeleteCluster -- protection raises the bar, it does "
-           "not remove the permission.",
+           "Review who holds dsql:DeleteCluster. Protection makes deletion harder. It "
+           "does not remove the permission.",
            "Confirm a restore path exists that does not depend on the cluster itself.")),
 
     _C(id="FW-01", section="FLEETWISE", severity="HIGH", compliance=_ENC,
@@ -572,18 +573,18 @@ CHECKS = _cd.register(
            "KMS_BASED_ENCRYPTION. Confirm with aws iotfleetwise "
            "get-encryption-configuration, since the change reports a status"),
        risk=(
-           "IoT FleetWise is using the default service encryption rather than a "
-           "customer-managed key. FleetWise carries vehicle telemetry, and vehicle "
-           "telemetry is a category worth naming precisely: location traces, speed and "
+           "IoT FleetWise is using the default service encryption instead of a "
+           "customer-managed key. FleetWise carries vehicle telemetry. That means "
+           "location traces, speed and "
            "braking behaviour, diagnostic trouble codes, and whatever else the signal "
-           "catalogue collects. In most jurisdictions with an opinion on the matter that "
-           "is personal data, and location history specifically is among the most "
-           "re-identifiable datasets that exists -- a handful of points is generally "
+           "catalogue collects. In most jurisdictions that have rules on this, it is "
+           "personal data. Location history is among the easiest datasets to link back "
+           "to a person. A few points are generally "
            "enough to identify an individual, because the place someone sleeps and the "
-           "place they work are together close to unique. That makes the difference "
-           "between a service-owned key and a customer-managed one more consequential "
-           "here than for most datastores: a CMK is a separately administered gate whose "
-           "grants can be audited and revoked without touching FleetWise."),
+           "place they work are together close to unique. So the difference "
+           "between a service-owned key and a customer-managed one matters more "
+           "here than for most datastores. A CMK is a separately administered control "
+           "whose grants can be audited and revoked without touching FleetWise."),
        impact=("Vehicle location traces and driver behaviour data sit under a "
                "service-owned key, with no separately-administered control over who "
                "reads them."),
@@ -592,11 +593,11 @@ CHECKS = _cd.register(
            "legitimately read fleet data.",
            "Apply it: aws iotfleetwise put-encryption-configuration --kms-key-id "
            "<KEY_ARN> --encryption-type KMS_BASED_ENCRYPTION",
-           "Confirm the status rather than assuming: aws iotfleetwise "
+           "Confirm the status. Do not assume it: aws iotfleetwise "
            "get-encryption-configuration",
-           "Review the signal catalogue against what you actually need: the strongest "
-           "control over personal data is not collecting it, and catalogues tend to grow "
-           "by accretion.")),
+           "Compare the signal catalogue with what you really need. The strongest "
+           "control over personal data is not collecting it, and catalogues usually "
+           "grow over time as signals are added.")),
 
     _C(id="FW-02", section="FLEETWISE", severity="MEDIUM", compliance=_LOG,
        permissions=(
@@ -611,24 +612,24 @@ CHECKS = _cd.register(
            "get-logging-options"),
        risk=(
            "IoT FleetWise log delivery is set to OFF, so campaign and data-collection "
-           "errors are not recorded. The failure this hides is a quiet one: a collection "
-           "scheme that has stopped working produces exactly the same observable as a "
-           "fleet with nothing to report -- no data. Nobody is paged, no alarm fires, and "
-           "the gap only becomes visible much later when somebody asks a question of "
-           "data that was never gathered. For fleet telemetry that question is often a "
-           "safety investigation or a warranty dispute, where the absence of data is not "
-           "neutral. There is a security reading too, and it is the same shape as "
-           "elsewhere in this codebase: with no error record, a campaign that was "
-           "tampered with, misconfigured or quietly disabled is indistinguishable from "
-           "one that is working."),
-       impact=("Collection failures go unrecorded, so a campaign that has stopped working "
-               "is indistinguishable from a fleet with nothing to report."),
+           "errors are not recorded. This hides a failure that gives no sign. A collection "
+           "scheme that has stopped working looks exactly the same as a "
+           "fleet with nothing to report: no data. Nobody is paged and no alarm fires. "
+           "The gap is seen only much later, when somebody needs "
+           "data that was never collected. For fleet telemetry that need is often a "
+           "safety investigation or a warranty dispute, where missing data has "
+           "consequences. There is a security meaning too, and it follows the same "
+           "pattern as elsewhere in this codebase. With no error record, a campaign that "
+           "was tampered with, misconfigured or disabled without notice cannot be told "
+           "apart from one that is working."),
+       impact=("Collection failures are not recorded, so a campaign that has stopped "
+               "working looks the same as a fleet with nothing to report."),
        steps=(
            "Enable delivery: aws iotfleetwise put-logging-options --cloud-watch-log-"
            "delivery logType=ERROR,logGroupName=<LOG_GROUP>",
            "Confirm: aws iotfleetwise get-logging-options",
-           "Alarm on the log group rather than only writing to it -- an unwatched error "
-           "log answers the question afterwards but does not raise it.",
-           "Reconcile expected against received vehicle counts periodically; that is the "
-           "check that catches silent collection loss.")),
+           "Set an alarm on the log group. Do not only write to it. An error log that "
+           "nobody watches explains a failure afterwards but does not report it.",
+           "Compare expected and received vehicle counts regularly. That is the "
+           "check that finds collection loss that gives no other sign.")),
 )

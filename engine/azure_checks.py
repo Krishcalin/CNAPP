@@ -61,10 +61,10 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
     _def("AZ-STG-01", "AZ-STORAGE", "HIGH", _PUBLIC_DATA,
          "az storage account update --name <ACCOUNT> --resource-group <RG> "
          "--allow-blob-public-access false",
-         "The storage account permits anonymous access to blob containers. With this "
-         "setting on, any container whose own access level is Blob or Container serves its "
-         "objects to anyone on the internet without a credential, and nothing at the "
-         "account level stops a container from being switched to that level later.",
+         "The storage account allows anonymous access to blob containers. With this "
+         "setting on, any container whose own access level is Blob or Container gives its "
+         "objects to anyone on the internet without a credential. Nothing at the "
+         "account level stops a container from being changed to that level later.",
          "Data in any container set to public access can be listed or read anonymously.",
          ["Confirm no workload depends on anonymous reads (static websites use a separate "
           "endpoint and are not affected).",
@@ -74,10 +74,10 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
     _def("AZ-STG-02", "AZ-STORAGE", "MEDIUM", _IN_TRANSIT,
          "az storage account update --name <ACCOUNT> --resource-group <RG> --https-only true",
          "Secure transfer is not required, so the account accepts requests over plain HTTP. "
-         "Shared access signatures and account keys sent over HTTP travel in clear text, and "
-         "anyone on the network path can capture them and replay them against the account "
+         "Shared access signatures and account keys sent over HTTP are not encrypted. "
+         "Anyone on the network path can capture them and use them again against the account "
          "until they expire or are rotated.",
-         "Credentials and data can be intercepted in transit.",
+         "Credentials and data can be captured while they travel over the network.",
          ["Find clients still using plain-HTTP endpoints and move them to HTTPS.",
           "Enable secure transfer (supportsHttpsTrafficOnly) on the account.",
           "Re-scan and confirm AZ-STG-02 passes."],
@@ -86,10 +86,10 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          "az storage account update --name <ACCOUNT> --resource-group <RG> "
          "--min-tls-version TLS1_2",
          "The account accepts TLS 1.0 or 1.1. Both versions have known weaknesses and are "
-         "deprecated, and a client that negotiates them is exposed to downgrade and "
-         "interception attacks that TLS 1.2 closes. Azure is retiring TLS 1.0 and 1.1 for "
+         "deprecated. A client that uses them is open to downgrade and "
+         "interception attacks that TLS 1.2 prevents. Azure is retiring TLS 1.0 and 1.1 for "
          "Storage, so the setting is also an availability risk for old clients.",
-         "Traffic to the account can be negotiated down to a weak protocol.",
+         "Traffic to the account can be forced down to a weak protocol.",
          ["Check the account's diagnostic logs for clients still using TLS 1.0 or 1.1.",
           "Set minimumTlsVersion to TLS1_2.",
           "Re-scan and confirm AZ-STG-03 passes."],
@@ -97,11 +97,11 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
     _def("AZ-STG-04", "AZ-STORAGE", "MEDIUM", _SHARED_CRED,
          "az storage account update --name <ACCOUNT> --resource-group <RG> "
          "--allow-shared-key-access false",
-         "Shared Key authorization is allowed, so the two account keys, and every SAS signed "
-         "with them, grant full data access without Entra ID. Anyone holding a role with "
+         "Shared Key authorization is allowed. The two account keys, and every SAS signed "
+         "with them, give full data access without Entra ID. Anyone who holds a role with "
          "Microsoft.Storage/storageAccounts/listKeys/action, which plain Contributor has, "
-         "can read the keys and bypass data-plane RBAC entirely.",
-         "Account keys become a standing, unaudited path to the data.",
+         "can read the keys and bypass data-plane RBAC completely.",
+         "Account keys become a permanent path to the data that is not audited.",
          ["Move every client to Entra ID authorization (managed identity or service "
           "principal with a data-plane role).",
           "Set allowSharedKeyAccess to false.",
@@ -112,8 +112,8 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          "--default-action Deny",
          "The account's firewall default action is Allow and public network access is not "
          "disabled, so its endpoints accept connections from every network on the internet. "
-         "Authorization still applies, but a leaked key or SAS works from anywhere, and the "
-         "account is reachable for password-spraying and enumeration.",
+         "Authorization still applies. But a leaked key or SAS works from anywhere, and "
+         "attackers can reach the account for password-spraying and enumeration.",
          "A leaked credential for the account is usable from any network.",
          ["Add virtual-network rules, IP rules or a private endpoint for the clients that "
           "need access.",
@@ -124,9 +124,9 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          "az network nsg rule update --resource-group <RG> --nsg-name <NSG> --name <RULE> "
          "--source-address-prefixes <TRUSTED_CIDR>",
          "A network security group allows inbound SSH (22) from any source. SSH is scanned "
-         "continuously across the whole internet, and an exposed port turns any weak "
-         "password, leaked private key or unpatched daemon on the VMs behind this NSG into "
-         "remote access. RDP (3389) is AZ-NSG-02, as the benchmark separates them.",
+         "all the time across the whole internet. With the port open, any weak "
+         "password, leaked private key or unpatched daemon on the VMs behind this NSG gives "
+         "remote access. RDP (3389) is AZ-NSG-02, because the benchmark separates them.",
          "SSH on the VMs is reachable from the internet.",
          ["Replace the any/Internet source with the specific trusted ranges, or remove the "
           "rule and use Azure Bastion or just-in-time access.",
@@ -135,12 +135,12 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          "nsg", "read each network security group's security rules for SSH"),
     _def("AZ-PIP-01", "AZ-NETWORK", "CRITICAL", _NETWORK,
          "az network public-ip update --resource-group <RG> --name <PUBLIC_IP> --sku Standard",
-         "The public IP uses the Basic SKU. Basic public IPs are open by default: unlike the "
-         "Standard SKU they do not require a network security group, so a resource behind one "
+         "The public IP uses the Basic SKU. Basic public IPs are open by default. Unlike the "
+         "Standard SKU, they do not require a network security group. A resource behind one "
          "can be reachable on every port unless something else blocks it. Microsoft has also "
          "retired the Basic SKU, so these addresses are unsupported.",
          "Everything behind the address may be reachable on every port.",
-         ["Associate an NSG that allows only the intended ports, then upgrade the address to "
+         ["Associate an NSG that allows only the intended ports. Then upgrade the address to "
           "the Standard SKU (it must be static and dissociated during the upgrade).",
           "Update any load balancer or VM configuration that referenced the Basic SKU.",
           "Re-scan and confirm AZ-PIP-01 passes."],
@@ -149,8 +149,8 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          "az keyvault update --name <VAULT> --resource-group <RG> --enable-purge-protection true",
          "Purge protection is not enabled on the key vault, so a deleted vault, key, secret "
          "or certificate can be purged before its retention period ends. An attacker or a "
-         "mistaken script with the purge permission can destroy keys irrecoverably, and with "
-         "them every piece of data encrypted under them.",
+         "mistaken script with the purge permission can destroy keys with no way to recover "
+         "them. All data encrypted under those keys is lost with them.",
          "Keys and secrets can be destroyed permanently.",
          ["Enable purge protection on the vault (it cannot be turned off afterwards).",
           "Confirm the soft-delete retention period meets your recovery requirement.",
@@ -161,16 +161,16 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          "--enable-rbac-authorization true",
          "The key vault uses the legacy access-policy model instead of Azure RBAC. Under "
          "access policies, anyone with Microsoft.KeyVault/vaults/write on the vault, which "
-         "Contributor has, can add an access policy granting themselves get on every secret, "
-         "so control-plane write becomes data-plane read without any data-plane role.",
-         "Vault contributors can grant themselves the secrets.",
+         "Contributor has, can add an access policy that gives themselves get on every secret. "
+         "So control-plane write becomes data-plane read without any data-plane role.",
+         "Vault contributors can give themselves access to the secrets.",
          ["Map the existing access policies to Key Vault data-plane RBAC roles.",
           "Switch the vault to RBAC authorization.",
           "Re-scan and confirm AZ-KV-02 passes."],
          "keyvault", "read each key vault's permission model"),
     _def("AZ-KV-03", "AZ-KEYVAULT", "MEDIUM", _NETWORK,
          "az keyvault update --name <VAULT> --resource-group <RG> --default-action Deny",
-         "The key vault accepts connections from every network: public network access is not "
+         "The key vault accepts connections from every network. Public network access is not "
          "disabled and its firewall default action is Allow (or no firewall is configured). "
          "A token for an identity with secret access, stolen from anywhere, can be used "
          "against the vault from any network on the internet.",
@@ -183,19 +183,19 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
     _def("AZ-APP-01", "AZ-APPSERVICE", "MEDIUM", _IN_TRANSIT,
          "az webapp update --name <APP> --resource-group <RG> --https-only true",
          "The App Service app accepts plain HTTP, so requests, cookies and any credentials "
-         "users submit can travel unencrypted. A user who follows a plain-HTTP link, or an "
-         "attacker who strips TLS on a hostile network, gets an unencrypted session with the "
-         "application and everything it returns.",
-         "Sessions and credentials can be intercepted in transit.",
+         "users submit can travel unencrypted. A user who follows a plain-HTTP link gets an "
+         "unencrypted session with the application and everything it returns. So does an "
+         "attacker who removes TLS on a hostile network.",
+         "Sessions and credentials can be captured while they travel over the network.",
          ["Turn on HTTPS Only so HTTP requests are redirected to HTTPS.",
           "Check custom domains have TLS bindings before enabling it.",
           "Re-scan and confirm AZ-APP-01 passes."],
          "webapp", "read whether each App Service app requires HTTPS"),
     _def("AZ-ACR-01", "AZ-ACR", "MEDIUM", _SHARED_CRED,
          "az acr update --name <REGISTRY> --admin-enabled false",
-         "The container registry's admin user is enabled. It is a single shared username "
-         "and password pair with push and pull rights to every repository, it cannot be "
-         "scoped or audited per person, and anyone who learns it can replace an image that "
+         "The container registry's admin user is enabled. It is one shared username "
+         "and password pair with push and pull rights to every repository. It cannot be "
+         "scoped or audited per person. Anyone who learns it can replace an image that "
          "production pulls.",
          "A shared credential can push images that production runs.",
          ["Move pipelines and clusters to Entra ID identities with AcrPull or AcrPush.",
@@ -205,8 +205,8 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
     _def("AZ-ACR-02", "AZ-ACR", "HIGH", _PUBLIC_DATA,
          "az acr update --name <REGISTRY> --anonymous-pull-enabled false",
          "The container registry allows anonymous pull, so anyone on the internet can list "
-         "and download its images without a credential. Images routinely carry internal "
-         "code, configuration and sometimes embedded secrets, and reading them is the usual "
+         "and download its images without a credential. Images often contain internal "
+         "code, configuration and sometimes embedded secrets. Reading them is the usual "
          "first step in attacking what they run.",
          "Every image in the registry can be downloaded anonymously.",
          ["Confirm no consumer depends on anonymous pull.",
@@ -217,8 +217,8 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          "az aks update --name <CLUSTER> --resource-group <RG> --disable-local-accounts",
          "The AKS cluster still has local accounts enabled, so a static cluster-admin "
          "credential exists alongside Entra ID. Anyone who can fetch it (listClusterAdmin"
-         "Credential) holds cluster-admin that no Entra Conditional Access policy, group "
-         "removal or sign-in log governs, and it does not expire with the user's session.",
+         "Credential) holds cluster-admin. No Entra Conditional Access policy, group "
+         "removal or sign-in log controls it, and it does not expire with the user's session.",
          "A static cluster-admin credential bypasses Entra ID.",
          ["Confirm Entra ID integration and Kubernetes RBAC are configured for every user "
           "and pipeline.",
@@ -229,9 +229,9 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          "az aks update --name <CLUSTER> --resource-group <RG> "
          "--api-server-authorized-ip-ranges <TRUSTED_CIDR>",
          "The AKS API server is public and has no authorized IP ranges, so any network on "
-         "the internet can reach it. The API server is the cluster's control plane: a leaked "
-         "kubeconfig, token or an authentication flaw is exploitable from anywhere, and "
-         "public API servers are scanned and probed continuously.",
+         "the internet can reach it. The API server is the cluster's control plane. A leaked "
+         "kubeconfig, a leaked token or an authentication flaw can be used from anywhere. "
+         "Public API servers are scanned and probed all the time.",
          "The cluster's control plane is reachable from every network.",
          ["Restrict the API server to authorized IP ranges, or move to a private cluster.",
           "Confirm CI runners and operators reach the API server from the allowed ranges.",
@@ -244,20 +244,20 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
     _def("AZ-AI-01", "AZ-AI", "HIGH", _SHARED_CRED,
          "az resource update --ids <ACCOUNT_ID> --set properties.disableLocalAuth=true",
          "The Azure AI services account (a Foundry resource, Azure OpenAI or a single-"
-         "service account) accepts its API keys from every network: key authentication is "
+         "service account) accepts its API keys from every network. Key authentication is "
          "not disabled, and neither public network access nor the account's firewall "
          "restricts where requests come from. A key is a long-lived shared secret that "
-         "is not tied to a person, is routinely pasted into notebooks, apps and pipelines, "
-         "and works without Entra ID, Conditional Access or MFA. Whoever holds one can call "
-         "the account's model deployments at its owner's expense and read what the account "
-         "stores (agents, threads, uploaded files, fine-tuning data) from anywhere.",
+         "is not tied to a person. Keys are often pasted into notebooks, apps and pipelines, "
+         "and they work without Entra ID, Conditional Access or MFA. Anyone who holds one can "
+         "call the account's model deployments at its owner's expense and read what the "
+         "account stores (agents, threads, uploaded files, fine-tuning data) from anywhere.",
          "A leaked key lets anyone on the internet use the account's models and read its "
          "data.",
          ["Move every client to Entra ID authentication (a managed identity with a "
-          "Cognitive Services role), then disable local authentication on the account "
+          "Cognitive Services role). Then disable local authentication on the account "
           "(properties.disableLocalAuth = true).",
           "Restrict the account to a private endpoint or the networks that need it, "
-          "setting its firewall's default action to Deny.",
+          "and set its firewall's default action to Deny.",
           "Regenerate both keys, then re-scan and confirm AZ-AI-01 passes."],
          "ai_account", "read each AI services account's authentication and network settings"),
     # API Management (parity plan P6.1). Evaluated in engine/azure_apis, which also puts
@@ -269,9 +269,9 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          'customProperties."Microsoft.WindowsAzure.ApiManagement.Gateway.Security.Backend.Protocols.Tls10"=False '
          'customProperties."Microsoft.WindowsAzure.ApiManagement.Gateway.Security.Backend.Protocols.Tls11"=False',
          "The API Management gateway accepts TLS 1.0, TLS 1.1 or SSL 3.0, from callers or on "
-         "its way to backends. These protocols are deprecated (RFC 8996) and rely on cipher "
-         "constructions with known weaknesses; an attacker on the network path can force a "
-         "downgrade and attack the weaker session, exposing the subscription keys, bearer "
+         "its way to backends. These protocols are deprecated (RFC 8996) and use cipher "
+         "constructions with known weaknesses. An attacker on the network path can force a "
+         "downgrade and attack the weaker session. This exposes the subscription keys, bearer "
          "tokens and payloads every API on the gateway carries. Azure leaves them enabled by "
          "default on services created on or before 1 April 2018, so an older service keeps "
          "them until someone turns them off.",
@@ -287,19 +287,19 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          "az apim update --name <SERVICE> --resource-group <RG> "
          "--set apiVersionConstraint.minApiVersion=2021-08-01",
          "The API Management service accepts management-API versions older than 2019-12-01 "
-         "(or sets no minimum at all). Those versions return the service's secrets, the "
-         "subscription keys every caller presents and the named values policies use, in "
-         "plain GET responses to anyone holding only read access to the service, such as "
+         "(or sets no minimum at all). Those versions return the service's secrets in plain "
+         "GET responses: the subscription keys every caller presents and the named values "
+         "policies use. Anyone with only read access to the service gets them, such as "
          "the Reader role or a monitoring identity. A read-only principal, or a token "
-         "stolen from one, can then harvest working API keys and backend credentials from "
+         "stolen from one, can then collect working API keys and backend credentials from "
          "the control plane without any data-plane permission.",
          "A principal with read-only access to the service can read every subscription key "
          "and secret named value it holds.",
          ["Move every tool and pipeline that manages the service to a management-API version "
           "of 2019-12-01 or later.",
           "Set the minimum API version on the service (apiVersionConstraint.minApiVersion).",
-          "Rotate the subscription keys and secret named values readers could have read, "
-          "then re-scan and confirm AZ-APIM-02 passes."],
+          "Rotate the subscription keys and secret named values that readers could have read. "
+          "Then re-scan and confirm AZ-APIM-02 passes."],
          "apim", "read each API Management service's management-API version constraint"),
 )}
 

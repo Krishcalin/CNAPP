@@ -217,7 +217,8 @@ def add_sso_routes(api, store, workspaces, sso: cnapp_sso.SsoService) -> None:
         names = (body or {}).get("break_glass", [])
         if not isinstance(required, bool) or not isinstance(names, list):
             raise HTTPException(status_code=400,
-                                detail="sso_required is a boolean and break_glass a list")
+                                detail="sso_required must be true or false, and "
+                                       "break_glass must be a list")
         try:
             return sso.set_policy(sso_required=required, break_glass=names,
                                   actor=actor.subject)

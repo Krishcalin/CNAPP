@@ -1,18 +1,18 @@
 # Org-wide onboarding — CloudFormation StackSet (auto-enroll)
 
-Onboard an entire AWS Organization once. A **service-managed StackSet** deploys
+Onboard a whole AWS Organization in one step. A **service-managed StackSet** deploys
 `CnappScannerRole` (from [`cnapp-scanner-role.yaml`](./cnapp-scanner-role.yaml)) to
-every current member account, and **AutoDeployment** enrolls every *future*
-account that joins a targeted OU — no per-account clicks.
+every current member account. **AutoDeployment** enrolls every *future* account
+that joins a targeted OU. You do not need to do anything for each account.
 
-This is the org equivalent of the single-account Launch-Stack flow, and matches
-how Wiz/Orca "connect organization" works.
+This is the organization version of the single-account Launch-Stack flow. It
+matches how Wiz/Orca "connect organization" works.
 
 ## Prerequisites (management account, once)
 
-Service-managed StackSets require Organizations trusted access, and running the
-StackSet from the CNAPP hub (rather than the management account) requires
-registering the hub as a **delegated administrator**:
+Service-managed StackSets require Organizations trusted access. To run the
+StackSet from the CNAPP hub (and not from the management account), you must also
+register the hub as a **delegated administrator**:
 
 ```bash
 # 1. Enable trusted access for StackSets across the org
@@ -39,14 +39,14 @@ aws cloudformation create-stack-set \
   --template-body file://cnapp-scanner-role.yaml
 ```
 
-**GovCloud (US) / China organisations.** An organisation lives in one partition, so its
-StackSet is created there, with the hub's role **in that partition**
+**GovCloud (US) / China organisations.** An organisation is in one partition, so its
+StackSet is created there. Use the hub's role **in that partition**
 (`arn:aws-us-gov:iam::HUB_ACCOUNT_ID:role/CnappHubRole` for GovCloud) and `--region
 us-gov-west-1`. The template builds every ARN from `${AWS::Partition}`, so it is the same
-file; the hub needs an identity there (`CNAPP_AWS_PARTITIONS`).
+file. The hub needs an identity in that partition (`CNAPP_AWS_PARTITIONS`).
 
-Then create stack instances against the OU(s) — or the org **root** if every
-new-anywhere account must onboard:
+Then create stack instances against the OU(s). Use the org **root** instead if every
+new account, in any part of the org, must onboard:
 
 ```bash
 aws cloudformation create-stack-instances \
@@ -58,18 +58,19 @@ aws cloudformation create-stack-instances \
 
 ## Notes / gotchas
 
-- **One region only.** `CnappScannerRole` is a global IAM resource; targeting a
-  second region errors on the duplicate role.
+- **One region only.** `CnappScannerRole` is a global IAM resource. If you target
+  a second region, it fails with an error on the duplicate role.
 - **AutoDeployment scope.** New accounts auto-enroll **only** when they enter a
-  *targeted* OU. Target the org root to catch new-anywhere accounts.
+  *targeted* OU. Target the org root to include new accounts in any part of the org.
 - **`RetainStacksOnAccountRemoval=false`.** When an account leaves the org, its
-  scanner role is removed with it (no orphaned trust to the hub).
+  scanner role is removed with it. No trust to the hub is left behind.
 - **The hub then discovers accounts** via `organizations:ListAccounts`
-  (`aws_live_scanner.list_org_accounts`) and scans each by assuming
-  `CnappScannerRole` with that account's ExternalId — one scan job per account, so
-  each stays well under the 1-hour STS session TTL.
+  (`aws_live_scanner.list_org_accounts`). It scans each account by assuming
+  `CnappScannerRole` with that account's ExternalId. There is one scan job per
+  account, so each job stays well under the 1-hour STS session TTL.
 - **One ExternalId for the org, or one per account?** For an org StackSet a single
   ExternalId is applied to every account (it is a StackSet parameter). Per-account
-  ExternalIds require per-account stack instances with parameter overrides; prefer
-  that only if your threat model needs to revoke one account without re-issuing
-  the whole org. The hub secret store keys the value per account either way.
+  ExternalIds require per-account stack instances with parameter overrides. Choose
+  that only if your threat model needs to revoke one account without issuing a new
+  ExternalId for the whole org. In both cases the hub secret store holds the value
+  per account.

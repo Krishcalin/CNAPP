@@ -18,7 +18,7 @@ export const VISIBILITY_LIVE = DATA_MODE === 'live'
 
 async function call<T>(workspace: string | null, path: string, init?: RequestInit): Promise<T> {
   if (!VISIBILITY_LIVE) {
-    throw new Error('Visibility groups are managed on a live hub; this console is showing sample data.')
+    throw new Error('Visibility groups are managed on a live hub. This console is showing sample data.')
   }
   const r = await fetch(`${API_BASE}${path}`, {
     credentials: 'same-origin',

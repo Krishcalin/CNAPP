@@ -12,15 +12,15 @@
    "NIST": "SC-7"
   },
   "remediation_cmd": "Break the path at the exposure or the privilege: remove the public ingress (aws ec2 revoke-security-group-ingress ...) AND scope the instance-profile role to least privilege / apply a permissions boundary: aws iam put-role-permissions-boundary --role-name <ROLE> --permissions-boundary <BOUNDARY_ARN>",
-  "risk": "MonitorCloud traced a complete attack path: an internet-exposed EC2 instance carries an instance-profile role whose permissions allow escalation all the way to account administrator. An attacker who compromises the exposed host (via an app flaw, exposed service, or stolen key) simply reads the instance-profile credentials from the metadata service and uses the role's over-broad permissions to become admin, with no additional exploit needed. When the path is CRITICAL the admin hop is unconditioned; a WARN means admin is reachable only if the attacker can satisfy an MFA/ExternalId/tag/SourceIp condition on a privesc or trust hop.",
-  "impact": "This is a direct internet-to-admin takeover path: one compromised public host yields full control of the AWS account and every resource, dataset, and downstream environment it governs.",
+  "risk": "MonitorCloud traced a complete attack path: an internet-exposed EC2 instance carries an instance-profile role whose permissions allow escalation up to account administrator. An attacker who compromises the exposed host (via an app flaw, exposed service, or stolen key) reads the instance-profile credentials from the metadata service. The attacker then uses the role's over-broad permissions to become admin. No additional exploit is needed. When the path is CRITICAL, the admin step has no condition. A WARN means admin is reachable only if the attacker can satisfy an MFA/ExternalId/tag/SourceIp condition on a privilege-escalation or trust step.",
+  "impact": "This is a direct takeover path from the internet to admin. One compromised public host gives full control of the AWS account and of every resource, dataset, and downstream environment it controls.",
   "steps": [
    "Confirm both ends of the path: the public ingress on the host (aws ec2 describe-security-groups --group-ids <SG>) and the role's escalation permissions (aws iam list-attached-role-policies --role-name <ROLE>)",
-   "Break the exposure by removing the unneeded public ingress: aws ec2 revoke-security-group-ingress --group-id <SG> --protocol tcp --port <PORT> --cidr 0.0.0.0/0 (front the service with an ALB/WAF or restrict to known CIDRs if it must stay reachable)",
-   "Break the privilege by scoping the instance-profile role to least privilege and capping it with a permissions boundary: aws iam put-role-permissions-boundary --role-name <ROLE> --permissions-boundary <BOUNDARY_ARN>",
-   "Remove the specific privesc primitives (iam:PutRolePolicy/AttachRolePolicy/PassRole or wildcard *:* actions) from the role's policies",
-   "Re-scan to confirm the path no longer resolves to admin, and enforce IMDSv2 to make role-credential theft harder: aws ec2 modify-instance-metadata-options --instance-id <INSTANCE_ID> --http-tokens required --http-endpoint enabled",
-   "Prevent recurrence: add an SCP denying 0.0.0.0/0 on sensitive ports plus AWS Config rules restricted-common-ports and iam-policy-no-statements-with-admin-access"
+   "Stop the exposure by removing the unneeded public ingress: aws ec2 revoke-security-group-ingress --group-id <SG> --protocol tcp --port <PORT> --cidr 0.0.0.0/0 (put an ALB/WAF in front of the service or restrict to known CIDRs if it must stay reachable)",
+   "Reduce the privilege by limiting the instance-profile role to least privilege and setting a permissions boundary on it: aws iam put-role-permissions-boundary --role-name <ROLE> --permissions-boundary <BOUNDARY_ARN>",
+   "Remove the specific privilege-escalation permissions (iam:PutRolePolicy/AttachRolePolicy/PassRole or wildcard *:* actions) from the role's policies",
+   "Re-scan to confirm the path no longer leads to admin, and enforce IMDSv2 to make role-credential theft harder: aws ec2 modify-instance-metadata-options --instance-id <INSTANCE_ID> --http-tokens required --http-endpoint enabled",
+   "Stop this from happening again: add an SCP denying 0.0.0.0/0 on sensitive ports plus AWS Config rules restricted-common-ports and iam-policy-no-statements-with-admin-access"
   ],
   "affected": [
    "i-0app01server"
@@ -47,16 +47,16 @@
    "SOC2": "CC6.6",
    "NIST": "SC-7"
   },
-  "remediation_cmd": "Sever the flagship chain at ANY hop: patch the exploitable CVE, remove the public ingress (aws ec2 revoke-security-group-ingress --group-id <SG> --protocol tcp --port <PORT> --cidr 0.0.0.0/0), and scope the instance-profile role's data access (aws iam put-role-permissions-boundary --role-name <ROLE> --permissions-boundary <BOUNDARY_ARN>). Fixing the choke-point node breaks the whole path.",
-  "risk": "This is MonitorCloud's flagship toxic-combination finding: an internet-exposed EC2 instance runs software with an exploitable (or KEV) CVE, carries an over-privileged instance-profile role, and that role can read classified crown-jewel data (S3/RDS/DynamoDB/EFS identified by Macie or data-classification tags). Chained together they give an attacker a full, unassisted breach route: exploit the public host via the CVE, steal the instance role, and use it to read the sensitive data, with each link independently realistic. If GuardDuty shows active threat on the path it is flagged top priority because exploitation may already be underway.",
-  "impact": "This path is a ready-made data breach: a single exposed, vulnerable host leads straight to the organization's most sensitive data, risking mass exfiltration, regulatory penalties, and reputational damage.",
+  "remediation_cmd": "Cut the main attack chain at ANY step: patch the exploitable CVE, remove the public ingress (aws ec2 revoke-security-group-ingress --group-id <SG> --protocol tcp --port <PORT> --cidr 0.0.0.0/0), and scope the instance-profile role's data access (aws iam put-role-permissions-boundary --role-name <ROLE> --permissions-boundary <BOUNDARY_ARN>). Fixing the choke-point node breaks the whole path.",
+  "risk": "This is MonitorCloud's main toxic-combination finding. An internet-exposed EC2 instance runs software with an exploitable (or KEV) CVE. It has an over-privileged instance-profile role. That role can read classified data, the most sensitive data you hold (S3/RDS/DynamoDB/EFS identified by Macie or data-classification tags). Together these give an attacker a complete breach route that needs no help: exploit the public host via the CVE, steal the instance role, and use it to read the sensitive data. Each step is realistic by itself. If GuardDuty shows active threat on the path, it is flagged top priority because exploitation may already be in progress.",
+  "impact": "This path is a complete route to a data breach. A single exposed, vulnerable host leads directly to the organization's most sensitive data. The risks are large-scale data exfiltration, regulatory penalties, and reputational damage.",
   "steps": [
-   "Map every hop from the finding: the exposed host, the exploitable CVE, the instance-profile role, and the crown-jewel datastore it can read",
-   "Sever the exposure: aws ec2 revoke-security-group-ingress --group-id <SG> --protocol tcp --port <PORT> --cidr 0.0.0.0/0 (or place the workload behind a WAF/restricted ALB)",
-   "Sever the vulnerability by patching the exploitable/KEV CVE now: aws ssm send-command --document-name AWS-RunPatchBaseline --targets Key=InstanceIds,Values=<INSTANCE_ID> --parameters Operation=Install",
-   "Sever the privilege: scope the role's data permissions to only what it needs and bound it (aws iam put-role-permissions-boundary --role-name <ROLE> --permissions-boundary <BOUNDARY_ARN>), and tighten the crown-jewel resource policy (bucket/KMS key policy) to explicit principals",
-   "Verify the flagship path no longer resolves and enforce IMDSv2 to blunt role-credential theft: aws ec2 modify-instance-metadata-options --instance-id <INSTANCE_ID> --http-tokens required",
-   "Prevent recurrence: layer SCPs (deny public sensitive ports), Inspector org auto-enable for continuous CVE detection, and least-privilege permissions boundaries so no single node reconstitutes the chain"
+   "List every step from the finding: the exposed host, the exploitable CVE, the instance-profile role, and the datastore with the most sensitive data that it can read",
+   "Remove the exposure: aws ec2 revoke-security-group-ingress --group-id <SG> --protocol tcp --port <PORT> --cidr 0.0.0.0/0 (or place the workload behind a WAF/restricted ALB)",
+   "Remove the vulnerability by patching the exploitable/KEV CVE now: aws ssm send-command --document-name AWS-RunPatchBaseline --targets Key=InstanceIds,Values=<INSTANCE_ID> --parameters Operation=Install",
+   "Reduce the privilege: limit the role's data permissions to only what it needs and set a permissions boundary on it (aws iam put-role-permissions-boundary --role-name <ROLE> --permissions-boundary <BOUNDARY_ARN>), and restrict the resource policy of the most sensitive data (bucket/KMS key policy) to explicit principals",
+   "Verify this path no longer exists and enforce IMDSv2 to make role-credential theft harder: aws ec2 modify-instance-metadata-options --instance-id <INSTANCE_ID> --http-tokens required",
+   "Stop this from happening again: combine SCPs (deny public sensitive ports), Inspector org auto-enable for continuous CVE detection, and least-privilege permissions boundaries so no single node rebuilds the chain"
   ],
   "affected": [
    "i-0app01server"
@@ -85,7 +85,7 @@
   },
   "remediation_cmd": "Delete root access keys: aws iam delete-access-key --access-key-id <KEY_ID>",
   "risk": "This check flags that programmatic access keys exist for the root user (get-account-summary returns AccountAccessKeysPresent=1). Root access keys are long-lived static credentials that grant the same unrestricted power as the root password but with no login prompt and no MFA challenge. If such a key leaks into a git repo, CI log, backup, or an SSRF-reachable location, an attacker gains instant, permanent, unconditional administrator control. CIS 1.4 requires the root account to have zero access keys.",
-  "impact": "A single leaked root key string equals immediate, total account compromise that no MFA or policy can stop.",
+  "impact": "One leaked root key string means immediate, total account compromise that no MFA or policy can stop.",
   "steps": [
    "Confirm presence: aws iam get-account-summary --query 'SummaryMap.AccountAccessKeysPresent' (1 = root keys exist); list them from the root console under My Security Credentials.",
    "Identify any automation still using the root key and migrate it to an IAM role or a least-privilege IAM user before deleting.",
@@ -117,9 +117,9 @@
    "SOC2": "CC7.1",
    "NIST": "RA-5(2)"
   },
-  "remediation_cmd": "PRIORITIZE \u2014 this CVE is on the CISA KEV catalog (actively exploited). Patch immediately (aws ssm send-command --document-name AWS-RunPatchBaseline --targets Key=InstanceIds,Values=<INSTANCE_ID> --parameters Operation=Install), and if internet-exposed isolate the host: aws ec2 modify-instance-attribute --instance-id <INSTANCE_ID> --groups <QUARANTINE_SG>",
-  "risk": "Amazon Inspector flagged an ACTIVE CVE on this EC2 instance that is on the CISA Known Exploited Vulnerabilities (KEV) catalog, meaning it is being exploited in the wild right now with public exploit code circulating. Attackers and automated botnets scan for and weaponize KEV CVEs within days of disclosure, so an unpatched KEV bug on a reachable host is close to a guaranteed compromise. This is the highest-priority class of vulnerability finding the scanner emits.",
-  "impact": "Active in-the-wild exploitation of a KEV CVE typically results in full host takeover, theft of the instance-profile role, ransomware, or use of the box as a lateral-movement beachhead, often within hours of exposure.",
+  "remediation_cmd": "PRIORITIZE. This CVE is on the CISA KEV catalog (actively exploited). Patch immediately (aws ssm send-command --document-name AWS-RunPatchBaseline --targets Key=InstanceIds,Values=<INSTANCE_ID> --parameters Operation=Install), and if internet-exposed isolate the host: aws ec2 modify-instance-attribute --instance-id <INSTANCE_ID> --groups <QUARANTINE_SG>",
+  "risk": "Amazon Inspector flagged an ACTIVE CVE on this EC2 instance that is on the CISA Known Exploited Vulnerabilities (KEV) catalog, meaning it is being exploited in real attacks right now and public exploit code is available. Attackers and automated botnets scan for KEV CVEs and build exploits for them within days of disclosure, so an unpatched KEV bug on a reachable host is almost certain to be compromised. This is the highest-priority class of vulnerability finding the scanner emits.",
+  "impact": "Active exploitation of a KEV CVE in real attacks typically results in full host takeover, theft of the instance-profile role, ransomware, or use of the host as a starting point for lateral movement, often within hours of exposure.",
   "steps": [
    "Confirm the KEV CVE and whether the host is internet-exposed (prioritize exposed hosts): aws inspector2 list-findings --filter-criteria '{\"resourceId\":[{\"comparison\":\"EQUALS\",\"value\":\"<INSTANCE_ID>\"}]}'",
    "If the host is internet-reachable, isolate it FIRST with a deny-all quarantine security group: aws ec2 modify-instance-attribute --instance-id <INSTANCE_ID> --groups <QUARANTINE_SG>",
@@ -153,16 +153,16 @@
    "SOC2": "CC6.6",
    "NIST": "CA-8"
   },
-  "remediation_cmd": "Remediate this single node to sever multiple attack paths at once: for an over-privileged role, aws iam put-role-permissions-boundary --role-name <ROLE> --permissions-boundary <BOUNDARY_ARN>; for an exposed host, patch the exploitable CVE or aws ec2 revoke-security-group-ingress ...; see the finding for the node kind and the count of paths/crown-jewels it severs.",
-  "risk": "MonitorCloud's correlation engine identified this node as a choke point: a single resource (an over-privileged role, an exposed host, or a shared security group) that sits on multiple distinct attack paths, so fixing it alone severs many routes to admin or crown-jewel data at once. The finding reports how many paths (including CRITICAL/HIGH ones) and how many crown-jewel targets the node dominates, sometimes removing EVERY known path to a target. Choke points are the highest-leverage remediations because attackers can reach the same objective through several chains, and closing one shared node collapses them together.",
-  "impact": "Leaving a choke point unaddressed keeps multiple independent attack paths to your most valuable assets open simultaneously; conversely, one well-targeted fix here delivers outsized risk reduction across the whole graph.",
+  "remediation_cmd": "Remediate this single node to cut multiple attack paths at once: for an over-privileged role, aws iam put-role-permissions-boundary --role-name <ROLE> --permissions-boundary <BOUNDARY_ARN>; for an exposed host, patch the exploitable CVE or aws ec2 revoke-security-group-ingress ...; see the finding for the node kind and the count of paths/most sensitive data stores it cuts.",
+  "risk": "MonitorCloud's correlation engine identified this node as a choke point. A choke point is a single resource (an over-privileged role, an exposed host, or a shared security group) that is on several different attack paths. Fixing it alone cuts many routes to admin or to the most sensitive data at once. The finding reports how many paths (including CRITICAL/HIGH ones) and how many of the most sensitive targets the node dominates. Sometimes fixing it removes EVERY known path to a target. Choke points are the fixes with the most effect, because attackers can reach the same goal through several chains, and closing one shared node closes them all together.",
+  "impact": "If a choke point is not fixed, several independent attack paths to your most valuable assets stay open at the same time. In contrast, one well-chosen fix here gives a very large risk reduction across the whole graph.",
   "steps": [
-   "Open the finding to see the node kind, its label, and the count of paths / crown-jewel targets it severs, so you fix the exact shared resource",
-   "If the choke is an over-privileged role, scope it to least privilege and bound it: aws iam put-role-permissions-boundary --role-name <ROLE> --permissions-boundary <BOUNDARY_ARN>",
-   "If the choke is an exposed host, remove the public ingress (aws ec2 revoke-security-group-ingress --group-id <SG> --protocol tcp --port <PORT> --cidr 0.0.0.0/0) or patch the exploitable CVE that makes it a pivot",
-   "If the choke is a shared security group / network path, tighten it to specific sources and remove the overly broad rule feeding multiple workloads",
-   "Re-run the scan and confirm the severed paths no longer resolve to admin/crown-jewel terminals in the attack-path graph",
-   "Prevent recurrence: codify the fix (permissions boundary, SCP, or AWS Config rule) so the shared node cannot regress and re-open every path at once"
+   "Open the finding to see the node kind, its label, and the number of paths / most sensitive targets it cuts, so you fix the exact shared resource",
+   "If the choke point is an over-privileged role, limit it to least privilege and set a permissions boundary on it: aws iam put-role-permissions-boundary --role-name <ROLE> --permissions-boundary <BOUNDARY_ARN>",
+   "If the choke point is an exposed host, remove the public ingress (aws ec2 revoke-security-group-ingress --group-id <SG> --protocol tcp --port <PORT> --cidr 0.0.0.0/0) or patch the exploitable CVE that lets an attacker move on from it",
+   "If the choke point is a shared security group / network path, restrict it to specific sources and remove the overly broad rule that serves multiple workloads",
+   "Re-run the scan and confirm the cut paths no longer lead to admin or most-sensitive-data end points in the attack-path graph",
+   "Stop this from happening again: write the fix as code (permissions boundary, SCP, or AWS Config rule) so the shared node cannot go back to its old state and re-open every path at once"
   ],
   "affected": [
    "prod-api-alb",
@@ -194,12 +194,12 @@
    "SOC2": "CC6.6",
    "NIST": "SC-7"
   },
-  "remediation_cmd": "Remove public network reachability from the crown-jewel datastore and place it in private subnets. RDS: aws rds modify-db-instance --db-instance-identifier <ID> --no-publicly-accessible --apply-immediately ; Redshift: aws redshift modify-cluster --cluster-identifier <ID> --no-publicly-accessible ; then deny 0.0.0.0/0 in its security group and scope its reader roles.",
-  "risk": "This check FAILs when a crown-jewel datastore (RDS/Redshift/DynamoDB/EFS) tagged as holding sensitive data is publicly reachable -- for RDS/Redshift the PubliclyAccessible flag is true, giving it an internet-routable endpoint. A public database endpoint is continuously scanned and brute-forced from the internet; an attacker who guesses or phishes credentials, or exploits an unpatched engine CVE, reads or dumps the entire dataset directly, with no need to first breach the VPC perimeter. Sensitive structured data should never have an internet-facing endpoint.",
-  "impact": "A sensitive database is directly exposed to the internet, enabling credential-attack or CVE-driven full-database exfiltration without any prior network foothold -- a critical breach path.",
+  "remediation_cmd": "Remove public network reachability from the datastore that holds the most sensitive data, and place it in private subnets. RDS: aws rds modify-db-instance --db-instance-identifier <ID> --no-publicly-accessible --apply-immediately ; Redshift: aws redshift modify-cluster --cluster-identifier <ID> --no-publicly-accessible ; then deny 0.0.0.0/0 in its security group and scope its reader roles.",
+  "risk": "This check FAILs when one of your most sensitive datastores (RDS/Redshift/DynamoDB/EFS), tagged as holding sensitive data, is publicly reachable. For RDS/Redshift the PubliclyAccessible flag is true, which gives it an internet-routable endpoint. A public database endpoint is scanned and brute-forced from the internet all the time. An attacker who guesses or phishes credentials, or exploits an unpatched engine CVE, reads or dumps the entire dataset directly. The attacker does not need to get inside the VPC first. Sensitive structured data should never have an internet-facing endpoint.",
+  "impact": "A sensitive database is directly exposed to the internet. An attacker can exfiltrate the full database through a credential attack or a CVE, with no earlier access to the network. This is a critical breach path.",
   "steps": [
    "Confirm scope and reachability: for RDS check aws rds describe-db-instances --db-instance-identifier <ID> --query 'DBInstances[0].PubliclyAccessible' (or the equivalent for Redshift), and inspect the attached security group for 0.0.0.0/0 ingress.",
-   "Remove public reachability -- RDS: aws rds modify-db-instance --db-instance-identifier <ID> --no-publicly-accessible --apply-immediately ; Redshift: aws redshift modify-cluster --cluster-identifier <ID> --no-publicly-accessible",
+   "Remove public reachability. RDS: aws rds modify-db-instance --db-instance-identifier <ID> --no-publicly-accessible --apply-immediately ; Redshift: aws redshift modify-cluster --cluster-identifier <ID> --no-publicly-accessible",
    "Ensure the instance sits in private subnets and tighten its security group to allow the database port only from specific application CIDRs/security groups: aws ec2 revoke-security-group-ingress --group-id <SG> --protocol tcp --port <PORT> --cidr 0.0.0.0/0",
    "Require access via a bastion/SSM Session Manager or VPN and rotate any database credentials that may have been exposed while public.",
    "Verify: re-query PubliclyAccessible returns false and confirm the endpoint no longer resolves/accepts connections from outside the VPC.",
@@ -231,13 +231,13 @@
    "NIST": "IA-5(1)"
   },
   "remediation_cmd": "Deactivate and rotate the stale/long-unused privileged access key, then bound the identity: aws iam update-access-key --user-name <USER> --access-key-id <AK_ID> --status Inactive ; aws iam put-user-permissions-boundary --user-name <USER> --permissions-boundary <BOUNDARY_ARN> . Prefer short-lived role credentials over long-lived user keys.",
-  "risk": "This identity-fusion check fires when an admin-capable IAM user -- one that reaches admin directly or through CAN_PRIVESC_TO/CAN_ASSUME graph edges, with permission boundaries and SCPs honored as a ceiling -- holds an ACTIVE long-lived access key that is unrotated for more than 90 days or unused for more than 45 days. Because the key alone grants that identity's power with no MFA and no workload exploit, a leaked or forgotten key on an admin identity is a direct pre-authentication account-takeover path: the static credential IS the entry point. It is reported FAIL when admin is reachable via an unconditioned path and WARN when only reachable through a Condition-guarded hop.",
-  "impact": "One leaked static key hands an attacker administrator-level control of the account with no further exploitation -- total compromise.",
+  "risk": "This identity-fusion check is reported when an admin-capable IAM user holds an ACTIVE long-lived access key that is unrotated for more than 90 days or unused for more than 45 days. Admin-capable means the user reaches admin directly or through CAN_PRIVESC_TO/CAN_ASSUME graph edges, with permission boundaries and SCPs honored as a ceiling. The key alone grants that identity's power with no MFA and no workload exploit. A leaked or forgotten key on an admin identity is therefore a direct pre-authentication account-takeover path: the static credential IS the entry point. It is reported FAIL when admin is reachable via an unconditioned path and WARN when only reachable through a Condition-guarded hop.",
+  "impact": "One leaked static key gives an attacker administrator-level control of the account with no further exploitation. This is total compromise.",
   "steps": [
    "Confirm the identity's admin-reachability and inspect the key's activity: aws iam get-access-key-last-used --access-key-id <AK_ID> together with the credential report.",
    "Deactivate the stale key immediately: aws iam update-access-key --user-name <USER> --access-key-id <AK_ID> --status Inactive.",
-   "If the key is needed for automation, issue a fresh key, migrate the workload, and delete the old one (aws iam delete-access-key --user-name <USER> --access-key-id <AK_ID>); otherwise delete it outright.",
-   "Reduce the identity's blast radius: replace standing admin with least privilege and apply a permissions boundary -- aws iam put-user-permissions-boundary --user-name <USER> --permissions-boundary <BOUNDARY_ARN>.",
+   "If the key is needed for automation, create a new key, migrate the workload, and delete the old one (aws iam delete-access-key --user-name <USER> --access-key-id <AK_ID>). Otherwise delete it.",
+   "Reduce how much an attacker can reach through this identity. Replace permanent admin rights with least privilege and apply a permissions boundary: aws iam put-user-permissions-boundary --user-name <USER> --permissions-boundary <BOUNDARY_ARN>.",
    "Prefer short-lived role credentials or IAM Identity Center over long-lived user keys for admin work, and enforce MFA.",
    "Prevent recurrence: enforce AWS Config rules ACCESS_KEYS_ROTATED (90 days) and IAM_USER_UNUSED_CREDENTIALS_CHECK (45 days), and alert on admin-identity key use from new IPs."
   ],
@@ -267,15 +267,15 @@
    "NIST": "SI-4"
   },
   "remediation_cmd": "Triage the GuardDuty finding, then isolate/rotate as needed: aws guardduty get-findings --detector-id <DETECTOR_ID> --finding-ids <FINDING_ID>; if confirmed, quarantine the resource and rotate exposed credentials. Do not archive without triage.",
-  "risk": "GuardDuty has an ACTIVE, unarchived finding (severity 4 or higher) on this resource, meaning AWS's threat-detection service observed behavior consistent with an in-progress attack such as crypto-mining, C2 communication, credential exfiltration, reconnaissance, or anomalous API calls. MonitorCloud fuses this into the attack-path graph as a live threat signal, boosting the priority of any path through the affected node. An active GuardDuty finding is not a hypothetical misconfiguration; it is evidence of adversary activity that demands triage now.",
-  "impact": "An untriaged active GuardDuty finding can mean an attacker is already operating in the account (mining, exfiltrating, or moving laterally), and every hour of delay extends dwell time and potential loss.",
+  "risk": "GuardDuty has an ACTIVE, unarchived finding (severity 4 or higher) on this resource, meaning AWS's threat-detection service observed behavior consistent with an in-progress attack such as crypto-mining, C2 communication, credential exfiltration, reconnaissance, or anomalous API calls. MonitorCloud adds this to the attack-path graph as a live threat signal, which raises the priority of any path through the affected node. An active GuardDuty finding is not a theoretical misconfiguration. It is evidence of attacker activity, and it must be triaged now.",
+  "impact": "An untriaged active GuardDuty finding can mean an attacker is already operating in the account (mining, exfiltrating, or moving laterally), and every hour of delay gives the attacker more time in the account and increases the possible loss.",
   "steps": [
    "Pull the full finding detail to understand what was detected: aws guardduty get-findings --detector-id <DETECTOR_ID> --finding-ids <FINDING_ID>",
-   "Corroborate against CloudTrail / VPC flow logs to decide true-positive vs benign: aws cloudtrail lookup-events --lookup-attributes AttributeKey=ResourceName,AttributeValue=<RESOURCE>",
+   "Compare with CloudTrail / VPC flow logs to decide true-positive vs benign: aws cloudtrail lookup-events --lookup-attributes AttributeKey=ResourceName,AttributeValue=<RESOURCE>",
    "If confirmed, contain the resource: isolate an EC2 host with a quarantine SG (aws ec2 modify-instance-attribute --instance-id <INSTANCE_ID> --groups <QUARANTINE_SG>) or lock down the affected principal",
-   "Rotate any credentials the resource held, eradicate persistence, and recover from a known-good image",
+   "Rotate any credentials the resource held, remove any persistence mechanisms, and recover from a known-good image",
    "Do not archive the finding until triage is complete, and document the disposition for the audit trail",
-   "Prevent recurrence: enable GuardDuty org auto-enable (aws guardduty update-organization-configuration --detector-id <DETECTOR_ID> --auto-enable-organization-members ALL) and wire high-severity findings to an EventBridge auto-response/notification rule"
+   "Prevent recurrence: enable GuardDuty org auto-enable (aws guardduty update-organization-configuration --detector-id <DETECTOR_ID> --auto-enable-organization-members ALL) and send high-severity findings to an EventBridge auto-response/notification rule"
   ],
   "affected": [
    "i-0app01server"
@@ -303,14 +303,14 @@
    "NIST": "SC-7"
   },
   "remediation_cmd": "Revoke risky SG rule: aws ec2 revoke-security-group-ingress --group-id <SG_ID> --protocol tcp --port <PORT> --cidr 0.0.0.0/0",
-  "risk": "A security group ingress rule allows a high-risk service port (SSH 22, RDP 3389, or a database/cache port such as MSSQL 1433, MySQL 3306, PostgreSQL 5432, MongoDB 27017, Redis 6379, Elasticsearch 9200/9300, SMB 445, or HTTP-alt 8080) from 0.0.0.0/0 or ::/0, so any host on the internet can attempt to connect. Attackers continuously mass-scan the entire IPv4/IPv6 space for these ports and, on a hit, launch credential brute-force, exploit unauthenticated data stores (open Redis/Elasticsearch/MongoDB), or use the host as an initial foothold. Because the security group is the primary L4 control in a VPC, one over-broad rule can directly expose the workload with no additional layer to stop the traffic.",
+  "risk": "A security group ingress rule allows a high-risk service port (SSH 22, RDP 3389, or a database/cache port such as MSSQL 1433, MySQL 3306, PostgreSQL 5432, MongoDB 27017, Redis 6379, Elasticsearch 9200/9300, SMB 445, or HTTP-alt 8080) from 0.0.0.0/0 or ::/0, so any host on the internet can attempt to connect. Attackers scan the entire IPv4/IPv6 space for these ports all the time. When they find an open port, they start credential brute-force, exploit unauthenticated data stores (open Redis/Elasticsearch/MongoDB), or use the host as their first access. The security group is the primary L4 control in a VPC, so one rule that is too broad can directly expose the workload with no other layer to stop the traffic.",
   "impact": "Direct internet exposure of administrative or database services enables brute-force, unauthenticated data theft, or remote code execution, leading to full workload compromise and lateral movement into the VPC.",
   "steps": [
-   "Identify the offending rule and its port: aws ec2 describe-security-groups --group-ids <SG_ID> --query \"SecurityGroups[].IpPermissions\" and note the 0.0.0.0/0 or ::/0 range on the risky port",
-   "Revoke the world-open IPv4 rule: aws ec2 revoke-security-group-ingress --group-id <SG_ID> --protocol tcp --port <PORT> --cidr 0.0.0.0/0",
+   "Find the rule that allows this and its port: aws ec2 describe-security-groups --group-ids <SG_ID> --query \"SecurityGroups[].IpPermissions\" and note the 0.0.0.0/0 or ::/0 range on the risky port",
+   "Revoke the IPv4 rule that is open to the whole internet: aws ec2 revoke-security-group-ingress --group-id <SG_ID> --protocol tcp --port <PORT> --cidr 0.0.0.0/0",
    "Revoke the IPv6 equivalent if present: aws ec2 revoke-security-group-ingress --group-id <SG_ID> --ip-permissions IpProtocol=tcp,FromPort=<PORT>,ToPort=<PORT>,Ipv6Ranges='[{CidrIpv6=::/0}]'",
    "Re-add access scoped to trusted sources only, or replace direct admin access with SSM Session Manager / a bastion: aws ec2 authorize-security-group-ingress --group-id <SG_ID> --protocol tcp --port <PORT> --cidr <TRUSTED_CIDR>",
-   "Verify no world-open high-risk ports remain: aws ec2 describe-security-groups --filters Name=ip-permission.cidr,Values=0.0.0.0/0 --query \"SecurityGroups[].GroupId\"",
+   "Verify no high-risk ports remain open to the whole internet: aws ec2 describe-security-groups --filters Name=ip-permission.cidr,Values=0.0.0.0/0 --query \"SecurityGroups[].GroupId\"",
    "Prevent recurrence with the AWS Config managed rule vpc-sg-open-only-to-authorized-ports (or restricted-ssh) org-wide, and a Firewall Manager security-group policy that auto-remediates 0.0.0.0/0 on sensitive ports"
   ],
   "affected": [
@@ -338,15 +338,15 @@
    "NIST": "SI-2"
   },
   "remediation_cmd": "Rebuild the container image on a patched base and push; enable Inspector enhanced ECR scanning: aws inspector2 enable --resource-types ECR",
-  "risk": "Amazon Inspector's enhanced ECR scanning found an ACTIVE HIGH/CRITICAL CVE in a container image stored in ECR. Every task or pod launched from this image inherits the vulnerable package, so the flaw is replicated across the whole fleet running it; an attacker who reaches an exposed container can exploit the CVE for code execution inside the container and then attempt escape or credential theft. Because images are immutable, the vulnerability persists until the image is rebuilt and redeployed.",
-  "impact": "A vulnerable base image silently propagates one CVE to every running container derived from it, turning a single build defect into fleet-wide exploitable exposure and a container-breakout / credential-theft risk.",
+  "risk": "Amazon Inspector's enhanced ECR scanning found an ACTIVE HIGH/CRITICAL CVE in a container image stored in ECR. Every task or pod launched from this image inherits the vulnerable package, so the flaw is copied to the whole fleet that runs it. An attacker who reaches an exposed container can exploit the CVE for code execution inside the container and then attempt escape or credential theft. Images are immutable, so the vulnerability stays until the image is rebuilt and redeployed.",
+  "impact": "A vulnerable base image passes one CVE to every running container built from it, without any warning. One build defect becomes an exploitable exposure across the whole fleet and a container-breakout / credential-theft risk.",
   "steps": [
    "Identify the affected image and CVE: aws inspector2 list-findings --filter-criteria '{\"ecrImageRepositoryName\":[{\"comparison\":\"EQUALS\",\"value\":\"<REPO>\"}]}' --query 'findings[].{cve:vulnerabilityId,pkg:packageVulnerabilityDetails.vulnerablePackages}'",
-   "Update the Dockerfile to a patched base image / bump the vulnerable dependency, rebuild, and push a new tag to ECR",
-   "Redeploy services onto the new image and recycle old tasks, e.g. aws ecs update-service --cluster <CLUSTER> --service <SVC> --force-new-deployment",
+   "Update the Dockerfile to a patched base image / update the vulnerable dependency, rebuild, and push a new tag to ECR",
+   "Redeploy services onto the new image and replace old tasks, e.g. aws ecs update-service --cluster <CLUSTER> --service <SVC> --force-new-deployment",
    "Turn on Inspector enhanced ECR scanning with scan-on-push: aws inspector2 enable --resource-types ECR then aws ecr put-registry-scanning-configuration --scan-type ENHANCED --rules '[{\"scanFrequency\":\"SCAN_ON_PUSH\",\"repositoryFilters\":[{\"filter\":\"*\",\"filterType\":\"WILDCARD\"}]}]'",
    "Re-scan the new image and confirm no active HIGH/CRITICAL remain: aws inspector2 list-findings --filter-criteria '{\"ecrImageRepositoryName\":[{\"comparison\":\"EQUALS\",\"value\":\"<REPO>\"}],\"findingStatus\":[{\"comparison\":\"EQUALS\",\"value\":\"ACTIVE\"}]}'",
-   "Prevent recurrence: add AWS Config rule ecr-private-image-scanning-enabled and gate CI/CD to block images with unfixed HIGH/CRITICAL CVEs"
+   "Prevent recurrence: add AWS Config rule ecr-private-image-scanning-enabled and make CI/CD block images with unfixed HIGH/CRITICAL CVEs"
   ],
   "affected": [
    "payments-api@sha256:9f2c"
@@ -373,11 +373,11 @@
    "NIST": "SC-28"
   },
   "remediation_cmd": "Confirm this datastore is authorized to hold the tagged sensitive data class and enforce encryption-at-rest with a CMK + least-privilege reads. DynamoDB: aws dynamodb update-table --table-name <NAME> --sse-specification Enabled=true,SSEType=KMS ; RDS: restore an encrypted snapshot copy; scope reader roles: aws iam put-role-permissions-boundary --role-name <ROLE> --permissions-boundary <ARN> .",
-  "risk": "This check FAILs when a non-S3 datastore (RDS instance/cluster, Redshift cluster, DynamoDB table, or EFS file system) is tagged as holding a sensitive data class yet its posture warrants review -- the message also flags UNENCRYPTED when storage encryption is off. This DSPM signal extends crown-jewel awareness beyond S3/Macie to structured databases, which typically hold the highest-value regulated data. An unencrypted crown-jewel database means snapshots, replicas, and the storage layer contain cleartext records; combined with over-broad reader roles it becomes a direct exfiltration target for an attacker who pivots to a role that can read it.",
-  "impact": "A high-value structured datastore holds confirmed sensitive data with encryption or access gaps, so a role compromise or snapshot leak exposes entire databases of regulated records.",
+  "risk": "This check FAILs when a non-S3 datastore (RDS instance/cluster, Redshift cluster, DynamoDB table, or EFS file system) is tagged as holding a sensitive data class and its posture needs review. The message also flags UNENCRYPTED when storage encryption is off. This DSPM signal extends the knowledge of where the most sensitive data is beyond S3/Macie to structured databases, which typically hold the highest-value regulated data. If such a database is unencrypted, its snapshots, replicas, and storage layer contain cleartext records. Together with over-broad reader roles, it becomes a direct exfiltration target for an attacker who moves to a role that can read it.",
+  "impact": "A high-value structured datastore holds confirmed sensitive data and has gaps in encryption or access. A role compromise or snapshot leak then exposes entire databases of regulated records.",
   "steps": [
    "Confirm the datastore is authorized to hold the tagged sensitive data class and record its data-classification owner; if the tag is wrong, correct it, otherwise proceed to harden.",
-   "Enforce encryption at rest with a customer-managed key -- for DynamoDB: aws dynamodb update-table --table-name <NAME> --sse-specification Enabled=true,SSEType=KMS,KMSMasterKeyId=<KMS_KEY_ARN>",
+   "Enforce encryption at rest with a customer-managed key. For DynamoDB: aws dynamodb update-table --table-name <NAME> --sse-specification Enabled=true,SSEType=KMS,KMSMasterKeyId=<KMS_KEY_ARN>",
    "For RDS/Redshift (encryption cannot be toggled in place), create an encrypted copy: snapshot the instance, copy the snapshot with --kms-key-id (aws rds copy-db-snapshot ... --kms-key-id <KMS> or aws redshift ... enable cluster encryption), then restore/cut over to the encrypted copy; for EFS create a new encrypted file system and migrate.",
    "Scope reader access to least privilege by bounding the roles that can read the store: aws iam put-role-permissions-boundary --role-name <ROLE> --permissions-boundary <BOUNDARY_ARN>",
    "Verify: confirm StorageEncrypted/SSEType now reports enabled (e.g. aws rds describe-db-instances --db-instance-identifier <ID> --query 'DBInstances[0].StorageEncrypted') and that only intended roles retain read permissions.",
@@ -415,11 +415,11 @@
    "NIST": "SC-7"
   },
   "remediation_cmd": "Confirm this L7 front must be internet-facing; if not, make it internal or scope its front-end security group and require WAF/auth at the edge: aws elbv2 set-security-groups --load-balancer-arn <ARN> --security-groups <SCOPED_SG> ; aws ec2 revoke-security-group-ingress --group-id <ALB_SG_ID> --protocol tcp --port <PORT> --cidr 0.0.0.0/0 . For CloudFront/API Gateway attach a WAF Web ACL (aws wafv2 associate-web-acl ...) and require authentication.",
-  "risk": "An internet-facing L7 front -- an Application/Network/Classic Load Balancer, a CloudFront distribution, or an API Gateway -- is exposed to the internet and, in the FAIL case, resolves to one or more in-rotation backend workloads. This means traffic from anyone on the internet is routed to your compute, so the safety of those backends rests entirely on edge controls (WAF, authentication, TLS) and the application itself. If the front carries no WAF or authentication, or should not be public at all, attackers can reach the application layer directly to exploit app vulnerabilities, brute-force logins, or abuse the API.",
-  "impact": "An unprotected internet-facing L7 entry point routes untrusted traffic straight to backend workloads, exposing the application to L7 attacks (injection, credential stuffing, API abuse) and potential compromise.",
+  "risk": "An internet-facing L7 front is exposed to the internet. The front is an Application/Network/Classic Load Balancer, a CloudFront distribution, or an API Gateway. In the FAIL case, it resolves to one or more in-rotation backend workloads. Traffic from anyone on the internet is routed to your compute. The safety of those backends depends completely on edge controls (WAF, authentication, TLS) and on the application itself. If the front has no WAF or authentication, or should not be public at all, attackers can reach the application layer directly. They can exploit app vulnerabilities, brute-force logins, or abuse the API.",
+  "impact": "An unprotected internet-facing L7 entry point routes untrusted traffic directly to backend workloads. This exposes the application to L7 attacks (injection, credential stuffing, API abuse) and possible compromise.",
   "steps": [
    "Confirm the front must be internet-facing by reviewing the finding's resource (LB / distribution / API) and its resolved backends with the owner",
-   "If it should be internal, recreate the ALB/NLB as internal (Scheme=internal) or restrict its front-end security group and strip the world-open rule: aws elbv2 set-security-groups --load-balancer-arn <ARN> --security-groups <SCOPED_SG> then aws ec2 revoke-security-group-ingress --group-id <ALB_SG_ID> --protocol tcp --port <PORT> --cidr 0.0.0.0/0",
+   "If it should be internal, recreate the ALB/NLB as internal (Scheme=internal) or restrict its front-end security group and remove the rule that is open to everyone: aws elbv2 set-security-groups --load-balancer-arn <ARN> --security-groups <SCOPED_SG> then aws ec2 revoke-security-group-ingress --group-id <ALB_SG_ID> --protocol tcp --port <PORT> --cidr 0.0.0.0/0",
    "If it must stay public, attach a WAF Web ACL at the edge: aws wafv2 associate-web-acl --web-acl-arn <WEBACL_ARN> --resource-arn <ALB_OR_APIGW_ARN> (for CloudFront, set WebACLId in the distribution config)",
    "Require authentication and TLS at the edge (ALB OIDC/Cognito authenticate action, API Gateway authorizer, CloudFront viewer HTTPS-only with origin access control)",
    "Verify protection is in place: aws wafv2 get-web-acl-for-resource --resource-arn <ARN> and confirm listeners/viewer policy enforce HTTPS",
@@ -451,13 +451,13 @@
    "NIST": "AU-2"
   },
   "remediation_cmd": "Enable access logging: aws s3api put-bucket-logging --bucket <BUCKET> --bucket-logging-status '{\"LoggingEnabled\":{\"TargetBucket\":\"<LOG_BUCKET>\",\"TargetPrefix\":\"s3-logs/\"}}'",
-  "risk": "This check WARNs when S3 server access logging is disabled on a bucket. Access logs record every request (requester, operation, object key, response, source IP), which is the primary forensic trail for detecting and reconstructing data theft or abuse. Without them, a breach involving mass GetObject calls or an exposed object leaves no bucket-level record of who accessed what, crippling incident response and breaking audit/compliance requirements for access monitoring.",
-  "impact": "Loss of the request-level audit trail means data exfiltration cannot be detected or attributed after the fact, failing SOC2/HIPAA logging controls and prolonging attacker dwell time.",
+  "risk": "This check WARNs when S3 server access logging is disabled on a bucket. Access logs record every request (requester, operation, object key, response, source IP). They are the primary forensic record for detecting and reconstructing data theft or abuse. Without them, a breach involving mass GetObject calls or an exposed object leaves no bucket-level record of who accessed what. This severely limits incident response and breaks audit/compliance requirements for access monitoring.",
+  "impact": "Without the request-level audit record, data exfiltration cannot be detected or attributed afterwards. This fails SOC2/HIPAA logging controls and lets an attacker stay undetected for longer.",
   "steps": [
    "Confirm scope: aws s3api get-bucket-logging --bucket <BUCKET> returns an empty result when logging is off.",
    "Provision a dedicated log-destination bucket (separate from the source) with its own encryption and lifecycle policy, and grant the S3 log-delivery group write access.",
    "Enable access logging pointing at that destination: aws s3api put-bucket-logging --bucket <BUCKET> --bucket-logging-status '{\"LoggingEnabled\":{\"TargetBucket\":\"<LOG_BUCKET>\",\"TargetPrefix\":\"s3-logs/<BUCKET>/\"}}'",
-   "For richer, near-real-time visibility on sensitive buckets, additionally enable a CloudTrail S3 data event trail scoped to the bucket.",
+   "For more detailed, near-real-time visibility on sensitive buckets, also enable a CloudTrail S3 data event trail scoped to the bucket.",
    "Verify: aws s3api get-bucket-logging --bucket <BUCKET> now shows the LoggingEnabled block, and confirm log objects appear under the prefix after test requests.",
    "Prevent recurrence: add the AWS Config rule s3-bucket-logging-enabled to flag any future bucket created without access logging."
   ],
@@ -487,15 +487,15 @@
    "NIST": "SC-7"
   },
   "remediation_cmd": "Restrict the security group ingress from 0.0.0.0/0 to known source ranges or place the workload behind a load balancer/WAF: aws ec2 revoke-security-group-ingress --group-id <SG_ID> --protocol tcp --port <PORT> --cidr 0.0.0.0/0",
-  "risk": "The scanner has confirmed a workload is effectively reachable from the internet across all network layers (public IP, IGW route, SG ingress, and stateless NACL both directions) but on ports outside the sensitive/admin set. Any internet-facing service still enlarges the attack surface: the listening application may carry unpatched vulnerabilities, weak authentication, or information-leaking endpoints, and an attacker who exploits it gains a foothold inside the VPC. Reducing needless direct exposure -- especially by fronting workloads with a load balancer and WAF instead of exposing instances directly -- limits what the internet can touch.",
-  "impact": "An unnecessarily internet-exposed service broadens the attack surface and can become an initial-access point if the application has an exploitable flaw.",
+  "risk": "The scanner has confirmed that a workload can be reached from the internet across all network layers (public IP, IGW route, SG ingress, and stateless NACL both directions). The open ports are outside the sensitive/admin set. Any internet-facing service still gives attackers more to attack. The listening application may have unpatched vulnerabilities, weak authentication, or endpoints that leak information. An attacker who exploits it gains first access inside the VPC. Reduce direct exposure that is not needed. In particular, put workloads behind a load balancer and WAF instead of exposing instances directly. This limits what the internet can reach.",
+  "impact": "A service that is exposed to the internet without need gives attackers more to attack. It can become a first point of access if the application has an exploitable flaw.",
   "steps": [
    "Determine whether the exposure is intentional: identify the resource and open ports from the finding and confirm with the owner that it must be public",
    "If it should not be public, remove the internet path by restricting the security group: aws ec2 revoke-security-group-ingress --group-id <SG_ID> --protocol tcp --port <PORT> --cidr 0.0.0.0/0",
    "If it must serve users, place it behind an internet-facing ALB/NLB with a WAF and move the instance to a private subnet (disable auto-assign public IP and release the EIP) rather than exposing the host directly",
    "Scope any remaining direct ingress to known consumer CIDRs: aws ec2 authorize-security-group-ingress --group-id <SG_ID> --protocol tcp --port <PORT> --cidr <TRUSTED_CIDR>",
    "Verify reduced exposure: aws ec2 describe-security-groups --group-ids <SG_ID> --query \"SecurityGroups[].IpPermissions\"",
-   "Prevent recurrence by defaulting new subnets to no public IP (aws ec2 modify-subnet-attribute --subnet-id <SUBNET_ID> --no-map-public-ip-on-launch) and standardizing an internet-facing-equals-load-balancer-only pattern in IaC"
+   "Prevent recurrence by defaulting new subnets to no public IP (aws ec2 modify-subnet-attribute --subnet-id <SUBNET_ID> --no-map-public-ip-on-launch) and making it a standard in IaC that only load balancers are internet-facing"
   ],
   "affected": [
    "all-enis"
@@ -521,15 +521,15 @@
    "HIPAA": "164.312(a)(2)(iv)"
   },
   "remediation_cmd": "Cancel deletion if the CMK is still in use, or re-enable a disabled key: aws kms cancel-key-deletion --key-id <KEY_ID> ; aws kms enable-key --key-id <KEY_ID>",
-  "risk": "The scanner flags a customer-managed CMK that is either scheduled for deletion (KeyState PendingDeletion/PendingReplicaDeletion) or Disabled. A CMK in these states cannot perform Decrypt, so every ciphertext still protected by it becomes permanently unreadable once deletion completes: S3 objects, EBS/RDS snapshots, and Secrets Manager values encrypted under it become unrecoverable. Scheduling deletion is also a classic destructive/anti-forensic move; an insider or attacker with kms:ScheduleKeyDeletion can render encrypted backups and logs undecryptable to defeat recovery. Because deletion has a mandatory 7-30 day waiting window, this finding is the chance to intervene before irreversible loss.",
-  "impact": "Irreversible loss of all data encrypted under the key once the deletion window elapses, plus denial of access while the key is disabled, producing an outage or an unrecoverable-backup insider/ransomware scenario.",
+  "risk": "The scanner flags a customer-managed CMK that is either scheduled for deletion (KeyState PendingDeletion/PendingReplicaDeletion) or Disabled. A CMK in these states cannot perform Decrypt. Once deletion completes, every ciphertext still protected by it becomes permanently unreadable: S3 objects, EBS/RDS snapshots, and Secrets Manager values encrypted under it cannot be recovered. Scheduling deletion is also a well-known destructive/anti-forensic action. An insider or attacker with kms:ScheduleKeyDeletion can make encrypted backups and logs impossible to decrypt, in order to prevent recovery. Deletion has a mandatory 7-30 day waiting window, so this finding is the chance to act before the loss cannot be reversed.",
+  "impact": "All data encrypted under the key is lost and cannot be recovered once the deletion window ends. Access is also denied while the key is disabled. The result is an outage, or an insider/ransomware scenario in which backups cannot be recovered.",
   "steps": [
    "Determine state and dependents: aws kms describe-key --key-id <KEY_ID> --query 'KeyMetadata.[KeyState,DeletionDate]'  and identify resources still using it (S3 default encryption, EBS/RDS snapshots, Secrets Manager KmsKeyId).",
    "If the key is still needed and pending deletion, cancel it: aws kms cancel-key-deletion --key-id <KEY_ID>",
    "Re-enable the key so cryptographic operations resume: aws kms enable-key --key-id <KEY_ID>",
-   "If deletion is genuinely intended, first confirm nothing depends on it by reviewing CloudTrail kms:Decrypt events over the last 90 days before letting the window elapse.",
+   "If deletion is really intended, first confirm nothing depends on it by reviewing CloudTrail kms:Decrypt events over the last 90 days before you let the window end.",
    "Verify recovery: aws kms describe-key --key-id <KEY_ID> --query 'KeyMetadata.KeyState'  should return \"Enabled\".",
-   "Prevent recurrence: restrict kms:ScheduleKeyDeletion and kms:DisableKey via SCP to a break-glass role, and add a CloudTrail/CloudWatch alarm on ScheduleKeyDeletion and DisableKey events."
+   "Prevent recurrence: restrict kms:ScheduleKeyDeletion and kms:DisableKey via SCP to an emergency (break-glass) role, and add a CloudTrail/CloudWatch alarm on ScheduleKeyDeletion and DisableKey events."
   ],
   "affected": [
    "cmk-legacy"
@@ -556,14 +556,14 @@
    "NIST": "AU-2"
   },
   "remediation_cmd": "Turn on model invocation logging so LLM calls leave an audit trail: aws bedrock put-model-invocation-logging-configuration --logging-config '{\"cloudWatchConfig\":{\"logGroupName\":\"/aws/bedrock/modelinvocations\",\"roleArn\":\"<LOGGING_ROLE_ARN>\"},\"textDataDeliveryEnabled\":true}'",
-  "risk": "Amazon Bedrock model invocation logging is disabled, so there is no record of which identity invoked which model, with what input, or what came back. Every other control in the AI pillar is preventive; this is the only one that produces evidence after the fact. Without it a suspected prompt-injection, a data-exfiltration attempt through a model, or a stolen-credential LLMjacking spree leaves nothing to investigate \u2014 and GuardDuty AI Protection, which derives its detections from these CloudTrail data events, has nothing to analyse either.",
-  "impact": "Model abuse, prompt injection and credential-driven inference cannot be detected, investigated or evidenced to an auditor, and cloud-native AI threat detection is blinded.",
+  "risk": "Amazon Bedrock model invocation logging is disabled, so there is no record of which identity invoked which model, with what input, or what came back. Every other control in the AI pillar is preventive. This is the only one that produces evidence after the event. Without it, a suspected prompt-injection, a data-exfiltration attempt through a model, or a period of LLMjacking with stolen credentials leaves nothing to investigate. GuardDuty AI Protection derives its detections from these CloudTrail data events, so it also has nothing to analyse.",
+  "impact": "Model abuse, prompt injection and credential-driven inference cannot be detected, investigated or evidenced to an auditor, and cloud-native AI threat detection does not see them.",
   "steps": [
    "Create (or choose) a destination: a CloudWatch log group, an S3 bucket, or both.",
    "Grant Bedrock permission to write there via a service role trusted by bedrock.amazonaws.com.",
    "Enable logging: aws bedrock put-model-invocation-logging-configuration --logging-config '{\"cloudWatchConfig\":{\"logGroupName\":\"/aws/bedrock/modelinvocations\",\"roleArn\":\"<LOGGING_ROLE_ARN>\"},\"textDataDeliveryEnabled\":true}'",
    "Confirm it took effect: aws bedrock get-model-invocation-logging-configuration",
-   "Decide deliberately whether textDataDeliveryEnabled should be true \u2014 it captures prompt and completion CONTENT, which is powerful for investigation and is itself sensitive data subject to your retention and access rules.",
+   "Decide deliberately whether textDataDeliveryEnabled should be true. It captures prompt and completion CONTENT. That content is very useful for investigation and is itself sensitive data subject to your retention and access rules.",
    "Set a retention policy on the destination so the evidence survives long enough to be useful: aws logs put-retention-policy --log-group-name /aws/bedrock/modelinvocations --retention-in-days 365"
   ],
   "affected": [
@@ -584,14 +584,14 @@
    "NIST": "CM-6"
   },
   "remediation_cmd": "Create a guardrail and attach it to every model invocation path: aws bedrock create-guardrail --name prod-guardrail --blocked-input-messaging 'Blocked' --blocked-outputs-messaging 'Blocked' --content-policy-config '{\"filtersConfig\":[{\"type\":\"PROMPT_ATTACK\",\"inputStrength\":\"HIGH\",\"outputStrength\":\"NONE\"}]}'",
-  "risk": "No Bedrock guardrail is configured. A guardrail is the only provider-native control that inspects prompts and completions in line \u2014 content filters, denied topics, word and PII filters, and the PROMPT_ATTACK filter that targets injection specifically. Without one, a model reachable by an untrusted input path has no enforcement between the input and the model, and nothing records that an attack pattern was seen.",
+  "risk": "No Bedrock guardrail is configured. A guardrail is the only provider-native control that inspects prompts and completions in line. It provides content filters, denied topics, word and PII filters, and the PROMPT_ATTACK filter that targets injection specifically. Without one, a model reachable by an untrusted input path has no enforcement between the input and the model, and nothing records that an attack pattern was seen.",
   "impact": "Prompt injection, jailbreaks and sensitive-data disclosure through model output are neither blocked nor recorded, and the CloudTrail evidence GuardDuty uses for PromptInjection.Direct is never produced.",
   "steps": [
    "Create a guardrail with an explicit prompt-attack filter: aws bedrock create-guardrail --name prod-guardrail --blocked-input-messaging 'Blocked' --blocked-outputs-messaging 'Blocked' --content-policy-config '{\"filtersConfig\":[{\"type\":\"PROMPT_ATTACK\",\"inputStrength\":\"HIGH\",\"outputStrength\":\"NONE\"}]}'",
    "Add PII and denied-topic policies appropriate to the data the model can reach.",
-   "Publish a version so the configuration is pinned rather than drifting: aws bedrock create-guardrail-version --guardrail-identifier <GUARDRAIL_ID>",
-   "Attach it everywhere the model is invoked \u2014 an unattached guardrail enforces nothing.",
-   "IMPORTANT: make the guardrail MANDATORY in IAM, not merely available. Add a Condition on bedrock:InvokeModel requiring bedrock:GuardrailIdentifier, otherwise any caller can simply omit it.",
+   "Publish a version so the configuration is fixed and does not change over time: aws bedrock create-guardrail-version --guardrail-identifier <GUARDRAIL_ID>",
+   "Attach it everywhere the model is invoked. An unattached guardrail enforces nothing.",
+   "IMPORTANT: make the guardrail MANDATORY in IAM, not only available. Add a Condition on bedrock:InvokeModel requiring bedrock:GuardrailIdentifier, otherwise any caller can omit it.",
    "Verify a blocked prompt is recorded: check CloudTrail for the guardrail evaluation event."
   ],
   "affected": [
@@ -612,12 +612,12 @@
    "NIST": "AC-6"
   },
   "remediation_cmd": "Replace the wildcard Bedrock grant with least privilege scoped to the models actually used: aws iam put-role-policy --role-name <ROLE> --policy-name bedrock-least-priv --policy-document '{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Action\":[\"bedrock:InvokeModel\"],\"Resource\":\"arn:aws:bedrock:<REGION>::foundation-model/<MODEL_ID>\"}]}'",
-  "risk": "An IAM policy grants Bedrock actions on a wildcard resource, so the principal can invoke any foundation model, any custom model, and in the broadest form manage guardrails and logging configuration. A caller who can reconfigure guardrails or disable invocation logging can remove the very controls that would record their behaviour \u2014 defense evasion, not merely over-permission.",
-  "impact": "Any compromised principal holding the grant can invoke every model in the account, run up unbounded inference cost, and in the broad case disable the guardrails and logging that would have caught it.",
+  "risk": "An IAM policy grants Bedrock actions on a wildcard resource. The principal can invoke any foundation model and any custom model, and in the broadest form can manage guardrails and logging configuration. A caller who can reconfigure guardrails or disable invocation logging can remove the same controls that would record their behaviour. That is defense evasion, not only over-permission.",
+  "impact": "Any compromised principal holding the grant can invoke every model in the account and cause unlimited inference cost. In the broad case it can disable the guardrails and logging that would have detected it.",
   "steps": [
    "Identify the grant: aws iam get-role-policy --role-name <ROLE> --policy-name <POLICY>",
    "Scope invocation to the specific model ARNs actually used: aws iam put-role-policy --role-name <ROLE> --policy-name bedrock-least-priv --policy-document '{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Action\":[\"bedrock:InvokeModel\"],\"Resource\":\"arn:aws:bedrock:<REGION>::foundation-model/<MODEL_ID>\"}]}'",
-   "Separate the planes: application roles get invoke only; guardrail and logging administration belongs to a distinct administrative role.",
+   "Separate the duties: application roles get invoke only. Guardrail and logging administration belongs to a separate administrative role.",
    "Add an explicit Deny on bedrock:DeleteGuardrail and bedrock:PutModelInvocationLoggingConfiguration for application roles.",
    "Verify: aws iam simulate-principal-policy --policy-source-arn <ROLE_ARN> --action-names bedrock:DeleteGuardrail --resource-arns '*' (expect implicitDeny)."
   ],
@@ -639,14 +639,14 @@
    "NIST": "AC-6"
   },
   "remediation_cmd": "Scope the agent execution role to the exact models, knowledge bases and Lambdas it needs: aws iam put-role-policy --role-name <AGENT_ROLE> --policy-name agent-least-priv --policy-document file://scoped.json",
-  "risk": "The Bedrock agent's execution role is over-permissioned. This is the role the agent assumes automatically when it acts, so its permissions are the true blast radius of a successful prompt injection: whatever the role can do, a sufficiently persuasive input can cause to happen. An agent role holding broad grants converts a content-filtering problem into an IAM problem.",
-  "impact": "A successful prompt injection inherits every permission the agent role holds, turning model manipulation into direct action against the account.",
+  "risk": "The Bedrock agent's execution role is over-permissioned. This is the role the agent assumes automatically when it acts, so its permissions are exactly how much a successful prompt injection can reach. Whatever the role can do, a sufficiently persuasive input can cause to happen. An agent role holding broad grants turns a content-filtering problem into an IAM problem.",
+  "impact": "A successful prompt injection gets every permission the agent role holds. Manipulating the model becomes direct action against the account.",
   "steps": [
    "Enumerate what the role can actually do: aws iam list-attached-role-policies --role-name <AGENT_ROLE> and aws iam list-role-policies --role-name <AGENT_ROLE>",
    "Reduce to the exact models, knowledge bases and Lambda functions this agent needs: aws iam put-role-policy --role-name <AGENT_ROLE> --policy-name agent-least-priv --policy-document file://scoped.json",
    "Remove every wildcard resource and every iam:PassRole that is not scoped to one downstream role ARN.",
-   "Attach a permissions boundary so future edits cannot re-broaden it: aws iam put-role-permissions-boundary --role-name <AGENT_ROLE> --permissions-boundary <BOUNDARY_ARN>",
-   "Re-run the scan and confirm AISPM-01 and AISPM-02 are clear for this role \u2014 those are the checks that measure the blast radius directly."
+   "Attach a permissions boundary so future edits cannot widen it again: aws iam put-role-permissions-boundary --role-name <AGENT_ROLE> --permissions-boundary <BOUNDARY_ARN>",
+   "Re-run the scan and confirm AISPM-01 and AISPM-02 are clear for this role. Those are the checks that directly measure how much the role can reach."
   ],
   "affected": [
    "support-bot"
@@ -666,13 +666,13 @@
    "NIST": "CM-6"
   },
   "remediation_cmd": "Attach a guardrail to the agent and shorten its idle session TTL: aws bedrock-agent update-agent --agent-id <AGENT_ID> --agent-name <NAME> --agent-resource-role-arn <ROLE_ARN> --foundation-model <MODEL_ID> --guardrail-configuration '{\"guardrailIdentifier\":\"<GUARDRAIL_ID>\",\"guardrailVersion\":\"DRAFT\"}' --idle-session-ttl-in-seconds 600",
-  "risk": "A Bedrock agent has no guardrail attached, or an over-long idle session TTL. The guardrail is the only in-line inspection between untrusted input and an agent that can call tools, and the session TTL bounds how long a manipulated conversational state stays usable. An agent with tools and no guardrail is the configuration in which prompt injection produces action rather than text.",
-  "impact": "Injection and jailbreak attempts reach a tool-calling agent unfiltered and unrecorded, and a poisoned session persists far longer than it needs to.",
+  "risk": "A Bedrock agent has no guardrail attached, or an over-long idle session TTL. The guardrail is the only in-line inspection between untrusted input and an agent that can call tools. The session TTL limits how long a manipulated conversational state stays usable. An agent with tools and no guardrail is the configuration in which prompt injection produces action rather than text.",
+  "impact": "Injection and jailbreak attempts reach a tool-calling agent unfiltered and unrecorded, and a manipulated session lasts far longer than it needs to.",
   "steps": [
    "Attach a guardrail and shorten the session: aws bedrock-agent update-agent --agent-id <AGENT_ID> --agent-name <NAME> --agent-resource-role-arn <ROLE_ARN> --foundation-model <MODEL_ID> --guardrail-configuration '{\"guardrailIdentifier\":\"<GUARDRAIL_ID>\",\"guardrailVersion\":\"DRAFT\"}' --idle-session-ttl-in-seconds 600",
    "Prepare the agent so the change is live: aws bedrock-agent prepare-agent --agent-id <AGENT_ID>",
-   "Confirm the guardrail includes a PROMPT_ATTACK filter \u2014 a guardrail configured only for profanity does not address injection.",
-   "Treat the guardrail as necessary but not sufficient: assume a determined injection succeeds, and make sure AGT-02 and AGT-04 have bounded what it could then do.",
+   "Confirm the guardrail includes a PROMPT_ATTACK filter. A guardrail configured only for profanity does not address injection.",
+   "The guardrail is needed but is not enough on its own. Assume a determined injection succeeds, and make sure AGT-02 and AGT-04 have limited what it could then do.",
    "Verify attachment rather than assuming it: aws bedrock-agent get-agent --agent-id <AGENT_ID> and check guardrailConfiguration is populated."
   ],
   "affected": [
@@ -692,13 +692,13 @@
    "SOC2": "CC6.1",
    "NIST": "SC-28"
   },
-  "remediation_cmd": "The key is set on the DATA SOURCE, not the knowledge base -- update-knowledge-base has no --server-side-encryption-configuration. For each source: aws bedrock-agent update-data-source --knowledge-base-id <KB_ID> --data-source-id <DS_ID> --name <NAME> --data-source-configuration file://ds-config.json --server-side-encryption-configuration '{\"kmsKeyArn\":\"<CMK_ARN>\"}', then encrypt the vector store and the S3 bucket behind it with the same key",
-  "risk": "A Bedrock knowledge base or one of its data sources is not encrypted with a customer-managed key. The knowledge base IS the retrieval corpus: whatever it contains can be surfaced verbatim in a model response, which makes it the highest-value target in a RAG deployment. Its vector store and ingested documents hold the source content, and under an AWS-managed key you cannot scope, audit or revoke access to them.",
-  "impact": "The retrieval corpus \u2014 the material a model will quote back on request \u2014 is protected by a key you cannot control, and its exposure is invisible to your own key auditing.",
+  "remediation_cmd": "The key is set on the DATA SOURCE, not the knowledge base. update-knowledge-base has no --server-side-encryption-configuration. For each source: aws bedrock-agent update-data-source --knowledge-base-id <KB_ID> --data-source-id <DS_ID> --name <NAME> --data-source-configuration file://ds-config.json --server-side-encryption-configuration '{\"kmsKeyArn\":\"<CMK_ARN>\"}', then encrypt the vector store and the S3 bucket behind it with the same key",
+  "risk": "A Bedrock knowledge base or one of its data sources is not encrypted with a customer-managed key. The knowledge base IS the retrieval corpus. Whatever it contains can appear word for word in a model response, which makes it the most valuable target in a RAG deployment. Its vector store and ingested documents hold the source content, and under an AWS-managed key you cannot scope, audit or revoke access to them.",
+  "impact": "The retrieval corpus is the material a model will quote back on request. It is protected by a key you cannot control, and your own key auditing does not show its exposure.",
   "steps": [
    "Create a CMK for the RAG corpus: aws kms create-key --description 'Bedrock knowledge bases'",
-   "Set it on each DATA SOURCE, which is where the key lives -- not on the knowledge base: aws bedrock-agent update-data-source --knowledge-base-id <KB_ID> --data-source-id <DS_ID> --name <NAME> --data-source-configuration file://ds-config.json --server-side-encryption-configuration '{\"kmsKeyArn\":\"<CMK_ARN>\"}'",
-   "Apply encryption to each data source as well \u2014 an encrypted knowledge base fed by an unencrypted source still leaves the source readable.",
+   "Set it on each DATA SOURCE, not on the knowledge base. The data source is where the key is set: aws bedrock-agent update-data-source --knowledge-base-id <KB_ID> --data-source-id <DS_ID> --name <NAME> --data-source-configuration file://ds-config.json --server-side-encryption-configuration '{\"kmsKeyArn\":\"<CMK_ARN>\"}'",
+   "Apply encryption to each data source as well. An encrypted knowledge base fed by an unencrypted source still leaves the source readable.",
    "Encrypt the underlying vector store (OpenSearch Serverless collection, Aurora cluster or S3 vector bucket) with the same key.",
    "Confirm the S3 bucket holding the ingested documents uses the same CMK, so the whole retrieval chain shares one control."
   ],
@@ -719,14 +719,14 @@
    "SOC2": "CC6.3",
    "NIST": "AC-6"
   },
-  "remediation_cmd": "Scope the AI execution role to least privilege \u2014 drop admin/privesc grants (iam:PassRole/*, *:*): aws iam put-role-policy --role-name <AI_EXEC_ROLE> --policy-name aispm-least-priv --policy-document file://scoped.json",
-  "risk": "The IAM execution role that a SageMaker notebook/Studio domain or Bedrock agent runs AS grants full administrative access (* on *) or a known privilege-escalation primitive (iam:PassRole, iam:AttachRolePolicy, iam:CreatePolicyVersion, iam:CreateAccessKey, sts:AssumeRole, ...) on an unscoped resource. Unlike a caller-side policy, this role is assumed automatically by the AI runtime, so anyone who reaches the model host \u2014 through a leaked notebook URL, a prompt-injected agent action group, a vulnerable inference container, or a stolen credential \u2014 inherits that privilege and can pivot to account takeover. The AI resource becomes a high-value compromise anchor rather than a sandboxed workload.",
-  "impact": "Compromise of the model/agent yields administrative or privilege-escalation-capable credentials, turning a single AI resource into a path to full account takeover and lateral movement.",
+  "remediation_cmd": "Scope the AI execution role to least privilege. Remove admin/privesc grants (iam:PassRole/*, *:*): aws iam put-role-policy --role-name <AI_EXEC_ROLE> --policy-name aispm-least-priv --policy-document file://scoped.json",
+  "risk": "The IAM execution role that a SageMaker notebook/Studio domain or Bedrock agent runs AS grants full administrative access (* on *) or a known privilege-escalation primitive (iam:PassRole, iam:AttachRolePolicy, iam:CreatePolicyVersion, iam:CreateAccessKey, sts:AssumeRole, ...) on an unscoped resource. This is different from a caller-side policy: the AI runtime assumes this role automatically. So anyone who reaches the model host gets that privilege and can move to account takeover. They can reach the host through a leaked notebook URL, a prompt-injected agent action group, a vulnerable inference container, or a stolen credential. The AI resource becomes a valuable starting point for an attack, not an isolated workload.",
+  "impact": "An attacker who compromises the model/agent gets credentials that are administrative or can escalate privilege. One AI resource becomes a path to full account takeover and lateral movement.",
   "steps": [
-   "Identify the AI execution role and the offending statements: aws iam get-role --role-name <AI_EXEC_ROLE> and aws iam list-role-policies / list-attached-role-policies --role-name <AI_EXEC_ROLE>",
-   "Remove the admin/privesc grants \u2014 replace * on * and unscoped iam:PassRole/iam:Attach*/sts:AssumeRole with least-privilege actions scoped to the exact resources the model needs.",
+   "Identify the AI execution role and the statements that grant this: aws iam get-role --role-name <AI_EXEC_ROLE> and aws iam list-role-policies / list-attached-role-policies --role-name <AI_EXEC_ROLE>",
+   "Remove the admin/privesc grants. Replace * on * and unscoped iam:PassRole/iam:Attach*/sts:AssumeRole with least-privilege actions scoped to the exact resources the model needs.",
    "Apply the scoped inline policy: aws iam put-role-policy --role-name <AI_EXEC_ROLE> --policy-name aispm-least-priv --policy-document file://scoped.json",
-   "Where PassRole is genuinely required, scope it to a single downstream role ARN and add a Condition on iam:PassedToService.",
+   "Where PassRole is really required, limit it to a single downstream role ARN and add a Condition on iam:PassedToService.",
    "Verify no broad grant remains: aws iam simulate-principal-policy --policy-source-arn <AI_EXEC_ROLE_ARN> --action-names iam:CreateAccessKey sts:AssumeRole --resource-arns '*' (expect implicitDeny).",
    "Prevent recurrence: attach a permissions boundary to all AI execution roles and add an AWS Config / Access Analyzer check for over-broad ML/GenAI roles."
   ],
@@ -748,14 +748,14 @@
    "NIST": "AC-3"
   },
   "remediation_cmd": "Restrict the AI execution role's data reach to only the buckets/tables the model needs (remove wildcard s3:GetObject/* grants): aws iam put-role-policy --role-name <AI_EXEC_ROLE> --policy-name aispm-data-scope --policy-document file://data-scope.json",
-  "risk": "The AI execution role can read a crown-jewel datastore (a bucket/table/cluster tagged or classified as holding sensitive data) via its identity policy \u2014 MonitorCloud confirms this with a CAN_READ_DATA edge to a crown node in the attack-path graph. The model or agent therefore has a standing line to sensitive data that an attacker who compromises the AI runtime inherits directly, and that a prompt-injected agent could be steered to exfiltrate. Broad grants such as s3:GetObject on * are the usual cause: the role reads far more than the one dataset the model was built for.",
-  "impact": "An attacker who reaches the model/agent \u2014 or a successful prompt injection \u2014 can read and exfiltrate crown-jewel data the AI role was over-granted, a direct confidentiality breach.",
+  "risk": "The AI execution role can read a datastore that holds the most sensitive data (a bucket/table/cluster tagged or classified as holding sensitive data) through its identity policy. MonitorCloud confirms this with a CAN_READ_DATA edge to a crown node in the attack-path graph. So the model or agent has permanent access to sensitive data. An attacker who compromises the AI runtime gets that access directly, and a prompt-injected agent could be directed to exfiltrate the data. Broad grants such as s3:GetObject on * are the usual cause: the role reads much more than the one dataset the model was built for.",
+  "impact": "An attacker who reaches the model/agent, or a successful prompt injection, can read and exfiltrate the most sensitive data, because the AI role was granted more access than it needs. This is a direct confidentiality breach.",
   "steps": [
-   "See which crown stores the role reaches: review the AISPM-02 finding's data-store label and aws iam get-role-policy / list-attached-role-policies --role-name <AI_EXEC_ROLE>",
-   "Narrow the data grant to only the specific bucket ARNs / prefixes / table ARNs the model requires \u2014 delete wildcard s3:GetObject / dynamodb:GetItem on * statements.",
+   "See which sensitive stores the role reaches: review the AISPM-02 finding's data-store label and aws iam get-role-policy / list-attached-role-policies --role-name <AI_EXEC_ROLE>",
+   "Narrow the data grant to only the specific bucket ARNs / prefixes / table ARNs the model requires. Delete wildcard s3:GetObject / dynamodb:GetItem on * statements.",
    "Apply the scoped policy: aws iam put-role-policy --role-name <AI_EXEC_ROLE> --policy-name aispm-data-scope --policy-document file://data-scope.json",
-   "Add a resource-side control on the crown store too (bucket policy / KMS key policy) so only the intended AI role can read it, defense in depth.",
-   "Verify the role no longer reaches other crown data: re-run the scan and confirm the CAN_READ_DATA edge to unrelated stores is gone.",
+   "Also add a resource-side control on the sensitive store (bucket policy / KMS key policy) so only the intended AI role can read it. This adds a second layer of defense.",
+   "Verify the role no longer reaches other sensitive data: re-run the scan and confirm the CAN_READ_DATA edge to unrelated stores is gone.",
    "Prevent recurrence: forbid wildcard data-read actions in AI execution roles via a permissions boundary and review agent/notebook role changes in CI."
   ],
   "affected": [
@@ -775,16 +775,16 @@
    "SOC2": "CC6.6",
    "NIST": "SC-7"
   },
-  "remediation_cmd": "Isolate the AI resource on a private VPC subnet and disable direct internet egress. For a notebook instance this is a replacement, not an update -- SubnetId and DirectInternetAccess are both fixed at creation: back up the volume, then aws sagemaker create-notebook-instance --notebook-instance-name <NB>-vpc --instance-type <TYPE> --role-arn <ROLE_ARN> --subnet-id <PRIVATE_SUBNET> --security-group-ids <SG> --direct-internet-access Disabled and delete the old one. A Studio domain CAN be changed in place: aws sagemaker update-domain --domain-id <DOMAIN_ID> --app-network-access-type VpcOnly",
-  "risk": "The AI resource has no network isolation: a SageMaker notebook with DirectInternetAccess enabled or not attached to a VPC subnet, or a Studio domain whose AppNetworkAccessType is PublicInternetOnly. Traffic to and from the model bypasses your VPC egress controls, so a compromised notebook/kernel or a prompt-injected agent can reach arbitrary internet destinations to exfiltrate data or pull second-stage tooling, and the resource is not protected behind your network perimeter, security groups, or egress inspection.",
+  "remediation_cmd": "Isolate the AI resource on a private VPC subnet and disable direct internet egress. For a notebook instance this is a replacement, not an update. SubnetId and DirectInternetAccess are both fixed at creation. Back up the volume, then aws sagemaker create-notebook-instance --notebook-instance-name <NB>-vpc --instance-type <TYPE> --role-arn <ROLE_ARN> --subnet-id <PRIVATE_SUBNET> --security-group-ids <SG> --direct-internet-access Disabled and delete the old one. A Studio domain CAN be changed in place: aws sagemaker update-domain --domain-id <DOMAIN_ID> --app-network-access-type VpcOnly",
+  "risk": "The AI resource has no network isolation: a SageMaker notebook with DirectInternetAccess enabled or not attached to a VPC subnet, or a Studio domain whose AppNetworkAccessType is PublicInternetOnly. Traffic to and from the model does not pass through your VPC egress controls. So a compromised notebook/kernel or a prompt-injected agent can reach any internet destination to exfiltrate data or download more attack tools. The resource is also not protected by your network perimeter, security groups, or egress inspection.",
   "impact": "Direct internet egress from the AI resource creates a data-exfiltration and command-and-control channel that bypasses VPC egress controls and network monitoring.",
   "steps": [
    "Confirm the exposure: aws sagemaker describe-notebook-instance --notebook-instance-name <NB> --query '[DirectInternetAccess,SubnetId]' or aws sagemaker describe-domain --domain-id <DOMAIN_ID> --query AppNetworkAccessType",
-   "Attach the resource to a private VPC subnet with no direct internet route. On a notebook instance this means REPLACING it -- SubnetId and DirectInternetAccess are both fixed at creation: back up the volume, then aws sagemaker create-notebook-instance --notebook-instance-name <NB>-vpc --instance-type <TYPE> --role-arn <ROLE_ARN> --subnet-id <PRIVATE_SUBNET> --security-group-ids <SG> --direct-internet-access Disabled",
+   "Attach the resource to a private VPC subnet with no direct internet route. On a notebook instance this means REPLACING it, because SubnetId and DirectInternetAccess are both fixed at creation: back up the volume, then aws sagemaker create-notebook-instance --notebook-instance-name <NB>-vpc --instance-type <TYPE> --role-arn <ROLE_ARN> --subnet-id <PRIVATE_SUBNET> --security-group-ids <SG> --direct-internet-access Disabled",
    "For a Studio domain, restrict egress to the VPC: aws sagemaker update-domain --domain-id <DOMAIN_ID> --app-network-access-type VpcOnly (deploy interface VPC endpoints for SageMaker/S3/STS first, or apps lose connectivity).",
    "Provide required outbound access through NAT with egress filtering or VPC endpoints rather than direct internet.",
    "Verify: aws sagemaker describe-notebook-instance --notebook-instance-name <NB> --query DirectInternetAccess returns Disabled and a private SubnetId is set.",
-   "Prevent recurrence: mandate VpcOnly / DirectInternetAccess=Disabled for all AI resources in IaC and monitor with AWS Config."
+   "Prevent recurrence: require VpcOnly / DirectInternetAccess=Disabled for all AI resources in IaC and monitor with AWS Config."
   ],
   "affected": [
    "research-nb"

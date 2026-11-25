@@ -47,8 +47,8 @@ export function annotateTickets(account: string, rows: StoredTicket[], connector
 }
 
 export const DISCREPANCY_TEXT: Record<NonNullable<Discrepancy>, string> = {
-  ticket_closed_finding_open: 'Ticket closed — finding still present in the latest scan',
-  finding_resolved_ticket_open: 'Finding resolved by a rescan — ticket still open',
+  ticket_closed_finding_open: 'The ticket is closed, but the finding is still in the latest scan',
+  finding_resolved_ticket_open: 'A rescan resolved the finding, but the ticket is still open',
 }
 
 export const STATE_LABEL: Record<TicketState, string> = {

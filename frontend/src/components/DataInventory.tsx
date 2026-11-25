@@ -301,7 +301,7 @@ export function DataInventoryView({ stores, org, caption, unencrypted, unread }:
 
       {/* ── body ── */}
       {stores.length === 0 ? (
-        <Card><Empty icon={<Database size={26} />}>No sensitive data store is classified in this scope. A store is listed once Amazon Macie, a data-classification tag or the content sampler marks it; an unclassified store is not listed, which is not the same as holding no sensitive data.</Empty></Card>
+        <Card><Empty icon={<Database size={26} />}>No sensitive data store is classified in this scope. A store is listed once Amazon Macie, a data-classification tag or the content sampler marks it. An unclassified store is not listed. That does not mean it holds no sensitive data.</Empty></Card>
       ) : shown.length === 0 ? (
         <Card><Empty icon={<Database size={26} />}>No stores match these filters.</Empty></Card>
       ) : view === 'list' ? (

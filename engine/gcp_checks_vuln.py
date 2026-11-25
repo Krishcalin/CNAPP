@@ -36,43 +36,43 @@ _ENABLE = ("gcloud compute project-info add-metadata --metadata=enable-osconfig=
 
 _D = [
     G.define("GCP-VULN-01", SECTION, "CRITICAL", G.PATCHING, _PATCH,
-             "A package installed on the instance carries a CVE that CISA lists as exploited "
-             "in the wild (the Known Exploited Vulnerabilities catalogue). This is not a "
-             "theoretical weakness: an exploit exists, is in use, and the instance runs the "
+             "A package installed on the instance has a CVE that CISA lists as exploited "
+             "in real attacks (the Known Exploited Vulnerabilities catalogue). This is not a "
+             "theoretical weakness. An exploit exists, it is in use, and the instance runs the "
              "affected version now. Where the instance also reaches the internet or holds a "
-             "privileged service account, the CVE is the first hop of a path to the project, "
-             "which is exactly what the attack-path engine scores it as once the GCP access "
+             "privileged service account, the CVE is the first step of a path to the project. "
+             "The attack-path engine scores it as that once the GCP access "
              "graph joins this node.",
-             "Compromise of the instance by an exploit already in circulation.",
+             "Compromise of the instance by an exploit that is already in use.",
              ("Patch the affected package to the fixed version named by VM Manager (or the "
               "distribution's advisory): gcloud compute os-config patch-jobs execute "
               "--instance-filter-names=zones/<ZONE>/instances/<VM>.",
               "Where no fix exists yet, isolate the instance: remove its external IP and "
-              "narrow the firewall rules that reach it until the vendor ships one.",
-              "Schedule recurring patch deployments so the window closes without a person: "
+              "narrow the firewall rules that reach it until the vendor releases one.",
+              "Schedule recurring patch deployments so the exposure ends without a person: "
               "gcloud compute os-config patch-deployments create <NAME> --file=<SCHEDULE>."),
              "vulnerability_reports", "list VM Manager vulnerability reports"),
     G.define("GCP-VULN-02", SECTION, "HIGH", G.PATCHING, _PATCH,
-             "A package installed on the instance carries a CRITICAL or HIGH CVE for which a "
+             "A package installed on the instance has a CRITICAL or HIGH CVE for which a "
              "fixed version is already available, from VM Manager's own report or from the "
              "distribution's advisory matched against the installed inventory. The exposure "
-             "is a decision not yet taken: the fix exists and the instance has not had it. "
-             "Unpatched known vulnerabilities on reachable hosts remain the most common "
-             "initial access in Google's and Mandiant's incident data.",
+             "remains only because nobody has acted: the fix exists and the instance does not "
+             "have it. Unpatched known vulnerabilities on reachable hosts are still the most "
+             "common first access in Google's and Mandiant's incident data.",
              "Exploitation of a weakness the vendor has already fixed.",
              ("Apply the available update: gcloud compute os-config patch-jobs execute "
               "--instance-filter-names=zones/<ZONE>/instances/<VM>.",
-              "Put the instance under a patch deployment so the next fix lands on schedule: "
+              "Put the instance under a patch deployment so the next fix is installed on schedule: "
               "gcloud compute os-config patch-deployments create <NAME> --file=<SCHEDULE>."),
              "vulnerability_reports", "list VM Manager vulnerability reports"),
     G.define("GCP-VULN-03", SECTION, "MEDIUM", G.PATCHING, _PATCH,
              "VM Manager's OS inventory lists packages with an update available that is not "
-             "installed: the instance is behind its distribution. CIS Google Cloud Platform "
+             "installed. The instance is behind its distribution. CIS Google Cloud Platform "
              "Foundation Benchmark 4.12 asks that the latest operating system updates be "
              "installed on Compute Engine instances. The inventory does not separate "
-             "security updates from the rest, so every pending package is counted; an "
-             "instance that is current shows none.",
-             "Known weaknesses stay open for as long as the update waits.",
+             "security updates from the rest, so every pending package is counted. An "
+             "instance that is up to date shows none.",
+             "Known weaknesses stay open for as long as the update is not installed.",
              ("Install the pending updates: gcloud compute os-config patch-jobs execute "
               "--instance-filter-names=zones/<ZONE>/instances/<VM>.",
               "Automate it: gcloud compute os-config patch-deployments create <NAME> "
@@ -81,14 +81,14 @@ _D = [
     G.define("GCP-VULN-04", SECTION, "LOW", G.INVENTORY, _ENABLE,
              "The instance reports neither an OS inventory nor a vulnerability report to VM "
              "Manager, so no agentless source can say which packages it runs or which CVEs "
-             "it carries. Every OS-vulnerability check on it is NOT EVALUATED, and a host "
-             "nobody can inventory is indistinguishable from a clean one in any report that "
+             "it has. Every OS-vulnerability check on it is NOT EVALUATED. A host that "
+             "nobody can inventory looks the same as a clean one in any report that "
              "does not say so. VM Manager needs the OS Config agent on the VM and the "
              "enable-osconfig metadata on the project or instance.",
-             "Blind spot: vulnerabilities on this instance are unknown, not absent.",
+             "No visibility: vulnerabilities on this instance are unknown, not absent.",
              ("Enable VM Manager for the project: gcloud compute project-info add-metadata "
               "--metadata=enable-osconfig=TRUE,enable-guest-attributes=TRUE.",
-              "Install or update the OS Config agent on the instance (it ships in Google-provided "
+              "Install or update the OS Config agent on the instance (it is included in Google-provided "
               "images; on custom images follow the VM Manager agent install guide).",
               "Confirm the instance appears: gcloud compute os-config inventories describe <VM> "
               "--zone=<ZONE>."),

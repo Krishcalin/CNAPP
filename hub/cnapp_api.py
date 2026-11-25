@@ -112,8 +112,8 @@ class Scope:
 #: could edit is a restriction they could lift. Their admin role still acts on every
 #: account and scope their groups grant.
 UNRESTRICTED_ADMIN_REQUIRED = (
-    "requires an unrestricted workspace admin: this changes the whole workspace, and your "
-    "visibility groups cover part of it")
+    "requires an unrestricted workspace admin. This action changes the whole workspace. Your "
+    "visibility groups cover part of it.")
 
 
 def _principal_from_role(role: str) -> Principal:
@@ -990,7 +990,7 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
         d = service.cve_detail(cve_id, workspace_id=scope.workspace_id,
                                visible=scope.visibility)
         if d is None:
-            raise HTTPException(status_code=404, detail="nothing is held on this CVE")
+            raise HTTPException(status_code=404, detail="there is no data on this CVE")
         return declared(scope, d)
 
     @app.get("/org/attack")
@@ -1244,9 +1244,9 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
                     _scope_store().credential_ref_used_elsewhere(_conn_ws(scope), str(ref)):
                 raise HTTPException(
                     status_code=400,
-                    detail="that credential_ref cannot be used by this workspace; store the "
-                           "credential under a name of your own, or connect through the "
-                           "provider's onboarding")
+                    detail="that credential_ref cannot be used by this workspace. Store the "
+                           "credential under a name that you choose, or connect through the "
+                           "provider's onboarding.")
         try:
             out = _scope_store().create_connection(_conn_ws(scope), body.model_dump(),
                                                    created_by=scope.principal.subject)
@@ -1786,7 +1786,7 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
                scope: Scope = Depends(account_gate("ingest", ingest=True))):
         if bool(body.scm_run) != bool(body.scm_engine):
             raise HTTPException(status_code=400,
-                                detail="scm_run and scm_engine travel together")
+                                detail="send scm_run and scm_engine together, or send neither")
         try:
             if body.scm_run:
                 # P1.6: the document also counts toward ONE SCM run, of THIS account, in the
@@ -2387,8 +2387,9 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
         return declared(scope, {
             "decisions": [], "summary": {"total": 0, "deny": 0, "warn": 0},
             "policy": out.get("policy"), "clusters": [],
-            "withheld": "admission decisions are keyed by a cluster label, which no "
-                        "visibility group can select; a restricted member is shown none"})
+            "withheld": "admission decisions are stored under a cluster label. No "
+                        "visibility group can select a cluster label. A restricted "
+                        "member is shown no decisions."})
 
     @app.put("/workspaces/{workspace_id}/entitlements/admission-webhook")
     def set_admission_webhook_entitlement(workspace_id: str, body: AdmissionWebhookEntitlementReq,
@@ -3278,9 +3279,9 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
             ],
             "legacy_aliases": {cnapp_workspace.LEGACY_VIEWER:
                                cnapp_workspace.AUDITOR},
-            "note": ("Strictly ordered: each role can do everything the one "
-                     "below it can. Admin is the only role that can grant "
-                     "roles, including admin."),
+            "note": ("The roles are in a strict order. Each role can do everything "
+                     "that the role below it can do. Admin is the only role that "
+                     "can grant roles, including admin."),
         }
 
     @app.get("/workspaces/{ws_id}/members")

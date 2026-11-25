@@ -110,7 +110,7 @@ export function DriftCard({ account }: { account: string }) {
       {/* Issue burn-down — open-finding backlog over time (down = improving) */}
       <div className="flex items-end justify-between mt-4 pt-4 border-t border-line2">
         <div>
-          <div className="text-[12px] text-ink3 mb-1">Issue burn-down · open findings</div>
+          <div className="text-[12px] text-ink3 mb-1">Open findings over time</div>
           <Burndown rows={trend} />
         </div>
         <div className="text-right">

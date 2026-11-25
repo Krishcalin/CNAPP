@@ -190,7 +190,7 @@ def test_only_a_file_carrier_is_accepted_and_the_cap_refuses_not_truncates(hub):
            "filename": "r.pdf"}
     res = cc.deliver_report(c, big, secret_reader=lambda r: None, smtp_send=lambda **k: {},
                             now_epoch=T0, event_id="e", scope_label="x", template="posture")
-    assert not res.ok and "attachment cap" in res.error
+    assert not res.ok and "attachment limit" in res.error
 
 
 def test_bad_templates_formats_and_cadences_are_refused(hub):

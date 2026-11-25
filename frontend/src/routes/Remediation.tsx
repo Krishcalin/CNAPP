@@ -125,10 +125,11 @@ function WriteModeLedger({ scope }: { scope: string }) {
               style={{ color: 'var(--med)', background: 'var(--medbg)' }}>opt-in</span>
       </h2>
       <p className="text-ink2 text-xs mb-3">
-        Apply a scoped set of <b>reversible</b> fixes directly. Off by default and crosses the read-only
-        charter, so every action is dry-run first, needs an attributed, justified, time-boxed approval,
-        and runs through a separate scoped role — never the read-only scanner role.
-        {wired === false && <span className="text-ink3"> No write executor is wired on this hub, so approved actions are held, not applied.</span>}
+        Apply a limited set of <b>reversible</b> fixes directly. This is off by default, because it goes
+        beyond the read-only rule of the product. Every action is first run as a dry run. It needs an approval
+        that names the approver, gives a justification and has a time limit. It runs through a separate
+        scoped role, never through the read-only scanner role.
+        {wired === false && <span className="text-ink3"> No write executor is configured on this hub, so approved actions are held and not applied.</span>}
       </p>
 
       <div className="flex items-center gap-2 mb-3">
@@ -141,7 +142,7 @@ function WriteModeLedger({ scope }: { scope: string }) {
       </div>
 
       {rows.length === 0 ? (
-        <Card><Empty icon={<Wrench size={22} />}>No proposed remediations yet. Plan remediations to populate the ledger from the current findings.</Empty></Card>
+        <Card><Empty icon={<Wrench size={22} />}>No proposed remediations yet. Click Plan remediations to fill the ledger from the current findings.</Empty></Card>
       ) : (
         <div className="flex flex-col gap-2">
           {rows.map((r: Remed) => {
@@ -187,7 +188,7 @@ function WriteModeLedger({ scope }: { scope: string }) {
                 </div>
                 {form && form.rid === r.remediation_id && (
                   <div className="rounded-lg bg-panel2 p-3 flex flex-col gap-2">
-                    <div className="text-[12px] text-ink3">An approval is attributed, justified (≥20 chars) and time-boxed — it is audited in the ledger.</div>
+                    <div className="text-[12px] text-ink3">An approval names the approver, gives a justification (≥20 chars) and has a time limit. It is recorded in the ledger.</div>
                     <input value={form.actor} onChange={(e) => setForm({ ...form, actor: e.target.value })} placeholder="your identity (e.g. alice@corp)"
                       className="rounded-lg border border-line bg-panel px-2.5 py-1 text-xs text-ink focus:outline-none focus:border-accent" />
                     <input value={form.justification} onChange={(e) => setForm({ ...form, justification: e.target.value })} placeholder="justification (≥20 chars)"
@@ -267,13 +268,13 @@ export function Remediation() {
       {chokes.length > 0 && (
         <div data-tour="remediation-hero" className="rounded-2xl px-5 py-4 mb-5" style={{ background: 'var(--accentdim)' }}>
           <div className="text-lg font-bold text-accent">Fix the top {Math.min(3, chokes.length)} choke point{Math.min(3, chokes.length) === 1 ? '' : 's'} first</div>
-          <div className="text-sm text-ink2 mt-0.5">The single highest-leverage node severs {totalCut}/{totalPaths} of the critical attack paths — start there, not with the long findings list.</div>
+          <div className="text-sm text-ink2 mt-0.5">Fixing the top choke point cuts {totalCut}/{totalPaths} of the critical attack paths. Start there, not with the long findings list.</div>
         </div>
       )}
 
-      <h2 className="text-sm font-bold text-ink mb-3 flex items-center gap-1.5"><Scissors size={15} /> Highest-leverage fixes (choke points)</h2>
+      <h2 className="text-sm font-bold text-ink mb-3 flex items-center gap-1.5"><Scissors size={15} /> Fixes that cut the most paths (choke points)</h2>
       {chokes.length === 0 ? (
-        <Card><Empty icon={<Scissors size={24} />}>No choke points — no critical attack paths to sever.</Empty></Card>
+        <Card><Empty icon={<Scissors size={24} />}>No choke points. There are no critical attack paths to cut.</Empty></Card>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 mb-8">
           {chokes.map((c, i) => <ChokeCard key={i} c={c} dataTour={i === 0 ? 'choke-card-0' : undefined} />)}

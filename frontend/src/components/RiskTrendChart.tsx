@@ -94,7 +94,7 @@ export function RiskTrendChart({ histories, loading, error, none }: {
 
       <div className="px-5 pb-5">
         {none ? <div className="text-sm text-ink3 py-2">No account has a completed scan, so there is no history to draw.</div>
-          : DATA_MODE !== 'live' ? <div className="text-sm text-ink3 py-2">The sample data carries no per-severity scan history, so no line is drawn rather than a flat zero. A live hub draws this from its stored scans.</div>
+          : DATA_MODE !== 'live' ? <div className="text-sm text-ink3 py-2">The sample data has no scan history for each severity, so no line is drawn. A flat line at zero would be wrong. A live hub draws this from its stored scans.</div>
             : loading ? <div className="text-sm text-ink3 py-2">Loading…</div>
               : error ? <div className="text-sm py-1" style={{ color: 'var(--crit)' }}><b>The scan history could not be read.</b> <span className="text-ink2">{error}</span></div>
                 : t && (

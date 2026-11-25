@@ -386,7 +386,7 @@
       "read": false,
       "instances": 0,
       "gaps": [],
-      "note": "no connected AWS account's scan read IAM Identity Center, so no identity-provider group is followed into AWS (connect and scan the management or delegated-administrator account; the read is on unless the hub sets CNAPP_AWS_IDENTITY_CENTER=0)"
+      "note": "no connected AWS account's scan read IAM Identity Center, so no identity-provider group is followed into AWS. Connect and scan the management or delegated-administrator account. The read is on unless the hub sets CNAPP_AWS_IDENTITY_CENTER=0"
     },
     "truncated": [],
     "truncated_total": 0,

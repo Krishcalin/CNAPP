@@ -54,7 +54,7 @@ ASSIGNABLE_ROLES = (AUDITOR, INGEST, ANALYST, ADMIN)
 ROLE_RANK = {AUDITOR: 1, LEGACY_VIEWER: 1, INGEST: 2, ANALYST: 3, ADMIN: 4}
 
 ROLE_DESCRIPTIONS = {
-    AUDITOR: "Read-only. Sees every finding, path and report; changes nothing.",
+    AUDITOR: "Read-only. Sees every finding, path and report. Changes nothing.",
     INGEST: ("Machine tier for CI/CD. Reads, and may POST an SBOM or scan "
              "document. Cannot onboard accounts or start scans."),
     ANALYST: ("Operates the product: runs scans, refreshes vulnerabilities and "

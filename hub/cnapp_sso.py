@@ -776,8 +776,8 @@ class SsoService:
                                "enable an identity provider before requiring single sign-on")
             if not names:
                 raise SsoError("config_invalid",
-                               "name at least one break-glass account: with none, an IdP "
-                               "outage locks everyone out")
+                               "name at least one break-glass account. With none, nobody "
+                               "can sign in during an IdP outage")
             for name in names:
                 user = self.users.get_user(name)
                 if user is None or user.get("status") != "active" \

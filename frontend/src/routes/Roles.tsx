@@ -190,7 +190,7 @@ export default function Roles() {
         <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2"><ShieldCheck size={22} className="text-accent" /> Roles &amp; Access</h1>
         <p className="text-ink2 text-sm mt-1">
           Who belongs to a workspace, and what each of them may do. Only an
-          administrator can grant a role — including another administrator.
+          administrator can grant a role. That includes the administrator role.
         </p>
         {/* Both children below are conditional, so on the common case - one
             workspace, viewed by an admin - this row has nothing in it, and an
@@ -238,8 +238,9 @@ export default function Roles() {
       <Card className="p-5">
         <Title icon={<UserCog size={15} className="text-accent" />}>Add a person</Title>
         <p className="text-sm text-ink2">
-          Creates the account and grants the role in one step. Two steps can
-          half-succeed, and an account with no role signs in to an empty console.
+          This creates the account and grants the role in one step. With two separate
+          steps, the first can succeed and the second can fail. An account with no role
+          signs in to an empty console.
         </p>
         <form onSubmit={addPerson} className="mt-3 flex flex-wrap items-center gap-2">
           <input className={`${INPUT} min-w-[15rem] flex-1`} value={newUser.username}
@@ -273,8 +274,8 @@ export default function Roles() {
             {issued.password}
           </div>
           <p className="mt-2 text-xs text-ink3">
-            Shown once and not recoverable. The account is locked to the change
-            form until its owner picks their own password. Copy it now.
+            This password is shown once and cannot be recovered. The account can only
+            open the change-password form until its owner sets a new password. Copy it now.
           </p>
           <button className={`${BTN} mt-3`} onClick={() => setIssued(null)}>Done</button>
         </Card>

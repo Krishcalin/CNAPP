@@ -1,6 +1,6 @@
 # Tests
 
-Moved out of `CLAUDE.md` word for word. `CLAUDE.md` holds the rules every task needs.
+Moved out of `CLAUDE.md`. `CLAUDE.md` holds the rules every task needs.
 
 ## Tests
 
@@ -12,11 +12,11 @@ python tests/test_suite_ratchet.py --update      # after ADDING test functions: 
 python tests/test_aws_golden_parity.py --update  # after an INTENDED AWS output change only
 ```
 
-Two `--update` commands are part of the workflow, and both are deliberate acts:
-- **The suite ratchet.** `test_suite_ratchet` fails when a test module has no floor, or when a floor has fallen
-  behind the tests that now exist.
+Two `--update` commands are part of the workflow. Run each one only on purpose:
+- **The suite ratchet.** `test_suite_ratchet` fails when a test module has no floor. It also fails
+  when a floor is lower than the number of tests that now exist.
 - **The golden harness.** `test_aws_golden_parity` fails when any AWS report byte changes. Never regenerate the
-  goldens to make a refactor pass; a refactor that changes a golden has changed AWS behaviour.
+  goldens to make a refactor pass. A refactor that changes a golden has changed AWS behaviour.
 
 Tests use `unittest.mock` to simulate boto3 responses. Whole-estate scans use `tests/_fake_aws.py`.
 Coverage includes:

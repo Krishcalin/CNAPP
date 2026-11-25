@@ -110,7 +110,7 @@ function PrincipalRow({ p }: { p: CiemPrincipal }) {
                           background: 'var(--panel2)',
                           textDecoration: isUnused ? 'line-through' : 'none',
                         }}
-                        title={wild ? 'granted via a wildcard action' : isUnused ? 'granted but unused in the access window' : undefined}>
+                        title={wild ? 'granted via a wildcard action' : isUnused ? 'granted but not used in the access period' : undefined}>
                         {s}{wild ? ':*' : ''}
                       </span>
                     )
@@ -197,8 +197,8 @@ function AccountCiem({ view }: { view: CiemView }) {
       {view.basis === 'graph' && (
         <Card className="p-3 text-[13px] text-ink3">
           This account's CIEM is derived from the stored attack-path graph (escalation, crown-data-read and assume signals).
-          The action-level view — effective action set, wildcard detection and a generated least-privilege policy —
-          needs the deep IAM-policy analysis shown in sample mode.
+          The action-level view has the effective action set, wildcard detection and a generated least-privilege policy.
+          It needs the deep IAM-policy analysis that sample mode shows.
         </Card>
       )}
 
@@ -281,10 +281,10 @@ export function Ciem() {
           <UserRoundCog size={22} className="text-accent" /> Effective Access
         </h1>
         <p className="text-ink2 text-sm mt-1">
-          CIEM — each principal's <span className="font-semibold text-ink">effective permissions</span> after identity policies,
-          permission boundaries and SCPs resolve together, with the over-broad and unused access flagged and a
-          least-privilege policy recommended. Identity is the number-one cloud attack vector, so this ranks every role and user
-          by how much standing privilege it really holds.
+          CIEM shows each principal's <span className="font-semibold text-ink">effective permissions</span> after identity policies,
+          permission boundaries and SCPs are applied together. It flags access that is too broad or unused, and recommends a
+          least-privilege policy. Identity is the leading cloud attack vector, so this page ranks every role and user
+          by how much standing privilege it has.
         </p>
       </div>
       {data.org ? <OrgCiem view={data.org} /> : data.acct && <AccountCiem view={data.acct} />}

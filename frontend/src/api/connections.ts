@@ -38,7 +38,7 @@ export function errorText(e: unknown): string {
 }
 
 async function call<T>(workspace: string, path: string, init?: RequestInit): Promise<T> {
-  if (!LIVE) throw new ApiError(0, 'Cloud connections need a live hub; this console is showing sample data.')
+  if (!LIVE) throw new ApiError(0, 'Cloud connections need a live hub. This console is showing sample data.')
   const r = await fetch(`${API_BASE}${path}`, {
     credentials: 'include',
     ...init,

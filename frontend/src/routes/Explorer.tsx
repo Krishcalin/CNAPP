@@ -311,8 +311,8 @@ function ExplorerInner() {
             <Share2 size={22} className="text-accent" /> Graph Explorer
           </h1>
           <p className="text-ink2 text-sm mt-1">
-            Browse the whole estate security graph. Filter by resource kind or a saved question, click any node to
-            inspect it, and focus a node to pivot onto just its neighbourhood. Read-only against one account.
+            Browse the security graph of the whole estate. Filter by resource kind or by a saved question. Click a node to
+            inspect it. Focus a node to show only that node and its neighbours. This view is read-only and shows one account.
           </p>
         </div>
         {accts.length > 1 && (
@@ -426,7 +426,7 @@ function ExplorerInner() {
               />
             ) : (
               <Card className="p-5">
-                <Empty icon={<Target size={24} />}>Select a node on the canvas to see its properties and connections, then pivot onto its neighbourhood.</Empty>
+                <Empty icon={<Target size={24} />}>Select a node on the canvas to see its properties and connections. Then you can focus on its neighbourhood.</Empty>
               </Card>
             )}
           </div>

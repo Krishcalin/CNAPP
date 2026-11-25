@@ -1,9 +1,9 @@
 # Architecture — the layers
 
-Until this split, all 109 python modules sat flat in the repository root
-(68,433 lines). They became three packages, and the boundary is a real
-dependency rule rather than a filing convention. A fourth, `providers/`, was added
-for the multi-cloud plugins (`docs/MULTICLOUD_ROADMAP.md` §4.1).
+Before this split, all 109 python modules were in the repository root, with
+no packages (68,433 lines). They became three packages. The boundary between
+them is a real dependency rule, not only a way to sort files. A fourth package,
+`providers/`, was added for the multi-cloud plugins (`docs/MULTICLOUD_ROADMAP.md` §4.1).
 
 ```
 hub/        the hosted platform: API, auth, workspaces, connectors
@@ -21,15 +21,15 @@ store/      persistence: backend, schema, dialect
 **The rule: dependencies point downward only.** `hub/` may import `providers/`,
 `engine/` and `store/`. `providers/` may import `engine/` and `store/`, and never
 another provider. `engine/` may import `store/`. `store/` imports nothing above it.
-There are **zero** exceptions, and `tests/test_layering.py` fails if one appears — the
-rule is executable, not documentary.
+There are **zero** exceptions. `tests/test_layering.py` fails if one appears, so the
+rule is checked by a test and is not only written down.
 
-**How a scan reaches a provider.** The hub never branches on the cloud. It hands the
-scope being scanned to `engine/cnapp_provider.ProviderRegistry.for_scope`, which reads
-the provider from the scope uid (`engine/cnapp_ref.py`). It gets the AWS plugin for a
-12-digit account, and refuses a scope whose provider has no plugin rather than scanning
-it as AWS. A cloud's official SDK may be imported only by that cloud's own
-`providers/` modules (D15, `docs/DECISIONS.md`).
+**How a scan reaches a provider.** The hub never chooses its code path by cloud. It
+gives the scope being scanned to `engine/cnapp_provider.ProviderRegistry.for_scope`,
+which reads the provider from the scope uid (`engine/cnapp_ref.py`). For a 12-digit
+account it gets the AWS plugin. It refuses a scope whose provider has no plugin. It
+does not scan that scope as AWS. A cloud's official SDK may be imported only by that
+cloud's own `providers/` modules (D15, `docs/DECISIONS.md`).
 
 **Neutral modules with historical `aws_` names.** The "no rename" rule keeps these
 names even though nothing in them is AWS-specific: `aws_graph`, `aws_state`,
@@ -44,9 +44,9 @@ with its own onboarding lifecycle. Every other cloud's connections and scopes ar
 (`hub/cnapp_scopes.py`). `PlatformService.list_scopes` presents both as one set, so the
 hub never holds two records of an AWS account.
 
-**The decisions every cloud shares.** Three verdicts would be easy to get subtly wrong
-differently in each cloud, so each is made once, in a neutral engine module, and each
-provider only maps its own policies or network onto that engine's inputs:
+**The decisions every cloud shares.** Three verdicts could easily be wrong in a small,
+different way in each cloud. So each verdict is made once, in a neutral engine module.
+Each provider only maps its own policies or network onto that engine's inputs:
 
 | Verdict | Engine | What the provider supplies | AWS today |
 |---|---|---|---|
@@ -80,7 +80,7 @@ AWS runs it over the golden estates.
 
 ## Why store/ is its own layer
 
-`aws_state`, `aws_state_dialect` and `cnapp_backend` are mutually recursive:
+`aws_state`, `aws_state_dialect` and `cnapp_backend` import each other in a cycle:
 
 ```
 aws_state         -> cnapp_backend
@@ -89,29 +89,29 @@ aws_state_dialect -> aws_state
 ```
 
 They are one unit. `aws_state` is imported by 8 hub modules and 4 engine
-modules, so it belongs to neither side, and it already defers its
-`cnapp_backend` imports into function bodies — the fingerprint of this cycle
-being worked around once before. Putting the trio in `engine/` or `hub/` would
-have placed a circular dependency across a package boundary, which is worse
-than the flat root it replaced.
+modules, so it belongs to neither side. It already delays its `cnapp_backend`
+imports into function bodies. That shows this cycle was worked around once
+before. Putting the three modules in `engine/` or `hub/` would have placed a
+circular dependency across a package boundary. That is worse than the flat
+root it replaced.
 
 ## Placement follows dependencies, not filenames
 
-Three modules sit in the package their imports demand rather than the one their
-prefix suggests:
+Three modules are in the package that their imports require, not the package
+that their prefix suggests:
 
 | module | package | why |
 |---|---|---|
-| `aws_registry_connectors` | `hub/` | imports `cnapp_onboarding`; consumed only by `cnapp_service`. In `engine/` it would be the one remaining engine→hub back-edge. |
-| `aws_registry_kinds` | `hub/` | the named registry kinds and the include/exclude pattern compiler (P0.7); consumed only by `aws_registry_connectors`, so it sits beside it. |
+| `aws_registry_connectors` | `hub/` | imports `cnapp_onboarding`; used only by `cnapp_service`. In `engine/` it would be the only remaining import that goes from engine up to hub. |
+| `aws_registry_kinds` | `hub/` | the named registry kinds and the include/exclude pattern compiler (P0.7); used only by `aws_registry_connectors`, so it is placed beside it. |
 | `compliance_crosswalk` | `engine/` | no prefix at all; a leaf crosswalk loader with no layer of its own. |
 
 The `aws_`/`cnapp_` prefixes are historical. Where a name and its package
-disagree, **the package is correct** — it is checked; the prefix is not.
+disagree, **the package is correct**. The package is checked. The prefix is not.
 
 ## Imports
 
-Modules are imported through their package, and usage sites are unchanged:
+Modules are imported through their package. The code that uses them is unchanged:
 
 ```python
 from engine import aws_correlate      # then aws_correlate.build_graph(...)
@@ -123,8 +123,9 @@ The uvicorn entry point is `hub.cnapp_server:create_app_from_env`.
 
 ## Running the CLIs
 
-Modules are packages now, so a bare script path no longer works — it puts
-`engine/` on `sys.path` instead of the repository root, and `from engine import
+Modules are packages now, so running a script by its file path no longer
+works. That puts `engine/` on `sys.path` instead of the repository root, and
+`from engine import
 ...` then fails. Use `-m` from the repository root:
 
 ```bash

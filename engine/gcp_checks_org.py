@@ -286,208 +286,215 @@ _META: Dict[str, Tuple[str, dict]] = {
 #: How the defect each constraint prevents is exploited, in a reviewer's terms.
 EXPLOIT: Dict[str, str] = {
     "iam.disableServiceAccountKeyCreation":
-        "A user-managed key is a long-lived credential file; Google's threat reports put leaked "
+        "A user-managed key is a long-lived credential file. Google's threat reports list leaked "
         "and stolen service account keys among the leading causes of GCP compromise, and the key "
         "works until it is deleted. The legacy form also blocks Cloud Storage HMAC keys, which "
-        "the storage.hmacKeys.create escalation primitive mints for a more privileged account.",
+        "the storage.hmacKeys.create escalation primitive creates for a more privileged account.",
     "iam.disableServiceAccountKeyUpload":
         "An uploaded public key lets whoever holds the matching private key sign tokens for the "
-        "service account indefinitely, with no Google-issued key material to find and revoke; "
-        "it is the persistence mechanism of choice once an attacker holds serviceAccountKeyAdmin.",
+        "service account with no end date. There is no Google-issued key material to find and "
+        "revoke. It is the persistence method attackers prefer once they hold "
+        "serviceAccountKeyAdmin.",
     "iam.automaticIamGrantsForDefaultServiceAccounts":
         "The Compute Engine and App Engine default service accounts receive roles/editor at "
-        "project creation unless this is enforced, so any workload attached to one, and any "
-        "identity that can create such a workload (deploymentmanager.deployments.create, "
-        "cloudbuild.builds.create), becomes project Editor.",
+        "project creation unless this is enforced. So any workload attached to one becomes "
+        "project Editor, and so does any identity that can create such a workload "
+        "(deploymentmanager.deployments.create, cloudbuild.builds.create).",
     "iam.allowedPolicyMemberDomains":
         "Without it a binding can name a consumer Gmail account or a principal in an attacker's "
-        "own organization; the organization's MFA, offboarding and session controls never apply "
-        "to that identity, and a single mistyped grant hands a role to a stranger.",
+        "own organization. The organization's MFA, offboarding and session controls never apply "
+        "to that identity, and a single mistyped grant gives a role to a stranger.",
     "storage.uniformBucketLevelAccess":
-        "Per-object ACLs are a second permission system that IAM review never sees; an ACL that "
-        "makes one object public, or grants a departed user's account, survives every IAM audit.",
+        "Per-object ACLs are a second permission system that IAM review never sees. An ACL that "
+        "makes one object public, or grants the account of a user who has left, stays in place "
+        "after every IAM audit.",
     "storage.publicAccessPrevention":
-        "A bucket made public by one binding or ACL is readable by the whole internet; this "
-        "constraint blocks allUsers and allAuthenticatedUsers at the control plane so a mistake "
+        "A bucket made public by one binding or ACL is readable by the whole internet. This "
+        "constraint blocks allUsers and allAuthenticatedUsers at the control plane, so a mistake "
         "in a bucket policy cannot publish the data.",
     "compute.vmExternalIpAccess":
         "An instance with a public address is reachable from the internet as soon as a firewall "
-        "rule admits it; the sensitive-port and SSH/RDP exposures this scan reports all begin with "
-        "an external IP that nothing stopped being assigned.",
+        "rule allows it. The sensitive-port and SSH/RDP exposures this scan reports all begin with "
+        "an external IP that nothing stopped from being assigned.",
     "compute.requireOsLogin":
-        "Without OS Login, SSH access is governed by metadata keys that anyone with "
-        "compute.instances.setMetadata can add, which is the project-wide lateral-movement "
-        "primitive; with it, access follows IAM and is revoked when the identity is.",
+        "Without OS Login, SSH access is controlled by metadata keys that anyone with "
+        "compute.instances.setMetadata can add. That is the project-wide lateral-movement "
+        "primitive. With OS Login, access follows IAM and is revoked when the identity is.",
     "compute.skipDefaultNetworkCreation":
-        "The default network ships with default-allow-ssh, default-allow-rdp and "
-        "default-allow-internal rules open to 0.0.0.0/0; every new project created without this "
+        "The default network comes with default-allow-ssh, default-allow-rdp and "
+        "default-allow-internal rules open to 0.0.0.0/0. Every new project created without this "
         "constraint starts with those rules in place.",
     "compute.restrictProtocolForwardingCreationForTypes":
         "An external protocol-forwarding rule exposes every port of its target instance to the "
-        "internet through a forwarding rule that firewall review of the instance does not show.",
+        "internet. A firewall review of the instance does not show the forwarding rule that "
+        "does this.",
     "compute.disableSerialPortAccess":
-        "The interactive serial console is a login path that bypasses SSH, OS Login and the "
-        "network entirely; anyone with compute.instances.setMetadata can enable it and connect.",
+        "The interactive serial console is a login path that does not go through SSH, OS Login "
+        "or the network at all. Anyone with compute.instances.setMetadata can enable it and "
+        "connect.",
     "compute.requireShieldedVm":
-        "Without Secure Boot, vTPM and integrity monitoring a bootkit or tampered kernel on an "
-        "instance is undetectable, and a compromised image boots unchallenged.",
+        "Without Secure Boot, vTPM and integrity monitoring, a bootkit or tampered kernel on an "
+        "instance cannot be detected, and a compromised image boots with no check.",
     "compute.disableNestedVirtualization":
         "Nested virtualization lets a workload run its own hypervisor and guests inside the "
-        "instance, outside the inventory, agent and logging the project applies to instances.",
+        "instance. Those guests are outside the inventory, agent and logging that the project "
+        "applies to instances.",
     "sql.restrictPublicIp":
         "A Cloud SQL instance with a public address accepts connections from the internet on "
-        "3306/5432/1433, so the database is one leaked password away from exposure.",
+        "3306/5432/1433, so one leaked password is enough to expose the database.",
     "sql.restrictAuthorizedNetworks":
-        "Authorized networks are unproxied database access from arbitrary public ranges; the "
-        "0.0.0.0/0 entry this scan reports elsewhere is what this constraint prevents.",
+        "Authorized networks are unproxied database access from any public range that is "
+        "entered. This constraint prevents the 0.0.0.0/0 entry that this scan reports elsewhere.",
     "essentialcontacts.allowedContactDomains":
         "An essential contact outside the organization's domains receives Google's abuse, "
-        "security and suspension notices; an attacker who adds one learns of an investigation "
-        "before the owner does, and a departed contractor keeps receiving them.",
+        "security and suspension notices. An attacker who adds one learns of an investigation "
+        "before the owner does, and a contractor who has left keeps receiving them.",
     "compute.disableGuestAttributesAccess":
-        "Guest attributes are written from inside the instance and read through the Compute API; "
-        "they carry whatever the guest publishes (hostnames, keys, tokens) to anyone with "
+        "Guest attributes are written from inside the instance and read through the Compute API. "
+        "They show whatever the guest publishes (hostnames, keys, tokens) to anyone with "
         "compute.instances.getGuestAttributes.",
     "iam.disableCrossProjectServiceAccountUsage":
         "A service account attached to a workload in another project is controlled by that "
-        "project's administrators, so compromise of a less-governed project becomes a token for "
-        "the service account's own project.",
+        "project's administrators. So if a project with weaker governance is compromised, the "
+        "attacker gets a token for the service account's own project.",
     "compute.restrictXpnProjectLienRemoval":
-        "The lien is what stops a Shared VPC host project being deleted while service projects "
-        "depend on it; anyone with resourcemanager.projects.updateLiens in the project can remove "
-        "it and then delete the network every attached project runs on.",
+        "The lien stops a Shared VPC host project from being deleted while service projects "
+        "depend on it. Anyone with resourcemanager.projects.updateLiens in the project can remove "
+        "it and then delete the network that every attached project runs on.",
     "compute.restrictSharedVpcSubnetworks":
-        "Any service project may attach workloads to any shared subnet unless restricted, so a "
+        "Any service project may attach workloads to any shared subnet unless restricted. So a "
         "compromised low-trust project places an instance inside the production network segment.",
     "compute.restrictVpcPeering":
         "A Network Admin in one project can peer its VPC with any other network they hold "
-        "permission on, joining two trust zones at layer 3 without a firewall change anyone "
-        "reviewed.",
+        "permission on. This joins two trust zones at layer 3 without a firewall change that "
+        "anyone reviewed.",
     "compute.restrictCloudNATUsage":
-        "Cloud NAT gives a private subnet an internet egress path; an unrestricted one lets a "
-        "workload in an isolated segment exfiltrate data or fetch tooling through a gateway "
+        "Cloud NAT gives a private subnet an internet egress path. An unrestricted one lets a "
+        "workload in an isolated segment exfiltrate data or download tools through a gateway "
         "created in minutes.",
     "compute.restrictLoadBalancerCreationForTypes":
-        "An external load balancer publishes a backend to the internet; without the constraint a "
-        "developer can front an internal service with a global external HTTP(S) load balancer and "
-        "no firewall rule on the backend ever shows it.",
+        "An external load balancer publishes a backend to the internet. Without the constraint a "
+        "developer can put a global external HTTP(S) load balancer in front of an internal "
+        "service, and no firewall rule on the backend ever shows it.",
     "compute.disableInternetNetworkEndpointGroup":
         "An internet NEG lets a load balancer in the project proxy traffic to any external "
-        "FQDN or IP, which is both an egress channel and a way to serve attacker-controlled "
+        "FQDN or IP. That is an egress channel, and also a way to serve attacker-controlled "
         "content from a trusted Google front end.",
     "compute.setNewProjectDefaultToZonalDNSOnly":
-        "Global internal DNS names collide across zones and are the form the legacy metadata "
-        "server resolves for every instance; Google's constraint description says this one is "
-        "provisioned as part of the security baseline although the baseline page's table does "
+        "Global internal DNS names conflict across zones and are the form the legacy metadata "
+        "server resolves for every instance. Google's constraint description says this one is "
+        "provisioned as part of the security baseline, but the baseline page's table does "
         "not list it, so it is treated here as recommended.",
     "compute.disableVpcExternalIpv6":
         "A dual-stack subnet with external IPv6 gives every instance on it a globally routable "
-        "address; IPv6 firewall rules are reviewed far less often than IPv4 ones and the "
+        "address. IPv6 firewall rules are reviewed far less often than IPv4 ones, and the "
         "vmExternalIpAccess constraint does not cover IPv6.",
     "compute.vmCanIpForward":
         "An instance that forwards IP packets can act as a router or NAT between networks, "
-        "spoof source addresses and bridge segments the firewall design kept apart.",
+        "spoof source addresses and connect segments that the firewall design kept apart.",
     "compute.restrictVpnPeerIPs":
-        "A Cloud VPN tunnel to an unapproved peer joins an outside network to the VPC at layer 3; "
-        "an attacker with compute.vpnTunnels.create brings their own network into the estate.",
+        "A Cloud VPN tunnel to an unapproved peer joins an outside network to the VPC at layer 3. "
+        "An attacker with compute.vpnTunnels.create connects their own network to the estate.",
     "compute.trustedImageProjects":
-        "Instances boot from any image the creator can read, including public ones; a backdoored "
-        "community image or a typo-squatted project name becomes the root filesystem of a "
-        "production workload.",
+        "Instances boot from any image the creator can read, including public ones. A backdoored "
+        "community image, or an image from a project with a typo-squatted (look-alike) name, "
+        "becomes the root filesystem of a production workload.",
     "gcp.resourceLocations":
-        "Without it a resource can be created in any region, so data leaves the jurisdiction the "
-        "organization promised and lands where its monitoring, backups and incident response do "
+        "Without it a resource can be created in any region. So data leaves the jurisdiction the "
+        "organization promised and goes where its monitoring, backups and incident response do "
         "not reach.",
     "gcp.restrictServiceUsage":
-        "Every enabled Google Cloud service is attack surface and an exfiltration channel; an "
+        "Every enabled Google Cloud service is attack surface and an exfiltration channel. An "
         "attacker who cannot use Cloud Storage can still stage data through a service nobody "
-        "monitors unless the allowed set is bounded.",
+        "monitors, unless the allowed set is limited.",
     "gcp.restrictNonCmekServices":
-        "A resource created with Google-managed encryption cannot be cryptographically revoked; "
-        "with CMEK required, disabling the key renders every copy, snapshot and export of the "
+        "A resource created with Google-managed encryption cannot be cryptographically revoked. "
+        "With CMEK required, disabling the key makes every copy, snapshot and export of the "
         "data unreadable at once.",
     "gcp.restrictCmekCryptoKeyProjects":
         "A CMEK key supplied from an arbitrary project is controlled by that project's "
-        "administrators, who can disable it to ransom the data or read it under key IAM nobody "
-        "in the data project reviews.",
+        "administrators. They can disable it to hold the data for ransom, or read the data "
+        "under key IAM that nobody in the data project reviews.",
     "gcp.restrictTLSVersion":
-        "TLS 1.0 and 1.1 admit downgrade and padding-oracle attacks against the API traffic that "
-        "carries credentials and data; denying them here closes the path for every resource beneath.",
+        "TLS 1.0 and 1.1 allow downgrade and padding-oracle attacks against the API traffic that "
+        "carries credentials and data. Denying them here closes the path for every resource below.",
     "gcp.detailedAuditLoggingMode":
-        "Without request and response bodies in Cloud Storage audit logs an investigation sees "
-        "that an object was read, not what metadata or ACL was set; regulated retention regimes "
+        "Without request and response bodies in Cloud Storage audit logs, an investigation sees "
+        "that an object was read, but not what metadata or ACL was set. Regulated retention rules "
         "(SEC 17a-4, FINRA 4511) expect the detail.",
     "iam.serviceAccountKeyExpiryHours":
-        "By default a created key never expires, so a key leaked years ago works today; a "
-        "bounded lifetime turns a stolen key into a short-lived one and forces rotation.",
+        "By default a created key never expires, so a key leaked years ago works today. A "
+        "limited lifetime makes a stolen key short-lived and forces rotation.",
     "iam.allowServiceAccountCredentialLifetimeExtension":
-        "A twelve-hour access token survives twelve times longer in a log, a crash dump or a "
-        "stolen session than the one-hour default; allowing the extension for a service account "
-        "widens the window every leaked token works in.",
+        "A twelve-hour access token stays valid twelve times longer in a log, a crash dump or a "
+        "stolen session than the one-hour default. Allowing the extension for a service account "
+        "lengthens the time in which every leaked token works.",
     "iam.workloadIdentityPoolProviders":
-        "Workload Identity Federation lets an external identity provider mint Google credentials; "
-        "unbounded, a provider an attacker controls (or a GitHub repository they own) can be "
-        "configured as a trusted issuer.",
+        "Workload Identity Federation lets an external identity provider issue Google "
+        "credentials. Without a limit, a provider an attacker controls (or a GitHub repository "
+        "they own) can be configured as a trusted issuer.",
     "iam.workloadIdentityPoolAwsAccounts":
-        "An AWS account federated into Cloud IAM exchanges its own roles for Google tokens; "
-        "unbounded, any AWS account, including an attacker's, can be configured as a trusted source.",
+        "An AWS account federated into Cloud IAM exchanges its own roles for Google tokens. "
+        "Without a limit, any AWS account, including an attacker's, can be configured as a "
+        "trusted source.",
     "iam.managed.disableServiceAccountApiKeyCreation":
         "An API key bound to a service account is a bearer credential that acts as the account "
-        "against every API in its targets, with none of the rotation or expiry controls of a "
+        "against every API in its targets. It has none of the rotation or expiry controls of a "
         "service account key.",
     "iam.serviceAccountKeyExposureResponse":
-        "Google scans public repositories for leaked keys; DISABLE_KEY stops a found key at once, "
-        "while WAIT_FOR_ABUSE leaves it valid until Google observes misuse, which is after the "
+        "Google scans public repositories for leaked keys. DISABLE_KEY stops a found key at once. "
+        "WAIT_FOR_ABUSE leaves it valid until Google observes misuse, which is after the "
         "attacker has used it.",
     "storage.restrictAuthTypes":
-        "HMAC-signed requests authenticate with a long-lived secret that bypasses IAM Conditions "
-        "and Workload Identity; a leaked HMAC key reads and writes every bucket the account can.",
+        "HMAC-signed requests authenticate with a long-lived secret that IAM Conditions and "
+        "Workload Identity do not apply to. A leaked HMAC key reads and writes every bucket the "
+        "account can.",
     "storage.secureHttpTransport":
-        "The Cloud Storage XML API accepts plaintext HTTP by default, so object data and the "
-        "signature headers that authenticate the request cross the network readable.",
+        "The Cloud Storage XML API accepts plaintext HTTP by default. So object data, and the "
+        "signature headers that authenticate the request, cross the network in readable form.",
     "cloudfunctions.allowedIngressSettings":
-        "A function with ingress ALLOW_ALL answers the internet directly; a leaked trigger URL "
+        "A function with ingress ALLOW_ALL answers the internet directly. A leaked trigger URL "
         "or an allUsers invoker binding becomes a public endpoint into the project.",
     "cloudfunctions.requireVPCConnector":
-        "A function without a VPC connector reaches the internet directly from Google's network, "
-        "so a compromised dependency exfiltrates data through an egress nobody's firewall sees.",
+        "A function without a VPC connector reaches the internet directly from Google's network. "
+        "So a compromised dependency exfiltrates data through an egress that no firewall sees.",
     "run.allowedIngress":
-        "A Cloud Run service with ingress all is a public HTTPS endpoint; restricting ingress to "
+        "A Cloud Run service with ingress all is a public HTTPS endpoint. Restricting ingress to "
         "internal or load-balancer traffic puts Cloud Armor and IAP in front of it.",
     "run.allowedVPCEgress":
-        "A Cloud Run service without VPC egress sends outbound traffic straight to the internet, "
-        "outside the VPC firewall and flow logs; egress through the VPC is what makes an "
+        "A Cloud Run service without VPC egress sends outbound traffic directly to the internet, "
+        "outside the VPC firewall and flow logs. Egress through the VPC is what makes an "
         "exfiltration attempt visible.",
     "run.managed.requireInvokerIam":
-        "With the invoker IAM check disabled a Cloud Run service answers anyone who reaches its "
-        "URL; this constraint stops the disabling flag being set on a new revision.",
+        "With the invoker IAM check disabled, a Cloud Run service answers anyone who reaches its "
+        "URL. This constraint stops the disabling flag from being set on a new revision.",
     "cloudkms.disableBeforeDestroy":
         "An enabled key version destroyed by an attacker with cloudkms.cryptoKeyVersions.destroy "
-        "makes every CMEK-protected object unrecoverable after the scheduled window; requiring "
+        "makes every CMEK-protected object unrecoverable after the scheduled window. Requiring "
         "disable first gives a day in which the loss is detected and reversed.",
     "cloudbuild.disableCreateDefaultServiceAccount":
-        "The legacy Cloud Build service account holds broad project permissions; "
-        "cloudbuild.builds.create then runs attacker-controlled build steps as it, the classic "
-        "Rhino escalation.",
+        "The legacy Cloud Build service account holds broad project permissions. "
+        "cloudbuild.builds.create then runs attacker-controlled build steps as it. This is the "
+        "well-known Rhino escalation.",
     "cloudbuild.useBuildServiceAccount":
         "Enforcing this constraint makes new builds run as the legacy, broadly privileged Cloud "
-        "Build service account by default, reopening the cloudbuild.builds.create escalation "
-        "Google closed; the secure state is NOT enforced.",
+        "Build service account by default. That opens again the cloudbuild.builds.create "
+        "escalation that Google closed. The secure state is NOT enforced.",
     "resourcemanager.allowedExportDestinations":
-        "Google's default forbids moving a project to another organization; an allow list lets a "
+        "Google's default forbids moving a project to another organization. An allow list lets a "
         "project, with its data, keys and service accounts, be moved into an organization the "
-        "owner does not control, which is wholesale exfiltration in one API call.",
+        "owner does not control. That is exfiltration of everything in one API call.",
 }
 
 _TIER_TEXT = {
     BASELINE: ("This constraint is in Google's security-baseline (secure-by-default) bundle, "
-               "enforced automatically on every organization created since May 2024; an older "
-               "organization has to set it by hand."),
+               "enforced automatically on every organization created since May 2024. An older "
+               "organization has to set it manually."),
     DEFAULT: ("Google's managed default already restricts this even where no policy is set, so "
-              "the defect is an explicit policy that loosens it; an absent policy still reads as "
-              "not established, because an ancestor outside this scan could carry the override."),
-    RECOMMENDED: ("This constraint is NOT in Google's secure-by-default set: Google's default "
-                  "leaves it off, so it holds only where an administrator set it."),
+              "the defect is an explicit policy that loosens it. An absent policy is still reported "
+              "as not established, because an ancestor outside this scan could hold the override."),
+    RECOMMENDED: ("This constraint is NOT in Google's secure-by-default set. Google's default "
+                  "leaves it off, so it applies only where an administrator set it."),
 }
 
 
@@ -518,9 +525,9 @@ def _risk(constraint: str, kind: str, what: str) -> str:
              "it is explicitly off at the nearest node that sets it, or set nowhere this scan "
              "can see")
     return (f"The organization policy constraint {constraint} does not protect the project "
-            f"({state}). It governs {what}. {EXPLOIT[constraint]} {_TIER_TEXT[tier(constraint)]} "
-            f"A per-resource check can find each instance of the defect after the fact; the "
-            f"constraint is what stops the next one being created.")
+            f"({state}). It controls {what}. {EXPLOIT[constraint]} {_TIER_TEXT[tier(constraint)]} "
+            f"A per-resource check can find each case of the defect after it exists. The "
+            f"constraint is what stops the next one from being created.")
 
 
 _D = []
@@ -536,13 +543,13 @@ for _cid, (_constraint, _kind, _what) in CONSTRAINTS.items():
         _risk(_constraint, _kind, _what),
         f"Nothing stops {_what} being configured insecurely in the project."
         if _kind != "boolean_off" else
-        f"The project reopens {_what}, which Google's default had closed.",
+        f"The project allows {_what} again, which Google's default had blocked.",
         (f"Set the constraint at the organization: {_fix}."
          if _kind != "boolean_off" else
          f"Remove or disable the enforcing policy at the node that sets it: {_fix}.",
-         "Grant exceptions at the folder or project that needs one, with a dated reason, "
-         "rather than leaving the constraint off everywhere.",
-         "Re-run the scan; a policy set nowhere reads as not established until it is set."),
+         "Grant exceptions at the folder or project that needs one, with a dated reason. "
+         "Do not leave the constraint off everywhere.",
+         "Re-run the scan; a policy set nowhere is reported as not established until it is set."),
         "org_policies", "list organization policies"))
 DEFS = {d.id: d for d in _D}
 

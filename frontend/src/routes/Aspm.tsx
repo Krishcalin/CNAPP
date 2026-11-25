@@ -234,8 +234,8 @@ export function Aspm() {
           <div className="flex items-start gap-2 text-sm" style={{ color: 'var(--med)' }}>
             <ShieldQuestion size={16} className="mt-0.5 shrink-0" />
             <div><b>No attestation trust root is configured on this hub.</b> No build attestation can be
-              verified, so every join below rests on unverified claims. Configure trusted keys with
-              CNAPP_ATTESTATION_TRUST; nothing is ever fetched.</div>
+              verified, so every join below depends on unverified claims. Configure trusted keys with
+              CNAPP_ATTESTATION_TRUST. Nothing is ever fetched.</div>
           </div>
         </Card>
       )}

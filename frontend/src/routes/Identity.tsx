@@ -70,7 +70,7 @@ function PrincipalCard({ p, open, onToggle, dataTour, findingsError }: {
                     <Link to={`/findings?scope=${encodeURIComponent(p.account || 'org')}&detail=${encodeURIComponent(o.check_id)}`}
                           className="font-mono text-xs font-bold text-accent hover:underline">{o.check_id}</Link>
                     <SeverityChip sev={o.severity} />
-                    {o.drivesEscalation && <Chip fg="var(--high)" bg="var(--highbg)">the escalation is drawn from this</Chip>}
+                    {o.drivesEscalation && <Chip fg="var(--high)" bg="var(--highbg)">the escalation comes from this finding</Chip>}
                   </div>
                   <p className="text-sm text-ink2 leading-relaxed mt-1 break-words">{o.message}</p>
                 </div>
@@ -191,7 +191,7 @@ export function Identity() {
       </div>
 
       {shown.length === 0 ? (
-        <Card><Empty icon={<KeyRound size={26} />}>No principals match this query pack.</Empty></Card>
+        <Card><Empty icon={<KeyRound size={26} />}>No principals match this filter.</Empty></Card>
       ) : (
         <div className="flex flex-col gap-2">
           {shown.map((p, i) => <PrincipalCard key={p.id} p={p} open={open === p.id} dataTour={i === 0 ? 'principal-row-0' : undefined} findingsError={findings.error} onToggle={() => setOpen(open === p.id ? null : p.id)} />)}

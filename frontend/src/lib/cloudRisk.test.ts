@@ -130,7 +130,7 @@ describe('coverageNotes', () => {
     c.coverage = { ...c.coverage, accounts_active: 4, accounts_without_scan: 1, non_aws_scopes_not_scored: 2 }
     expect(coverageNotes(c)).toEqual([
       '1 active account of 4 has no completed scan and is not in this score.',
-      '2 Azure, Google Cloud or Kubernetes scopes are not in this score: it weighs AWS accounts only.',
+      '2 Azure, Google Cloud or Kubernetes scopes are not in this score. The score covers AWS accounts only.',
     ])
   })
 
@@ -139,7 +139,7 @@ describe('coverageNotes', () => {
     c.coverage = { ...c.coverage, accounts_with_findings: 2, accounts_with_vulnerability_data: 1 }
     const notes = coverageNotes(c)
     expect(notes[0]).toMatch(/^1 scanned account has no findings in the lifecycle store/)
-    expect(notes[1]).toMatch(/^2 scanned accounts have no ingested vulnerability data; exploitability rests on the 1 that does/)
+    expect(notes[1]).toMatch(/^2 scanned accounts have no ingested vulnerability data\. Exploitability uses only the 1 that does/)
   })
 })
 

@@ -136,7 +136,7 @@ function CardRow({ label, count, sevKey, oldest }: { label: string; count: numbe
         ? <span className="font-semibold" style={{ color: 'var(--low)' }}>Up to date</span>
         : (
           <span className="font-semibold tabular-nums" style={{ color: sevColor(sevKey) }}>
-            {count} behind{oldest != null ? <span className="text-ink3 font-normal"> · oldest {oldest}d</span> : null}
+            {count} missing{oldest != null ? <span className="text-ink3 font-normal"> · oldest {oldest}d</span> : null}
           </span>
         )}
     </div>
@@ -243,7 +243,7 @@ export function PatchManagement() {
         </h1>
         <p className="text-ink2 text-sm mt-1">
           Security patches missing on the SSM-managed instances across your {org ? 'entire estate' : `account ${scope}`},
-          from AWS Systems Manager Patch Manager — by severity, how long they have been outstanding, and which workloads carry the backlog.
+          from AWS Systems Manager Patch Manager. They are shown by severity, by how long they have been missing, and by workload.
         </p>
       </div>
 

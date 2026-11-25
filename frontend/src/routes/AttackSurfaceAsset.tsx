@@ -73,7 +73,7 @@ export function AttackSurfaceAsset() {
   )
   const frame = (body: ReactNode) => <div className="p-6 md:p-8 max-w-[1440px] mx-auto">{back}{body}</div>
 
-  if (!account || !id) return frame(<ErrorNote msg="This link names no asset. Open one from the Attack Surface list." />)
+  if (!account || !id) return frame(<ErrorNote msg="This link does not name an asset. Open an asset from the Attack Surface list." />)
   if (surface.loading) return <Loader />
   if (surface.error) return frame(<ErrorNote msg={`The attack surface of account ${account} could not be read: ${surface.error}`} />)
   const asset = surface.data?.assets.find((a) => a.id === id)
@@ -104,7 +104,7 @@ export function AttackSurfaceAsset() {
           </h1>
           <p className="text-ink2 text-sm mt-1">
             {meta.label}{asset.region ? ` in ${asset.region}` : ''}, account <span className="font-mono">{account}</span>.
-            What an attacker on the internet can do from this asset, what is wrong on the resources along the way, and what to change.
+            This page shows what an attacker on the internet can do from this asset, what is wrong on the resources on the path, and what to change.
           </p>
         </div>
       </div>
@@ -117,7 +117,7 @@ export function AttackSurfaceAsset() {
         {paths.loading ? <Loader />
           : paths.error ? <Unread what="Attack paths" error={paths.error} />
           : d.attacks.length === 0
-            ? <Nothing>No ranked path starts at this asset: it is reachable from the internet, and the scan found no route from it to crown-jewel data or to an administrator capability. That is a statement about the paths the engine ranks, not a guarantee.</Nothing>
+            ? <Nothing>No ranked path starts at this asset. It is reachable from the internet, but the scan found no route from it to crown-jewel data or to an administrator capability. This covers only the paths the engine ranks. It is not a guarantee.</Nothing>
             : d.attacks.map((p, i) => <Attack key={i} p={p} account={account} />)}
       </Section>
 
@@ -125,7 +125,7 @@ export function AttackSurfaceAsset() {
         {vulns.loading ? <Loader />
           : vulns.error ? <Unread what="Vulnerabilities" error={vulns.error} />
           : d.vulnerabilities.length === 0
-            ? <Nothing>No vulnerability is recorded on this asset or on a resource its paths cross. The hub holds vulnerabilities from the scan's own engines and from ingested scanner results; a resource none of them covered has none here.</Nothing>
+            ? <Nothing>No vulnerability is recorded on this asset or on a resource that its paths pass through. The hub holds vulnerabilities from the scan's own engines and from ingested scanner results. A resource that none of them covered shows none here.</Nothing>
             : <Vulnerabilities rows={d.vulnerabilities} />}
       </Section>
 
@@ -133,7 +133,7 @@ export function AttackSurfaceAsset() {
         {catalog.loading ? <Loader />
           : catalog.error ? <Unread what="Findings" error={catalog.error} />
           : d.misconfigurations.length === 0
-            ? <Nothing>No failing check names this asset or a resource its paths cross.</Nothing>
+            ? <Nothing>No failing check names this asset or a resource that its paths pass through.</Nothing>
             : d.misconfigurations.map((m) => <Misconfig key={m.entry.check_id} m={m} />)}
       </Section>
 
@@ -141,7 +141,7 @@ export function AttackSurfaceAsset() {
         {d.chokes.length > 0 && (
           <Card className="p-4">
             <div className="flex items-center gap-1.5 text-sm font-bold text-ink mb-1"><Scissors size={14} /> Cut the path first</div>
-            <p className="text-xs text-ink2 mb-3">Fixing one of these resources severs the most paths, including the ones from this asset.</p>
+            <p className="text-xs text-ink2 mb-3">Fixing one of these resources cuts the most paths, including the paths from this asset.</p>
             <div className="flex flex-col gap-2.5">
               {d.chokes.map((c) => (
                 <div key={c.node_id}>
@@ -167,7 +167,7 @@ export function AttackSurfaceAsset() {
           </Card>
         )}
         {d.chokes.length === 0 && fixes.length === 0 && fixable.length === 0 && (
-          <Nothing>Nothing above carries a recorded fix. If the asset does not need to be public, remove its public entry point; that closes the exposure whatever lies behind it.</Nothing>
+          <Nothing>No item above has a recorded fix. If the asset does not need to be public, remove its public entry point. That closes the exposure, whatever resources are behind it.</Nothing>
         )}
         {summary.error && <Unread what="Choke points" error={summary.error} />}
       </Section>

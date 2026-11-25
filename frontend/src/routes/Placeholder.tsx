@@ -11,7 +11,7 @@ const HINTS: Record<string, string> = {
   '/remediation': 'the prioritized fix plan + remediation-as-code already generate',
   '/reports': 'JSON / HTML / SARIF / ASFF exports already exist in the engine',
   '/accounts': 'the onboarding wizard + registry/health backend is already built',
-  '/settings': 'integrations, waivers, and RBAC live here',
+  '/settings': 'integrations, waivers, and RBAC are managed on this screen',
 }
 
 export function Placeholder() {
@@ -25,9 +25,9 @@ export function Placeholder() {
       <p className="text-ink2 text-sm mt-1">Part of the Phase 1 console build.</p>
       <div className="mt-6 rounded-2xl border border-dashed border-line bg-panel p-16 flex flex-col items-center gap-3 text-center">
         <div className="h-14 w-14 rounded-2xl grid place-items-center ow-grad text-white"><Icon size={26} /></div>
-        <div className="text-ink font-bold text-lg">Next up in the build</div>
+        <div className="text-ink font-bold text-lg">This screen is not built yet</div>
         <div className="text-ink2 text-sm max-w-md">
-          {hint ? <>The engine already does the work — {hint}. The screen renders it next.</>
+          {hint ? <>The engine already does this work: {hint}. This screen will show it.</>
             : 'This screen is part of the phased console rollout.'}
         </div>
         <Link to="/" className="mt-2 text-sm font-semibold text-accent hover:underline">← Back to Overview</Link>

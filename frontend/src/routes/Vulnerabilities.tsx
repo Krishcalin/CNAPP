@@ -19,7 +19,7 @@ const RANK: Record<string, number> = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3 }
 // CVE renders muted; a KEV reaching a crown datastore renders critical-red.
 function reachChip(v: IngestedVuln): { label: string; fg: string; bg: string; Icon: typeof Gem } {
   if (v.suppressed) return { label: 'VEX suppressed', fg: 'var(--ink3)', bg: 'var(--panel2)', Icon: CircleOff }
-  if (v.reaches_crown) return { label: 'Internet â†’ crown', fg: 'var(--crit)', bg: 'var(--critbg)', Icon: Gem }
+  if (v.reaches_crown) return { label: 'Internet → crown', fg: 'var(--crit)', bg: 'var(--critbg)', Icon: Gem }
   if (v.on_attack_path) return { label: 'on attack path', fg: 'var(--high)', bg: 'var(--highbg)', Icon: Waypoints }
   if (v.reachable_from_internet) return { label: 'internet-reachable', fg: 'var(--med)', bg: 'var(--medbg)', Icon: Globe }
   return { label: 'not reachable', fg: 'var(--ink3)', bg: 'var(--panel2)', Icon: CircleOff }
@@ -45,7 +45,7 @@ function Row({ v, open, onToggle, dataTour }: { v: IngestedVuln; open: boolean; 
         <div className="min-w-0 w-44">
           <div className="font-mono text-[14px] font-semibold text-ink truncate flex items-center gap-1.5">
             {v.cve}
-            {v.kev && <Flame size={12} style={{ color: 'var(--crit)' }} aria-label="KEV â€” known exploited" />}
+            {v.kev && <Flame size={12} style={{ color: 'var(--crit)' }} aria-label="KEV: known exploited" />}
           </div>
           <div className="text-[12px] text-ink3 truncate">{v.package}@{v.installed_version}</div>
         </div>
@@ -54,7 +54,7 @@ function Row({ v, open, onToggle, dataTour }: { v: IngestedVuln; open: boolean; 
           style={{ color: rc.fg, background: rc.bg }}><rc.Icon size={11} /> {rc.label}</span>
         <span className="font-mono text-[12px] text-ink3 truncate hidden lg:block flex-1">{String(v.node_id).split('/').pop()}</span>
         <span className="text-[12px] text-ink3 w-16 text-right hidden md:block tabular-nums">
-          {v.epss != null ? `EPSS ${(v.epss * 100).toFixed(0)}%` : 'â€”'}
+          {v.epss != null ? `EPSS ${(v.epss * 100).toFixed(0)}%` : '—'}
         </span>
         <div className="hidden xl:flex items-center gap-1 w-32 justify-end">
           {v.sources.slice(0, 2).map((s) => (
@@ -80,17 +80,17 @@ function Row({ v, open, onToggle, dataTour }: { v: IngestedVuln; open: boolean; 
               </div>
             </div>
           ) : (
-            <div className="text-ink3">No end-to-end attack path â€” ranked by intrinsic exploitability only.</div>
+            <div className="text-ink3">No end-to-end attack path. Ranked by intrinsic exploitability only.</div>
           )}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-x-6 gap-y-1">
-            <Field k="Severity (CVSS)" v={`${v.severity}${v.cvss_base != null ? ` Â· ${v.cvss_base}` : ''}`} />
+            <Field k="Severity (CVSS)" v={`${v.severity}${v.cvss_base != null ? ` · ${v.cvss_base}` : ''}`} />
             <Field k="Fix version" v={v.fixed_version ?? 'none available'} />
-            <Field k="Owner" v={`${v.node_kind} Â· ${v.mapping_status}`} />
+            <Field k="Owner" v={`${v.node_kind} · ${v.mapping_status}`} />
             <Field k="Reporters" v={v.sources.map(srcLabel).join(', ')} />
-            <Field k="KEV" v={v.kev ? 'yes â€” known exploited' : 'no'} />
-            <Field k="Exploit" v={v.exploit_available === 'YES' ? 'available' : 'â€”'} />
+            <Field k="KEV" v={v.kev ? 'yes, known exploited' : 'no'} />
+            <Field k="Exploit" v={v.exploit_available === 'YES' ? 'available' : '—'} />
             <Field k="Reaches crown" v={v.reaches_crown ? `yes (${v.terminal_kinds.join(', ')})` : 'no'} />
-            {v.code_to_cloud && <Field k="Code â†’ cloud" v={`${v.code_to_cloud.label}${v.code_to_cloud.chain.length ? ` [${v.code_to_cloud.chain.join(' â†’ ')}]` : ''}`} />}
+            {v.code_to_cloud && <Field k="Code → cloud" v={`${v.code_to_cloud.label}${v.code_to_cloud.chain.length ? ` [${v.code_to_cloud.chain.join(' → ')}]` : ''}`} />}
             {v.suppressed && <Field k="VEX" v="suppressed (not_affected / false_positive)" />}
           </div>
         </div>
@@ -167,7 +167,7 @@ export function Vulnerabilities() {
             <ShieldAlert size={22} className="text-accent" /> Vulnerabilities
           </h1>
           <p className="text-ink2 text-sm mt-1">
-            {org ? 'Organization' : `Account ${scope}`} Â· external scanner CVEs, ranked by <b className="text-ink">actual reachability</b> â€” not CVSS
+            {org ? 'Organization' : `Account ${scope}`} · external scanner CVEs, ranked by <b className="text-ink">actual reachability</b>, not by CVSS
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -196,7 +196,7 @@ export function Vulnerabilities() {
         {facetBtn('reachable', 'Reachable + KEV')}
         {facetBtn('kev', 'KEV only')}
         {facetBtn('onpath', 'On attack path')}
-        {facetBtn('c2c', 'Code â†’ cloud')}
+        {facetBtn('c2c', 'Code → cloud')}
         {facetBtn('all', 'All')}
         <label className="ml-auto text-xs text-ink2 flex items-center gap-1.5 cursor-pointer">
           <input type="checkbox" checked={showSuppressed} onChange={(e) => setShowSuppressed(e.target.checked)} />
@@ -210,7 +210,7 @@ export function Vulnerabilities() {
 
       {rows.length === 0 ? (
         <Card><Empty icon={<ShieldAlert size={26} />}>
-          No externally-reported CVEs in this view. Upload a SARIF / CycloneDX / SPDX scan to own and rank them.
+          No externally-reported CVEs in this view. Upload a SARIF / CycloneDX / SPDX scan to map them to resources and rank them.
         </Empty></Card>
       ) : (
         <Card className="overflow-hidden">
@@ -237,7 +237,7 @@ function UploadModal({ account, onClose }: { account: string; onClose: () => voi
     try {
       const doc = JSON.parse(text)
       const r = await api.ingest(account, doc, target || undefined)
-      setMsg({ ok: true, text: `Ingested ${r.finding_count} finding(s) â†’ ${r.resolved_node} (${r.mapping_status}).` })
+      setMsg({ ok: true, text: `Ingested ${r.finding_count} finding(s) → ${r.resolved_node} (${r.mapping_status}).` })
     } catch (e) {
       setMsg({ ok: false, text: e instanceof SyntaxError ? 'Not valid JSON.' : `Ingest failed: ${(e as Error).message}` })
     } finally { setBusy(false) }
@@ -251,12 +251,12 @@ function UploadModal({ account, onClose }: { account: string; onClose: () => voi
           <button onClick={onClose} className="text-ink3 hover:text-ink"><X size={18} /></button>
         </div>
         <div className="p-5 flex flex-col gap-3">
-          <p className="text-xs text-ink2">Paste a <b>SARIF</b> (Trivy/Grype/Snyk), <b>CycloneDX</b>, or <b>SPDX</b> document. MonitorCloud owns its CVEs against this account's graph and ranks them by attack-path reachability.</p>
+          <p className="text-xs text-ink2">Paste a <b>SARIF</b> (Trivy/Grype/Snyk), <b>CycloneDX</b>, or <b>SPDX</b> document. MonitorCloud maps its CVEs to this account's graph and ranks them by attack-path reachability.</p>
           <input value={target} onChange={(e) => setTarget(e.target.value)}
-            placeholder="Target resource (optional) â€” EC2/Lambda ARN or image ref"
+            placeholder="Target resource (optional): EC2/Lambda ARN or image ref"
             className="rounded-lg border border-line bg-panel px-3 py-2 text-sm text-ink placeholder:text-ink3 outline-none focus:border-accent/50 font-mono" />
           <textarea value={text} onChange={(e) => setText(e.target.value)} rows={10}
-            placeholder='{"version":"2.1.0","runs":[â€¦]}'
+            placeholder='{"version":"2.1.0","runs":[…]}'
             className="rounded-lg border border-line bg-panel px-3 py-2 text-xs text-ink placeholder:text-ink3 outline-none focus:border-accent/50 font-mono resize-none" />
           {msg && (
             <div className="text-xs px-3 py-2 rounded-lg" style={{ color: msg.ok ? 'var(--low)' : 'var(--crit)', background: msg.ok ? 'var(--lowbg)' : 'var(--critbg)' }}>{msg.text}</div>

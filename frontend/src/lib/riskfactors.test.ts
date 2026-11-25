@@ -70,7 +70,7 @@ describe('the arithmetic case', () => {
   })
 
   it('the verdict explains what the numbers mean rather than asserting a rank', () => {
-    expect(t.verdict).toContain('multiply out')
+    expect(t.verdict).toContain('multiply to')
     expect(t.verdict).toContain('if that one factor were 1.0')
   })
 })

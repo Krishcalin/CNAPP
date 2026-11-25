@@ -113,9 +113,9 @@ class GcpProvider:
                            for r in rows} - {""})
         if not projects:
             return {"projects": projects, "healthy": False,
-                    "detail": "the connection works but sees no project; grant "
+                    "detail": "the connection works but sees no project. Grant "
                               "roles/cloudasset.viewer and roles/browser at the organization "
-                              "or folder the projects sit under"}
+                              "or folder that holds the projects"}
         return {"projects": projects, "healthy": True,
                 "detail": f"{len(projects)} project(s) visible"}
 

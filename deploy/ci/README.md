@@ -1,11 +1,11 @@
 # CI integrations for the overwatch-scan runner
 
-One thin wrapper per CI platform around the same runner image
+There is one small wrapper for each CI platform. Every wrapper uses the same runner image
 ([`deploy/scan-runner`](../scan-runner/README.md)). Each wrapper starts the image with the
-same command line, hands it the ingest token from the platform's own secret store, and
-passes the runner's exit code through unchanged. None of them adds a step of its own: the
-engines, the normalising, the redaction and the posting are the runner's, and are the same
-everywhere.
+same command line, gives it the ingest token from the platform's own secret store, and
+returns the runner's exit code unchanged. No wrapper adds a step of its own. The engines,
+the normalising, the redaction and the posting all belong to the runner, and they are the
+same on every platform.
 
 | Platform | Wrapper | How the runner starts |
 |---|---|---|
@@ -22,7 +22,8 @@ everywhere.
 Where a wrapper runs `docker run` on a host, it runs
 [`common/overwatch-docker-run.sh`](common/overwatch-docker-run.sh). Azure DevOps, CodeBuild
 and CircleCI carry a copy inside their template, and Jenkins carries one as a library
-resource. `tests/test_ci_wrappers.py` holds every copy to that file byte for byte.
+resource. `tests/test_ci_wrappers.py` checks that every copy is the same as that file, byte
+for byte.
 
 **The wrappers need overwatch-scan 1.1.0 or later.** 1.1.0 added the following:
 
@@ -34,15 +35,15 @@ resource. `tests/test_ci_wrappers.py` holds every copy to that file byte for byt
 
 It also removed the image's `CMD ["--help"]`.
 
-An older image refuses `--offline=false` (exit 2), so every wrapper that passes flags fails
-closed on it. A Bitbucket Pipe passes no flags, so with an old image it would print usage
-and pass. Rebuild the image before you use it as a Pipe.
+An older image refuses `--offline=false` (exit 2). So every wrapper that passes flags fails
+with an older image, and does not pass. A Bitbucket Pipe passes no flags, so with an old
+image it would print usage and pass. Rebuild the image before you use it as a Pipe.
 
 ## The contract every wrapper keeps
 
 **The image is pinned by digest.** MonitorCloud publishes no image yet. Decision D27 approves
-a signed one once a release owner, a signing key and a redistribution review exist, and the
-wrappers will still take it by digest. Meanwhile you build
+a signed one once a release owner, a signing key and a redistribution review exist. The
+wrappers will still take it by digest. Until then, you build
 the runner (`deploy/scan-runner/build.sh`), push it to your registry and give every wrapper
 `registry/overwatch-scan@sha256:<64 hex>`. A tag, `:latest` or a short digest is refused at
 one of three points:
@@ -64,10 +65,11 @@ one of three points:
 * `<+secrets.getValue()>` on Harness.
 * `secrets.*` on GitHub.
 
-It reaches the runner as `OW_TOKEN` in its environment: `docker run -e OW_TOKEN` passes
+It reaches the runner as `OW_TOKEN` in its environment. `docker run -e OW_TOKEN` passes
 the name, and docker copies the value from its own environment. The runner removes it
-before any engine starts. A reference the platform did not resolve (Azure DevOps leaves
-a missing variable as the literal `$(NAME)`) is refused by its shape, not posted.
+before any engine starts. Sometimes the platform does not resolve a reference. For example,
+Azure DevOps leaves a missing variable as the literal `$(NAME)`. The runner refuses such a
+reference by its shape and does not post it.
 
 **The exit code is the runner's** (D5, `docs/GUARDRAIL_FAILURE_MODE.md`):
 
@@ -81,12 +83,12 @@ No wrapper sets `allow_failure`, `continueOnError`, `|| true`, `catchError`,
 `failureStrategies` or anything like them. On a docker host, docker's own failures (125, 126,
 127, a killed container) become 2.
 
-**To let findings through, set `fail-on` to `none`. Do not allow exit `1`.** D5 gives a
-breach precedence over incompleteness ("an incomplete evaluation that found a breach is still
-a breach"), so a run that found something AND failed to deliver exits 1, not 2. That run was
+**To let findings through, set `fail-on` to `none`. Do not allow exit `1`.** D5 puts a
+breach before incompleteness ("an incomplete evaluation that found a breach is still
+a breach"). So a run that found something AND failed to deliver exits 1, not 2. That run was
 observed: the hub was unreachable and the findings were at or above `fail-on`. A pipeline
-that allows exit 1 lets it pass. With `fail-on: none`, the step fails on an incomplete run
-(2) and on nothing else.
+that allows exit 1 lets that run pass. With `fail-on: none`, the step fails on an incomplete
+run (2) and on nothing else.
 
 **Settings, the same on every platform.** The runner reads each setting from a flag or from
 the `OW_*` variable in the table in `deploy/scan-runner/README.md`, and an empty value means
@@ -97,7 +99,8 @@ the `OW_*` variable in the table in `deploy/scan-runner/README.md`, and an empty
 * Everything else goes through `OW_*` variables.
 * The Bitbucket Pipe passes the same five as variables, because Bitbucket runs a Pipe's
   entrypoint with no arguments.
-* Every input reaches the shell through the environment, never spliced into script text.
+* Every input reaches the shell through the environment. It is never inserted into script
+  text.
 
 **Offline and air-gapped.** Every wrapper offers:
 
@@ -112,23 +115,23 @@ The runner image comes from your own registry.
 ## Network
 
 A wrapper adds no egress. The runner's own network use is one POST per document to your
-hub. Its engines may also fetch: Trivy's database, unless you go offline, and the image you
-name with `image`. NETWORK.md, *Plane B*, lists both. The CI platform itself pulls the
-runner image from your registry; CodeBuild logs in to ECR for that pull, with the password
-on stdin. `tests/test_ci_wrappers.py` fails on any URL in a wrapper other than a
+hub. Its engines may also fetch two things: Trivy's database, unless you go offline, and the
+image you name with `image`. NETWORK.md, *Plane B*, lists both. The CI platform itself pulls
+the runner image from your registry. CodeBuild logs in to ECR for that pull, with the
+password on stdin. `tests/test_ci_wrappers.py` fails on any URL in a wrapper other than a
 documentation placeholder, and on any downloader.
 
 ## Things to know
 
 * **The runner runs as uid 10001** (the image's user), or as root where a platform forces
   it. Under an arbitrary uid the engines cannot read the image's home directory, and the run
-  reports exit 2. That is honest, but it is not a scan. Files you point the runner at must
-  be readable by uid 10001: the checkout, a hub CA, an image archive, your rules. A Trivy
-  cache must also be writable by it.
+  reports exit 2. That result is true, but it is not a scan. Uid 10001 must be able to read
+  the files you give the runner: the checkout, a hub CA, an image archive, your rules. It
+  must also be able to write to a Trivy cache.
 * **Engines run in the runner's private work directory**, never in the checkout. Trivy and
-  Syft read `trivy.yaml`, `.trivyignore` and `.syft.yaml` from their working directory. A
-  committed `trivy.yaml` could otherwise switch the repository's own findings off. With the
-  pinned Trivy 0.76.1 started in the checkout, it did.
+  Syft read `trivy.yaml`, `.trivyignore` and `.syft.yaml` from their working directory. If
+  the engines ran in the checkout, a committed `trivy.yaml` could turn the repository's own
+  findings off. With the pinned Trivy 0.76.1 started in the checkout, it did.
 * **`image` pulls from inside the container** on docker hosts, without the job's
   `docker login`. For an image the job just built, `docker save` it and pass `image-archive`.
 

@@ -19,7 +19,7 @@
         "NIST": "AC-6(5)"
       },
       "remediation_cmd": "az rest --method DELETE --url https://<GRAPH_HOST>/v1.0/servicePrincipals/<SP_ID>/appRoleAssignments/<ASSIGNMENT_ID>",
-      "risk": "A service principal holds a Microsoft Graph application permission that lets it make itself Global Administrator: assigning directory roles, granting itself any permission, or adding credentials to an application that holds one. Whoever holds that application's secret or certificate is one API call away from full control of the tenant.",
+      "risk": "A service principal holds a Microsoft Graph application permission that lets it make itself Global Administrator. It can do this by assigning directory roles, by granting itself any permission, or by adding credentials to an application that holds one. Anyone who holds that application's secret or certificate needs only one API call to get full control of the tenant.",
       "impact": "Whoever holds the application's credential can take over the tenant.",
       "steps": [
         "Remove the escalating permission, or replace it with the narrowest permission that does the job.",
@@ -59,11 +59,11 @@
         "NIST": "SC-7"
       },
       "remediation_cmd": "az role assignment delete --assignee <PRINCIPAL_ID> --role Owner --scope /subscriptions/<SUBSCRIPTION_ID>",
-      "risk": "A virtual machine is reachable from the internet, and its managed identity can assign roles at subscription scope or above. Anything that runs code on the VM (an unpatched service, a weak password on an open port) can ask the instance metadata service for the identity's token, with no secret needed, and use it to make itself Owner of the subscription.",
-      "impact": "One exploit on an exposed VM becomes ownership of the subscription.",
+      "risk": "A virtual machine is reachable from the internet, and its managed identity can assign roles at subscription scope or above. Anything that runs code on the VM (an unpatched service, a weak password on an open port) can ask the instance metadata service for the identity's token, with no secret needed. It can then use the token to make itself Owner of the subscription.",
+      "impact": "One exploit on an exposed VM gives ownership of the subscription.",
       "steps": [
         "Remove the privileged role assignment from the VM's managed identity, or scope it to the resources the workload actually manages.",
-        "Close the exposure: remove the public IP, or restrict the NSG rules to trusted sources and put management behind Azure Bastion.",
+        "Close the exposure. Remove the public IP, or restrict the NSG rules to trusted sources and put management behind Azure Bastion.",
         "Re-scan and confirm AZ-PATH-01 passes."
       ],
       "affected": [
@@ -93,11 +93,11 @@
         "NIST": "SC-7"
       },
       "remediation_cmd": "az storage account update --name <ACCOUNT> --resource-group <RG> --allow-shared-key-access false",
-      "risk": "A virtual machine is reachable from the internet, and its managed identity can list the access keys of a storage account that still allows shared-key access (listKeys through Owner, Contributor or a custom role). An account key is the whole account: it reads and writes every blob, file, queue and table, and it bypasses data-plane RBAC entirely, so no data-plane role assignment contains it. Code on the exposed VM asks the metadata service for the identity's token and lists the key with it.",
-      "impact": "One exploit on an exposed VM becomes full read/write of the storage account's data, outside RBAC.",
+      "risk": "A virtual machine is reachable from the internet, and its managed identity can list the access keys of a storage account that still allows shared-key access (listKeys through Owner, Contributor or a custom role). An account key gives the whole account. It reads and writes every blob, file, queue and table. It bypasses data-plane RBAC completely, so no data-plane role assignment limits it. Code on the exposed VM asks the metadata service for the identity's token and lists the key with it.",
+      "impact": "One exploit on an exposed VM gives full read/write of the storage account's data, outside RBAC.",
       "steps": [
         "Disable shared-key access on the account so only data-plane RBAC grants data access (az storage account update --allow-shared-key-access false).",
-        "Remove the listKeys-bearing role from the VM's managed identity, or scope it away from this account.",
+        "Remove the role that holds listKeys from the VM's managed identity, or scope it away from this account.",
         "Close the VM's internet exposure, and re-scan."
       ],
       "affected": [
@@ -127,8 +127,8 @@
         "NIST": "SC-7"
       },
       "remediation_cmd": "az ad app permission delete --id <APP_ID> --api 00000003-0000-0000-c000-000000000000",
-      "risk": "A service principal holds a Microsoft Graph application permission that can make it Global Administrator, and something other than a tenant administrator controls it: a workload reachable from the internet carries its token, its application holds a client secret valid for more than a year, or a user who is not a Global or Privileged Role Administrator owns it and so can add a credential to it. A Global Administrator can turn on elevated access, which grants User Access Administrator at root scope (/), so the whole tenant's Azure estate follows.",
-      "impact": "Control of one application credential or one ordinary account becomes control of the tenant and every subscription in it.",
+      "risk": "A service principal holds a Microsoft Graph application permission that can make it Global Administrator, and something other than a tenant administrator controls it. A workload reachable from the internet carries its token. Or its application holds a client secret valid for more than a year. Or a user who is not a Global or Privileged Role Administrator owns it and so can add a credential to it. A Global Administrator can turn on elevated access, which grants User Access Administrator at root scope (/). So control of the whole tenant's Azure estate follows.",
+      "impact": "Control of one application credential or one ordinary account gives control of the tenant and every subscription in it.",
       "steps": [
         "Remove the escalating Graph permission, or replace it with the narrowest permission that does the job.",
         "Remove owners who are not tenant administrators, move the application to a certificate or federated credential, and delete long-lived secrets.",
@@ -161,11 +161,11 @@
         "NIST": "AC-6"
       },
       "remediation_cmd": "az keyvault update --name <VAULT> --enable-rbac-authorization true",
-      "risk": "A virtual machine is reachable from the internet, and its managed identity can write the configuration of a key vault that is in access-policy mode (Microsoft.KeyVault/vaults/write, not on Azure RBAC). vaults/write lets the identity add an access policy granting itself get and list on the vault's secrets, keys and certificates \u2014 a control-plane permission turned into a data-plane one. Code on the exposed VM uses the identity's token to grant itself the policy and then read every secret the vault holds.",
-      "impact": "One exploit on an exposed VM becomes read of every secret, key and certificate in the vault.",
+      "risk": "A virtual machine is reachable from the internet, and its managed identity can write the configuration of a key vault that is in access-policy mode (Microsoft.KeyVault/vaults/write, not on Azure RBAC). vaults/write lets the identity add an access policy granting itself get and list on the vault's secrets, keys and certificates. This turns a control-plane permission into a data-plane one. Code on the exposed VM uses the identity's token to grant itself the policy and then read every secret the vault holds.",
+      "impact": "One exploit on an exposed VM gives read of every secret, key and certificate in the vault.",
       "steps": [
         "Move the vault to Azure RBAC, where vaults/write does not grant data access (az keyvault update --enable-rbac-authorization true).",
-        "Remove the vaults/write-bearing role from the VM's managed identity, or scope it away from this vault.",
+        "Remove the role that holds vaults/write from the VM's managed identity, or scope it away from this vault.",
         "Close the VM's internet exposure, and re-scan."
       ],
       "affected": [
@@ -195,7 +195,7 @@
         "NIST": "AC-20"
       },
       "remediation_cmd": "az identity federated-credential delete --name <CREDENTIAL> --identity-name <IDENTITY> --resource-group <RG>",
-      "risk": "A managed identity or app registration has a federated identity credential that accepts tokens for code nobody has reviewed yet: GitHub Actions' pull_request subject, which a workflow run for a pull request carries, or a claims-matching expression that admits many repositories, branches or workflows at once. The identity can make itself Owner of a subscription, so a change proposed in a pull request, or a pipeline the pattern was never meant to cover, can obtain an Owner-capable token.",
+      "risk": "A managed identity or app registration has a federated identity credential that accepts tokens for code nobody has reviewed yet. It accepts GitHub Actions' pull_request subject, which a workflow run for a pull request carries, or a claims-matching expression that allows many repositories, branches or workflows at once. The identity can make itself Owner of a subscription. So a change proposed in a pull request, or a pipeline the pattern was never meant to cover, can get an Owner-capable token.",
       "impact": "Unreviewed pipeline code can take ownership of the subscription.",
       "steps": [
         "Replace the credential with one whose subject names a protected branch or a deployment environment with required reviewers.",
@@ -229,11 +229,11 @@
         "NIST": "SC-7"
       },
       "remediation_cmd": "az role assignment delete --assignee <PRINCIPAL_ID> --scope <VM_RESOURCE_ID>",
-      "risk": "A virtual machine is reachable from the internet, and its managed identity can run code on another virtual machine whose own managed identity is privileged \u2014 through runCommand, a run-command resource or a VM extension, each of which executes an arbitrary script as the target VM. The exposed VM's identity runs code on the second VM, asks that VM's metadata service for its token, and uses it to make itself Owner of the subscription, so a foothold on one workload reaches the privilege of another.",
-      "impact": "One exploit on an exposed VM becomes ownership of the subscription through a second workload's identity.",
+      "risk": "A virtual machine is reachable from the internet, and its managed identity can run code on another virtual machine whose own managed identity is privileged. It does this through runCommand, a run-command resource or a VM extension. Each of these runs an arbitrary script as the target VM. The exposed VM's identity runs code on the second VM, asks that VM's metadata service for its token, and uses it to make itself Owner of the subscription. So first access on one workload reaches the privilege of another.",
+      "impact": "One exploit on an exposed VM gives ownership of the subscription through a second workload's identity.",
       "steps": [
         "Remove the run-command or extension-write role from the first identity, or scope it away from the privileged VM.",
-        "Reduce the second VM's identity to least privilege so running code on it is not a route to Owner.",
+        "Reduce the second VM's identity to least privilege so running code on it is not a way to become Owner.",
         "Close the first VM's internet exposure, and re-scan."
       ],
       "affected": [
@@ -263,7 +263,7 @@
         "NIST": "AC-3"
       },
       "remediation_cmd": "az storage account update --name <ACCOUNT> --resource-group <RG> --allow-blob-public-access false",
-      "risk": "A blob container serves anonymous reads to the internet, and its storage account is tagged as holding classified data (a DataClassification, Sensitivity or similar tag with a sensitive value, or a pii or phi tag). The container's access level, the account's anonymous-access setting and its firewall all admit an unauthenticated request from any network, so the data the account's own owners marked sensitive is one HTTP request away for anyone who finds the URL. Storage account names are global and are enumerated routinely. No credential is involved, so no sign-in log or role assignment records who read it.",
+      "risk": "A blob container allows anonymous reads from the internet, and its storage account is tagged as holding classified data (a DataClassification, Sensitivity or similar tag with a sensitive value, or a pii or phi tag). The container's access level, the account's anonymous-access setting and its firewall all allow an unauthenticated request from any network. So anyone who finds the URL can read the data the account's own owners marked sensitive with one HTTP request. Storage account names are global and are often enumerated. No credential is involved, so no sign-in log or role assignment records who read it.",
       "impact": "Data its owners classified as sensitive can be read by anyone on the internet without a credential.",
       "steps": [
         "Set the container's access level to Private, or disallow anonymous access on the account (az storage account update --allow-blob-public-access false), which overrides every container in it.",
@@ -298,10 +298,10 @@
         "CIS-AZURE": "5.1.1"
       },
       "remediation_cmd": "az rest --method PATCH --url https://<GRAPH_HOST>/v1.0/policies/identitySecurityDefaultsEnforcementPolicy --body '{\"isEnabled\": true}'",
-      "risk": "Neither security defaults nor any enabled Conditional Access policy requires multi-factor authentication for every user. A password alone is then enough to sign in to the tenant, and passwords are phished, sprayed and reused at scale; this is how most Entra ID compromises begin.",
+      "risk": "Neither security defaults nor any enabled Conditional Access policy requires multi-factor authentication for every user. A password alone is then enough to sign in to the tenant. Passwords are phished, sprayed and reused in large numbers. This is how most Entra ID compromises begin.",
       "impact": "Any phished or guessed password signs in to the tenant.",
       "steps": [
-        "Create a Conditional Access policy that requires MFA for all users and all cloud apps (exclude only break-glass accounts), or enable security defaults if the tenant has no Entra ID P1 licence.",
+        "Create a Conditional Access policy that requires MFA for all users and all cloud apps (exclude only break-glass accounts). If the tenant has no Entra ID P1 licence, enable security defaults instead.",
         "Start it in report-only mode, review the sign-in impact, then enforce it.",
         "Re-scan and confirm AZ-ENT-01 passes."
       ],
@@ -333,7 +333,7 @@
         "CIS-AZURE": "5.1.3"
       },
       "remediation_cmd": "az rest --method POST --url https://<GRAPH_HOST>/v1.0/users/<USER_ID>/revokeSignInSessions",
-      "risk": "A user who holds an administrative role has no MFA method registered. Whatever policy requires MFA, an administrator without a registered method is either exempt or will register one at their next sign-in, which an attacker holding their password can do first, binding the attacker's device to the account.",
+      "risk": "A user who holds an administrative role has no MFA method registered. Whatever policy requires MFA, an administrator without a registered method is either exempt or will register one at their next sign-in. An attacker who holds their password can do that first, and this ties the attacker's device to the account.",
       "impact": "An administrator's password alone controls their account.",
       "steps": [
         "Require MFA registration through Conditional Access, from a trusted location, for every administrative role.",
@@ -368,7 +368,7 @@
         "CIS-AZURE": "6.1.1.1"
       },
       "remediation_cmd": "az monitor diagnostic-settings subscription create --name <NAME> --location <REGION> --workspace <WORKSPACE_ID> --logs '[{\"category\":\"Administrative\",\"enabled\":true},{\"category\":\"Alert\",\"enabled\":true},{\"category\":\"Policy\",\"enabled\":true},{\"category\":\"Security\",\"enabled\":true}]'",
-      "risk": "No diagnostic setting exports the subscription's activity log. Azure keeps it for only 90 days, in a store that cannot be queried alongside anything else or alerted on beyond the basics; who changed what, who granted which role and who deleted which resource disappears after three months, which is less than the time most intrusions go unnoticed.",
+      "risk": "No diagnostic setting exports the subscription's activity log. Azure keeps it for only 90 days, in a store that cannot be queried together with anything else and supports only basic alerts. The record of who changed what, who granted which role and who deleted which resource disappears after three months. That is less than the time most intrusions go unnoticed.",
       "impact": "Control-plane history is lost after 90 days and cannot be correlated.",
       "steps": [
         "Create a subscription diagnostic setting that sends the activity log to a Log Analytics workspace (and a storage account for long retention).",
@@ -546,7 +546,7 @@
         "CIS-AZURE": "7.2"
       },
       "remediation_cmd": "az network nsg rule update --resource-group <RG> --nsg-name <NSG> --name <RULE> --source-address-prefixes <TRUSTED_CIDR>",
-      "risk": "A network security group allows inbound SSH (22) from any source. SSH is scanned continuously across the whole internet, and an exposed port turns any weak password, leaked private key or unpatched daemon on the VMs behind this NSG into remote access. RDP (3389) is AZ-NSG-02, as the benchmark separates them.",
+      "risk": "A network security group allows inbound SSH (22) from any source. SSH is scanned all the time across the whole internet. With the port open, any weak password, leaked private key or unpatched daemon on the VMs behind this NSG gives remote access. RDP (3389) is AZ-NSG-02, because the benchmark separates them.",
       "impact": "SSH on the VMs is reachable from the internet.",
       "steps": [
         "Replace the any/Internet source with the specific trusted ranges, or remove the rule and use Azure Bastion or just-in-time access.",
@@ -659,7 +659,7 @@
         "CIS-AZURE": "5.3.3"
       },
       "remediation_cmd": "az role assignment delete --assignee <PRINCIPAL_ID> --role \"User Access Administrator\" --scope <SCOPE>",
-      "risk": "A principal holds User Access Administrator. The role can write role assignments, so its holder can grant anyone, itself included, Owner wherever the assignment reaches. At root scope ('/') it is what a Global Administrator receives by turning on elevated access, and it covers every subscription and management group in the tenant until somebody removes it.",
+      "risk": "A principal holds User Access Administrator. The role can write role assignments, so its holder can grant anyone, itself included, Owner wherever the assignment reaches. At root scope ('/') it is what a Global Administrator receives by turning on elevated access. It then covers every subscription and management group in the tenant until somebody removes it.",
       "impact": "The holder can make itself Owner of everything the assignment covers.",
       "steps": [
         "Confirm why the assignment exists; an elevated-access assignment at root scope should be removed as soon as the task that needed it is done.",
@@ -694,7 +694,7 @@
         "CIS-AZURE": "9.3.8"
       },
       "remediation_cmd": "az storage account update --name <ACCOUNT> --resource-group <RG> --allow-blob-public-access false",
-      "risk": "The storage account permits anonymous access to blob containers. With this setting on, any container whose own access level is Blob or Container serves its objects to anyone on the internet without a credential, and nothing at the account level stops a container from being switched to that level later.",
+      "risk": "The storage account allows anonymous access to blob containers. With this setting on, any container whose own access level is Blob or Container gives its objects to anyone on the internet without a credential. Nothing at the account level stops a container from being changed to that level later.",
       "impact": "Data in any container set to public access can be listed or read anonymously.",
       "steps": [
         "Confirm no workload depends on anonymous reads (static websites use a separate endpoint and are not affected).",
@@ -746,7 +746,7 @@
         "NIST": "AC-3"
       },
       "remediation_cmd": "az storage account update --name <ACCOUNT> --resource-group <RG> --allow-blob-public-access false",
-      "risk": "A blob container serves anonymous reads to the whole internet. Its access level is Blob (anyone who knows or guesses a blob's name can read it) or Container (anyone can also list every blob in it), the account does not disallow anonymous access, and the account's firewall admits every network. No credential, token or signature is involved, so nothing in Entra ID, RBAC or the sign-in logs records who read it. AZ-STG-01 says an account permits this; this check says a container is actually doing it.",
+      "risk": "A blob container allows anonymous reads from the whole internet. Its access level is Blob (anyone who knows or guesses a blob's name can read it) or Container (anyone can also list every blob in it). The account does not disallow anonymous access, and the account's firewall allows every network. No credential, token or signature is involved, so nothing in Entra ID, RBAC or the sign-in logs records who read it. AZ-STG-01 says an account permits this. This check says a container is actually doing it.",
       "impact": "Anyone on the internet can read the container's data without a credential.",
       "steps": [
         "Confirm whether the container is meant to be public. A static website is served from the $web container's own endpoint and is not affected.",
@@ -787,7 +787,7 @@
         "CIS-AZURE": "8.1.3.2"
       },
       "remediation_cmd": "az rest --method put --url /subscriptions/<SUBSCRIPTION_ID>/providers/Microsoft.Security/serverVulnerabilityAssessmentsSettings/azureServersSetting?api-version=2023-05-01 --body '{\"kind\":\"AzureServersSetting\",\"properties\":{\"selectedProvider\":\"MdeTvm\"}}'",
-      "risk": "Vulnerability assessment for machines is not set to Microsoft Defender Vulnerability Management in the subscription, so Defender does not inventory the software on its VMs or match it against known vulnerabilities. Missing patches and exploitable packages on internet-facing machines then go unreported until someone exploits them.",
+      "risk": "Vulnerability assessment for machines is not set to Microsoft Defender Vulnerability Management in the subscription. Defender therefore does not inventory the software on its VMs or match it against known vulnerabilities. Missing patches and exploitable packages on internet-facing machines are then not reported until someone exploits them.",
       "impact": "Known vulnerabilities on the subscription's machines are not reported.",
       "steps": [
         "Set the subscription's server vulnerability assessment provider to MdeTvm (it comes with Defender for Servers).",
@@ -965,8 +965,8 @@
         "CIS-AZURE": "8.1.11"
       },
       "remediation_cmd": "az policy assignment update --name SecurityCenterBuiltIn --scope /subscriptions/<SUBSCRIPTION_ID> --params @mcsb-params.json",
-      "risk": "The Microsoft cloud security benchmark initiative is not assigned to the subscription, or some of its policies are set to Disabled. Those policies are what Defender's recommendations and secure score are built from; a disabled one means Defender stops assessing that control at all, so the gap it would have found never appears anywhere.",
-      "impact": "Defender silently stops assessing some security controls.",
+      "risk": "The Microsoft cloud security benchmark initiative is not assigned to the subscription, or some of its policies are set to Disabled. Defender's recommendations and secure score are built from those policies. When one is disabled, Defender stops assessing that control completely, so the gap it would have found never appears anywhere.",
+      "impact": "Defender stops assessing some security controls without any warning.",
       "steps": [
         "Assign the Microsoft cloud security benchmark initiative to the subscription (or a management group above it).",
         "Change every parameter set to Disabled back to its default (AuditIfNotExists or Audit), exempting specific resources instead where needed.",
@@ -1143,7 +1143,7 @@
         "NIST": "AC-2"
       },
       "remediation_cmd": "az rest --method PATCH --url https://<GRAPH_HOST>/v1.0/policies/authorizationPolicy --body '{\"defaultUserRolePermissions\": {\"allowedToCreateApps\": false}}'",
-      "risk": "Every user can register applications. A registered application can request consent to read mail, files and directory data, and is the usual vehicle for illicit-consent phishing; letting any user create one means nobody reviews an application before it starts asking users to trust it.",
+      "risk": "Every user can register applications. A registered application can request consent to read mail, files and directory data, and it is the usual tool for illicit-consent phishing. If any user can create one, nobody reviews an application before it starts asking users to trust it.",
       "impact": "Any user can create an application that phishes for consent.",
       "steps": [
         "Turn off application registration for users.",
@@ -1177,7 +1177,7 @@
         "NIST": "IA-8"
       },
       "remediation_cmd": "az rest --method PATCH --url https://<GRAPH_HOST>/v1.0/policies/authorizationPolicy --body '{\"allowInvitesFrom\": \"adminsAndGuestInviters\"}'",
-      "risk": "Anyone, including existing guests, can invite new guest users into the tenant. Each guest is an external identity whose password, MFA and offboarding are controlled elsewhere, and an open invitation setting lets an attacker who has compromised one guest bring in more.",
+      "risk": "Anyone, including existing guests, can invite new guest users into the tenant. Each guest is an external identity whose password, MFA and offboarding are controlled elsewhere. With an open invitation setting, an attacker who has compromised one guest can bring in more.",
       "impact": "External identities can be added without an administrator involved.",
       "steps": [
         "Restrict guest invitations to administrators and the Guest Inviter role.",
@@ -1211,8 +1211,8 @@
         "NIST": "AC-2"
       },
       "remediation_cmd": "az rest --method PATCH --url https://<GRAPH_HOST>/v1.0/policies/authorizationPolicy --body '{\"guestUserRoleId\": \"10dae51f-b6af-4016-8d66-8c2a99b929b3\"}'",
-      "risk": "Guest users have the same directory access as members. They can enumerate every user, group and application in the tenant, which is the reconnaissance an attacker needs to pick targets for phishing and privilege escalation, granted to every external account the tenant has ever invited.",
-      "impact": "Every guest can enumerate the whole directory.",
+      "risk": "Guest users have the same directory access as members. They can list every user, group and application in the tenant. This is the information an attacker needs to choose targets for phishing and privilege escalation. It is given to every external account the tenant has ever invited.",
+      "impact": "Every guest can list the whole directory.",
       "steps": [
         "Set guest access to the limited (or restricted) level.",
         "Confirm no collaboration scenario relies on guests reading the directory.",
@@ -1245,7 +1245,7 @@
         "NIST": "IA-5(1)"
       },
       "remediation_cmd": "az ad app credential delete --id <APP_ID> --key-id <KEY_ID>",
-      "risk": "An app registration holds a client secret valid for more than a year. A client secret is a bearer password for the application: it is copied into pipelines and configuration, rarely rotated, and stays usable long after the people who knew it have gone. A stale secret on a privileged application is a standing route to whatever that application can do.",
+      "risk": "An app registration holds a client secret valid for more than a year. A client secret is a bearer password for the application. It is copied into pipelines and configuration, rarely rotated, and stays usable long after the people who knew it have left. An old secret on a privileged application is a permanent way to do whatever that application can do.",
       "impact": "A long-lived secret keeps working long after it has leaked.",
       "steps": [
         "Move the application to a certificate or a federated credential.",
@@ -1280,11 +1280,11 @@
         "CIS-AZURE": "5.1.3"
       },
       "remediation_cmd": "az rest --method POST --url https://<GRAPH_HOST>/v1.0/users/<USER_ID>/revokeSignInSessions",
-      "risk": "A member user has no MFA method registered. Unless something enforces MFA at sign-in, their password alone opens the account; and if something does, the first sign-in asks them to register a method, which whoever holds the password can do first. Password spraying against a tenant finds exactly these accounts, and a member account reads the directory and every resource it was granted.",
+      "risk": "A member user has no MFA method registered. Unless something enforces MFA at sign-in, their password alone opens the account. If something does enforce it, the first sign-in asks them to register a method, and anyone who holds the password can do that first. Password spraying against a tenant finds exactly these accounts. A member account reads the directory and every resource it was granted.",
       "impact": "A member user's password alone controls their account.",
       "steps": [
         "Require MFA registration for every member user, through security defaults or a Conditional Access registration policy from a trusted location.",
-        "Contact the user and confirm the account is theirs and in use; disable it if not.",
+        "Contact the user and confirm the account is theirs and in use. Disable it if not.",
         "Re-scan and confirm AZ-ENT-10 passes."
       ],
       "affected": [
@@ -1315,7 +1315,7 @@
         "CIS-AZURE": "8.3.5"
       },
       "remediation_cmd": "az keyvault update --name <VAULT> --resource-group <RG> --enable-purge-protection true",
-      "risk": "Purge protection is not enabled on the key vault, so a deleted vault, key, secret or certificate can be purged before its retention period ends. An attacker or a mistaken script with the purge permission can destroy keys irrecoverably, and with them every piece of data encrypted under them.",
+      "risk": "Purge protection is not enabled on the key vault, so a deleted vault, key, secret or certificate can be purged before its retention period ends. An attacker or a mistaken script with the purge permission can destroy keys with no way to recover them. All data encrypted under those keys is lost with them.",
       "impact": "Keys and secrets can be destroyed permanently.",
       "steps": [
         "Enable purge protection on the vault (it cannot be turned off afterwards).",
@@ -1368,8 +1368,8 @@
         "CIS-AZURE": "8.3.6"
       },
       "remediation_cmd": "az keyvault update --name <VAULT> --resource-group <RG> --enable-rbac-authorization true",
-      "risk": "The key vault uses the legacy access-policy model instead of Azure RBAC. Under access policies, anyone with Microsoft.KeyVault/vaults/write on the vault, which Contributor has, can add an access policy granting themselves get on every secret, so control-plane write becomes data-plane read without any data-plane role.",
-      "impact": "Vault contributors can grant themselves the secrets.",
+      "risk": "The key vault uses the legacy access-policy model instead of Azure RBAC. Under access policies, anyone with Microsoft.KeyVault/vaults/write on the vault, which Contributor has, can add an access policy that gives themselves get on every secret. So control-plane write becomes data-plane read without any data-plane role.",
+      "impact": "Vault contributors can give themselves access to the secrets.",
       "steps": [
         "Map the existing access policies to Key Vault data-plane RBAC roles.",
         "Switch the vault to RBAC authorization.",
@@ -1414,7 +1414,7 @@
         "NIST": "SC-7"
       },
       "remediation_cmd": "az keyvault update --name <VAULT> --resource-group <RG> --default-action Deny",
-      "risk": "The key vault accepts connections from every network: public network access is not disabled and its firewall default action is Allow (or no firewall is configured). A token for an identity with secret access, stolen from anywhere, can be used against the vault from any network on the internet.",
+      "risk": "The key vault accepts connections from every network. Public network access is not disabled and its firewall default action is Allow (or no firewall is configured). A token for an identity with secret access, stolen from anywhere, can be used against the vault from any network on the internet.",
       "impact": "A stolen token for the vault works from any network.",
       "steps": [
         "Add a private endpoint or the specific virtual networks and IP ranges that need the vault.",
@@ -1467,7 +1467,7 @@
         "CIS-AZURE": "8.3.7"
       },
       "remediation_cmd": "az keyvault update --name <VAULT> --resource-group <RG> --public-network-access Disabled",
-      "risk": "The vault's public network access is not disabled, so its endpoint is on the internet and its firewall rules alone decide who may connect. A vault holds the keys and secrets everything else depends on; an IP-rule exception or an Allow default action exposes it to password-spraying identities and to any leaked token from anywhere.",
+      "risk": "The vault's public network access is not disabled, so its endpoint is on the internet and only its firewall rules decide who may connect. A vault holds the keys and secrets that everything else depends on. An IP-rule exception or an Allow default action exposes it to password-spraying identities and to any leaked token from anywhere.",
       "impact": "The vault is reachable from the internet, subject only to its firewall.",
       "steps": [
         "Create private endpoints for the networks that use the vault.",
@@ -1520,7 +1520,7 @@
         "CIS-AZURE": "6.1.1.2"
       },
       "remediation_cmd": "az monitor diagnostic-settings subscription create --name <NAME> --location <REGION> --workspace <WORKSPACE_ID> --logs '[{\"category\":\"Administrative\",\"enabled\":true},{\"category\":\"Alert\",\"enabled\":true},{\"category\":\"Policy\",\"enabled\":true},{\"category\":\"Security\",\"enabled\":true}]'",
-      "risk": "The activity-log export leaves out a security-relevant category: Administrative (every create, update, delete and role assignment), Alert, Policy (every deny and audit decision) or Security (Defender alerts). A missing category is an entire class of events that never reaches the workspace, so the investigation that needs it finds nothing.",
+      "risk": "The activity-log export leaves out a security-relevant category: Administrative (every create, update, delete and role assignment), Alert, Policy (every deny and audit decision) or Security (Defender alerts). A missing category is an entire class of events that never reaches the workspace. An investigation that needs those events finds nothing.",
       "impact": "Whole classes of control-plane events are not exported.",
       "steps": [
         "Edit the subscription diagnostic setting to enable the Administrative, Alert, Policy and Security categories (or the allLogs category group).",
@@ -1698,7 +1698,7 @@
         "CIS-AZURE": "6.1.1.4"
       },
       "remediation_cmd": "az monitor diagnostic-settings create --name <NAME> --resource <VAULT_ID> --workspace <WORKSPACE_ID> --logs '[{\"categoryGroup\":\"audit\",\"enabled\":true}]'",
-      "risk": "The vault's audit events are not logged, so nobody can tell who read which secret, who used which key, or who changed an access policy. Key Vault is where an attacker goes once they have a foothold; without AuditEvent logs, a secret read at 3 a.m. by a compromised identity leaves no trace anywhere.",
+      "risk": "The vault's audit events are not logged, so nobody can tell who read which secret, who used which key, or who changed an access policy. Key Vault is where an attacker goes after gaining first access. Without AuditEvent logs, a secret read at 3 a.m. by a compromised identity leaves no record anywhere.",
       "impact": "Reads of secrets and uses of keys leave no record.",
       "steps": [
         "Create a diagnostic setting on the vault that sends the audit category group (or AuditEvent) to a Log Analytics workspace.",
@@ -1750,7 +1750,7 @@
         "CIS-AZURE": "7.11"
       },
       "remediation_cmd": "az network vnet subnet update --resource-group <RG> --vnet-name <VNET> --name <SUBNET> --network-security-group <NSG>",
-      "risk": "A subnet has no network security group, so nothing filters traffic into it at the subnet: any resource placed there is open to everything its own interface allows, and a VM with a Basic public IP or no NIC-level NSG is reachable on every port. A subnet NSG is the guardrail that holds when an individual resource is misconfigured.",
+      "risk": "A subnet has no network security group, so nothing filters traffic into it at the subnet level. Any resource placed there is open to everything its own interface allows. A VM with a Basic public IP or no NIC-level NSG is reachable on every port. A subnet NSG is the control that still protects a resource when that resource is misconfigured.",
       "impact": "Resources placed in the subnet have no subnet-level filtering.",
       "steps": [
         "Associate an NSG with the subnet that allows only the traffic its workloads need.",
@@ -1928,7 +1928,7 @@
         "CIS-AZURE": "5.6"
       },
       "remediation_cmd": "az rest --method put --url /providers/Microsoft.Subscription/policies/default?api-version=2021-10-01 --body '{\"properties\":{\"blockSubscriptionsLeavingTenant\":true,\"blockSubscriptionsIntoTenant\":true}}'",
-      "risk": "Subscriptions may be moved out of the tenant, or into it. Someone who controls a subscription can then transfer it to a directory they own, taking its resources and data out of reach of the organisation's policies, identities and logs; or a subscription from outside can be moved in, bringing whatever is in it under the tenant's trust.",
+      "risk": "Subscriptions may be moved out of the tenant, or into it. Someone who controls a subscription can then transfer it to a directory they own. This takes its resources and data out of reach of the organisation's policies, identities and logs. Also, a subscription from outside can be moved in, and whatever is in it then comes under the tenant's trust.",
       "impact": "A subscription and everything in it can be moved to another organisation.",
       "steps": [
         "As a Global Administrator, set the tenant's subscription policy to permit no one to move subscriptions into or out of the directory, with named exemptions only.",
@@ -1962,8 +1962,8 @@
         "CIS-AZURE": "5.7"
       },
       "remediation_cmd": "az role assignment create --assignee <PRINCIPAL_ID> --role Owner --scope /subscriptions/<SUBSCRIPTION_ID>",
-      "risk": "The subscription has fewer than two or more than three owners. With one, losing that account (a departure, a lockout, a compromise) leaves nobody able to manage access; with many, every additional owner is another identity whose compromise hands over the whole subscription, and ownership stops meaning accountability.",
-      "impact": "Subscription ownership is either a single point of failure or too widely held.",
+      "risk": "The subscription has fewer than two or more than three owners. With one owner, losing that account (a departure, a lockout, a compromise) leaves nobody able to manage access. With many owners, each additional owner is another identity whose compromise gives away the whole subscription, and ownership no longer means accountability.",
+      "impact": "Subscription ownership either depends on one account or is held by too many.",
       "steps": [
         "List the owners (az role assignment list --role Owner --scope /subscriptions/<SUBSCRIPTION_ID>).",
         "Add or remove owners until there are two or three, using groups or PIM eligibility for everyone else who occasionally needs it.",
@@ -2141,8 +2141,8 @@
         "CIS-AZURE": "9.3.1.3"
       },
       "remediation_cmd": "az storage account update --name <ACCOUNT> --resource-group <RG> --allow-shared-key-access false",
-      "risk": "Shared Key authorization is allowed, so the two account keys, and every SAS signed with them, grant full data access without Entra ID. Anyone holding a role with Microsoft.Storage/storageAccounts/listKeys/action, which plain Contributor has, can read the keys and bypass data-plane RBAC entirely.",
-      "impact": "Account keys become a standing, unaudited path to the data.",
+      "risk": "Shared Key authorization is allowed. The two account keys, and every SAS signed with them, give full data access without Entra ID. Anyone who holds a role with Microsoft.Storage/storageAccounts/listKeys/action, which plain Contributor has, can read the keys and bypass data-plane RBAC completely.",
+      "impact": "Account keys become a permanent path to the data that is not audited.",
       "steps": [
         "Move every client to Entra ID authorization (managed identity or service principal with a data-plane role).",
         "Set allowSharedKeyAccess to false.",
@@ -2194,7 +2194,7 @@
         "CIS-AZURE": "9.3.2.3"
       },
       "remediation_cmd": "az storage account update --name <ACCOUNT> --resource-group <RG> --default-action Deny",
-      "risk": "The account's firewall default action is Allow and public network access is not disabled, so its endpoints accept connections from every network on the internet. Authorization still applies, but a leaked key or SAS works from anywhere, and the account is reachable for password-spraying and enumeration.",
+      "risk": "The account's firewall default action is Allow and public network access is not disabled, so its endpoints accept connections from every network on the internet. Authorization still applies. But a leaked key or SAS works from anywhere, and attackers can reach the account for password-spraying and enumeration.",
       "impact": "A leaked credential for the account is usable from any network.",
       "steps": [
         "Add virtual-network rules, IP rules or a private endpoint for the clients that need access.",
@@ -2283,7 +2283,7 @@
         "CIS-AZURE": "9.3.2.2"
       },
       "remediation_cmd": "az storage account update --name <ACCOUNT> --resource-group <RG> --public-network-access Disabled",
-      "risk": "The storage account's public network access is not disabled, so its public endpoints exist on the internet and every request to them is judged by the firewall's rules alone. A firewall exception, a trusted-service bypass or an IP rule added for a contractor reaches the account from anywhere; with public access disabled, only private endpoints reach it, whatever the rules say.",
+      "risk": "The storage account's public network access is not disabled. Its public endpoints exist on the internet, and only the firewall's rules judge each request to them. A firewall exception, a trusted-service bypass or an IP rule added for a contractor lets traffic from anywhere reach the account. With public access disabled, only private endpoints reach it, whatever the rules say.",
       "impact": "The account is reachable from the internet, subject only to its firewall rules.",
       "steps": [
         "Create private endpoints for every client network that uses the account.",
@@ -2378,7 +2378,7 @@
         "CIS-AZURE": "9.1.1"
       },
       "remediation_cmd": "az storage account file-service-properties update --account-name <ACCOUNT> --resource-group <RG> --enable-delete-retention true --delete-retention-days 14",
-      "risk": "Soft delete is off for the account's file shares, so a deleted share is gone at once, with every file in it. Ransomware operators and a careless script both delete shares; without a retention window there is nothing to restore from short of a separate backup, and Azure Backup for Files itself relies on soft delete to protect its snapshots.",
+      "risk": "Soft delete is off for the account's file shares. A deleted share is lost at once, with every file in it. Ransomware operators delete shares, and so does a careless script. Without a retention window, the only thing to restore from is a separate backup. Azure Backup for Files itself relies on soft delete to protect its snapshots.",
       "impact": "A deleted file share cannot be recovered.",
       "steps": [
         "Turn on soft delete for file shares with a retention period that covers your detection window (Microsoft suggests at least 7 days).",
@@ -2472,7 +2472,7 @@
         "CIS-AZURE": "9.1.2"
       },
       "remediation_cmd": "az storage account file-service-properties update --account-name <ACCOUNT> --resource-group <RG> --versions SMB3.1.1",
-      "risk": "The file service accepts SMB versions older than 3.1.1. SMB 2.1 has no encryption at all and SMB 3.0 lacks the pre-authentication integrity that stops a man-in-the-middle from downgrading the dialect, so a client that negotiates them sends file contents and session keys that can be read or tampered with on the path. With no versions set, the service accepts every version.",
+      "risk": "The file service accepts SMB versions older than 3.1.1. SMB 2.1 has no encryption at all. SMB 3.0 lacks the pre-authentication integrity that stops a man-in-the-middle (an attacker on the network path) from downgrading the dialect. A client that negotiates these versions sends file contents and session keys that can be read or changed on the path. With no versions set, the service accepts every version.",
       "impact": "File traffic can be negotiated down to an unencrypted or downgradable dialect.",
       "steps": [
         "Confirm every client supports SMB 3.1.1 (Windows 10 / Server 2016 and later, current Linux kernels).",
@@ -2567,7 +2567,7 @@
         "CIS-AZURE": "9.1.3"
       },
       "remediation_cmd": "az storage account file-service-properties update --account-name <ACCOUNT> --resource-group <RG> --channel-encryption AES-256-GCM",
-      "risk": "SMB channel encryption accepts ciphers weaker than AES-256-GCM. With nothing set the service negotiates AES-128-CCM and AES-128-GCM as well, and a client or a downgrade on the path can settle on them; AES-256-GCM is the strongest cipher SMB 3.1.1 offers and the one the benchmark requires for data in transit to file shares.",
+      "risk": "SMB channel encryption accepts ciphers weaker than AES-256-GCM. With nothing set, the service also negotiates AES-128-CCM and AES-128-GCM. A client, or a downgrade on the path, can then choose one of them. AES-256-GCM is the strongest cipher SMB 3.1.1 offers. It is the one the benchmark requires for data in transit to file shares.",
       "impact": "File traffic can be protected by a weaker cipher than the account could require.",
       "steps": [
         "Restrict SMB channel encryption to AES-256-GCM.",
@@ -2661,7 +2661,7 @@
         "CIS-AZURE": "9.2.1"
       },
       "remediation_cmd": "az storage account blob-service-properties update --account-name <ACCOUNT> --resource-group <RG> --enable-delete-retention true --delete-retention-days 14",
-      "risk": "Blob soft delete is off, so a deleted or overwritten blob is unrecoverable the moment the request completes. That is the exact capability an attacker with a data-plane write credential uses to destroy data, and the one an accidental lifecycle rule or a bad sync job uses by mistake; a retention window turns both into a restore instead of a loss.",
+      "risk": "Blob soft delete is off. A deleted or overwritten blob cannot be recovered from the moment the request completes. An attacker with a data-plane write credential uses exactly this to destroy data. An accidental lifecycle rule or a bad sync job does the same by mistake. With a retention window, both cases end in a restore instead of a loss.",
       "impact": "Deleted or overwritten blobs cannot be recovered.",
       "steps": [
         "Turn on blob soft delete with a retention period that covers your detection window.",
@@ -2755,7 +2755,7 @@
         "CIS-AZURE": "9.2.2"
       },
       "remediation_cmd": "az storage account blob-service-properties update --account-name <ACCOUNT> --resource-group <RG> --enable-container-delete-retention true --container-delete-retention-days 14",
-      "risk": "Container soft delete is off, so deleting a container removes every blob in it at once and blob soft delete does not bring them back: blob-level retention protects blobs, not the container they live in. One call by a compromised identity, or one mistaken script, takes the whole container with no restore.",
+      "risk": "Container soft delete is off. Deleting a container removes every blob in it at once, and blob soft delete does not bring them back. Blob-level retention protects blobs, not the container that holds them. One call by a compromised identity, or one mistaken script, removes the whole container with no restore.",
       "impact": "A deleted container and everything in it cannot be recovered.",
       "steps": [
         "Turn on container soft delete with a retention period that covers your detection window.",
@@ -2849,7 +2849,7 @@
         "CIS-AZURE": "6.1.2.1"
       },
       "remediation_cmd": "az monitor activity-log alert create --name <NAME> --resource-group <RG> --scope /subscriptions/<SUBSCRIPTION_ID> --condition category=Administrative and operationName=Microsoft.Authorization/policyAssignments/write --action-group <ACTION_GROUP_ID>",
-      "risk": "No activity log alert fires when someone creates a policy assignment in the subscription (Microsoft.Authorization/policyAssignments/write). A policy assignment can switch a deny into an audit, exempt a scope or deploy resources through a deployIfNotExists effect, so a new one can silently disable guardrails the organisation relies on. The activity log records it either way; without an alert, nobody hears about it until someone goes looking.",
+      "risk": "No activity log alert fires when someone creates a policy assignment in the subscription (Microsoft.Authorization/policyAssignments/write). A policy assignment can switch a deny into an audit, exempt a scope or deploy resources through a deployIfNotExists effect. A new one can therefore disable, without any warning, controls the organisation relies on. The activity log records it in any case. Without an alert, nobody learns about it until someone looks for it.",
       "impact": "Nobody is told when the subscription creates a policy assignment.",
       "steps": [
         "Create an activity log alert at subscription scope on operationName = Microsoft.Authorization/policyAssignments/write, routed to an action group that reaches people.",
@@ -3027,7 +3027,7 @@
         "CIS-AZURE": "6.1.2.2"
       },
       "remediation_cmd": "az monitor activity-log alert create --name <NAME> --resource-group <RG> --scope /subscriptions/<SUBSCRIPTION_ID> --condition category=Administrative and operationName=Microsoft.Authorization/policyAssignments/delete --action-group <ACTION_GROUP_ID>",
-      "risk": "No activity log alert fires when someone deletes a policy assignment in the subscription (Microsoft.Authorization/policyAssignments/delete). Deleting an assignment removes its guardrail at once: a deny that blocked public storage or required encryption simply stops applying, and every later violation goes unblocked. The activity log records it either way; without an alert, nobody hears about it until someone goes looking.",
+      "risk": "No activity log alert fires when someone deletes a policy assignment in the subscription (Microsoft.Authorization/policyAssignments/delete). Deleting an assignment removes its control at once. A deny that blocked public storage or required encryption stops applying, and every later violation is not blocked. The activity log records it in any case. Without an alert, nobody learns about it until someone looks for it.",
       "impact": "Nobody is told when the subscription deletes a policy assignment.",
       "steps": [
         "Create an activity log alert at subscription scope on operationName = Microsoft.Authorization/policyAssignments/delete, routed to an action group that reaches people.",
@@ -3205,7 +3205,7 @@
         "CIS-AZURE": "6.1.2.3"
       },
       "remediation_cmd": "az monitor activity-log alert create --name <NAME> --resource-group <RG> --scope /subscriptions/<SUBSCRIPTION_ID> --condition category=Administrative and operationName=Microsoft.Network/networkSecurityGroups/write --action-group <ACTION_GROUP_ID>",
-      "risk": "No activity log alert fires when someone creates or updates a network security group in the subscription (Microsoft.Network/networkSecurityGroups/write). An NSG change is how a management port gets opened to the internet, and attackers with Contributor open one to reach the VMs they have just compromised the identity of. The activity log records it either way; without an alert, nobody hears about it until someone goes looking.",
+      "risk": "No activity log alert fires when someone creates or updates a network security group in the subscription (Microsoft.Network/networkSecurityGroups/write). An NSG change is how a management port gets opened to the internet. Attackers with Contributor open one to reach the VMs whose identity they have just compromised. The activity log records it in any case. Without an alert, nobody learns about it until someone looks for it.",
       "impact": "Nobody is told when the subscription creates or updates a network security group.",
       "steps": [
         "Create an activity log alert at subscription scope on operationName = Microsoft.Network/networkSecurityGroups/write, routed to an action group that reaches people.",
@@ -3383,7 +3383,7 @@
         "CIS-AZURE": "6.1.2.4"
       },
       "remediation_cmd": "az monitor activity-log alert create --name <NAME> --resource-group <RG> --scope /subscriptions/<SUBSCRIPTION_ID> --condition category=Administrative and operationName=Microsoft.Network/networkSecurityGroups/delete --action-group <ACTION_GROUP_ID>",
-      "risk": "No activity log alert fires when someone deletes a network security group in the subscription (Microsoft.Network/networkSecurityGroups/delete). Deleting an NSG removes every rule it held, so whatever it protected falls back to the next filter in line, which for a subnet NSG is often nothing at all. The activity log records it either way; without an alert, nobody hears about it until someone goes looking.",
+      "risk": "No activity log alert fires when someone deletes a network security group in the subscription (Microsoft.Network/networkSecurityGroups/delete). Deleting an NSG removes every rule it held. Whatever it protected is then covered only by the next filter, and for a subnet NSG there is often no other filter at all. The activity log records it in any case. Without an alert, nobody learns about it until someone looks for it.",
       "impact": "Nobody is told when the subscription deletes a network security group.",
       "steps": [
         "Create an activity log alert at subscription scope on operationName = Microsoft.Network/networkSecurityGroups/delete, routed to an action group that reaches people.",
@@ -3561,7 +3561,7 @@
         "CIS-AZURE": "6.1.2.5"
       },
       "remediation_cmd": "az monitor activity-log alert create --name <NAME> --resource-group <RG> --scope /subscriptions/<SUBSCRIPTION_ID> --condition category=Administrative and operationName=Microsoft.Security/securitySolutions/write --action-group <ACTION_GROUP_ID>",
-      "risk": "No activity log alert fires when someone creates or updates a security solution in the subscription (Microsoft.Security/securitySolutions/write). Security solutions are the integrations that feed Defender and protect workloads; changing one is a way to blind detection without touching Defender itself. The activity log records it either way; without an alert, nobody hears about it until someone goes looking.",
+      "risk": "No activity log alert fires when someone creates or updates a security solution in the subscription (Microsoft.Security/securitySolutions/write). Security solutions are the integrations that feed Defender and protect workloads. Changing one is a way to stop detection without touching Defender itself. The activity log records it in any case. Without an alert, nobody learns about it until someone looks for it.",
       "impact": "Nobody is told when the subscription creates or updates a security solution.",
       "steps": [
         "Create an activity log alert at subscription scope on operationName = Microsoft.Security/securitySolutions/write, routed to an action group that reaches people.",
@@ -3739,7 +3739,7 @@
         "CIS-AZURE": "6.1.2.6"
       },
       "remediation_cmd": "az monitor activity-log alert create --name <NAME> --resource-group <RG> --scope /subscriptions/<SUBSCRIPTION_ID> --condition category=Administrative and operationName=Microsoft.Security/securitySolutions/delete --action-group <ACTION_GROUP_ID>",
-      "risk": "No activity log alert fires when someone deletes a security solution in the subscription (Microsoft.Security/securitySolutions/delete). Removing a security solution is one of the first things an intruder does to stop being detected, and it is quiet unless something alerts on it. The activity log records it either way; without an alert, nobody hears about it until someone goes looking.",
+      "risk": "No activity log alert fires when someone deletes a security solution in the subscription (Microsoft.Security/securitySolutions/delete). Removing a security solution is one of the first things an intruder does to stop being detected. Nobody notices it unless something alerts on it. The activity log records it in any case. Without an alert, nobody learns about it until someone looks for it.",
       "impact": "Nobody is told when the subscription deletes a security solution.",
       "steps": [
         "Create an activity log alert at subscription scope on operationName = Microsoft.Security/securitySolutions/delete, routed to an action group that reaches people.",
@@ -3917,7 +3917,7 @@
         "CIS-AZURE": "6.1.2.7"
       },
       "remediation_cmd": "az monitor activity-log alert create --name <NAME> --resource-group <RG> --scope /subscriptions/<SUBSCRIPTION_ID> --condition category=Administrative and operationName=Microsoft.Sql/servers/firewallRules/write --action-group <ACTION_GROUP_ID>",
-      "risk": "No activity log alert fires when someone creates or updates a SQL server firewall rule in the subscription (Microsoft.Sql/servers/firewallRules/write). A SQL firewall rule is how a database becomes reachable from an attacker's address range, or from every Azure IP; a single rule change exposes the data. The activity log records it either way; without an alert, nobody hears about it until someone goes looking.",
+      "risk": "No activity log alert fires when someone creates or updates a SQL server firewall rule in the subscription (Microsoft.Sql/servers/firewallRules/write). A SQL firewall rule is how a database becomes reachable from an attacker's address range, or from every Azure IP. A single rule change exposes the data. The activity log records it in any case. Without an alert, nobody learns about it until someone looks for it.",
       "impact": "Nobody is told when the subscription creates or updates a SQL server firewall rule.",
       "steps": [
         "Create an activity log alert at subscription scope on operationName = Microsoft.Sql/servers/firewallRules/write, routed to an action group that reaches people.",
@@ -4095,7 +4095,7 @@
         "CIS-AZURE": "6.1.2.8"
       },
       "remediation_cmd": "az monitor activity-log alert create --name <NAME> --resource-group <RG> --scope /subscriptions/<SUBSCRIPTION_ID> --condition category=Administrative and operationName=Microsoft.Sql/servers/firewallRules/delete --action-group <ACTION_GROUP_ID>",
-      "risk": "No activity log alert fires when someone deletes a SQL server firewall rule in the subscription (Microsoft.Sql/servers/firewallRules/delete). Deleting a firewall rule can cut off legitimate clients or be one step in replacing a narrow rule with a broad one; either way it changes who can reach the data. The activity log records it either way; without an alert, nobody hears about it until someone goes looking.",
+      "risk": "No activity log alert fires when someone deletes a SQL server firewall rule in the subscription (Microsoft.Sql/servers/firewallRules/delete). Deleting a firewall rule can cut off legitimate clients, or it can be one step in replacing a narrow rule with a broad one. In both cases it changes who can reach the data. The activity log records it in any case. Without an alert, nobody learns about it until someone looks for it.",
       "impact": "Nobody is told when the subscription deletes a SQL server firewall rule.",
       "steps": [
         "Create an activity log alert at subscription scope on operationName = Microsoft.Sql/servers/firewallRules/delete, routed to an action group that reaches people.",
@@ -4273,7 +4273,7 @@
         "CIS-AZURE": "6.1.2.9"
       },
       "remediation_cmd": "az monitor activity-log alert create --name <NAME> --resource-group <RG> --scope /subscriptions/<SUBSCRIPTION_ID> --condition category=Administrative and operationName=Microsoft.Network/publicIPAddresses/write --action-group <ACTION_GROUP_ID>",
-      "risk": "No activity log alert fires when someone creates or updates a public IP address in the subscription (Microsoft.Network/publicIPAddresses/write). A new public IP is a new entry point from the internet, and attaching one to an internal VM is how a workload nobody meant to expose becomes reachable. The activity log records it either way; without an alert, nobody hears about it until someone goes looking.",
+      "risk": "No activity log alert fires when someone creates or updates a public IP address in the subscription (Microsoft.Network/publicIPAddresses/write). A new public IP is a new entry point from the internet. Attaching one to an internal VM is how a workload nobody meant to expose becomes reachable. The activity log records it in any case. Without an alert, nobody learns about it until someone looks for it.",
       "impact": "Nobody is told when the subscription creates or updates a public IP address.",
       "steps": [
         "Create an activity log alert at subscription scope on operationName = Microsoft.Network/publicIPAddresses/write, routed to an action group that reaches people.",
@@ -4451,7 +4451,7 @@
         "CIS-AZURE": "6.1.2.10"
       },
       "remediation_cmd": "az monitor activity-log alert create --name <NAME> --resource-group <RG> --scope /subscriptions/<SUBSCRIPTION_ID> --condition category=Administrative and operationName=Microsoft.Network/publicIPAddresses/delete --action-group <ACTION_GROUP_ID>",
-      "risk": "No activity log alert fires when someone deletes a public IP address in the subscription (Microsoft.Network/publicIPAddresses/delete). Deleting a public IP can take a service offline, and releasing an address that DNS still points at invites subdomain takeover by whoever is allocated it next. The activity log records it either way; without an alert, nobody hears about it until someone goes looking.",
+      "risk": "No activity log alert fires when someone deletes a public IP address in the subscription (Microsoft.Network/publicIPAddresses/delete). Deleting a public IP can take a service offline. Releasing an address that DNS still points at allows subdomain takeover by whoever is allocated it next. The activity log records it in any case. Without an alert, nobody learns about it until someone looks for it.",
       "impact": "Nobody is told when the subscription deletes a public IP address.",
       "steps": [
         "Create an activity log alert at subscription scope on operationName = Microsoft.Network/publicIPAddresses/delete, routed to an action group that reaches people.",
@@ -4629,7 +4629,7 @@
         "CIS-AZURE": "6.1.2.11"
       },
       "remediation_cmd": "az monitor activity-log alert create --name <NAME> --resource-group <RG> --scope /subscriptions/<SUBSCRIPTION_ID> --condition category=ServiceHealth --action-group <ACTION_GROUP_ID>",
-      "risk": "No activity log alert fires when the subscription is affected by an Azure service incident. Service Health events announce outages, planned maintenance and security advisories for the services the subscription uses; without an alert, the first sign of an incident is the application failing. An alert routed to an action group is what turns the event into a page.",
+      "risk": "No activity log alert fires when the subscription is affected by an Azure service incident. Service Health events announce outages, planned maintenance and security advisories for the services the subscription uses. Without an alert, the first sign of an incident is the application failing. An alert routed to an action group is what tells a person about the event.",
       "impact": "Nobody is told when the subscription is affected by an Azure service incident.",
       "steps": [
         "Create an activity log alert at subscription scope on category = ServiceHealth, routed to an action group that reaches people.",
@@ -4807,7 +4807,7 @@
         "CIS-AZURE": "8.1.1.1"
       },
       "remediation_cmd": "az security pricing create --name CloudPosture --tier Standard",
-      "risk": "Defender CSPM is off in the subscription. Defender CSPM adds attack-path analysis, agentless discovery of vulnerabilities and secrets, the cloud security explorer and data-aware posture on top of the free foundational CSPM; without it, Defender cannot say which misconfigurations chain into a path to sensitive data. With the plan off, none of that happens for the resources it would cover, and the subscription's alerts say nothing about them.",
+      "risk": "Defender CSPM is off in the subscription. Defender CSPM adds attack-path analysis, agentless discovery of vulnerabilities and secrets, the cloud security explorer and data-aware posture on top of the free foundational CSPM. Without it, Defender cannot say which misconfigurations combine into a path to sensitive data. With the plan off, none of that happens for the resources it would cover, and the subscription's alerts say nothing about them.",
       "impact": "Threats against the resources Defender CSPM covers raise no alert.",
       "steps": [
         "Turn Defender CSPM on (pricing tier Standard) for the subscription, or at a management group through Azure Policy.",
@@ -5163,7 +5163,7 @@
         "CIS-AZURE": "8.1.3.1"
       },
       "remediation_cmd": "az security pricing create --name VirtualMachines --tier Standard",
-      "risk": "Defender for Servers is off in the subscription. Defender for Servers brings Microsoft Defender for Endpoint, vulnerability assessment, just-in-time VM access and threat detection to every VM; without it, a compromised VM raises no alert and its missing patches are not assessed. With the plan off, none of that happens for the resources it would cover, and the subscription's alerts say nothing about them.",
+      "risk": "Defender for Servers is off in the subscription. Defender for Servers brings Microsoft Defender for Endpoint, vulnerability assessment, just-in-time VM access and threat detection to every VM. Without it, a compromised VM raises no alert and its missing patches are not assessed. With the plan off, none of that happens for the resources it would cover, and the subscription's alerts say nothing about them.",
       "impact": "Threats against the resources Defender for Servers covers raise no alert.",
       "steps": [
         "Turn Defender for Servers on (pricing tier Standard) for the subscription, or at a management group through Azure Policy.",
@@ -5341,7 +5341,7 @@
         "CIS-AZURE": "8.1.3.3"
       },
       "remediation_cmd": "az security setting update --name WDATP --enabled true",
-      "risk": "Defender for Cloud's integration with Microsoft Defender for Endpoint is off, so Defender for Servers does not deploy endpoint protection to the machines it covers. Malware, ransomware and hands-on-keyboard activity on those VMs then have no endpoint detection and response watching them.",
+      "risk": "Defender for Cloud's integration with Microsoft Defender for Endpoint is off, so Defender for Servers does not deploy endpoint protection to the machines it covers. Malware, ransomware and hands-on-keyboard activity (an attacker working on the machine directly) on those VMs then have no endpoint detection and response watching them.",
       "impact": "Machines run without endpoint detection and response.",
       "steps": [
         "Turn on the WDATP (Defender for Endpoint) integration setting.",
@@ -5519,8 +5519,8 @@
         "CIS-AZURE": "8.1.3.4"
       },
       "remediation_cmd": "az security pricing create --name VirtualMachines --tier Standard --subplan P2 --extensions name=AgentlessVmScanning isEnabled=True",
-      "risk": "Agentless machine scanning is not on for Defender for Servers in the subscription. Agentless scanning snapshots each VM's disks and inspects them for vulnerabilities, secrets and malware without anything installed in the guest, covering machines no agent ever reached. It is a component of Defender for Servers Plan 2, so a subscription on Plan 1, or with the component switched off, goes without it.",
-      "impact": "Machines in the subscription go without agentless machine scanning.",
+      "risk": "Agentless machine scanning is not on for Defender for Servers in the subscription. Agentless scanning takes a snapshot of each VM's disks and inspects it for vulnerabilities, secrets and malware, with nothing installed in the guest. This covers machines that no agent ever reached. It is a component of Defender for Servers Plan 2, so a subscription on Plan 1, or with the component switched off, does not have it.",
+      "impact": "Machines in the subscription do not have agentless machine scanning.",
       "steps": [
         "Turn on Defender for Servers Plan 2 with the AgentlessVmScanning component enabled.",
         "Re-scan and confirm AZ-DEF-06 passes."
@@ -5697,8 +5697,8 @@
         "CIS-AZURE": "8.1.3.5"
       },
       "remediation_cmd": "az security pricing create --name VirtualMachines --tier Standard --subplan P2 --extensions name=FileIntegrityMonitoring isEnabled=True",
-      "risk": "File integrity monitoring is not on for Defender for Servers in the subscription. File integrity monitoring records changes to operating system files, registry keys and application binaries, which is how tampering and persistence on a compromised host are noticed. It is a component of Defender for Servers Plan 2, so a subscription on Plan 1, or with the component switched off, goes without it.",
-      "impact": "Machines in the subscription go without file integrity monitoring.",
+      "risk": "File integrity monitoring is not on for Defender for Servers in the subscription. File integrity monitoring records changes to operating system files, registry keys and application binaries. This is how tampering and persistence on a compromised host are noticed. It is a component of Defender for Servers Plan 2, so a subscription on Plan 1, or with the component switched off, does not have it.",
+      "impact": "Machines in the subscription do not have file integrity monitoring.",
       "steps": [
         "Turn on Defender for Servers Plan 2 with the FileIntegrityMonitoring component enabled.",
         "Re-scan and confirm AZ-DEF-07 passes."
@@ -7477,7 +7477,7 @@
         "CIS-AZURE": "8.1.12"
       },
       "remediation_cmd": "az rest --method put --url /subscriptions/<SUBSCRIPTION_ID>/providers/Microsoft.Security/securityContacts/default?api-version=2023-12-01-preview --body @security-contact.json",
-      "risk": "Defender for Cloud does not email security alerts to the subscription's Owners. The people who can act on an alert immediately (revoke access, isolate a VM, rotate a key) then learn about it only if someone else forwards it, and an alert nobody reads is the same as no alert.",
+      "risk": "Defender for Cloud does not email security alerts to the subscription's Owners. The people who can act on an alert immediately (revoke access, isolate a VM, rotate a key) then learn about it only if someone else forwards it. An alert nobody reads is the same as no alert.",
       "impact": "The subscription's owners are not told about security alerts.",
       "steps": [
         "Turn on notifications by role for the Owner role in the subscription's security contact.",
@@ -7655,7 +7655,7 @@
         "CIS-AZURE": "8.1.13"
       },
       "remediation_cmd": "az rest --method put --url /subscriptions/<SUBSCRIPTION_ID>/providers/Microsoft.Security/securityContacts/default?api-version=2023-12-01-preview --body @security-contact.json",
-      "risk": "No additional email address is set on the subscription's security contact, so Defender's alerts reach nobody but the role holders, if anyone. A security team mailbox or a ticketing address is what makes an alert land in a queue somebody is paid to watch.",
+      "risk": "No additional email address is set on the subscription's security contact, so Defender's alerts reach nobody but the role holders, if anyone. A security team mailbox or a ticketing address is what puts an alert into a queue that somebody is paid to watch.",
       "impact": "Security alerts reach no security team.",
       "steps": [
         "Set the security contact's emails to the security team's distribution address.",
@@ -8011,7 +8011,7 @@
         "CIS-AZURE": "8.1.15"
       },
       "remediation_cmd": "az rest --method put --url /subscriptions/<SUBSCRIPTION_ID>/providers/Microsoft.Security/securityContacts/default?api-version=2023-12-01-preview --body @security-contact.json",
-      "risk": "Attack-path notifications are off for the subscription, so when Defender CSPM finds a new path from the internet to a sensitive resource, nobody is emailed. Attack paths are Defender's highest-signal finding; they are the ones that should page somebody.",
+      "risk": "Attack-path notifications are off for the subscription, so when Defender CSPM finds a new path from the internet to a sensitive resource, nobody is emailed. Attack paths are Defender's most meaningful finding. They are the ones that should alert a person at once.",
       "impact": "New attack paths to sensitive resources are found and nobody is told.",
       "steps": [
         "Add an attack-path notification source to the security contact with a minimal risk level (Critical or High).",
@@ -8189,8 +8189,8 @@
         "CIS-AZURE": "8.1.16"
       },
       "remediation_cmd": "az resource create --resource-group <RG> --name <WORKSPACE> --resource-type Microsoft.Easm/workspaces --location <REGION> --properties '{}'",
-      "risk": "No Defender External Attack Surface Management workspace exists, so nothing discovers the organisation's internet-facing assets from the outside: forgotten domains, hosts outside Azure, expired certificates and services exposed on another cloud. Attackers enumerate exactly that surface first, and what an organisation does not know it owns it cannot patch.",
-      "impact": "Internet-facing assets outside the scanned estate go undiscovered.",
+      "risk": "No Defender External Attack Surface Management workspace exists, so nothing discovers the organisation's internet-facing assets from the outside: forgotten domains, hosts outside Azure, expired certificates and services exposed on another cloud. Attackers list exactly these assets first. An organisation cannot patch what it does not know it owns.",
+      "impact": "Internet-facing assets outside the scanned estate are not discovered.",
       "steps": [
         "Create a Defender EASM workspace and seed it with the organisation's domains and address ranges.",
         "Re-scan and confirm AZ-DEF-23 passes."
@@ -8223,7 +8223,7 @@
         "CIS-AZURE": "8.3.8"
       },
       "remediation_cmd": "az network private-endpoint create --name <PE> --resource-group <RG> --vnet-name <VNET> --subnet <SUBNET> --private-connection-resource-id <VAULT_ID> --group-id vault --connection-name <PE>",
-      "risk": "The vault has no approved private endpoint, so every client reaches it through its public endpoint. Public access then cannot be disabled without cutting the clients off, and the vault's isolation rests on a firewall rule list instead of on network reachability.",
+      "risk": "The vault has no approved private endpoint, so every client reaches it through its public endpoint. Public access then cannot be disabled without cutting off the clients. The vault's isolation depends on a firewall rule list instead of on network reachability.",
       "impact": "The vault cannot be isolated from the internet without breaking its clients.",
       "steps": [
         "Create a private endpoint for the vault with its privatelink.vaultcore DNS zone.",
@@ -8276,8 +8276,8 @@
         "CIS-AZURE": "6.1.1.6"
       },
       "remediation_cmd": "az network watcher flow-log create --location <REGION> --name <FLOW_LOG> --vnet <VNET> --storage-account <ACCOUNT> --traffic-analytics true --workspace <WORKSPACE_ID>",
-      "risk": "The virtual network's traffic is not captured by a flow log sent to Log Analytics. VNet flow logs replace NSG flow logs (which can no longer be created) as the record of who talked to whom; without one, or without traffic analytics, an investigation has no searchable network evidence for anything in this network.",
-      "impact": "Network traffic in the virtual network is not searchable after the fact.",
+      "risk": "The virtual network's traffic is not captured by a flow log sent to Log Analytics. VNet flow logs replace NSG flow logs (which can no longer be created) as the record of which addresses talked to which. Without a flow log, or without traffic analytics, an investigation has no searchable network evidence for anything in this network.",
+      "impact": "Network traffic in the virtual network cannot be searched afterwards.",
       "steps": [
         "Create a virtual network flow log with traffic analytics to a Log Analytics workspace.",
         "Re-scan and confirm AZ-MON-06 passes."
@@ -8454,7 +8454,7 @@
         "CIS-AZURE": "6.1.3.1"
       },
       "remediation_cmd": "az monitor app-insights component create --app <NAME> --location <REGION> --resource-group <RG> --workspace <WORKSPACE_ID>",
-      "risk": "The subscription has no Application Insights component, so no application in it reports requests, dependencies, exceptions or availability. Application-layer attacks (credential stuffing, injection probing, a sudden spike of failed logins) show up first in exactly that telemetry, and without it nobody sees them until something breaks.",
+      "risk": "The subscription has no Application Insights component, so no application in it reports requests, dependencies, exceptions or availability. Application-layer attacks (credential stuffing, injection probing, a sudden rise in failed logins) appear first in exactly that telemetry. Without it, nobody sees them until something breaks.",
       "impact": "Application-layer attacks and failures are not observed.",
       "steps": [
         "Create a workspace-based Application Insights component and instrument the applications in the subscription.",
@@ -8632,7 +8632,7 @@
         "CIS-AZURE": "7.6"
       },
       "remediation_cmd": "az network watcher configure --resource-group NetworkWatcherRG --locations <REGION> --enabled true",
-      "risk": "A region that holds virtual networks has no Network Watcher, so flow logs, connection troubleshooting, packet capture and the topology view are all unavailable there. When something goes wrong on the network in that region, there is no Azure tooling to see what happened, and flow logs cannot be turned on until a watcher exists.",
+      "risk": "A region that holds virtual networks has no Network Watcher. Flow logs, connection troubleshooting, packet capture and the topology view are all unavailable there. When something goes wrong on the network in that region, there is no Azure tooling to see what happened. Flow logs cannot be turned on until a watcher exists.",
       "impact": "Network diagnostics and flow logging are unavailable in the region.",
       "steps": [
         "Enable Network Watcher in the region (Azure creates it in NetworkWatcherRG).",
@@ -8804,7 +8804,7 @@
         "CIS-AZURE": "8.4.1"
       },
       "remediation_cmd": "az network bastion create --name <BASTION> --resource-group <RG> --vnet-name <VNET> --public-ip-address <PIP> --location <REGION>",
-      "risk": "A subscription with virtual machines has no Azure Bastion host, so administrators reach those VMs some other way, which in practice means SSH or RDP open to the internet or a jump box with a public IP. Bastion gives browser and native-client access over TLS from the portal without exposing any management port.",
+      "risk": "A subscription with virtual machines has no Azure Bastion host, so administrators reach those VMs some other way. In practice this means SSH or RDP open to the internet, or a jump box with a public IP. Bastion gives browser and native-client access over TLS from the portal without exposing any management port.",
       "impact": "VM administration likely depends on exposed management ports.",
       "steps": [
         "Deploy Azure Bastion into the virtual network (or a peered hub) the VMs use.",
@@ -8977,7 +8977,7 @@
         "CIS-AZURE": "8.5"
       },
       "remediation_cmd": "az network vnet update --resource-group <RG> --name <VNET> --ddos-protection true --ddos-protection-plan <PLAN_ID>",
-      "risk": "The virtual network has no DDoS Network Protection. The free infrastructure protection Azure gives every public IP is tuned to protect Azure itself, not each application, so an attack sized below Azure's thresholds can still take a workload offline; Network Protection adapts thresholds per public IP and comes with cost protection and rapid response.",
+      "risk": "The virtual network has no DDoS Network Protection. The free infrastructure protection Azure gives every public IP is tuned to protect Azure itself, not each application. An attack smaller than Azure's thresholds can still take a workload offline. Network Protection adapts thresholds per public IP and includes cost protection and rapid response.",
       "impact": "Public workloads in the network can be taken offline by volumetric attacks.",
       "steps": [
         "Create (or reuse) a DDoS protection plan and enable it on the virtual network.",
@@ -9155,7 +9155,7 @@
         "CIS-AZURE": "5.5"
       },
       "remediation_cmd": "az role definition create --role-definition @lock-admin-role.json",
-      "risk": "No custom role exists for administering resource locks, so the only people who can remove a lock are Owners and User Access Administrators, or the lock is managed by roles far broader than the task. A dedicated lock-admin role lets lock removal be granted on its own, audited, and kept from the people the locks protect against.",
+      "risk": "No custom role exists for administering resource locks. Either the only people who can remove a lock are Owners and User Access Administrators, or the lock is managed by roles far broader than the task. With a dedicated lock-admin role, lock removal can be granted on its own, audited, and kept from the people the locks protect against.",
       "impact": "Removing a lock needs, or is done with, a far broader role than the task.",
       "steps": [
         "Create a custom role granting Microsoft.Authorization/locks/* (and */read), assignable at the subscription.",
@@ -9333,8 +9333,8 @@
         "CIS-AZURE": "9.3.4"
       },
       "remediation_cmd": "az storage account update --name <ACCOUNT> --resource-group <RG> --https-only true",
-      "risk": "Secure transfer is not required, so the account accepts requests over plain HTTP. Shared access signatures and account keys sent over HTTP travel in clear text, and anyone on the network path can capture them and replay them against the account until they expire or are rotated.",
-      "impact": "Credentials and data can be intercepted in transit.",
+      "risk": "Secure transfer is not required, so the account accepts requests over plain HTTP. Shared access signatures and account keys sent over HTTP are not encrypted. Anyone on the network path can capture them and use them again against the account until they expire or are rotated.",
+      "impact": "Credentials and data can be captured while they travel over the network.",
       "steps": [
         "Find clients still using plain-HTTP endpoints and move them to HTTPS.",
         "Enable secure transfer (supportsHttpsTrafficOnly) on the account.",
@@ -9428,8 +9428,8 @@
         "CIS-AZURE": "9.3.6"
       },
       "remediation_cmd": "az storage account update --name <ACCOUNT> --resource-group <RG> --min-tls-version TLS1_2",
-      "risk": "The account accepts TLS 1.0 or 1.1. Both versions have known weaknesses and are deprecated, and a client that negotiates them is exposed to downgrade and interception attacks that TLS 1.2 closes. Azure is retiring TLS 1.0 and 1.1 for Storage, so the setting is also an availability risk for old clients.",
-      "impact": "Traffic to the account can be negotiated down to a weak protocol.",
+      "risk": "The account accepts TLS 1.0 or 1.1. Both versions have known weaknesses and are deprecated. A client that uses them is open to downgrade and interception attacks that TLS 1.2 prevents. Azure is retiring TLS 1.0 and 1.1 for Storage, so the setting is also an availability risk for old clients.",
+      "impact": "Traffic to the account can be forced down to a weak protocol.",
       "steps": [
         "Check the account's diagnostic logs for clients still using TLS 1.0 or 1.1.",
         "Set minimumTlsVersion to TLS1_2.",
@@ -9523,10 +9523,10 @@
         "CIS-AZURE": "9.2.3"
       },
       "remediation_cmd": "az storage account blob-service-properties update --account-name <ACCOUNT> --resource-group <RG> --enable-versioning true",
-      "risk": "Blob versioning is off, so overwriting a blob replaces its previous contents for good. Soft delete covers deletion, but an attacker who encrypts blobs in place, or an application bug that writes bad data over good, leaves no earlier version to return to; versioning keeps each prior state as a recoverable version.",
+      "risk": "Blob versioning is off, so overwriting a blob replaces its previous contents permanently. Soft delete covers deletion only. An attacker may encrypt blobs in place, or an application bug may write bad data over good data. In both cases there is no earlier version to return to. Versioning keeps each earlier state as a version that can be recovered.",
       "impact": "An overwritten blob's earlier contents cannot be recovered.",
       "steps": [
-        "Turn on blob versioning, and add a lifecycle rule that expires old versions to bound the cost.",
+        "Turn on blob versioning, and add a lifecycle rule that expires old versions to limit the cost.",
         "Re-scan and confirm AZ-STG-13 passes."
       ],
       "affected": [
@@ -9617,8 +9617,8 @@
         "CIS-AZURE": "9.3.1.1"
       },
       "remediation_cmd": "az storage account update --name <ACCOUNT> --resource-group <RG> --key-exp-days 90",
-      "risk": "The account has no key expiration policy, so nothing records how long its access keys may live and Azure never flags a key that has outlived it. Account keys are full-control credentials that never expire on their own; without a policy, a key copied into a script years ago is as valid today as the day it was created and nothing in Azure says it is overdue.",
-      "impact": "Stale account keys are never flagged for rotation.",
+      "risk": "The account has no key expiration policy. Nothing records how long its access keys may live, and Azure never flags a key that has lived longer than that. Account keys are full-control credentials that never expire on their own. Without a policy, a key copied into a script years ago is as valid today as on the day it was created, and nothing in Azure says it is overdue.",
+      "impact": "Old account keys are never flagged for rotation.",
       "steps": [
         "Set a key expiration period on the account (90 days is the usual choice).",
         "Rotate both keys, then re-scan and confirm AZ-STG-14 passes."
@@ -9669,11 +9669,11 @@
         "CIS-AZURE": "9.3.1.2"
       },
       "remediation_cmd": "az storage account keys renew --account-name <ACCOUNT> --resource-group <RG> --key key1",
-      "risk": "An access key has not been regenerated in more than 90 days while Shared Key authorization is allowed. Account keys grant full control of every service in the account and bypass data-plane RBAC; the longer one lives, the more copies of it exist in pipelines, laptops and old configuration, and any one of them works until the key is regenerated.",
+      "risk": "An access key has not been regenerated in more than 90 days while Shared Key authorization is allowed. Account keys grant full control of every service in the account and bypass data-plane RBAC. The longer a key lives, the more copies of it exist in pipelines, laptops and old configuration. Any one of those copies works until the key is regenerated.",
       "impact": "An old, widely copied account key still grants full control of the account.",
       "steps": [
         "Move clients to Entra ID authorization, or to the other key, before rotating.",
-        "Regenerate the stale key and update the clients that still need it.",
+        "Regenerate the old key and update the clients that still need it.",
         "Re-scan and confirm AZ-STG-15 passes."
       ],
       "affected": [
@@ -9722,7 +9722,7 @@
         "CIS-AZURE": "9.3.2.1"
       },
       "remediation_cmd": "az network private-endpoint create --name <PE> --resource-group <RG> --vnet-name <VNET> --subnet <SUBNET> --private-connection-resource-id <ACCOUNT_ID> --group-id blob --connection-name <PE>",
-      "risk": "The account has no approved private endpoint, so every client reaches it over its public endpoint. Traffic then leaves the virtual network, the account cannot have public access disabled without cutting its clients off, and network isolation rests on a firewall rule list that tends to grow exceptions over time.",
+      "risk": "The account has no approved private endpoint, so every client reaches it over its public endpoint. Traffic then leaves the virtual network. Public access cannot be disabled on the account without cutting off its clients. Network isolation depends on a firewall rule list, and such lists tend to gain exceptions over time.",
       "impact": "The account cannot be isolated from the internet without breaking its clients.",
       "steps": [
         "Create a private endpoint for each storage service the clients use, with its private DNS zone.",
@@ -9817,8 +9817,8 @@
         "CIS-AZURE": "9.3.3.1"
       },
       "remediation_cmd": "az storage account update --name <ACCOUNT> --resource-group <RG> --default-to-oauth-authentication true",
-      "risk": "The Azure portal defaults to Shared Key when someone opens the account's data, so browsing it in the portal silently uses the account key and every such read and write is attributed to the key, not to the person. Defaulting to Entra authorization makes the portal use the signed-in user's own data-plane role, which is audited and can be taken away.",
-      "impact": "Portal data access uses the account key and is not attributable to a person.",
+      "risk": "The Azure portal defaults to Shared Key when someone opens the account's data. Browsing the data in the portal then uses the account key without any warning, and every such read and write is recorded against the key, not the person. Defaulting to Entra authorization makes the portal use the signed-in user's own data-plane role. That role is audited and can be removed.",
+      "impact": "Portal data access uses the account key and cannot be traced to a person.",
       "steps": [
         "Grant the people who browse data a data-plane role (Storage Blob Data Reader or similar).",
         "Set defaultToOAuthAuthentication to true.",
@@ -9912,7 +9912,7 @@
         "CIS-AZURE": "9.3.5"
       },
       "remediation_cmd": "az storage account update --name <ACCOUNT> --resource-group <RG> --bypass AzureServices",
-      "risk": "The storage firewall does not let trusted Microsoft services through. That sounds safer and is not: Azure Backup, Defender for Storage, Event Grid and diagnostic logging then cannot reach the account, so operators open the firewall to all networks to make them work. The trusted-services exception admits only those services, authenticated as themselves.",
+      "risk": "The storage firewall does not let trusted Microsoft services through. This looks safer, but it is not. Azure Backup, Defender for Storage, Event Grid and diagnostic logging then cannot reach the account, so operators open the firewall to all networks to make them work. The trusted-services exception admits only those services, authenticated as themselves.",
       "impact": "Backup, logging and Defender cannot reach the account through its firewall.",
       "steps": [
         "Add AzureServices to the network rule set's bypass list.",
@@ -10006,7 +10006,7 @@
         "CIS-AZURE": "9.3.7"
       },
       "remediation_cmd": "az storage account update --name <ACCOUNT> --resource-group <RG> --allow-cross-tenant-replication false",
-      "risk": "Object replication to accounts in other Entra tenants is allowed. Anyone who can write a replication policy on the account can then copy its blobs, continuously, into a storage account in a tenant the organisation does not control, using an Azure-native feature that moves no data through anything the organisation watches.",
+      "risk": "Object replication to accounts in other Entra tenants is allowed. Anyone who can write a replication policy on the account can then copy its blobs, continuously, into a storage account in a tenant the organisation does not control. This uses an Azure-native feature, and the data does not pass through anything the organisation watches.",
       "impact": "Data can be replicated continuously to another organisation's tenant.",
       "steps": [
         "Confirm no replication policy targets an account in another tenant.",
@@ -10101,7 +10101,7 @@
         "CIS-AZURE": "9.3.9"
       },
       "remediation_cmd": "az lock create --name <LOCK> --lock-type CanNotDelete --resource-group <RG> --resource <ACCOUNT> --resource-type Microsoft.Storage/storageAccounts",
-      "risk": "No delete lock covers the storage account, so anyone with Contributor on it can delete the whole account, and every container, share, queue and table in it, in one call. Soft delete does not cover deleting the account itself; a CanNotDelete lock at the account, its resource group or its subscription makes that call fail until someone with lock rights removes the lock first.",
+      "risk": "No delete lock covers the storage account. Anyone with Contributor on it can delete the whole account, and every container, share, queue and table in it, in one call. Soft delete does not cover deleting the account itself. A CanNotDelete lock at the account, its resource group or its subscription makes that call fail until someone with lock rights removes the lock first.",
       "impact": "One call deletes the account and everything in it.",
       "steps": [
         "Add a CanNotDelete lock to the account (or its resource group).",
@@ -10196,7 +10196,7 @@
         "CIS-AZURE": "9.3.11"
       },
       "remediation_cmd": "az storage account update --name <ACCOUNT> --resource-group <RG> --sku Standard_GZRS",
-      "risk": "A storage account tagged as holding classified data is not geo-redundant, so its only copies are in one region. A regional outage makes the data unavailable for its duration, and a regional disaster loses it; geo-redundant storage keeps an asynchronous copy in the paired region that Microsoft can fail over to.",
+      "risk": "A storage account tagged as holding classified data is not geo-redundant, so all its copies are in one region. A regional outage makes the data unavailable for as long as the outage lasts. A regional disaster loses the data. Geo-redundant storage keeps an asynchronous copy in the paired region, and Microsoft can fail over to it.",
       "impact": "Classified data is held in a single region.",
       "steps": [
         "Change the account's redundancy to GRS, RA-GRS, GZRS or RA-GZRS (a live migration for most account kinds).",

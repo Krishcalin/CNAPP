@@ -1148,7 +1148,7 @@
       "evaluated": [],
       "failing": [],
       "establishes": "",
-      "missing": "No Azure check judges a managed database, runtime or cluster version against an end-of-life date: no dated end-of-life data for Azure is bundled."
+      "missing": "No Azure check judges a managed database, runtime or cluster version against an end-of-life date: no dated end-of-life data for Azure is included."
     }
   ]
 }

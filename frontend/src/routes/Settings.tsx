@@ -27,13 +27,13 @@ interface TypeMeta {
 const BINDINGS = (projectKey: string, placeholder: string): FieldSpec => ({
   key: 'bindings', label: 'Bindings (JSON list)', kind: 'jsonlist',
   placeholder: `[\n  {"${projectKey}": "${placeholder}", "account": "123456789012",\n   "target_resource": "arn:aws:lambda:us-east-1:123456789012:function:api"}\n]`,
-  hint: 'Each project lands on exactly one account or scope of this workspace; target_resource (optional) pins the resource the code is deployed to.',
+  hint: 'Each project maps to exactly one account or scope of this workspace. target_resource (optional) names the resource where the code is deployed.',
 })
 
 // A ticketing type can read its tickets' status back (cnapp_connectors._TICKETING).
 const STATUS_SYNC: FieldSpec = {
   key: 'status_sync', label: 'Read ticket status back (hourly)', kind: 'bool',
-  hint: 'Shows a closed ticket next to a finding that is still present. It never resolves a finding — only a rescan does.',
+  hint: 'Shows a closed ticket next to a finding that is still present. It never resolves a finding. Only a rescan does.',
 }
 const FIELD_MAP = (target: string): FieldSpec => ({
   key: 'field_map', label: `Field mapping (optional, JSON)`, kind: 'json',
@@ -44,7 +44,7 @@ const FIELD_MAP = (target: string): FieldSpec => ({
 const TYPES: Record<ConnectorType, TypeMeta> = {
   jira: {
     label: 'Jira', color: '#2b6cb0', group: 'Ticketing', secretLabel: 'API token', ticketing: true,
-    blurb: 'File a Jira Cloud issue per finding. The description is rendered as ADF; priority is mapped from severity (best-effort).',
+    blurb: 'Create one Jira Cloud issue for each finding. The description is written as ADF. Priority is mapped from severity, but this is not guaranteed.',
     fields: [
       { key: 'site', label: 'Site URL', placeholder: 'https://acme.atlassian.net' },
       { key: 'email', label: 'Account email', placeholder: 'bot@acme.com' },
@@ -56,7 +56,7 @@ const TYPES: Record<ConnectorType, TypeMeta> = {
   sdp: {
     label: 'ServiceDesk Plus', color: '#1d4ed8', group: 'Ticketing', ticketing: true,
     secretLabel: 'Technician authtoken (on-prem) / OAuth token (cloud)',
-    blurb: 'Auto-create a ServiceDesk Plus request per finding, with the risk, remediation steps, affected resources, an SLA due date and a link back. Idempotent: one open finding is one ticket.',
+    blurb: 'Create one ServiceDesk Plus request for each finding automatically. The request has the risk, remediation steps, affected resources, an SLA due date and a link back to the finding. One open finding creates only one ticket.',
     fields: [
       { key: 'base_url', label: 'Base URL', placeholder: 'https://sdp.internal.example', hint: 'Or paste the full /api/v3/requests endpoint' },
       { key: 'deployment', label: 'Deployment', kind: 'select', opts: ['onprem', 'cloud'] },
@@ -72,7 +72,7 @@ const TYPES: Record<ConnectorType, TypeMeta> = {
   servicenow: {
     label: 'ServiceNow', color: '#1f8476', group: 'Ticketing', ticketing: true,
     secretLabel: 'Password (basic) / bearer token (OAuth)',
-    blurb: 'Create a record through the Table API (incident by default, or a Security Incident Response table). Impact and urgency map from severity; correlation_id carries the finding identity.',
+    blurb: 'Create a record through the Table API (incident by default, or a Security Incident Response table). Impact and urgency are mapped from severity. correlation_id holds the finding identity.',
     fields: [
       { key: 'instance_url', label: 'Instance URL', placeholder: 'https://acme.service-now.com' },
       { key: 'table', label: 'Table', placeholder: 'incident', hint: 'e.g. sn_si_incident for Security Incident Response' },
@@ -86,7 +86,7 @@ const TYPES: Record<ConnectorType, TypeMeta> = {
   },
   freshservice: {
     label: 'Freshservice', color: '#0b7a3f', group: 'Ticketing', ticketing: true, secretLabel: 'API key',
-    blurb: 'Open a Freshservice ticket per finding (API v2). Priority maps from severity; the description is HTML with every resource name escaped.',
+    blurb: 'Open one Freshservice ticket for each finding (API v2). Priority is mapped from severity. The description is HTML with every resource name escaped.',
     fields: [
       { key: 'base_url', label: 'Base URL', placeholder: 'https://acme.freshservice.com' },
       { key: 'requester_email', label: 'Requester email', placeholder: 'secops@acme.com', hint: 'Freshservice requires a requester' },
@@ -97,7 +97,7 @@ const TYPES: Record<ConnectorType, TypeMeta> = {
   },
   connectwise: {
     label: 'ConnectWise', color: '#c2410c', group: 'Ticketing', ticketing: true, secretLabel: 'API private key',
-    blurb: 'Create a ConnectWise Manage (PSA) service ticket on a board. Priorities are per-instance, so map them explicitly or leave the board default.',
+    blurb: 'Create a ConnectWise Manage (PSA) service ticket on a board. Priorities differ for each instance, so map them yourself or keep the board default.',
     fields: [
       { key: 'site_url', label: 'Site URL', placeholder: 'https://api-na.myconnectwise.net' },
       { key: 'api_path', label: 'API path (optional)', placeholder: 'v4_6_release/apis/3.0' },
@@ -112,7 +112,7 @@ const TYPES: Record<ConnectorType, TypeMeta> = {
   },
   github: {
     label: 'GitHub Issues', color: '#24292f', group: 'Ticketing', ticketing: true, secretLabel: 'Token (issues: write)',
-    blurb: 'Open an issue in a repository. Resource names sit inside code fences, so a bucket named @team pings nobody. GitHub Enterprise Server: set its API URL.',
+    blurb: 'Open an issue in a repository. Resource names are placed inside code blocks, so a bucket named @team notifies nobody. GitHub Enterprise Server: set its API URL.',
     fields: [
       { key: 'repo', label: 'Repository', placeholder: 'acme/infrastructure' },
       { key: 'api_url', label: 'API URL (Enterprise only)', placeholder: 'https://github.acme.com/api/v3' },
@@ -136,7 +136,7 @@ const TYPES: Record<ConnectorType, TypeMeta> = {
   },
   email: {
     label: 'Email', color: '#475569', group: 'Chat & email', secretLabel: 'SMTP password', secretOptional: true,
-    blurb: 'Send a plain-text email per finding through your SMTP relay. TLS is mandatory: implicit TLS, or STARTTLS the server must advertise.',
+    blurb: 'Send a plain-text email per finding through your SMTP relay. TLS is required: implicit TLS, or STARTTLS that the server must advertise.',
     fields: [
       { key: 'smtp_host', label: 'SMTP host', placeholder: 'smtp.acme.com' },
       { key: 'smtp_port', label: 'Port', kind: 'int', placeholder: '587' },
@@ -148,7 +148,7 @@ const TYPES: Record<ConnectorType, TypeMeta> = {
   },
   pagerduty: {
     label: 'PagerDuty', color: '#0e9d58', group: 'Paging & webhooks', secretLabel: 'Events API v2 routing key',
-    blurb: 'Trigger a PagerDuty alert with a stable dedup key so re-scans update one incident. CRITICAL + on-attack-path pages on-call.',
+    blurb: 'Trigger a PagerDuty alert with a stable dedup key, so that later scans update the same incident. A CRITICAL finding on an attack path pages the on-call person.',
     fields: [{ key: 'region', label: 'Region', kind: 'select', opts: ['us', 'eu'] }],
   },
   webhook: {
@@ -158,7 +158,7 @@ const TYPES: Record<ConnectorType, TypeMeta> = {
   },
   splunk: {
     label: 'Splunk HEC', color: '#c47d04', group: 'SIEM', secretLabel: 'HEC token',
-    blurb: 'Ship each finding as one HEC event to /services/collector/event with indexed fields for dashboards + alerts.',
+    blurb: 'Send each finding as one HEC event to /services/collector/event, with indexed fields for dashboards and alerts.',
     fields: [
       { key: 'host', label: 'HEC host', placeholder: 'http-inputs-acme.splunkcloud.com' },
       { key: 'port', label: 'Port', kind: 'int', placeholder: '8088' },
@@ -168,7 +168,7 @@ const TYPES: Record<ConnectorType, TypeMeta> = {
   },
   syslog: {
     label: 'Syslog (CEF)', color: '#334155', group: 'SIEM', secretLabel: 'No secret (server-authenticated TLS)', secretOptional: true,
-    blurb: 'Stream RFC 5424 events over TLS (RFC 5425) in CEF, LEEF or JSON — ArcSight, rsyslog, syslog-ng, any CEF-aware SIEM. Plaintext syslog is refused.',
+    blurb: 'Send RFC 5424 events over TLS (RFC 5425) in CEF, LEEF or JSON. This works with ArcSight, rsyslog, syslog-ng and any SIEM that reads CEF. Plaintext syslog is refused.',
     fields: [
       { key: 'host', label: 'Collector host', placeholder: 'siem.acme.internal' },
       { key: 'port', label: 'Port', kind: 'int', placeholder: '6514' },
@@ -220,7 +220,7 @@ const TYPES: Record<ConnectorType, TypeMeta> = {
   sonarqube: {
     label: 'SonarQube', color: '#126ed3', group: 'Code scanners (inbound)', inbound: true,
     secretLabel: 'User token (Browse on each project)',
-    blurb: 'Pull security issues (and, if you opt in, security hotspots) from SonarQube Server or SonarQube Cloud into each bound account’s code findings. Every pull is a full re-sync (the API has no updated-since filter); SonarQube returns at most 10,000 results per search, and a project with more is reported as a partial pull. Resolved, won’t-fix and false-positive issues are imported with that status and never counted open.',
+    blurb: 'Pull security issues (and security hotspots, if you turn that option on) from SonarQube Server or SonarQube Cloud into each bound account’s code findings. Every pull is a full re-sync, because the API has no updated-since filter. SonarQube returns at most 10,000 results per search, and a project with more is reported as a partial pull. Resolved, won’t-fix and false-positive issues are imported with that status and are never counted as open.',
     fields: [
       { key: 'edition', label: 'Edition', kind: 'select', opts: ['server', 'cloud'] },
       { key: 'base_url', label: 'Base URL (Server)', placeholder: 'https://sonarqube.acme.internal', hint: 'An internal host must be listed in CNAPP_CONNECTOR_PRIVATE_HOSTS' },
@@ -234,7 +234,7 @@ const TYPES: Record<ConnectorType, TypeMeta> = {
   snyk: {
     label: 'Snyk', color: '#4b45a1', group: 'Code scanners (inbound)', inbound: true,
     secretLabel: 'API token (or OAuth access token)',
-    blurb: 'Pull Snyk Code and Snyk IaC issues from the Snyk REST API into each bound account’s code findings: a delta by updated time every interval, and a full re-sync (which resolves what Snyk no longer reports) once a day. Open-source package issues come in through `snyk test --sarif` or an SBOM upload instead.',
+    blurb: 'Pull Snyk Code and Snyk IaC issues from the Snyk REST API into each bound account’s code findings. Each interval it pulls the issues updated since the last pull. Once a day it does a full re-sync, which resolves what Snyk no longer reports. Open-source package issues are imported through `snyk test --sarif` or an SBOM upload instead.',
     fields: [
       { key: 'region', label: 'Region', kind: 'select', opts: ['us-01', 'us-02', 'eu-01', 'au-01'] },
       { key: 'org_id', label: 'Org ID', placeholder: '00000000-0000-0000-0000-000000000000' },
@@ -474,7 +474,7 @@ function RulesPanel({ connector, previewAccount, accountScoped }:
     <div className="px-4 pb-4 pt-1 flex flex-col gap-2 border-t border-line2">
       <div className="flex items-center gap-2 pt-2">
         <span className="text-xs font-bold text-ink2 flex items-center gap-1.5"><Radio size={13} /> Routing rules</span>
-        <span className="text-xs text-ink3">— a finding fires when it matches any enabled rule</span>
+        <span className="text-xs text-ink3">— a finding is sent when it matches any enabled rule</span>
         <button onClick={() => setAdding((v) => !v)} className="ml-auto text-xs font-semibold text-accent flex items-center gap-1"><Plus size={13} /> Rule</button>
         <button onClick={runPreview} disabled={previewing || !accountScoped}
           title={accountScoped ? 'Dry-run against the selected account' : 'Select a specific account to preview'}
@@ -483,7 +483,7 @@ function RulesPanel({ connector, previewAccount, accountScoped }:
       {adding && <RuleEditor connectorId={connector.connector_id} onDone={() => { setAdding(false); bump() }} />}
       {loading ? <div className="text-xs text-ink3 py-2">Loading rules…</div>
         : rulesError ? <ErrorNote msg={`This connector's rules did not load: ${rulesError}`} />
-        : !rules || rules.length === 0 ? <div className="text-xs text-ink3 py-2">No rules — this connector won’t fire until you add one.</div>
+        : !rules || rules.length === 0 ? <div className="text-xs text-ink3 py-2">No rules. This connector sends nothing until you add one.</div>
         : (
           <div className="flex flex-col gap-1.5">
             {rules.map((r) => (
@@ -501,7 +501,7 @@ function RulesPanel({ connector, previewAccount, accountScoped }:
         )}
       {preview && (
         <div className="rounded-lg border border-line2 px-3 py-2 text-xs" style={{ background: 'var(--panel2)' }}>
-          <div className="font-semibold text-ink2 mb-1">Dry-run vs account {previewAccount} — would fire {preview.filter((p) => p.connector_id === connector.connector_id).length} time(s), nothing sent.</div>
+          <div className="font-semibold text-ink2 mb-1">Dry run against account {previewAccount}: it would send {preview.filter((p) => p.connector_id === connector.connector_id).length} time(s). Nothing was sent.</div>
           <div className="flex gap-1.5 flex-wrap">
             {preview.filter((p) => p.connector_id === connector.connector_id).slice(0, 12).map((p, i) => (
               <span key={i} className="font-mono rounded px-1.5 py-0.5" style={{ background: 'var(--panel)', color: 'var(--ink2)' }}>{p.check_id}</span>
@@ -674,7 +674,7 @@ function TicketsTab({ account, accountScoped }: { account: string; accountScoped
     <div className="mb-3 flex items-start gap-3">
       <p className="text-sm text-ink2">
         What your tracker says about each ticket MonitorCloud filed. A closed ticket <b>never</b> resolves
-        a finding — only a rescan that no longer sees it does — so a disagreement is shown, not obeyed.
+        a finding. Only a rescan that no longer finds it does. When the tracker and the scan disagree, this page shows the disagreement and changes nothing.
       </p>
       <button onClick={sync} disabled={syncing}
         className="ml-auto shrink-0 rounded-lg border border-line px-3 py-1.5 text-xs font-semibold text-ink hover:border-accent/40 disabled:opacity-40">
@@ -816,8 +816,8 @@ export function Settings() {
             <Bell size={16} className="text-accent shrink-0" />
             <div className="text-sm text-ink2">
               {accountScoped
-                ? <>Fire enabled connectors over the latest scan for <b className="text-ink font-mono">{previewAccount}</b>. Idempotent — a finding already delivered won’t re-send.</>
-                : <>Select a specific account in the scope switcher to preview or send. Connectors fire automatically after each scan.</>}
+                ? <>Send the findings of the latest scan for <b className="text-ink font-mono">{previewAccount}</b> through the enabled connectors. A finding already delivered is not sent again.</>
+                : <>Select a specific account in the scope switcher to preview or send. Connectors send automatically after each scan.</>}
             </div>
             <button onClick={runNotify} disabled={notifying || !accountScoped}
               title={accountScoped ? '' : 'Select a specific account first'}

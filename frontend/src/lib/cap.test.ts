@@ -215,7 +215,7 @@ const DECLARED: Record<string, string> = {
   'lib/reports.ts: aff.slice(0, 3)': 'the affected cell appends capNote(3, …) as "(+N more)".',
   'lib/toprisks.ts: ranked.slice(0, limit)': 'returns `total` beside `rows`; routes/TopRisks.tsx renders shown/total in each card header.',
   'lib/toxic.ts: risks.slice(0, opts.limit)': 'counts.total is the pre-cut total and is returned beside the cut (no caller passes a limit today).',
-  'lib/wql.ts: matched.slice(0, q.limit)': 'count is min(matches, limit) as in aws_wql; routes/Query.tsx says "limit of N reached — more nodes may match" when count reaches the query\'s own limit.',
+  'lib/wql.ts: matched.slice(0, q.limit)': 'count is min(matches, limit) as in aws_wql; routes/Query.tsx says "limit of N reached. More nodes may match." when count reaches the query\'s own limit.',
   'components/AttackPathCanvas.tsx: items.slice(0, MAX_EVIDENCE)': 'a "more" node carrying items.length - MAX_EVIDENCE is drawn under the evidence it cut.',
   'components/AzureOnboarding.tsx: subs.slice(0, 8)': 'the line above states "N subscriptions visible" and capNote(8, …) renders under the list.',
   'components/BlastRadius.tsx: data.reached_by.slice(0, VIZ_CAP)': 'the caption under the graph says "draws N of M sources"; the list below shows every row.',
@@ -231,7 +231,7 @@ const DECLARED: Record<string, string> = {
   'routes/Overview.tsx: s.attack_paths.slice(0, 5)': 'serverCapNote against attack_paths_total renders under the panel.',
   'routes/Query.tsx: all.slice(0, 5)': 'capNote(5, …) renders beside the prop chips, with every key in title=.',
   'routes/Runtime.tsx: attack.slice(0, max)': '"+N" renders after the technique chips whenever attack.length > max.',
-  'routes/Settings.tsx: .slice(0, 12).map((p, i)': 'the line above states "would fire N time(s)" and capNote(12, …) renders after the chips.',
+  'routes/Settings.tsx: .slice(0, 12).map((p, i)': 'the line above states "it would send N time(s)" and capNote(12, …) renders after the chips.',
   'routes/ToxicRisks.tsx: r.drivingFindings.slice(0, 3)': 'capNote(3, …) renders beside the driving-finding chips.',
   'routes/Vulnerabilities.tsx: v.sources.slice(0, 2)': 'capNote(2, …) renders beside the source chips, with every source in title=.',
 }

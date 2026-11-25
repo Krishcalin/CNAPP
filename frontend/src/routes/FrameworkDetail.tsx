@@ -81,7 +81,7 @@ function Control({ r, open, onToggle, org }: { r: ControlRow; open: boolean; onT
           {r.requirement && <p className="text-sm text-ink2 leading-relaxed"><b className="text-ink">Requirement. </b>{r.requirement}</p>}
           {r.checks.length > 0 && (
             <div className="flex items-center gap-1.5 flex-wrap text-xs text-ink3">
-              Judged by
+              Tested by
               {r.checks.map((k) => (
                 <Chip key={k.id} mono fg={k.failing ? 'var(--crit)' : undefined} bg={k.failing ? 'var(--critbg)' : undefined}>{k.id}</Chip>
               ))}
@@ -226,7 +226,7 @@ export function FrameworkDetail() {
               note={p.passRate == null ? 'No control was assessed, so there is no rate.' : `${p.passed} of ${p.passed + p.failed} assessed controls`} />
         <Tile value={p.passed} label="Passing" tone="var(--low)" />
         <Tile value={p.failed} label="Failing" tone={p.failed ? 'var(--crit)' : 'var(--ink3)'} />
-        <Tile value={p.notEvaluated} label="Not evaluated" tone={p.notEvaluated ? 'var(--med)' : 'var(--ink3)'} note="Left out of the pass rate." />
+        <Tile value={p.notEvaluated} label="Not evaluated" tone={p.notEvaluated ? 'var(--med)' : 'var(--ink3)'} note="Not counted in the pass rate." />
         <Tile value={p.unmapped} label="Not mapped" tone="var(--ink3)" note="No check tests these." />
         <Tile value={p.automatedPct == null ? 'n/a' : `${p.automatedPct}%`} label="Automated coverage" tone="var(--accent)" note="Controls mapped to at least one check." />
       </div>
@@ -245,7 +245,7 @@ export function FrameworkDetail() {
 
       {/* what to do, where it hurts */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 mb-5">
-        <Panel icon={<Zap size={14} className="text-accent" />} title="Fixes that move the score">
+        <Panel icon={<Zap size={14} className="text-accent" />} title="Fixes that improve the score">
           {wins.length === 0 ? <p className="text-sm text-ink2">No check is failing a control.</p> : (
             <div className="flex flex-col gap-2">
               {wins.slice(0, TOP_WINS).map((w) => (
@@ -254,8 +254,8 @@ export function FrameworkDetail() {
                   {w.check.severity && <SeverityChip sev={w.check.severity} />}
                   <span className="text-ink2">
                     {w.clears.length > 0
-                      ? <>clears <b className="text-ink">{w.clears.join(', ')}</b> on its own</>
-                      : <>one of several failing <b className="text-ink">{w.controls.join(', ')}</b></>}
+                      ? <>fixing it alone makes <b className="text-ink">{w.clears.join(', ')}</b> pass</>
+                      : <>one of several checks failing <b className="text-ink">{w.controls.join(', ')}</b></>}
                   </span>
                   <span className="ml-auto text-xs text-ink3 tabular-nums">{w.check.resources} resource{w.check.resources === 1 ? '' : 's'}</span>
                 </div>
@@ -312,7 +312,7 @@ export function FrameworkDetail() {
         <Panel icon={<BookOpen size={14} className="text-accent" />} title="The same failures in published standards">
           {standards.length === 0 ? <p className="text-sm text-ink2">{wins.length ? 'The failing checks carry no published-standard mapping in the catalog loaded here.' : 'Nothing is failing.'}</p> : (
             <div className="flex flex-col gap-2">
-              <p className="text-xs text-ink3">Fixing this framework's failing checks also clears these controls. Mappings are MonitorCloud's; confirm them with your assessor.</p>
+              <p className="text-xs text-ink3">Fixing this framework's failing checks also fixes them for these controls. The mappings are made by MonitorCloud. Confirm them with your assessor.</p>
               {standards.map((s) => (
                 <div key={s.framework} className="flex items-start gap-2 text-sm">
                   <b className="text-ink w-24 shrink-0">{s.framework}</b>

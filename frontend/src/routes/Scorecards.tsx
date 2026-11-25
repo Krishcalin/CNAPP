@@ -127,10 +127,10 @@ function AppCard({ c }: { c: Scorecard }) {
           {c.grade_withheld && <Withheld what="Grade" why={c.grade_withheld} />}
           {/* A grade scored on part of the model says so beside the letter. */}
           {!c.grade_withheld && c.score_caveat && (
-            <div className="text-[12px] leading-snug text-ink3"><span className="font-semibold">What this grade rests on.</span> {c.score_caveat}</div>
+            <div className="text-[12px] leading-snug text-ink3"><span className="font-semibold">What this grade is based on.</span> {c.score_caveat}</div>
           )}
           {c.rank_withheld && <Withheld what="Peer rank" why={c.rank_withheld} />}
-          {!c.trend && !unowned && <Withheld what="Trend" why="No prior period to compare against — a first scorecard, not a month with no change." />}
+          {!c.trend && !unowned && <Withheld what="Trend" why="There is no earlier period to compare with. This is a first scorecard. It is not a month with no change." />}
         </div>
       )}
     </div>
@@ -213,7 +213,7 @@ export function Scorecards() {
     <div className="p-6 md:p-8 max-w-[1440px] mx-auto">
       <div className="mb-4">
         <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2"><ClipboardCheck size={22} className="text-accent" /> Scorecards</h1>
-        <p className="text-ink2 text-sm mt-1">One card per application · {data.period || 'current period'} · {data.coverage.total} finding{data.coverage.total === 1 ? '' : 's'} · everything the scan could not establish is said out loud rather than left blank.</p>
+        <p className="text-ink2 text-sm mt-1">One card per application · {data.period || 'current period'} · {data.coverage.total} finding{data.coverage.total === 1 ? '' : 's'} · each thing the scan could not establish is stated, not left blank.</p>
       </div>
 
       {note ? (
@@ -241,7 +241,7 @@ export function Scorecards() {
           </div>
 
           {apps.length === 0 ? (
-            <Card className="p-5"><Empty icon={<Users size={22} />}>No applications defined yet. Findings cannot be attributed to an owner until the registry has something in it — define one under Applications. The unowned findings are shown below.</Empty></Card>
+            <Card className="p-5"><Empty icon={<Users size={22} />}>No applications are defined yet. Findings cannot be attributed to an owner until the registry holds at least one application. Define one under Applications. The unowned findings are shown below.</Empty></Card>
           ) : shown.length === 0 ? (
             <Card className="p-5"><Empty icon={<ClipboardCheck size={22} />}>No applications match these filters.</Empty></Card>
           ) : (
@@ -253,7 +253,7 @@ export function Scorecards() {
               <div className="flex items-center gap-2 mb-2">
                 <AlertTriangle size={13} style={{ color: 'var(--high)' }} />
                 <span className="text-sm font-bold text-ink">Unowned findings</span>
-                <span className="text-xs text-ink3">— no application claims these, which is itself the finding</span>
+                <span className="text-xs text-ink3">— no application claims these. That is a finding in itself.</span>
               </div>
               <AppCard c={unowned} />
             </div>

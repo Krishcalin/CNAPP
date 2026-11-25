@@ -107,7 +107,7 @@ export default function Login() {
           <p className="login-sub">
             {mode === 'totp'
               ? 'Open your authenticator app and enter the current 6-digit code. A recovery code works here too.'
-              : 'AWS cloud-native posture, exposure and attack paths — assessed agentlessly, tracked to closure.'}
+              : 'AWS cloud-native posture, exposure and attack paths. Assessed without agents and tracked until closed.'}
           </p>
 
           {mode === 'totp' ? (
@@ -175,7 +175,7 @@ export default function Login() {
                   </a>
                 ))}
                 {sso.password_login === 'break_glass_only' && (
-                  <p className="login-help">Password sign-in below is for break-glass accounts only.</p>
+                  <p className="login-help">Password sign-in below is for emergency (break-glass) accounts only.</p>
                 )}
               </div>
             )}
@@ -204,8 +204,8 @@ export default function Login() {
           )}
 
           <p className="login-help">
-            Forgotten it? There is no self-service reset — an unauthenticated reset
-            is a way in. Ask an administrator, who can issue you a new one.
+            Forgot your password? You cannot reset it yourself, because a reset without
+            sign-in could let an attacker in. Ask an administrator to issue a new one.
           </p>
         </div>
       </div>

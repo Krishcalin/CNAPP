@@ -1,8 +1,8 @@
 # MonitorCloud scan: Harness CI step template
 
-[`overwatch-scan-step.yaml`](overwatch-scan-step.yaml) is a step template: a **Run** step
-**in** the overwatch-scan image that calls the runner with the same five flags as every
-other wrapper. Import it into your account, organisation or project template library,
+[`overwatch-scan-step.yaml`](overwatch-scan-step.yaml) is a step template. It is a **Run**
+step **in** the overwatch-scan image. The step calls the runner with the same five flags as
+every other wrapper. Import it into your account, organisation or project template library,
 then add it to a CI stage.
 
 ## Runtime inputs
@@ -33,7 +33,7 @@ Set them in your own version of the template. An empty value means "not set" to 
 
 Create a Harness secret (text) with the identifier `overwatch_ingest_token`. To keep it at
 account or organisation scope, change the expression to `account.` or `org.`.
-`<+secrets.getValue()>` resolves it into the step's environment and Harness masks it in
+`<+secrets.getValue()>` puts its value into the step's environment, and Harness masks it in
 the log. It is never on the command line.
 
 To keep secret fingerprints stable across runs, add `OW_SECRET_SALT` the same way, from a

@@ -131,7 +131,7 @@ export function Reports() {
     <div className="p-6 md:p-8 max-w-[1440px] mx-auto">
       <div className="mb-5">
         <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2"><FileText size={22} className="text-accent" /> Reports</h1>
-        <p className="text-ink2 text-sm mt-1">Scope: <b className="text-ink">{isOrg ? 'Organization' : `Account ${scope}`}</b> · build a scoped export</p>
+        <p className="text-ink2 text-sm mt-1">Scope: <b className="text-ink">{isOrg ? 'Organization' : `Account ${scope}`}</b> · build an export for this scope</p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_1.2fr] gap-4">
@@ -155,7 +155,7 @@ export function Reports() {
             <option value="weekly">Weekly (Mon)</option>
             <option value="monthly">Monthly (1st)</option>
           </select>
-          {schedule !== 'none' && <div className="text-[12px] text-ink3 mt-2">Recurring delivery is configured on the hub; the console previews the export here.</div>}
+          {schedule !== 'none' && <div className="text-[12px] text-ink3 mt-2">Recurring delivery is configured on the hub. The console shows a preview of the export here.</div>}
         </Card>
 
         <Card className="p-5">
@@ -197,8 +197,8 @@ export function Reports() {
           )}
           {bundleState === 'unsigned' && (
             <p className="mt-2 text-xs" style={{ color: 'var(--med)' }}>
-              Downloaded, but <b>unsigned</b> — no signing key is configured on the hub, so the
-              bundle carries integrity digests and no proof of origin.
+              Downloaded, but <b>unsigned</b>. No signing key is configured on the hub, so the
+              bundle has integrity digests but no proof of origin.
             </p>
           )}
           {bundleState !== 'idle' && bundleState !== 'working' &&
@@ -207,7 +207,7 @@ export function Reports() {
           )}
           <div className="flex items-start gap-2 mt-4 rounded-lg px-3 py-2.5 text-xs text-ink2" style={{ background: 'var(--panel2)' }}>
             <Info size={14} className="mt-0.5 shrink-0 text-ink3" />
-            <span><b>Executive HTML</b> is assembled in-console (open it to print → PDF); nothing leaves your boundary. The <b>signed evidence bundle</b> is built and signed on the hub — the key never reaches this page — and records which controls the scan could <i>not</i> reach, so removing that section breaks its signature. <b>SARIF 2.1.0 · ASFF</b> are additionally produced by the engine (`save_sarif` / `save_asff`) from the hub in live mode.</span>
+            <span><b>Executive HTML</b> is built in the console (open it to print → PDF). No data is sent outside your environment. The <b>signed evidence bundle</b> is built and signed on the hub. The key is never sent to this page. The bundle records which controls the scan could <i>not</i> reach, so removing that section breaks its signature. <b>SARIF 2.1.0 · ASFF</b> are also produced by the engine (`save_sarif` / `save_asff`) from the hub in live mode.</span>
           </div>
         </Card>
       </div>

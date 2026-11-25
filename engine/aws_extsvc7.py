@@ -339,27 +339,27 @@ CHECKS = _cd.register(
            "--stack-name <STACK>"),
        risk=(
            "This CloudFormation stack has no stack policy. A stack is the definition of "
-           "the infrastructure it owns, and an update to it is not a text change -- it "
-           "is an instruction to make reality match the new template, which can mean "
-           "replacing or deleting live resources. A stack policy is the control that "
-           "says which resources an update may not touch, and without one every "
+           "the infrastructure it owns. An update to it is not a text change. It "
+           "is an instruction to make the real resources match the new template, which "
+           "can mean replacing or deleting live resources. A stack policy is the control "
+           "that says which resources an update may not touch. Without one, every "
            "principal who can call UpdateStack can replace the database, delete the "
-           "bucket, or swap the security group, simply by submitting a different "
-           "template. The failure is usually accidental: a parameter change that turns "
-           "out to force replacement of a resource nobody intended to recreate, "
-           "discovered when the data is already gone. The deliberate version is worse "
-           "and quieter, because a template change reads as ordinary infrastructure work "
-           "in a way that a DeleteBucket call does not."),
+           "bucket, or change the security group, only by submitting a different "
+           "template. The failure is usually accidental. A parameter change forces "
+           "replacement of a resource nobody intended to recreate, and this is "
+           "discovered when the data is already gone. The deliberate case is worse "
+           "and harder to notice, because a template change looks like ordinary "
+           "infrastructure work and a DeleteBucket call does not."),
        impact=("Any principal able to update the stack can replace or delete any "
                "resource it owns by submitting a different template."),
        steps=(
            "Write a policy denying Update:Replace and Update:Delete on the stateful "
-           "resources -- databases, buckets, anything holding data.",
+           "resources: databases, buckets, anything holding data.",
            "Apply it: aws cloudformation set-stack-policy --stack-name <STACK> "
            "--stack-policy-body file://stack-policy.json",
            "Confirm: aws cloudformation get-stack-policy --stack-name <STACK>",
-           "Remember a stack policy governs UPDATES only -- DeleteStack is a separate "
-           "action, so pair it with termination protection: aws cloudformation "
+           "Remember a stack policy controls UPDATES only. DeleteStack is a separate "
+           "action, so also turn on termination protection: aws cloudformation "
            "update-termination-protection --stack-name <STACK> "
            "--enable-termination-protection")),
 
@@ -370,35 +370,35 @@ CHECKS = _cd.register(
               "operations run with the permissions of whoever calls them"),
        ),
        remediation=(
-           "Give the stack a scoped service role so its operations stop running with the "
+           "Give the stack a limited service role so its operations stop running with the "
            "caller's permissions: aws cloudformation update-stack --stack-name <STACK> "
            "--role-arn <ROLE_ARN> --use-previous-template --capabilities "
            "CAPABILITY_NAMED_IAM. The role needs exactly what the template creates and "
            "nothing more"),
        risk=(
-           "This CloudFormation stack has no service role, which means its operations "
-           "execute with the permissions of whichever principal invokes them rather than "
-           "with a role scoped to what the stack actually needs. Two consequences follow "
-           "and the second is the one that matters. First, the blast radius of a stack "
-           "operation is set by the caller, so an administrator running an update gives "
-           "that update administrator rights over everything, not just the stack's "
-           "resources. Second, and more consequential where the stack is acknowledged "
-           "for IAM capabilities, a template is a way to create identities: a modified "
-           "template can mint a role with whatever permissions the caller could have "
-           "granted directly, and it does so through a change that looks like ordinary "
-           "infrastructure work in review. A scoped service role turns both of those "
+           "This CloudFormation stack has no service role. Its operations run with the "
+           "permissions of whichever principal starts them, not with a role limited to "
+           "what the stack needs. There are two consequences, and the second is the "
+           "more important one. First, the caller decides how much a stack operation "
+           "can reach. An administrator running an update gives "
+           "that update administrator rights over everything, not only the stack's "
+           "resources. Second, and more serious where the stack is acknowledged "
+           "for IAM capabilities, a template is a way to create identities. A modified "
+           "template can create a role with whatever permissions the caller could have "
+           "granted directly. It does so through a change that looks like ordinary "
+           "infrastructure work in review. A limited service role changes both of those "
            "from 'whatever the caller has' into 'what this stack is allowed to do'."),
-       impact=("Stack operations run with the caller's permissions, so their blast radius "
-               "is whatever that principal holds rather than what the stack needs."),
+       impact=("Stack operations run with the caller's permissions, so they can reach "
+               "whatever that principal holds, not only what the stack needs."),
        steps=(
-           "Work out what the template actually creates before writing the role -- an "
-           "under-scoped role fails the next deployment.",
+           "Find out what the template creates before writing the role. A role with "
+           "too few permissions fails the next deployment.",
            "Attach it: aws cloudformation update-stack --stack-name <STACK> --role-arn "
            "<ROLE_ARN> --use-previous-template --capabilities CAPABILITY_NAMED_IAM",
-           "Pay particular attention to stacks acknowledged for CAPABILITY_NAMED_IAM: "
-           "those are the ones that can create identities.",
+           "Pay particular attention to stacks acknowledged for CAPABILITY_NAMED_IAM. "
+           "Those are the ones that can create identities.",
            "Consider denying cloudformation:UpdateStack without a role-arn condition in "
-           "an SCP, so the scoped role cannot be bypassed by omitting it.")),
+           "an SCP, so the limited role cannot be bypassed by omitting it.")),
 
     _C(id="FMS-01", section="FIREWALLMANAGER", severity="MEDIUM", compliance=_CFG,
        permissions=(
@@ -409,32 +409,32 @@ CHECKS = _cd.register(
               "reports non-compliance without changing it"),
        ),
        remediation=(
-           "Turn remediation on so the policy enforces rather than merely reports: aws "
+           "Turn remediation on so the policy enforces and does not only report: aws "
            "fms put-policy --policy file://policy.json with RemediationEnabled set to "
            "true. Read the current definition first with aws fms get-policy --policy-id "
            "<ID>, and expect it to start changing resources in member accounts"),
        risk=(
            "This Firewall Manager policy has remediation disabled. Firewall Manager "
-           "exists to apply a security configuration -- a WAF web ACL, a security group "
-           "baseline, a Shield protection -- consistently across every account in an "
+           "exists to apply a security configuration (a WAF web ACL, a security group "
+           "baseline, a Shield protection) in the same way across every account in an "
            "organization, including the ones nobody is currently looking at. With "
            "remediation off it still evaluates those accounts and still reports which "
-           "ones do not comply, and then does nothing about it. The distinction matters "
-           "because the policy's existence is what people rely on: a security review "
+           "ones do not comply. Then it does nothing about it. The difference matters "
+           "because people rely on the fact that the policy exists. A security review "
            "that finds Firewall Manager configured with a WAF policy across the "
-           "organization will reasonably conclude the WAF is applied organization-wide, "
-           "when what is actually true is that non-compliance is being counted somewhere "
-           "nobody reads. A control that reports is useful; a control that reports while "
-           "being mistaken for one that enforces is worse than neither."),
+           "organization will reasonably conclude the WAF is applied organization-wide. "
+           "In fact, non-compliance is only being counted in a place nobody reads. A "
+           "control that reports is useful. A control that reports, and that people "
+           "believe enforces, is worse than having neither."),
        impact=("Non-compliant accounts are detected and left non-compliant, while the "
                "policy's existence suggests the protection is applied organization-wide."),
        steps=(
            "Read the current policy: aws fms get-policy --policy-id <ID>",
            "Understand what enabling remediation will change in member accounts before "
-           "doing it -- it will start modifying resources.",
+           "doing it. It will start modifying resources.",
            "Enable it: aws fms put-policy --policy file://policy.json with "
            "RemediationEnabled true.",
-           "Check compliance afterwards rather than assuming: aws fms "
+           "Check compliance afterwards. Do not assume it: aws fms "
            "get-compliance-detail --policy-id <ID> --member-account <ACCOUNT_ID>")),
 
     _C(id="FMS-02", section="FIREWALLMANAGER", severity="MEDIUM", compliance=_LOG,
@@ -446,29 +446,29 @@ CHECKS = _cd.register(
        remediation=(
            "Configure a notification channel so Firewall Manager findings reach someone: "
            "aws fms put-notification-channel --sns-topic-arn <TOPIC_ARN> --sns-role-name "
-           "<ROLE_NAME>. Subscribe a real destination to the topic rather than leaving it "
+           "<ROLE_NAME>. Subscribe a real destination to the topic. Do not leave it "
            "unsubscribed"),
        risk=(
            "Firewall Manager has no notification channel configured, so nothing is sent "
            "when a policy finds a non-compliant account or when Firewall Manager itself "
-           "fails to apply a protection. The entire value of the service is noticing "
-           "things in accounts nobody is watching -- a new account created by a team "
-           "that skipped the baseline, a security group opened in a subsidiary's "
+           "fails to apply a protection. The entire value of the service is that it "
+           "notices things in accounts nobody is watching: a new account created by a "
+           "team that skipped the baseline, a security group opened in a subsidiary's "
            "environment, a WAF association removed. Noticing only helps if somebody is "
-           "told, and here the finding lands in a console that, by construction, is not "
-           "where anyone is looking. This compounds with remediation being disabled: a "
+           "told. Here the finding goes to a console that, by design, is not "
+           "where anyone is looking. It is worse when remediation is also disabled. A "
            "policy that neither fixes nor reports outward is a control that exists "
-           "entirely on paper while appearing in every architecture review as evidence "
-           "of organization-wide enforcement."),
+           "only in the configuration and does nothing, while every architecture review "
+           "shows it as evidence of organization-wide enforcement."),
        impact=("Non-compliance findings and Firewall Manager's own failures are recorded "
                "only in a console nobody is watching."),
        steps=(
-           "Create or choose an SNS topic with a real subscriber -- an unsubscribed "
-           "topic is the same gap one step further along.",
+           "Create or choose an SNS topic with a real subscriber. A topic with no "
+           "subscriber is the same gap, one step later.",
            "Configure it: aws fms put-notification-channel --sns-topic-arn <TOPIC_ARN> "
            "--sns-role-name <ROLE_NAME>",
            "Confirm: aws fms get-notification-channel",
-           "Check whether remediation is also disabled on the policies -- the two "
+           "Check whether remediation is also disabled on the policies. The two "
            "together mean the control does nothing at all.")),
 
     _C(id="ECRPUB-01", section="ECRPUBLIC", severity="HIGH", compliance=_INT,
@@ -487,19 +487,19 @@ CHECKS = _cd.register(
            "audit every image tag currently published"),
        risk=(
            "This ECR Public repository has a policy granting write actions to a wildcard "
-           "principal. It is worth being precise about what is and is not the problem: "
-           "everything in a public registry is readable by anyone, deliberately, so "
+           "principal. It is important to be exact about what the problem is. "
+           "Everything in a public registry is readable by anyone, on purpose, so "
            "readability is never the finding. Write is. Anyone matching that wildcard can "
-           "push an image into a repository published under your organization's name, "
-           "and consumers pulling it have no way to distinguish it from an image you "
-           "built -- the registry namespace IS the provenance signal for a public image, "
+           "push an image into a repository published under your organization's name. "
+           "Consumers pulling it cannot tell it apart from an image you "
+           "built. The registry namespace IS the proof of origin for a public image, "
            "which is exactly why supply-chain attacks target it. The attacker does not "
            "need to compromise your build pipeline if they can publish through it. "
-           "Overwriting an existing tag is the sharpest version, because everything "
-           "already pulling that tag gets the new content without any action or "
-           "awareness on the consumer's part."),
+           "Overwriting an existing tag is the most serious case, because everything "
+           "already pulling that tag gets the new content. The consumer takes no action "
+           "and does not know."),
        impact=("Anyone can publish images under your organization's public namespace, and "
-               "consumers cannot distinguish them from images you built."),
+               "consumers cannot tell them apart from images you built."),
        steps=(
            "Read the policy: aws ecr-public get-repository-policy --repository-name "
            "<REPO>",
@@ -508,8 +508,8 @@ CHECKS = _cd.register(
            "file://scoped-policy.json",
            "Audit what is currently published, particularly tags that were overwritten: "
            "aws ecr-public describe-images --repository-name <REPO>",
-           "Sign images so consumers can verify provenance independently of the registry "
-           "namespace, which is the durable fix rather than the immediate one.")),
+           "Sign images so consumers can verify the origin without relying on the "
+           "registry namespace. This is the long-term fix, not the immediate one.")),
 
     _C(id="MPA-01", section="MULTIPARTYAPPROVAL", severity="HIGH", compliance=_ACC,
        permissions=(
@@ -523,31 +523,32 @@ CHECKS = _cd.register(
            "Raise the approval threshold above one, which is what makes it multi-party: "
            "aws mpa update-approval-team --arn <TEAM_ARN> --approval-strategy "
            "MofN={MinApprovalsRequired=2} --approvers file://approvers.json. Confirm the "
-           "team has enough distinct approvers that two is actually achievable"),
+           "team has enough distinct approvers that two approvals can be reached"),
        risk=(
            "This Multi-Party Approval team requires only one approval. The service exists "
-           "for a single purpose: to make a consequential action require more than one "
-           "person, so that no individual -- compromised, mistaken, or acting alone -- "
-           "can carry it out. A team with a threshold of one does not do that. What makes "
-           "it worth a check rather than a shrug is that it is worse than having no "
-           "approval workflow at all, because it produces every artefact of one: the "
+           "for a single purpose: to make an important action require more than one "
+           "person, so that no individual can carry it out, whether compromised, "
+           "mistaken, or acting alone. A team with a threshold of one does not do that. "
+           "This matters because it is worse than having no "
+           "approval workflow at all. It produces every record that a real one "
+           "produces. The "
            "action is submitted, an approval is recorded, an audit trail exists, and a "
            "reviewer looking at the configuration sees a multi-party approval control in "
-           "place. The protection people believe they have is separation of duties; what "
-           "they actually have is a logging mechanism with a confirmation dialog. A "
-           "single compromised approver credential is sufficient, and the resulting "
+           "place. People believe they have separation of duties. What they really have "
+           "is a logging mechanism with a confirmation step. A "
+           "single compromised approver credential is enough, and the resulting "
            "record looks entirely legitimate."),
-       impact=("A single approver -- or a single compromised approver credential -- can "
-               "authorise the action the team exists to require multiple people for."),
+       impact=("A single approver, or a single compromised approver credential, can "
+               "authorise the action that the team exists to require several people for."),
        steps=(
-           "Confirm the team has enough distinct approvers for a higher threshold to be "
-           "workable before raising it, or approvals will stall.",
+           "Before raising the threshold, confirm the team has enough distinct "
+           "approvers for it to work. Otherwise approvals will stop.",
            "Raise it: aws mpa update-approval-team --arn <TEAM_ARN> --approval-strategy "
            "MofN={MinApprovalsRequired=2} --approvers file://approvers.json",
-           "Check the approvers are genuinely different people rather than several "
-           "identities belonging to one -- the threshold counts approvals, not humans.",
-           "Review what the team actually gates: a threshold of two on a trivial action "
-           "and one on a consequential one is the pattern worth finding.")),
+           "Check the approvers are really different people, not several "
+           "identities belonging to one. The threshold counts approvals, not people.",
+           "Review which actions the team approves. Look for a threshold of two on an "
+           "unimportant action and a threshold of one on an important one.")),
 
     _C(id="WKR-01", section="WICKR", severity="INFO", compliance=_LOG,
        permissions=(
@@ -558,37 +559,37 @@ CHECKS = _cd.register(
               "messenger that changes the threat model in both directions"),
        ),
        remediation=(
-           "This is context rather than a defect, so the action is to confirm the "
+           "This is context, not a defect, so the action is to confirm the "
            "setting matches the policy you intend. Read it with aws wickr "
-           "get-network-settings --network-id <ID>; change it only deliberately with aws "
+           "get-network-settings --network-id <ID>. Change it only on purpose with aws "
            "wickr update-network-settings --network-id <ID>. If retention is on, confirm "
            "users are informed and the retention bot's storage is protected accordingly"),
        risk=(
-           "This Wickr network has data retention enabled, which means message content is "
-           "captured to a retention bot rather than existing only between endpoints. This "
-           "is reported as CONTEXT rather than as a defect, deliberately, because it cuts "
-           "both ways and which way depends entirely on the organization. Retention is "
-           "frequently a hard regulatory requirement -- financial communications "
-           "supervision, legal hold, records management -- and a regulated firm running "
-           "Wickr without it has a compliance problem rather than a security one. At the "
-           "same time it is the single configuration that takes an end-to-end encrypted "
-           "messenger and puts plaintext somewhere durable, which changes what a "
-           "compromise of that somewhere is worth and moves the confidentiality boundary "
-           "from the endpoints to a bot and its storage. The question worth asking is not "
-           "whether retention should be on, but whether the people using the network know "
-           "that it is, and whether the retention store is protected like the sensitive "
-           "archive it now is."),
-       impact=("Message content is captured to a retention bot, moving the "
+           "This Wickr network has data retention enabled. Message content is "
+           "captured to a retention bot and does not exist only between endpoints. This "
+           "is reported as CONTEXT and not as a defect, on purpose. It can be right or "
+           "wrong, and which one depends entirely on the organization. Retention is "
+           "often a strict regulatory requirement, for example for financial "
+           "communications supervision, legal hold or records management. A regulated "
+           "firm running Wickr without it has a compliance problem, not a security one. "
+           "But it is also the single configuration that takes an end-to-end encrypted "
+           "messenger and puts plaintext in durable storage. That makes a compromise "
+           "of that storage more valuable, and it moves the confidentiality boundary "
+           "from the endpoints to a bot and its storage. The question to ask is not "
+           "whether retention should be on. Ask whether the people using the network "
+           "know that it is on, and whether the retention store is protected as the "
+           "sensitive archive it now is."),
+       impact=("Message content is captured to a retention bot. This moves the "
                "confidentiality boundary from the endpoints to that bot's storage."),
        steps=(
            "Confirm the setting matches intended policy: aws wickr get-network-settings "
            "--network-id <ID>",
-           "If retention is required, treat the retention store as a sensitive archive: "
-           "encrypt it with a customer-managed key and restrict who can read it.",
-           "Confirm users are informed that retention is active -- in several "
-           "jurisdictions that is a legal requirement rather than a courtesy.",
-           "If retention is not required, disable it deliberately rather than leaving it "
-           "on by inheritance: aws wickr update-network-settings --network-id <ID>")),
+           "If retention is required, treat the retention store as a sensitive archive. "
+           "Encrypt it with a customer-managed key and restrict who can read it.",
+           "Confirm users are informed that retention is active. In several "
+           "jurisdictions that is a legal requirement, not only good practice.",
+           "If retention is not required, disable it on purpose. Do not leave it on "
+           "only because it was already on: aws wickr update-network-settings --network-id <ID>")),
 
     _C(id="MPV-01", section="MEDIAPACKAGE", severity="MEDIUM", compliance=_INT,
        permissions=(
@@ -606,26 +607,27 @@ CHECKS = _cd.register(
            "--policy file://scoped-policy.json"),
        risk=(
            "This MediaPackage channel has a policy granting a wildcard principal. A "
-           "channel policy governs INGEST rather than playback, which is the part worth "
-           "being clear about: the finding is not that people can watch the stream, it is "
-           "that people can feed it. Anyone matching the wildcard can push content into a "
+           "channel policy controls INGEST, not playback. This must be clear. The "
+           "finding is not that people can watch the stream. It is "
+           "that people can send content into it. Anyone matching the wildcard can push "
+           "content into a "
            "live channel that is distributed under your organization's name, to whatever "
            "audience the stream reaches, in real time. For live video the timing is the "
-           "problem — content that goes out during a broadcast has already reached the "
-           "audience by the time anyone notices, and the usual remedies for a defaced "
-           "asset do not apply because there is nothing to take down after the fact. It "
-           "also inherits your distribution's trust: viewers have no way to distinguish "
-           "injected content from the intended feed."),
-       impact=("Anyone can push content into a live stream distributed under your name, "
-               "reaching the audience in real time with no opportunity to intercept it."),
+           "problem. Content that goes out during a broadcast has already reached the "
+           "audience by the time anyone notices. The usual fixes for a defaced "
+           "asset do not apply, because there is nothing to take down afterwards. It "
+           "also gets the trust of your distribution. Viewers cannot tell "
+           "injected content apart from the intended feed."),
+       impact=("Anyone can push content into a live stream distributed under your name. "
+               "It reaches the audience in real time, and there is no chance to stop it."),
        steps=(
            "Read the policy: aws mediapackagev2 get-channel-policy --channel-group-name "
            "<GROUP> --channel-name <CHANNEL>",
            "Replace it with one naming only your encoders or ingest roles: aws "
            "mediapackagev2 put-channel-policy --channel-group-name <GROUP> "
            "--channel-name <CHANNEL> --policy file://scoped-policy.json",
-           "Check the origin endpoint policies separately -- those govern playback and "
+           "Check the origin endpoint policies separately. Those control playback and "
            "are a different question: aws mediapackagev2 get-origin-endpoint-policy",
-           "Confirm ingest credentials are scoped per channel rather than shared across "
-           "the estate.")),
+           "Confirm ingest credentials are limited to one channel each and not shared "
+           "across the estate.")),
 )
