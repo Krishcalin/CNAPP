@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Mapping, Optional, Tuple
 
 from engine import aws_checkdef as D
-from engine import aws_perm_ledger, cnapp_finding, gcp_apis
+from engine import aws_perm_ledger, cnapp_finding, gcp_apis, gcp_dns
 from engine import (gcp_checks_ai, gcp_checks_compute, gcp_checks_data, gcp_checks_gke,
                     gcp_checks_governance, gcp_checks_iam, gcp_checks_logging, gcp_checks_network,
                     gcp_checks_org, gcp_checks_serverless, gcp_checks_storage, gcp_checks_vuln,
@@ -127,6 +127,22 @@ class GcpScan:
         if self.snapshot is None:
             return []
         return [f for f in ("instances",) if f in self.snapshot.gaps]
+
+    @property
+    def dns_inventory(self) -> Optional[dict]:
+        """The public Cloud DNS records the scan read (engine/gcp_dns, attack surface
+        feature 6), in the shape of an AWS scan's Route 53 inventory."""
+        if self.snapshot is None:
+            return None
+        return gcp_dns.inventory(self.snapshot)
+
+    @property
+    def held_public(self) -> Optional[dict]:
+        """The public addresses and host names the scan holds, and whether the address
+        list was read whole (engine/gcp_dns)."""
+        if self.snapshot is None:
+            return None
+        return gcp_dns.held_public(self.snapshot)
 
     def _build_finding_catalog(self) -> List[dict]:
         seen: Dict[str, dict] = {}

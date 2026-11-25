@@ -305,6 +305,7 @@ FLOORS = {
     "test_gcp_cis_map.py": 8,
     "test_gcp_client.py": 12,
     "test_gcp_direct_pool.py": 14,
+    "test_gcp_dns.py": 12,
     "test_gcp_field_shapes.py": 8,
     "test_gcp_gate.py": 18,
     "test_gcp_gke_workload_identity.py": 23,

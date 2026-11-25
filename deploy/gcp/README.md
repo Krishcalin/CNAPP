@@ -50,7 +50,7 @@ administrator for the account to act as.
 
 | Role | On | Why |
 |---|---|---|
-| `roles/cloudasset.viewer` | the root you connect | Cloud Asset Inventory: resources, IAM policies, organization policies, OS inventory |
+| `roles/cloudasset.viewer` | the root you connect | Cloud Asset Inventory: resources (including, for the attack surface, each Cloud DNS zone's record sets), IAM policies, organization policies, OS inventory |
 | `roles/orgpolicy.policyViewer` | the root you connect | The effective organization policy (`orgpolicy.policy.get`). Off with `enable_org_policy_read = false` |
 | `roles/accessapproval.viewer` | the root you connect | Access Approval settings (`accessapproval.settings.get`). Off with `enable_access_approval_read = false` |
 | `roles/iam.workloadIdentityUser` | the scanner account only | Lets the hub's one subject act as the scanner account |

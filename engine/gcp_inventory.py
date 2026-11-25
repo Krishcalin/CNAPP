@@ -145,6 +145,9 @@ FAMILIES: Dict[str, Family] = {f.name: f for f in (
     _fam("security_policies", "Cloud Armor policies", "compute.googleapis.com/SecurityPolicy"),
     _fam("dns_zones", "Cloud DNS zones", "dns.googleapis.com/ManagedZone"),
     _fam("dns_policies", "Cloud DNS policies", "dns.googleapis.com/Policy"),
+    # Attack surface feature 6 (engine/gcp_dns): the record sets of every zone, which the
+    # outward view reads for the public zones only. Same cloudasset.viewer grant.
+    _fam("dns_record_sets", "Cloud DNS record sets", "dns.googleapis.com/ResourceRecordSet"),
     # ── containers and serverless ───────────────────────────────────────────
     _fam("gke_clusters", "GKE clusters", "container.googleapis.com/Cluster"),
     _fam("gke_nodepools", "GKE node pools", "container.googleapis.com/NodePool"),

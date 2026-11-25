@@ -3,11 +3,12 @@
 An outside-in tool guesses which internet assets belong to a company. MonitorCloud does
 not guess: it reads the customer's own records and shows where they point OUTWARD. Each
 public DNS record a scan read (``dns_inventory``: an AWS scan's Route 53 zones, an Azure
-scan's public Azure DNS zones) is joined against what every scan in the same set holds,
-and the organisation's account list (``org_accounts``) against the accounts that are
-onboarded. An Azure scan says what it holds in ``held_public`` (``engine/azure_dns``):
-its public IP addresses, the host names of its apps and storage accounts, and its public
-IP ids, which alias records point at.
+scan's public Azure DNS zones, a Google Cloud scan's public Cloud DNS zones) is joined
+against what every scan in the same set holds, and the organisation's account list
+(``org_accounts``) against the accounts that are onboarded. An Azure or Google Cloud scan
+says what it holds in ``held_public`` (``engine/azure_dns``, ``engine/gcp_dns``): its
+public addresses, the host names of its apps, and (Azure) its public IP ids, which alias
+records point at.
 
 WHAT A ROW MEANS, AND NO MORE
 ------------------------------
@@ -19,8 +20,9 @@ WHAT A ROW MEANS, AND NO MORE
   longer exist (feature 6 / R53-06 decides takeover; this does not).
 * ``cloud_unmatched``: a cloud service hostname of a kind MonitorCloud does not record
   (API Gateway, Lambda function URLs, Elastic Beanstalk, another cloud's services), an
-  Azure host name no Azure scan holds (deployment slots and most Azure services are not
-  read for their host names), or an Azure alias to a resource no scan read. Whether a
+  Azure or Google Cloud host name no scan of that cloud holds (deployment slots, Cloud
+  Storage and most other services are not read for their host names), or an Azure alias
+  to a resource no scan read. Whether a
   scan holds it is NOT ESTABLISHED, never "outside".
 * ``address_not_held``: an A / AAAA address no scan in the set holds, claimed only when
   every account's address index and Elastic IP list was read whole; otherwise
@@ -77,11 +79,22 @@ CLOUD_SUFFIXES: Tuple[Tuple[str, str, str], ...] = (
 OUTSIDE = ("address_released", "cloud_not_held", "cloud_unmatched", "address_not_held",
            "address_not_established", "other_host")
 ROW_CAP = 1000
-LIMITS = ("AWS Route 53 public zones and Azure DNS public zones are read. Google Cloud DNS "
-          "zones are not read yet.",
+LIMITS = ("AWS Route 53, Azure DNS and Google Cloud DNS public zones are read. Cloud DNS "
+          "records come from Cloud Asset Inventory, which updates on its own schedule, so a "
+          "change made shortly before a scan may not show yet.",
           "An Azure host name is matched against the App Service apps and storage accounts "
           "the scans read. When none holds it, whether it exists is not established: "
-          "deployment slots and other Azure services are not read for their host names.")
+          "deployment slots and other Azure services are not read for their host names.",
+          "A Google Cloud host name is matched against the Cloud Run services, Cloud "
+          "Functions, API gateways and App Engine apps the scans read. When none holds it, "
+          "whether it exists is not established: Cloud Storage and other Google Cloud "
+          "services are not read for their host names.",
+          "A Google Cloud scan's address list holds the external addresses of its reserved "
+          "addresses, VM instances, forwarding rules, Cloud SQL instances and GKE cluster "
+          "endpoints.")
+#: Why a host name another cloud's scan holds counts as scanned, by provider.
+_HELD_BY = {"azure": "a scanned app or storage account holds it",
+            "gcp": "a scanned Cloud Run service, function, API gateway or App Engine app holds it"}
 #: Said when the view was given the held-address history (feature 6).
 RELEASED_LIMITS = (
     "A released address is known only from the scans MonitorCloud has kept a record of. "
@@ -299,14 +312,15 @@ def classify(name: str, target: str, zones: Set[str], h: Mapping) -> Tuple[str, 
             return "scanned", "", "a scanned resource holds this address"
         if not h["addresses_complete"]:
             return ("address_not_established", "",
-                    "an address index or Elastic IP list was not read whole, so whether a "
-                    "scanned account holds this address is not established")
+                    "a scan's address list was not read whole, so whether a scanned "
+                    "account holds this address is not established")
         return "address_not_held", "", "no scanned account holds this address"
     t = _host(target)
     if t in h["hosts"]:
         return "scanned", "aws", "a scanned load balancer or CloudFront distribution holds it"
     if t in h.get("other_hosts", {}):
-        return "scanned", h["other_hosts"][t], "a scanned app or storage account holds it"
+        prov = h["other_hosts"][t]
+        return "scanned", prov, _HELD_BY.get(prov, "a scanned resource holds it")
     m = _S3_HOST.match(t)
     bucket = m.group("bucket") if m else (_host(name) if _S3_WEBSITE_ENDPOINT.match(t) else "")
     if bucket:
@@ -392,8 +406,8 @@ def view(payloads: Mapping[str, Mapping], onboarded: Iterable[str],
                     org.setdefault(aid, {"id": aid, "name": a.get("name", ""),
                                          "scanned": False, "listed_by": acct})
     if not h["addresses_complete"]:
-        gaps.append("An address index or Elastic IP list (or an Azure public IP list) was "
-                    "not read whole, so an address no scan holds is reported as not "
+        gaps.append("An address index or Elastic IP list (or another cloud's public address "
+                    "list) was not read whole, so an address no scan holds is reported as not "
                     "established.")
     order = {c: i for i, c in enumerate(OUTSIDE)}
     rows.sort(key=lambda r: (order[r["class"]], r["name"], r["target"]))

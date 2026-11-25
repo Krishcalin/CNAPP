@@ -576,7 +576,7 @@ function OutsideEstateSection({ scope, org }: { scope: string; org: boolean }) {
     <Card className="p-4 mb-4">
       <div className="font-bold text-ink text-sm">Points outside what MonitorCloud scans</div>
       <p className="text-ink2 text-sm mt-0.5">
-        Public DNS records in your Route 53 and Azure DNS zones whose target no scanned resource holds, and
+        Public DNS records in your Route 53, Azure DNS and Cloud DNS zones whose target no scanned resource holds, and
         organisation accounts that are not onboarded in this workspace. Outside means outside what
         MonitorCloud scans: it may be on-premises, with another provider, or a vendor you chose.
       </p>
