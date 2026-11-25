@@ -86,6 +86,10 @@ _STORAGE = "2023-01-01"
 #: and RaiPolicies_List, DeploymentProperties.raiPolicyName, RaiPolicyProperties.mode /
 #: basePolicyName / contentFilters[] {name, enabled, severityThreshold, blocking, source}.
 _COGNITIVE = "2024-10-01"
+#: Microsoft.Network DNS, Record Sets - List By Dns Zone (GET .../dnsZones/{zone}/recordsets,
+#: a RecordSetListResult of value[] and nextLink). The version Microsoft's REST reference
+#: documents; read 2026-11-25 from learn.microsoft.com/rest/api/dns.
+_DNS = "2018-05-01"
 
 _FILE_KINDS = ("storage", "storagev2", "filestorage")
 #: The AI services kinds that host model deployments: Azure OpenAI and a Foundry resource.
@@ -137,6 +141,12 @@ READS: Dict[str, ArmRead] = {r.name: r for r in (
             "Microsoft.Storage/storageAccounts/fileServices/read",
             "storage file service properties", listing=False,
             applies=lambda r: (r.kind or "").lower() in _FILE_KINDS),
+    # ── attack surface feature 6 (engine/azure_dns.py) ──────────────────────
+    # Every record set of a PUBLIC zone; a private zone answers nobody outside.
+    ArmRead("dns_record_sets", "dns_zones", "/recordsets", _DNS,
+            "Microsoft.Network/dnszones/recordsets/read", "DNS record sets",
+            applies=lambda r: str((r.properties or {}).get("zoneType") or "Public").lower()
+            == "public"),
     # ── AI-SPM (engine/azure_ai.py) ─────────────────────────────────────────
     # A model deployment's content-filter policy is set PER DEPLOYMENT (raiPolicyName),
     # never on the account, so both the deployments and the account's policies are read:

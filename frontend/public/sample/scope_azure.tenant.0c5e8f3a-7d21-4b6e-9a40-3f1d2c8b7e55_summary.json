@@ -1055,6 +1055,7 @@
       "directory:role_assignments",
       "directory:security_defaults",
       "directory:service_principals",
+      "dns_zones",
       "easm",
       "flow_logs",
       "iot_hub",

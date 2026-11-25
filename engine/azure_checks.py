@@ -32,7 +32,7 @@ from typing import Callable, Dict, List, Mapping, Optional, Tuple
 from engine import aws_checkdef as D
 from engine import aws_perm_ledger, azure_cis, azure_cis_map, azure_entra, azure_graph
 from engine import cnapp_finding
-from engine import azure_ai, azure_apis, azure_public_data
+from engine import azure_ai, azure_apis, azure_dns, azure_public_data
 from engine.azure_directory import DirectorySnapshot
 from engine.azure_inventory import QUERIES, ResourceRecord, Snapshot, normalize
 
@@ -528,6 +528,22 @@ class AzureScan:
         if self.snapshot is None:
             return None
         return azure_graph.address_index(normalize(self.snapshot))
+
+    @property
+    def dns_inventory(self) -> Optional[dict]:
+        """The public DNS records the scan read (engine/azure_dns, attack surface feature 6),
+        in the shape of an AWS scan's Route 53 inventory."""
+        if self.snapshot is None:
+            return None
+        return azure_dns.inventory(self.snapshot)
+
+    @property
+    def held_public(self) -> Optional[dict]:
+        """The public addresses, host names and public IP ids the scan holds, and whether
+        the address list was read whole (engine/azure_dns)."""
+        if self.snapshot is None:
+            return None
+        return azure_dns.held_public(self.snapshot)
 
     @property
     def net_index_gaps(self) -> List[str]:

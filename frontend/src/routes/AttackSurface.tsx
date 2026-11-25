@@ -570,12 +570,13 @@ function OutsideEstateSection({ scope, org }: { scope: string; org: boolean }) {
   const groups = (Object.keys(OUTSIDE_LABEL) as OutsideRecord['class'][])
     .map((c) => [c, records.filter((r) => r.class === c)] as const).filter(([, rs]) => rs.length > 0)
   const gaps = org ? data.coverage.gaps
-    : data.coverage.gaps.filter((g) => !g.startsWith('Account ') || g.startsWith(`Account ${scope}:`))
+    : data.coverage.gaps.filter((g) => !/^(Account|Scope) /.test(g)
+      || g.startsWith(`Account ${scope}:`) || g.startsWith(`Scope ${scope}:`))
   return (
     <Card className="p-4 mb-4">
       <div className="font-bold text-ink text-sm">Points outside what MonitorCloud scans</div>
       <p className="text-ink2 text-sm mt-0.5">
-        Public DNS records in your Route 53 zones whose target no scanned resource holds, and
+        Public DNS records in your Route 53 and Azure DNS zones whose target no scanned resource holds, and
         organisation accounts that are not onboarded in this workspace. Outside means outside what
         MonitorCloud scans: it may be on-premises, with another provider, or a vendor you chose.
       </p>
