@@ -45,6 +45,35 @@ What changes for a user:
 - **API errors.** Some error details are worded differently. A client that matches
   on the text of an error, rather than on its status code, may need to change.
 
+### Added — Google Cloud DNS in the outward view (attack surface feature 6, Google Cloud)
+
+The "Points outside what MonitorCloud scans" view now reads Google Cloud DNS as well as
+Route 53 and Azure DNS.
+
+- A Google Cloud scan lists the record sets of every zone through Cloud Asset Inventory
+  (asset type `dns.googleapis.com/ResourceRecordSet`). `roles/cloudasset.viewer` already
+  allows it, so the grant is unchanged. Only a zone whose `visibility` says public is
+  read. A zone that does not say is left out.
+- A record set is joined to its zone by project number and zone number, taken from its
+  asset name, never by DNS name: a public and a private zone can serve the same name.
+- A, AAAA and CNAME records are kept, with a routing policy's record data and its
+  health-checked Internet addresses. A public zone with no record set listed is a gap
+  that names it. Cloud Asset Inventory updates on its own schedule, so the view says a
+  recent change may not show yet.
+- The scan stores what it holds: the external addresses of its reserved addresses, VM
+  instances, forwarding rules, Cloud SQL instances and GKE cluster endpoints (a whole
+  list only when all five listings had no gap), and the host names of its Cloud Run
+  services, Cloud Functions, API gateways and App Engine apps.
+- In the view, a record whose target a Google Cloud scan holds is counted as scanned. A
+  Google Cloud host name no scan holds is "not established", never "outside". A released
+  Google Cloud address joins the 90-day history.
+- The vendored Cloud DNS discovery document was refreshed (revision 20261111) to add the
+  record set schema. The zone and policy schemas are unchanged. A new test resolves
+  every field the new module reads against the vendored documents.
+- The reason given for an address that is not established no longer names only AWS
+  lists.
+- No new check ID, so the published figures are unchanged.
+
 ### Added — Azure DNS in the outward view (attack surface feature 6, Azure)
 
 The "Points outside what MonitorCloud scans" view now reads Azure DNS as well as

@@ -174,7 +174,8 @@ def test_the_view_classes_azure_records():
     assert "not established" in rows["legacy.contoso.com"]["why"]
     assert rows["gone.contoso.com"]["class"] == "cloud_unmatched"
     assert rows["gone.contoso.com"]["provider"] == "azure"
-    assert any("Azure DNS public zones are read" in x for x in v["coverage"]["limits"])
+    assert any("Azure DNS and Google Cloud DNS public zones are read" in x
+               for x in v["coverage"]["limits"])
 
 
 def test_an_incomplete_address_list_is_never_called_not_held():

@@ -91,6 +91,7 @@ ASSET_SCHEMAS: Dict[str, Tuple[Candidate, ...]] = {
     "compute.googleapis.com/SecurityPolicy": (("compute", "v1", "SecurityPolicy"),),
     "dns.googleapis.com/ManagedZone": (("dns", "v1", "ManagedZone"),),
     "dns.googleapis.com/Policy": (("dns", "v1", "Policy"),),
+    "dns.googleapis.com/ResourceRecordSet": (("dns", "v1", "ResourceRecordSet"),),
     # GKE
     "container.googleapis.com/Cluster": (("container", "v1", "Cluster"),),
     "container.googleapis.com/NodePool": (("container", "v1", "NodePool"),),
