@@ -187,7 +187,7 @@ def test_a_denied_read_warns_rather_than_failing():
     warns = _ids(s, "DDB-01", "WARN")
     assert warns, "and it is not silence either"
     assert "NOT EVALUATED" in warns[0].message
-    assert "not assessed, not clean" in warns[0].message.lower()
+    assert "not known to be clean" in warns[0].message.lower()
 
 
 def test_a_denied_read_is_recorded_in_the_coverage_ledger():

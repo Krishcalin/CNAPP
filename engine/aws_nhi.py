@@ -303,24 +303,24 @@ def nhi_findings(principal: Optional[Mapping], *,
 
     if is_machine and p.get("has_login_profile") is True:
         add("NHI-01", "HIGH",
-            "This identity is assumed by a workload but also carries a console password. "
-            "A machine does not need one, and its existence widens the identity's attack "
-            "surface to password reuse and phishing.")
+            "This identity is assumed by a workload but also has a console password. "
+            "A machine does not need one. Because the password exists, the identity can "
+            "also be attacked through password reuse and phishing.")
 
     age = p.get("oldest_key_age_days")
     if is_machine and isinstance(age, (int, float)) and age > max_key_age_days:
         add("NHI-02", "MEDIUM",
-            f"The oldest access key on this machine identity is {int(age)} days old, past "
-            f"the {max_key_age_days}-day threshold. Machine credentials are rarely rotated "
-            f"because nothing prompts a person to do it.",
+            f"The oldest access key on this machine identity is {int(age)} days old. That "
+            f"is past the {max_key_age_days}-day threshold. Machine credentials are rarely "
+            f"rotated because nothing reminds a person to do it.",
             key_age_days=int(age))
 
     tags = p.get("tags") or {}
     if is_machine and not any(k.lower() in ("owner", "team", "contact", "maintainer")
                               for k in (tags if isinstance(tags, Mapping) else {})):
         add("NHI-03", "LOW",
-            "No owner, team, contact or maintainer tag. An unowned machine identity is "
-            "the one nobody revokes when the system it served is decommissioned.")
+            "No owner, team, contact or maintainer tag. Nobody revokes a machine identity "
+            "that has no owner when the system it served is taken out of service.")
 
     # Third-party trust: an AWS account outside the estate. `known_accounts` is what the
     # caller believes it owns -- an empty list means we cannot judge, so we say nothing
@@ -332,10 +332,10 @@ def nhi_findings(principal: Optional[Mapping], *,
             "check_id": "NHI-04", "title": NHI_CHECKS["NHI-04"], "severity": "INFO",
             "status": "NOT_EVALUATED", "classification": verdict,
             "classification_confidence": conf,
-            "detail": "Third-party trust could not be assessed: the trust policy arrived "
-                      "in the graph's normalized form, which records that a condition "
-                      "exists but not what it says. An sts:ExternalId guard is a "
-                      "condition, so its presence is unknowable from this input. Re-run "
+            "detail": "Third-party trust could not be assessed. The trust policy arrived "
+                      "in the graph's normalized form. That form records that a condition "
+                      "exists, but not what it says. An sts:ExternalId guard is a "
+                      "condition, so this input cannot show whether it is there. Re-run "
                       "against the raw AssumeRolePolicyDocument to evaluate it."})
     if known and readable:
         for stmt in _trust_statements(p.get("trust_policy")):
@@ -349,9 +349,9 @@ def nhi_findings(principal: Optional[Mapping], *,
                 acct = m.group(1) if m else (str(arn) if str(arn).isdigit() else None)
                 if acct and acct not in known and not has_ext_id:
                     add("NHI-04", "HIGH",
-                        f"Account {acct} can assume this role and no sts:ExternalId "
-                        f"condition guards it. Without one, a vendor with your role ARN "
-                        f"is exposed to the confused-deputy problem.",
+                        f"Account {acct} can assume this role, and no sts:ExternalId "
+                        f"condition protects it. Without one, a vendor that has your role "
+                        f"ARN is open to the confused-deputy problem.",
                         external_account=acct)
 
     for stmt in _trust_statements(p.get("trust_policy")):
@@ -364,10 +364,10 @@ def nhi_findings(principal: Optional[Mapping], *,
                 "check_id": "NHI-05", "title": NHI_CHECKS["NHI-05"], "severity": "INFO",
                 "status": "NOT_EVALUATED", "classification": verdict,
                 "classification_confidence": conf,
-                "detail": "Federated-trust scoping could not be assessed: the subject "
-                          "(:sub) condition that pins WHICH workload may assume this role "
-                          "is a condition, and this input records only that some condition "
-                          "exists. Re-run against the raw AssumeRolePolicyDocument."})
+                "detail": "Federated-trust scoping could not be assessed. The subject "
+                          "(:sub) condition decides WHICH workload may assume this role. "
+                          "It is a condition, and this input records only that some "
+                          "condition exists. Re-run against the raw AssumeRolePolicyDocument."})
             continue
         for fed in princ.get("Federated", []):
             low = str(fed).lower()
@@ -377,9 +377,9 @@ def nhi_findings(principal: Optional[Mapping], *,
             # audience, which every workflow on the issuer shares.
             if ":sub" not in cond_text:
                 add("NHI-05", "HIGH",
-                    f"Trust to {fed} has no subject (:sub) condition, so any workload on "
-                    f"that issuer can assume this role -- not only yours. An :aud "
-                    f"condition alone does not narrow it.",
+                    f"Trust to {fed} has no subject (:sub) condition. So any workload on "
+                    f"that issuer can assume this role, not only yours. An :aud "
+                    f"condition alone does not limit it.",
                     issuer=str(fed))
     return out
 
@@ -402,8 +402,8 @@ def summarize(principals: Optional[Sequence[Mapping]]) -> dict:
         "by_confidence": by_conf,
         "coverage_note": (
             f"{counts[AMBIGUOUS]} of {total} principals could not be classified from "
-            f"configuration. That is a limit of what AWS records, not a clean result: "
-            f"an unclassified identity may well be a machine."
+            f"configuration. That is a limit of what AWS records, not a clean result. "
+            f"An unclassified identity may well be a machine."
         ) if counts[AMBIGUOUS] else "",
     }
 

@@ -166,10 +166,10 @@ def dynamodb_fine_grained_access(principal: Mapping) -> dict:
     name = principal.get("name") or principal.get("arn") or "?"
     return _fail(
         f"{principal.get('type', 'principal')} {name} is granted DynamoDB item-level "
-        f"actions ({', '.join(hits[:3])}) on EVERY table in the account with no "
-        f"dynamodb:LeadingKeys or dynamodb:Attributes condition narrowing it. Anything "
-        f"that assumes this identity can read and write every row of every table, "
-        f"including tables created after the grant was written",
+        f"actions ({', '.join(hits[:3])}) on EVERY table in the account. No "
+        f"dynamodb:LeadingKeys or dynamodb:Attributes condition limits it. Anything "
+        f"that assumes this identity can read and write every row of every table. This "
+        f"includes tables created after the grant was written",
         grants=hits)
 
 
@@ -189,12 +189,12 @@ def dynamodb_vpc_endpoint(vpc_id: str, has_tables: bool, has_internet_path: bool
     if any(s.endswith(".dynamodb") for s in svcs):
         return _ok()
     return _fail(
-        f"VPC {vpc_id} has a path to the internet and no DynamoDB gateway endpoint, so "
+        f"VPC {vpc_id} has a path to the internet and no DynamoDB gateway endpoint. So "
         f"every call its workloads make to DynamoDB leaves through the gateway and "
         f"crosses the public network to reach the service. A gateway endpoint costs "
-        f"nothing, keeps the traffic on the AWS network, and — the part that is a "
-        f"security control rather than a routing one — accepts an endpoint policy that "
-        f"can restrict which tables are reachable at all")
+        f"nothing and keeps the traffic on the AWS network. It also accepts an endpoint "
+        f"policy that can restrict which tables can be reached at all. That second part "
+        f"is a security control, not only a routing one")
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -217,9 +217,9 @@ def elasticache_log_delivery(group: Mapping) -> dict:
     gid = group.get("ReplicationGroupId", "?")
     return _fail(
         f"ElastiCache replication group {gid} delivers no logs. The slow log and engine "
-        f"log are the only record of what the cache was asked to do; without delivery "
-        f"they stay inside the node and are lost with it, so a performance incident or an "
-        f"unexpected access pattern leaves nothing to investigate afterwards",
+        f"log are the only record of what the cache was asked to do. Without delivery, "
+        f"they stay inside the node and are lost with it. So after a performance incident "
+        f"or an unexpected access pattern, there is nothing to investigate",
         group=gid)
 
 
@@ -240,16 +240,16 @@ def memorydb_notifications(cluster: Mapping) -> dict:
         return _ok()
     if arn and status != "active":
         return _fail(
-            f"MemoryDB cluster {name} has an SNS topic configured but its status is "
-            f"'{status}', so cluster events are not being delivered. A topic that is "
-            f"attached and inactive is worse than none: the console shows a topic and "
+            f"MemoryDB cluster {name} has an SNS topic configured, but its status is "
+            f"'{status}'. So cluster events are not being delivered. A topic that is "
+            f"attached but inactive is worse than none. The console shows a topic, but "
             f"nobody is being told about failovers, node replacements or scaling events",
             name=name)
     return _fail(
-        f"MemoryDB cluster {name} has no SNS notification topic, so failovers, node "
+        f"MemoryDB cluster {name} has no SNS notification topic. So failovers, node "
         f"replacements, scheduled maintenance and scaling events are recorded in the "
-        f"event log and announced to nobody. MemoryDB is a primary datastore rather than "
-        f"a cache, so an unnoticed failover is an availability event with data behind it",
+        f"event log, but nobody is told. MemoryDB is a primary datastore, not a cache. "
+        f"So a failover that nobody notices is an availability event that affects real data",
         name=name)
 
 
@@ -278,9 +278,10 @@ def docdb_pending_maintenance(cluster_id: str,
     return _fail(
         f"DocumentDB cluster {cluster_id} has {len(pending)} pending maintenance "
         f"action(s) ({', '.join(sorted(set(pending))[:3])}) that have not been applied. "
-        f"AWS queues engine patches here, including security fixes, and they stay pending "
-        f"until a maintenance window runs or they are applied by hand — so a cluster can "
-        f"sit on a known-vulnerable engine version indefinitely while looking healthy",
+        f"AWS queues engine patches here, including security fixes. They stay pending "
+        f"until a maintenance window runs or someone applies them by hand. So a cluster "
+        f"can stay on an engine version with known vulnerabilities for an unlimited time, "
+        f"while it looks healthy",
         actions=sorted(set(pending)))
 
 
@@ -309,10 +310,10 @@ def cluster_event_subscription(cluster_id: str, service: str,
         if src_type in ("db-cluster", "") and (not ids or cluster_id in ids):
             return _ok()
     return _fail(
-        f"{service} cluster {cluster_id} is covered by no enabled event subscription, so "
+        f"{service} cluster {cluster_id} is covered by no enabled event subscription. So "
         f"failovers, parameter-group changes, deletions and maintenance events are written "
-        f"to the event log and announced to nobody. The event log is only read by somebody "
-        f"who already suspects a problem, which is the opposite of what an alert is for",
+        f"to the event log, but nobody is told. Only somebody who already suspects a "
+        f"problem reads the event log. An alert is meant to do the opposite",
         cluster=cluster_id)
 
 
@@ -327,9 +328,9 @@ def timestream_fine_grained_access(principal: Mapping) -> dict:
     name = principal.get("name") or principal.get("arn") or "?"
     return _fail(
         f"{principal.get('type', 'principal')} {name} is granted Timestream data actions "
-        f"({', '.join(hits[:3])}) across every database and table with no condition "
-        f"narrowing them. Timestream holds operational and monitoring time series, which "
-        f"is exactly the data an intruder reads to learn what is watched and how often",
+        f"({', '.join(hits[:3])}) across every database and table. No condition "
+        f"limits them. Timestream holds operational and monitoring time series. An "
+        f"intruder reads exactly this data to learn what is watched and how often",
         grants=hits)
 
 
@@ -348,9 +349,9 @@ def timestream_backup_coverage(table_arn: str,
         return _ok()
     return _fail(
         f"Timestream table {table_arn} is protected by no AWS Backup plan. Timestream has "
-        f"no native backup, snapshot or point-in-time restore, so AWS Backup is the only "
-        f"recovery path there is — without a plan selecting this table, an accidental "
-        f"DeleteTable or a bad ingest is unrecoverable",
+        f"no native backup, snapshot or point-in-time restore. So AWS Backup is the only "
+        f"way to recover the data. Without a plan that selects this table, an accidental "
+        f"DeleteTable or a bad ingest cannot be recovered",
         table=table_arn)
 
 

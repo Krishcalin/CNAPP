@@ -3657,8 +3657,8 @@ class AWSLiveScanner:
                 self._coverage.missing_actions.append(call)
             self._add("INFO", "COVERAGE-00", section, call,
                       f"NOT EVALUATED — {n} call(s): {self._failure_text(f)} in section "
-                      f"{section} ({region}). What depends on that read was not "
-                      f"established: no finding and no pass from it is in this report | "
+                      f"{section} ({region}). Results that need that read were not "
+                      f"established. This report has no finding and no pass from it | "
                       f"{call}")
 
     def _home(self, service: str) -> Optional[str]:
@@ -3689,7 +3689,7 @@ class AWSLiveScanner:
         for cid in check_ids:
             self._coverage.note_not_offered(cid, e.service, e.partition, scope=scope)
             self._add(status, cid, section, resource,
-                      f"NOT EVALUATED — {e}. Not assessed, not clean")
+                      f"NOT EVALUATED — {e}. Not checked, so not reported as clean")
 
     @property
     def k8s_get(self):
@@ -4127,7 +4127,7 @@ class AWSLiveScanner:
                 self._org_not_evaluated(
                     "ORG-02", aid,
                     "organizations:ListParents is denied, so inherited policies could "
-                    "not be resolved and an attached-only reading would be wrong",
+                    "not be read. A check of only the directly attached policies would be wrong",
                     action="organizations:ListParents")
                 return
             pols: List[str] = []
@@ -4156,7 +4156,7 @@ class AWSLiveScanner:
         else:
             self._add("PASS", "ORG-02", "ORGANIZATIONS", "organizations",
                       f"All {len(reach)} active account(s) inherit at least one "
-                      f"authorization policy beyond the FullAWSAccess default")
+                      f"authorization policy other than the default FullAWSAccess")
 
     def _org_management_workloads(self, org_meta: Dict) -> None:
         """ORG-03 / 2.1.3 — workloads in the management account.
@@ -4240,7 +4240,7 @@ class AWSLiveScanner:
                 self._add("FAIL", "ORG-04", "ORGANIZATIONS", aid, r["statement"])
         else:
             self._add("PASS", "ORG-04", "ORGANIZATIONS", "organizations",
-                      f"Every account sits inside an organizational unit ({ous} OU(s) "
+                      f"Every account is inside an organizational unit ({ous} OU(s) "
                       f"at the root)")
 
     def _org_delegation(self, org) -> None:
@@ -4277,7 +4277,7 @@ class AWSLiveScanner:
             elif not r.get("unknown"):
                 self._add("PASS", "ORG-05", "ORGANIZATIONS", "organizations",
                           "An Organizations resource policy delegates policy "
-                          "administration off the management account")
+                          "administration away from the management account")
 
         try:
             trusted = [str(s.get("ServicePrincipal")) for s in self._paginate_strict(
@@ -4351,8 +4351,8 @@ class AWSLiveScanner:
                           r["statement"])
             else:
                 self._add("PASS", "ACCT-01", "ORGANIZATIONS", "primary-contact",
-                          "The account's primary contact record is fully populated "
-                          "(currency is not readable and is not claimed)")
+                          "The account's primary contact record has every field filled in. "
+                          "Whether the details are up to date cannot be read and is not claimed")
 
         contact = None
         failure = None                  # (denied, code) when the read did not answer
@@ -4405,13 +4405,13 @@ class AWSLiveScanner:
                 self._add("PASS", "IAM-01", "IAM", "root", "Root MFA is enabled")
             else:
                 self._add("FAIL", "IAM-01", "IAM", "root",
-                          "Root MFA is NOT enabled — CRITICAL")
+                          "Root MFA is NOT enabled. This is CRITICAL")
             if root_keys == 0:
                 self._add("PASS", "IAM-02", "IAM", "root",
                           "No root access keys present")
             else:
                 self._add("FAIL", "IAM-02", "IAM", "root",
-                          "Root access keys EXIST — CRITICAL: remove immediately")
+                          "Root access keys EXIST. This is CRITICAL. Remove them now")
         except Exception as e:
             # ONE call answers BOTH checks, so a failure has to be reported for both.
             # What was here emitted a CRITICAL FAIL for IAM-01 carrying IAM-01's
@@ -4443,8 +4443,8 @@ class AWSLiveScanner:
         elif not self._cred_report_ok:
             self._cred_report_not_evaluated()
             self._add("WARN", "IAM-04", "IAM", "all-users",
-                      "IAM-04 NOT EVALUATED — credential report unavailable: console-user "
-                      "MFA could not be evaluated (retry the scan)")
+                      "IAM-04 NOT EVALUATED — the credential report is not available, so "
+                      "console-user MFA could not be evaluated (run the scan again)")
 
         # IAM-05 — Password policy
         self._log("IAM-05: Password policy")
@@ -4497,7 +4497,7 @@ class AWSLiveScanner:
                         if age > 90:
                             self._add("FAIL", "IAM-06", "IAM",
                                       f"{user}/{k}",
-                                      f"{user} {k} is {age} days old — rotate immediately")
+                                      f"{user} {k} is {age} days old. Rotate it now")
                         else:
                             self._add("PASS", "IAM-06", "IAM",
                                       f"{user}/{k}",
@@ -4516,7 +4516,7 @@ class AWSLiveScanner:
                     recent.append(f"{f.replace('_last_used_date','').replace('_',' ')}={d}d")
             if recent:
                 self._add("FAIL", "IAM-07", "IAM", "root",
-                          f"Root account used within 30 days ({', '.join(recent)}) — "
+                          f"Root account was used in the last 30 days ({', '.join(recent)}). "
                           f"CIS 2.7: use IAM roles, not root, for daily tasks")
             else:
                 self._add("PASS", "IAM-07", "IAM", "root",
@@ -4524,9 +4524,9 @@ class AWSLiveScanner:
         elif not self._cred_report_ok:
             # never silently skip — tell the operator the root audit could not run
             self._add("WARN", "IAM-07", "IAM", "root",
-                      "IAM-07 NOT EVALUATED — credential report unavailable: the IAM-07/08 "
-                      "root and unused-credential audit could not be evaluated (retry the "
-                      "scan)")
+                      "IAM-07 NOT EVALUATED — the credential report is not available, so the "
+                      "IAM-07/08 check of root use and unused credentials could not be "
+                      "evaluated (run the scan again)")
 
         # IAM-08 — Credentials unused for 45+ days (CIS 2.11); zero new API
         self._log("IAM-08: Credentials unused for 45+ days")
@@ -4541,14 +4541,14 @@ class AWSLiveScanner:
                                        row.get("password_last_changed", ""))
                 if idle is not None and idle > 45:
                     self._add("FAIL", "IAM-08", "IAM", user,
-                              f"Console password unused {idle}d (>45) — disable it | {user}")
+                              f"Console password unused {idle}d (>45). Disable it | {user}")
             for k in ("access_key_1", "access_key_2"):
                 if row.get(f"{k}_active") == "true":
                     idle = _cred_idle_days(row.get(f"{k}_last_used_date", ""),
                                            row.get(f"{k}_last_rotated", ""))
                     if idle is not None and idle > 45:
                         self._add("FAIL", "IAM-08", "IAM", f"{user}/{k}",
-                                  f"{k} unused {idle}d (>45) — deactivate it | {user}")
+                                  f"{k} unused {idle}d (>45). Deactivate it | {user}")
 
         # IAM-10 — Access Analyzer in all regions
         self._log("IAM-10: Access Analyzer enabled in all regions")
@@ -4601,7 +4601,7 @@ class AWSLiveScanner:
                           f"holds {policy} could not be read")
             else:
                 self._add("INFO", check_id, "IAM", policy,
-                          f"NOT EVALUATED — {policy} could not be resolved in this "
+                          f"NOT EVALUATED — {policy} could not be looked up in this "
                           f"partition ({e})")
             return None
 
@@ -4626,7 +4626,7 @@ class AWSLiveScanner:
             # IAM-01 already reports "no MFA on root", which is the more serious
             # finding. Repeating it here as a weaker one would double-count it.
             self._add("INFO", "IAM-11", "IAM", "root",
-                      "NOT EVALUATED — root has no MFA device at all; IAM-01 reports "
+                      "NOT EVALUATED — root has no MFA device at all. IAM-01 reports "
                       "that, and it is the more serious finding")
         else:
             serial = None
@@ -4641,7 +4641,7 @@ class AWSLiveScanner:
                     self._coverage.note_denied("IAM-11", "iam:ListVirtualMFADevices")
                 self._add("INFO", "IAM-11", "IAM", "root",
                           "NOT EVALUATED — iam:ListVirtualMFADevices could not be read, "
-                          "so virtual and hardware MFA could not be told apart")
+                          "so virtual MFA could not be told from hardware MFA")
                 serial = False                 # sentinel: read failed, do not decide
             if serial is not False:
                 # A root user with MFA that appears in NO virtual-device listing is
@@ -4685,7 +4685,7 @@ class AWSLiveScanner:
                 self._add("FAIL", "IAM-13", "IAM", "AWSSupportAccess", r["statement"])
             else:
                 self._add("PASS", "IAM-13", "IAM", "AWSSupportAccess",
-                          "A principal holds AWSSupportAccess and can raise a case "
+                          "A principal holds AWSSupportAccess and can open a support case "
                           "without administrator rights")
 
         # ── IAM-14 / 2.19 — human sign-in goes through federation ────────────────
@@ -4715,8 +4715,8 @@ class AWSLiveScanner:
         if not self._cred_report_ok:
             # An unreadable report lists no console users, which used to PASS.
             self._add("WARN", "IAM-14", "IAM", "console-users",
-                      "IAM-14 NOT EVALUATED — credential report unavailable: whether human "
-                      "sign-in is federated could not be evaluated (retry the scan)")
+                      "IAM-14 NOT EVALUATED — the credential report is not available, so whether "
+                      "human sign-in is federated could not be evaluated (run the scan again)")
         elif r.get("failed"):
             self._add("FAIL", "IAM-14", "IAM", "console-users", r["statement"])
         elif r.get("unknown"):
@@ -4724,7 +4724,7 @@ class AWSLiveScanner:
                       f"NOT EVALUATED — {r['reason']}")
         else:
             self._add("PASS", "IAM-14", "IAM", "console-users",
-                      "No IAM user has a console password; human sign-in does not use "
+                      "No IAM user has a console password. Human sign-in does not use "
                       "local credentials")
 
         # ── IAM-15 / 2.20 — CloudShell full access is not broadly granted ────────
@@ -4825,10 +4825,10 @@ class AWSLiveScanner:
         # the opposite conclusion from the evidence.
         notes = "; ".join(cov.get("not_evaluated") or []) or "no gaps recorded"
         self._add("INFO", "CREDEXP-00", "IAM", "credential-exposure",
-                  f"Ingested {cov['total_exposures']} credential exposure(s): "
-                  f"{cov['with_credential']} carry a credential digest, "
-                  f"{cov['with_access_key']} carry an AWS access key id; "
-                  f"{len(joined)} joined to this estate. "
+                  f"Loaded {cov['total_exposures']} credential exposure(s). "
+                  f"{cov['with_credential']} carry a credential digest. "
+                  f"{cov['with_access_key']} carry an AWS access key id. "
+                  f"{len(joined)} matched to this estate. "
                   f"{cov['provenance_note']} "
                   f"NOT EVALUATED: {notes} | credential-exposure")
 
@@ -4847,27 +4847,27 @@ class AWSLiveScanner:
                 kid = exp.get("access_key_id")
                 self._add("FAIL", "CREDEXP-01", "IAM", kid,
                           f"Access key {kid} is LIVE in this account and appears in "
-                          f"{src}. This is the strongest join a breach corpus "
-                          f"supports: the identifier is not a guess and the key is "
-                          f"not retired. It does NOT establish that the secret half "
-                          f"is still valid or that it was used here — rotate it and "
-                          f"read CloudTrail for its usage | {kid}")
+                          f"{src}. This is the strongest match a breach data set "
+                          f"can give. The key ID is not a guess, and the key is "
+                          f"not retired. It does NOT establish that the secret part "
+                          f"is still valid or that it was used here. Rotate it and "
+                          f"read CloudTrail for its use | {kid}")
             elif hit.get("domain_match_only"):
                 self._add("FAIL", "CREDEXP-03", "IAM", exp.get("domain") or "estate",
-                          f"An exposure in {src} carries an address at "
-                          f"{exp.get('domain')}, one of this estate's domains, but "
-                          f"matches no IAM principal. It is a signal about the "
-                          f"organisation rather than about this account: the person "
-                          f"may hold no IAM identity, or hold one under another "
+                          f"An exposure in {src} has an address at "
+                          f"{exp.get('domain')}, which is one of this estate's domains. "
+                          f"It matches no IAM principal. It tells you about the "
+                          f"organisation, not about this account. The person "
+                          f"may have no IAM identity, or may have one under another "
                           f"name | {exp.get('domain')}")
             else:
                 self._add("FAIL", "CREDEXP-02", "IAM", who,
                           f"IAM principal '{who}' matches an exposure in {src} on "
-                          f"its {hit.get('matched_on')}. The corpus says this "
-                          f"identifier appeared with a credential; it says nothing "
-                          f"about whether that credential was ever this account's, "
-                          f"so treat it as a prompt to rotate and to check for MFA "
-                          f"rather than as evidence of a breach | {who}")
+                          f"its {hit.get('matched_on')}. The data set says this "
+                          f"identifier appeared with a credential. It says nothing "
+                          f"about whether that credential ever belonged to this account. "
+                          f"Treat it as a reason to rotate and to check for MFA, "
+                          f"not as evidence of a breach | {who}")
 
     # ══════════════════════════════════════════════════════════════════════════
     # SECTION 2: S3 SECURITY
@@ -4890,7 +4890,7 @@ class AWSLiveScanner:
             else:
                 disabled = [k for k, v in cfg.items() if not v]
                 self._add("FAIL", "S3-01", "S3", "account",
-                          f"Block Public Access not fully enabled — Disabled: {disabled}")
+                          f"Block Public Access not fully enabled. Disabled: {disabled}")
         except Exception as e:
             # Was a HIGH FAIL carrying S3-01's remediation for a setting nobody read.
             # Account-level BPA is reached through s3control, whose IAM action is
@@ -4995,8 +4995,8 @@ class AWSLiveScanner:
                 # not have. S3-09 below already split these two; S3-07 did not.
                 if "denied" in str(e).lower():
                     self._add("WARN", "S3-07", "S3", bname,
-                              f"Cannot evaluate bucket policy (access denied) — TLS-only "
-                              f"enforcement UNKNOWN, not absent | {bname}")
+                              f"Cannot evaluate bucket policy (access denied). Whether "
+                              f"TLS-only access is enforced is UNKNOWN, not absent | {bname}")
                 else:
                     self._add("FAIL", "S3-07", "S3", bname,
                               f"No bucket policy, so nothing denies plaintext HTTP "
@@ -5004,8 +5004,8 @@ class AWSLiveScanner:
                 # AccessDenied (not NoSuchBucketPolicy) means exposure is UNKNOWN, not clean.
                 if "denied" in str(e).lower():
                     self._add("WARN", "S3-09", "S3", bname,
-                              f"Cannot evaluate bucket policy (access denied — possibly "
-                              f"cross-account owned) | {bname}")
+                              f"Cannot evaluate bucket policy (access denied). The bucket "
+                              f"may be owned by another account | {bname}")
             if stmts is not None:
                 # S3-07 — TLS-only (deny non-SecureTransport)
                 if any(self._stmt_denies_insecure_transport(st, bname,
@@ -5032,8 +5032,8 @@ class AWSLiveScanner:
                               f"Versioning enabled | {bname}")
                 else:
                     self._add("FAIL", "S3-08", "S3", bname,
-                              f"Versioning not enabled — no rollback from object "
-                              f"overwrite/ransomware | {bname}")
+                              f"Versioning not enabled. Objects cannot be restored after "
+                              f"an overwrite or ransomware | {bname}")
                 r = aws_cis_foundations.bucket_mfa_delete(bname, vcfg)
                 if r.get("failed"):
                     self._add("FAIL", "S3-11", "S3", bname, r["statement"])
@@ -5117,16 +5117,16 @@ class AWSLiveScanner:
             if kind == "public":
                 if acct_full or bucket_full:
                     self._add("WARN", "S3-09", "S3", bname,
-                              f"Latent PUBLIC bucket-policy statement neutralized by Block "
-                              f"Public Access — remove the stale grant | {bname}")
+                              f"A PUBLIC bucket-policy statement is present but Block "
+                              f"Public Access stops it from working. Remove the old grant | {bname}")
                 else:
                     self._add("FAIL", "S3-09", "S3", bname,
                               f"Bucket policy grants PUBLIC access (Principal:*, "
                               f"unconditioned) | {bname}")
             elif kind == "public_conditioned":
                 self._add("WARN", "S3-09", "S3", bname,
-                          f"Wildcard principal gated by an unrecognized condition — "
-                          f"manual review | {bname}")
+                          f"Wildcard principal is limited by a condition the scanner does "
+                          f"not recognize. Review it by hand | {bname}")
             elif kind == "cross_account":
                 ext = [a for a in res.get("external_accounts", [])
                        if a not in self.trusted_accounts]
@@ -5136,8 +5136,8 @@ class AWSLiveScanner:
                               f"{', '.join(ext)} | {bname}")
             elif kind == "org":
                 self._add("WARN", "S3-10", "S3", bname,
-                          f"Bucket shared to AWS Organization {res.get('org_id')} — "
-                          f"verify scope | {bname}")
+                          f"Bucket shared with AWS Organization {res.get('org_id')}. "
+                          f"Check that this scope is intended | {bname}")
 
     # ══════════════════════════════════════════════════════════════════════════
     # SECTION 3: NETWORK SECURITY
@@ -5205,7 +5205,7 @@ class AWSLiveScanner:
 
         for res, ni, no in default_sg_issues:
             self._add("FAIL", "VPC-04", "VPC", res,
-                      f"Default SG has {ni} inbound / {no} outbound rule(s) — CIS 6.5 "
+                      f"Default SG has {ni} inbound / {no} outbound rule(s). CIS 6.5 "
                       f"requires it to restrict ALL traffic | {res}")
         if default_seen and not default_sg_issues:
             self._add("PASS", "VPC-04", "VPC", "default-sgs",
@@ -5306,7 +5306,7 @@ class AWSLiveScanner:
                     other = acc if req == self.account else req
                     self._add("WARN", "VPC-06", "VPC", pid,
                               f"Cross-account peering {pid}: peer account {other} "
-                              f"(verify authorized) | {pid}")
+                              f"(check that it is authorized) | {pid}")
                 else:
                     self._add("PASS", "VPC-06", "VPC", pid, f"Intra-account peering {pid}")
 
@@ -5354,7 +5354,7 @@ class AWSLiveScanner:
                       "peer VPC")
         elif not peering_seen:
             self._add("INFO", "VPC-07", "VPC", "route-tables",
-                      "No VPC peering routes exist, so there is nothing to scope")
+                      "No VPC peering routes exist, so there is nothing to check")
 
         # ── VPC-08 / 6.8 — VPC endpoints for AWS service traffic ─────────────────
         self._log("VPC-08: VPC endpoints are used for AWS service access")
@@ -5551,8 +5551,8 @@ class AWSLiveScanner:
                 self._add("PASS", "LOG-07", "LOGGING", name, f"Trail '{name}' encrypted with a KMS CMK")
             else:
                 self._add("FAIL", "LOG-07", "LOGGING", name,
-                          f"Trail '{name}' log files not encrypted with a KMS CMK "
-                          f"(default SSE-S3 only)")
+                          f"Trail '{name}' log files are not encrypted with a KMS CMK. "
+                          f"They use only the default SSE-S3 encryption")
             # LOG-08 — data events
             try:
                 es = ct.get_event_selectors(TrailName=arn)
@@ -5565,8 +5565,8 @@ class AWSLiveScanner:
                               f"Trail '{name}' records data-plane events")
                 else:
                     self._add("FAIL", "LOG-08", "LOGGING", name,
-                              f"Trail '{name}' logs management events only; no S3/Lambda/"
-                              f"DynamoDB data-event visibility")
+                              f"Trail '{name}' logs management events only. It does not "
+                              f"record S3, Lambda or DynamoDB data events")
             except Exception as e:
                 self._add("INFO", "LOG-08", "LOGGING", name, f"NOT EVALUATED — could not read event selectors: {e}")
             # LOG-09 — trail S3 bucket not public
@@ -5616,10 +5616,10 @@ class AWSLiveScanner:
                     elif (datetime.now(timezone.utc) - ldt).total_seconds() > 24 * 3600:
                         self._add("WARN", "LOG-10", "LOGGING", name,
                                   f"Trail '{name}' last delivered "
-                                  f"{(datetime.now(timezone.utc) - ldt).days}d ago (stale)")
+                                  f"{(datetime.now(timezone.utc) - ldt).days}d ago (out of date)")
                     else:
                         self._add("PASS", "LOG-10", "LOGGING", name,
-                                  f"Trail '{name}' delivering logs healthily")
+                                  f"Trail '{name}' is delivering logs without errors")
             except Exception as e:
                 self._add("INFO", "LOG-10", "LOGGING", name, f"NOT EVALUATED — could not read trail status: {e}")
 
@@ -5683,7 +5683,7 @@ class AWSLiveScanner:
         """
         if not group:
             self._add("WARN", check_id, section, resource,
-                      f"{check_id} NOT EVALUATED — {resource} names no parameter "
+                      f"{check_id} NOT EVALUATED — {resource} does not name a parameter "
                       f"group, so TLS enforcement cannot be read")
             return
         try:
@@ -5728,7 +5728,7 @@ class AWSLiveScanner:
             self._coverage.note_denied(check_id, action)
         self._add("WARN", check_id, section, resource,
                   f"{check_id} NOT EVALUATED — {action} failed ({e}). "
-                  f"Not assessed, not clean")
+                  f"It was not checked, so it is not known to be clean")
 
     @staticmethod
     def _error_code(e) -> str:
@@ -5764,8 +5764,8 @@ class AWSLiveScanner:
         except Exception as e:
             if self._is_access_denied(e):
                 self._add("INFO", "LOG-09", "LOGGING", name,
-                          f"Trail bucket '{bucket}' owned by another account "
-                          f"(centralized logging) — cannot verify from here")
+                          f"Trail bucket '{bucket}' is owned by another account "
+                          f"(central logging). It cannot be checked from here")
                 return
             # NoSuchPublicAccessBlockConfiguration => owned, no bucket BPA => check account BPA
         # bucket is readable (owned) — now the account-level BPA superset legitimately applies
@@ -5774,7 +5774,7 @@ class AWSLiveScanner:
                 "PublicAccessBlockConfiguration", {})
             if acct_bpa and all(acct_bpa.values()):
                 self._add("PASS", "LOG-09", "LOGGING", bucket,
-                          f"Trail bucket '{bucket}' shielded by account-level BPA")
+                          f"Trail bucket '{bucket}' is protected by account-level BPA")
                 return
         except Exception:
             pass
@@ -5791,12 +5791,12 @@ class AWSLiveScanner:
         except Exception as e:
             if self._is_access_denied(e):
                 self._add("INFO", "LOG-09", "LOGGING", name,
-                          f"Trail bucket '{bucket}' owned by another account "
-                          f"(centralized logging) — cannot verify from here")
+                          f"Trail bucket '{bucket}' is owned by another account "
+                          f"(central logging). It cannot be checked from here")
                 return
             if "NoSuchBucketPolicy" not in str(e) and "NoSuchBucket" in str(e):
                 self._add("FAIL", "LOG-09", "LOGGING", bucket,
-                          f"Trail bucket '{bucket}' does not exist — logs not being stored")
+                          f"Trail bucket '{bucket}' does not exist. Logs are not being stored")
                 return
             # NoSuchBucketPolicy => no policy => not public
         if public and not bpa_full:
@@ -5807,20 +5807,20 @@ class AWSLiveScanner:
             g.add_edge("internet", barn, "EXPOSED_TO", basis="cloudtrail-bucket-policy",
                        scan_source="cloudtrail")
             self._add("FAIL", "LOG-09", "LOGGING", bucket,
-                      f"Trail log bucket '{bucket}' has a PUBLIC bucket policy — "
-                      f"audit logs readable/tamperable")
+                      f"Trail log bucket '{bucket}' has a PUBLIC bucket policy. "
+                      f"The audit logs can be read or changed")
         elif public:
             # RestrictPublicBuckets (full bucket BPA) neutralizes the public grant
             self._add("WARN", "LOG-09", "LOGGING", bucket,
-                      f"Trail bucket '{bucket}' has a latent public policy statement but "
-                      f"Block Public Access neutralizes it — remove the stale grant")
+                      f"Trail bucket '{bucket}' has a public policy statement, but "
+                      f"Block Public Access stops it from working. Remove the unused grant")
         elif bpa_full:
             self._add("PASS", "LOG-09", "LOGGING", bucket,
                       f"Trail bucket '{bucket}' has Block Public Access enabled")
         else:
             self._add("WARN", "LOG-09", "LOGGING", bucket,
-                      f"Trail bucket '{bucket}' lacks full Block Public Access — "
-                      f"verify it is not exposed")
+                      f"Trail bucket '{bucket}' does not have full Block Public Access. "
+                      f"Check that it is not exposed")
 
     # GuardDuty protection plans expected enabled for full threat coverage
     _GD_FEATURES = {
@@ -5847,7 +5847,7 @@ class AWSLiveScanner:
                           f"GuardDuty {label} ENABLED | {did}")
             else:
                 self._add("FAIL", "LOG-06", "LOGGING", f"{did}:{name}",
-                          f"GuardDuty {label} DISABLED — reduced threat coverage | {did}")
+                          f"GuardDuty {label} DISABLED. GuardDuty covers fewer threats | {did}")
 
     # ══════════════════════════════════════════════════════════════════════════
     # SECTION: CLOUDWATCH ALARMS (CIS AWS Foundations Benchmark v7.0.0 §5)
@@ -5920,8 +5920,8 @@ class AWSLiveScanner:
                 log_groups.append((parts[3], parts[6], parts[4]))
         if not log_groups:
             self._add("FAIL", "CW-01", "CLOUDWATCH", "cloudwatch",
-                      "No multi-region CloudTrail delivering to CloudWatch Logs — CIS §5 "
-                      "metric-filter alarms cannot exist")
+                      "No multi-region CloudTrail trail delivers to CloudWatch Logs. So the "
+                      "CIS §5 metric-filter alarms cannot exist")
             return
         # collect the union of metric filters across owner-account log groups
         filters, owner_group_seen = [], False
@@ -5942,8 +5942,8 @@ class AWSLiveScanner:
                 pass
         if not owner_group_seen:
             self._add("INFO", "CW-01", "CLOUDWATCH", "cloudwatch",
-                      "CloudTrail→CW-Logs monitoring is owned by the org/management account; "
-                      "CIS §5 metric filters are evaluated in the resource-owner account")
+                      "CloudTrail→CW-Logs monitoring is owned by the org/management account. "
+                      "CIS §5 metric filters are evaluated in the account that owns the resource")
             return
         self._add("PASS", "CW-01", "CLOUDWATCH", "cloudwatch",
                   f"CloudTrail→CloudWatch Logs present ({len(filters)} metric filters found)")
@@ -5996,13 +5996,13 @@ class AWSLiveScanner:
                         pass
         if best == 2:
             self._add("PASS", cid, "CLOUDWATCH", f"CIS-{cis}",
-                      f"Metric filter + alarm + confirmed subscription for {name} (CIS {cis})")
+                      f"Metric filter, alarm and confirmed subscription exist for {name} (CIS {cis})")
         elif best == 1:
             self._add("WARN", cid, "CLOUDWATCH", f"CIS-{cis}",
                       f"Alarm for {name} has no confirmed SNS subscription (CIS {cis})")
         else:
             self._add("FAIL", cid, "CLOUDWATCH", f"CIS-{cis}",
-                      f"Metric filter for {name} has no alarm/SNS action (CIS {cis})")
+                      f"Metric filter for {name} has no alarm with an SNS action (CIS {cis})")
 
     # ══════════════════════════════════════════════════════════════════════════
     # SECTION 5: ENCRYPTION & KMS
@@ -6026,12 +6026,12 @@ class AWSLiveScanner:
                             _dsc = meta.get("Description") or kid[:8]
                             if _st in ("PendingDeletion", "PendingReplicaDeletion"):
                                 self._add("FAIL", "KMS-03", "KMS", kid,
-                                          f"CMK scheduled for deletion "
-                                          f"({meta.get('DeletionDate','')}) — irreversible "
-                                          f"data loss if still in use | {_dsc}")
+                                          f"CMK is scheduled for deletion "
+                                          f"({meta.get('DeletionDate','')}). If it is still in "
+                                          f"use, the data cannot be recovered | {_dsc}")
                             elif _st == "Disabled":
                                 self._add("FAIL", "KMS-03", "KMS", kid,
-                                          f"CMK is disabled — ciphertext under this key "
+                                          f"CMK is disabled. Data encrypted with this key "
                                           f"cannot be decrypted | {_dsc}")
                             # KMS-02/04 — key-policy public / cross-account exposure
                             if _st not in ("PendingDeletion", "PendingReplicaDeletion"):
@@ -6098,11 +6098,11 @@ class AWSLiveScanner:
                        scan_source="kms-policy")
             self._add("FAIL", "KMS-02", "KMS", kid,
                       f"KMS key policy grants PUBLIC access (wildcard principal, "
-                      f"unconditioned) | {desc}")
+                      f"no condition) | {desc}")
         elif public_cond:
             self._add("WARN", "KMS-02", "KMS", kid,
-                      f"KMS key policy wildcard principal gated only by an unrecognized "
-                      f"condition — manual review | {desc}")
+                      f"KMS key policy has a wildcard principal limited only by a condition "
+                      f"this scan does not recognize. Review it by hand | {desc}")
         else:
             self._add("PASS", "KMS-02", "KMS", kid,
                       f"KMS key policy has no public grant | {desc}")
@@ -6118,8 +6118,8 @@ class AWSLiveScanner:
                       f"{', '.join(sorted(cross_accts))} | {desc}")
         elif org_id:
             self._add("WARN", "KMS-04", "KMS", kid,
-                      f"KMS key policy shares to AWS Organization {org_id} — verify it "
-                      f"is your org | {desc}")
+                      f"KMS key policy shares the key with AWS Organization {org_id}. "
+                      f"Check that it is your organization | {desc}")
         else:
             self._add("PASS", "KMS-04", "KMS", kid,
                       f"KMS key policy has no cross-account grant | {desc}")
@@ -6150,8 +6150,8 @@ class AWSLiveScanner:
                 pass
         for sec in aws_sidescan.scan_text_secrets(raw, source=f"userdata:{iid}"):
             self._add("FAIL", "EC2-07", "EC2", name,
-                      f"Secret in user-data ({sec.kind}, preview {sec.match_preview}) "
-                      f"— readable via IMDS/console | {iid}")
+                      f"Secret in user-data ({sec.kind}, preview {sec.match_preview}). "
+                      f"It can be read through IMDS or the console | {iid}")
 
     def _check_ec2(self):
         self._section_header("EC2")
@@ -6200,9 +6200,9 @@ class AWSLiveScanner:
                         if (tokens != "required" and endpoint == "enabled"
                                 and i.get("PublicIpAddress") and has_role):
                             self._add("FAIL", "EC2-08", "EC2", iid,
-                                      f"SSRF-to-credential exposure: public IP "
-                                      f"{i['PublicIpAddress']} + IMDSv1 "
-                                      f"(HttpTokens={tokens}) + attached IAM role — an SSRF "
+                                      f"SSRF can expose credentials: public IP "
+                                      f"{i['PublicIpAddress']}, IMDSv1 "
+                                      f"(HttpTokens={tokens}) and an attached IAM role. An SSRF "
                                       f"on this host can read its role credentials | {shown}")
                         # EC2-07 — plaintext secret embedded in instance user-data
                         self._scan_ec2_user_data(ec2, iid, name)
@@ -6249,7 +6249,7 @@ class AWSLiveScanner:
                             shown5 = iid5 if name == iid5 else f"{iid5} ({name})"
                             self._add("WARN", "EC2-05", "EC2", iid5,
                                       f"Public IP {i['PublicIpAddress']} on "
-                                      f"{shown5} — verify if intentional")
+                                      f"{shown5}. Check that this is intended")
         except Exception as e:
             self._read_failed("EC2-05", "EC2", "ec2", "ec2:DescribeInstances", e)
 
@@ -6265,7 +6265,7 @@ class AWSLiveScanner:
                 _fn()
             except Exception as e:
                 self._add("WARN", _cid, "EC2", "ec2",
-                          f"NOT EVALUATED — compute-depth sub-check {_fn.__name__} failed: {e}")
+                          f"NOT EVALUATED — the compute sub-check {_fn.__name__} failed: {e}")
 
         # EC2-09 — Unassociated Elastic IPs (cost/hygiene). A VPC EIP with an AllocationId but
         # no AssociationId/InstanceId/NetworkInterfaceId is allocated-but-unattached = billed.
@@ -6279,7 +6279,7 @@ class AWSLiveScanner:
                         or addr.get("NetworkInterfaceId")):
                     eip = addr.get("PublicIp") or addr.get("AllocationId") or "unknown"
                     self._add("WARN", "EC2-09", "EC2", eip,
-                              f"Unassociated Elastic IP — allocated but unattached, incurring cost | {eip}")
+                              f"Unassociated Elastic IP. It is allocated but not attached, and it costs money | {eip}")
         except Exception as e:
             # fail-open for EC2-09 (cost/hygiene, not security): a throttled/denied
             # describe_addresses must NOT emit a finding or flip CM-8 to FAILED. The
@@ -6382,7 +6382,7 @@ class AWSLiveScanner:
                       f"All attached volumes are deleted on instance termination")
         if running and not counts["EC2-18"]:
             self._add("PASS", "EC2-18", "EC2", "ec2",
-                      f"All {len(running)} running instance(s) carry an IAM instance "
+                      f"All {len(running)} running instance(s) have an IAM instance "
                       f"profile")
 
         # EC2-15 — detached ENIs. Its own call and its own guard: a denied
@@ -6582,7 +6582,7 @@ class AWSLiveScanner:
                                            "ssm:DescribeInstanceInformation")
             self._add("INFO", "AL2-00", "AMAZONLINUX", "ssm",
                       f"NOT EVALUATED — SSM instance information could not be read "
-                      f"({e}), so no host could be assessed against the Amazon Linux "
+                      f"({e}). No host could be checked against the Amazon Linux "
                       f"benchmark")
             return
 
@@ -6641,7 +6641,7 @@ class AWSLiveScanner:
                         ec2_ids.add(i["InstanceId"])
         except Exception as e:
             self._add("WARN", "SSM-01", "EC2", "ssm",
-                      f"describe_instances failed (SSM coverage not evaluated): {e}")
+                      f"describe_instances failed, so SSM coverage was not evaluated: {e}")
             return
         if not ec2_ids:
             self._add("INFO", "SSM-01", "EC2", "ssm", "No running EC2 instances in this region")
@@ -6656,13 +6656,13 @@ class AWSLiveScanner:
                         managed.add(info["InstanceId"])
         except Exception as e:
             self._add("WARN", "SSM-01", "EC2", "ssm",
-                      f"NOT EVALUATED — SSM coverage UNDETERMINED (describe_instance_information failed): {e}")
+                      f"NOT EVALUATED — SSM coverage UNDETERMINED because describe_instance_information failed: {e}")
             return
         unmanaged = ec2_ids - managed
         for iid in sorted(unmanaged):
             self._add("FAIL", "SSM-01", "EC2", iid,
-                      f"Running EC2 not SSM-managed — cannot be patch-audited or centrally "
-                      f"patched | {iid}")
+                      f"Running EC2 instance is not managed by SSM. Its patches cannot be "
+                      f"checked, and it cannot be patched centrally | {iid}")
         if not unmanaged:
             self._add("PASS", "SSM-01", "EC2", "ec2",
                       f"All {len(ec2_ids)} running instances are SSM-managed")
@@ -6690,14 +6690,14 @@ class AWSLiveScanner:
             except Exception as e:
                 read_err = True
                 self._add("WARN", "SSM-02", "EC2", "ssm",
-                          f"NOT EVALUATED — patch-state read failed for a batch: {e}")
+                          f"NOT EVALUATED — the patch state of a batch of instances could not be read: {e}")
         bad, unknown = 0, 0
         for iid in managed_ec2:
             st = states.get(iid)
             if st is None:                              # never scanned / no baseline -> unknown
                 unknown += 1
                 self._add("INFO", "SSM-02", "EC2", iid,
-                          f"No patch state (never scanned / no baseline) | {iid}")
+                          f"No patch state. The instance was never scanned or has no baseline | {iid}")
                 continue
             crit = st.get("CriticalNonCompliantCount", 0)
             sec = st.get("SecurityNonCompliantCount", 0)
@@ -6710,7 +6710,7 @@ class AWSLiveScanner:
             elif missing:
                 self._add("WARN", "SSM-02", "EC2", iid, f"{missing} missing patches | {iid}")
             elif pending:
-                self._add("WARN", "SSM-02", "EC2", iid, f"Patched, awaiting reboot | {iid}")
+                self._add("WARN", "SSM-02", "EC2", iid, f"Patches installed. Waiting for a reboot | {iid}")
         # AGGREGATE-PASS-MUST-COUNT: only all-clear when every managed instance was
         # actually evaluated compliant (no unknown, no read error).
         if managed_ec2 and bad == 0 and unknown == 0 and not read_err:
@@ -6719,7 +6719,7 @@ class AWSLiveScanner:
         elif bad == 0 and (unknown or read_err):
             self._add("WARN", "SSM-02", "EC2", "ssm",
                       f"Patch compliance UNDETERMINED for {unknown} of {len(managed_ec2)} "
-                      f"managed instances (unscanned / read denied)")
+                      f"managed instances. They were not scanned, or the read was denied")
 
     def _check_launch_templates(self):
         """LT-01 — a launch template whose $Default version permits IMDSv1: every instance
@@ -6749,14 +6749,14 @@ class AWSLiveScanner:
             if tokens is None:
                 unresolved += 1
                 self._add("WARN", "LT-01", "EC2", name,
-                          f"Could not resolve $Default version IMDS config | {name}")
+                          f"Could not determine the IMDS settings of the $Default version | {name}")
                 continue
             resolved += 1
             if tokens != "required":
                 bad += 1
                 self._add("FAIL", "LT-01", "EC2", name,
-                          f"Launch template $Default permits IMDSv1 (HttpTokens={tokens}) — "
-                          f"instances launched from it are SSRF-to-credential exploitable | {name}")
+                          f"Launch template $Default version allows IMDSv1 (HttpTokens={tokens}). "
+                          f"An SSRF flaw on instances launched from it can be used to steal their credentials | {name}")
         if templates and bad == 0 and unresolved == 0:
             self._add("PASS", "LT-01", "EC2", "launch-templates",
                       f"All {resolved} launch templates require IMDSv2")
@@ -6804,13 +6804,14 @@ class AWSLiveScanner:
             if tokens is None:
                 unresolved += 1
                 self._add("WARN", "ASG-01", "EC2", gname,
-                          f"Could not resolve launch-spec IMDS config | {gname}")
+                          f"Could not determine the IMDS settings of the launch template or launch configuration | {gname}")
                 continue
             if tokens != "required":
                 bad += 1
                 self._add("FAIL", "ASG-01", "EC2", gname,
-                          f"ASG scale-out re-creates IMDSv1 instances (HttpTokens={tokens}) — "
-                          f"silently undoes per-instance remediation | {gname}")
+                          f"When this Auto Scaling group scales out, it creates new instances that allow "
+                          f"IMDSv1 (HttpTokens={tokens}). This undoes, without any warning, fixes "
+                          f"made on single instances | {gname}")
         if groups and bad == 0 and unresolved == 0:
             self._add("PASS", "ASG-01", "EC2", "asg",
                       f"All {len(groups)} Auto Scaling groups enforce IMDSv2 on scale-out")
@@ -6846,8 +6847,8 @@ class AWSLiveScanner:
             if img.get("Public") is True:
                 exposed += 1
                 self._add("FAIL", "AMI-01", "AMI", label,
-                          f"AMI shared PUBLICLY — root-volume snapshot readable by any AWS "
-                          f"account | {aid}")
+                          f"AMI is shared PUBLICLY. Any AWS account can read its root-volume "
+                          f"snapshot | {aid}")
                 continue
             # non-public: enumerate explicit cross-account launch shares
             try:
@@ -6874,7 +6875,7 @@ class AWSLiveScanner:
                           f"{', '.join(shared[:5])}{'…' if len(shared) > 5 else ''} | {aid}")
         if exposed == 0:
             self._add("PASS", "AMI-01", "AMI", "ami",
-                      f"All {len(images)} self-owned AMI(s) are private (no public/cross-account share)")
+                      f"All {len(images)} self-owned AMI(s) are private. None is shared publicly or with another account")
 
         # AMI-02/03 — image supply-chain depth (reuses the same describe_images result, 0 new API)
         now = datetime.now(timezone.utc)
@@ -6889,21 +6890,22 @@ class AWSLiveScanner:
             if unenc:
                 enc_ok = False
                 self._add("FAIL", "AMI-02", "AMI", label,
-                          f"AMI backed by {len(unenc)} unencrypted snapshot(s) — plaintext disk "
-                          f"at rest (full plaintext volume if the AMI is ever shared) | {aid}")
+                          f"AMI is backed by {len(unenc)} unencrypted snapshot(s). The disk data is "
+                          f"stored unencrypted. If the AMI is ever shared, the full volume can be read "
+                          f"as plain text | {aid}")
             # AMI-03 — past its deprecation date (FAIL) or very old (WARN)
             try:
                 dep = img.get("DeprecationTime")
                 created = img.get("CreationDate")
                 if dep and datetime.fromisoformat(dep.replace("Z", "+00:00")) < now:
                     self._add("FAIL", "AMI-03", "AMI", label,
-                              f"AMI past its deprecation date ({dep[:10]}) — launches start on an "
-                              f"unsupported/unpatched base | {aid}")
+                              f"AMI is past its deprecation date ({dep[:10]}). New instances start "
+                              f"from an unsupported or unpatched base | {aid}")
                 elif created:
                     age = (now - datetime.fromisoformat(created.replace("Z", "+00:00"))).days
                     if age > 730:
                         self._add("WARN", "AMI-03", "AMI", label,
-                                  f"AMI ~{age} days old — baked base OS likely unpatched | {aid}")
+                                  f"AMI is ~{age} days old. The operating system built into it is likely unpatched | {aid}")
             except Exception:
                 self._add("INFO", "AMI-03", "AMI", label,
                           f"Could not parse AMI timestamps | {aid}")
@@ -6916,8 +6918,8 @@ class AWSLiveScanner:
         # configured: "we did not check" and "it complies" are different claims.
         if not self.ami_name_pattern:
             self._add("INFO", "AMI-04", "AMI", "ami",
-                      "AMI naming convention NOT EVALUATED — set ami_name_pattern (or "
-                      "OVERWATCH_AMI_NAME_PATTERN) to the organisation's convention")
+                      "AMI naming convention NOT EVALUATED. To check it, set ami_name_pattern (or "
+                      "OVERWATCH_AMI_NAME_PATTERN) to the organisation's naming convention")
         else:
             offenders = 0
             for img in images:
@@ -7016,8 +7018,8 @@ class AWSLiveScanner:
                               f"Tag immutability=IMMUTABLE | {rname}")
                 elif mut:
                     self._add("FAIL", "CNT-04", "ECR", rname,
-                              f"Tag mutability={mut} — tags overwritable "
-                              f"(supply-chain poisoning) | {rname}")
+                              f"Tag mutability={mut}. Image tags can be overwritten, so a harmful "
+                              f"image can replace a trusted one (supply-chain poisoning) | {rname}")
                 self._check_ecr_repo_policy(ecr, repo)      # CNT-03
                 self._check_ecr_lifecycle(ecr, repo)        # CNT-05
                 self._ingest_ecr_scan(ecr, repo)            # CNT-02 Tier-A (native, always-on)
@@ -7043,8 +7045,9 @@ class AWSLiveScanner:
                               f"ECR image signing configured ({len(rules)} rule(s)) {prof}")
                 else:
                     self._add("FAIL", "CNT-06", "ECR", "registry",
-                              "ECR registry has no image-signing configuration — images are "
-                              "unsigned (no cryptographic provenance / supply-chain integrity)")
+                              "ECR registry has no image-signing configuration. Images are not "
+                              "signed, so there is no cryptographic proof of where an image came "
+                              "from or that it was not changed")
         except AttributeError:
             pass                                            # SDK lacks the op -> skip
         except Exception as e:
@@ -7106,11 +7109,11 @@ class AWSLiveScanner:
                       f"{', '.join(sorted(cross))} | {rname}")
         elif public_cond:
             self._add("WARN", "CNT-03", "ECR", rname,
-                      f"ECR repository policy wildcard principal is condition-guarded — "
-                      f"verify | {rname}")
+                      f"ECR repository policy has a wildcard principal that is limited by a "
+                      f"condition. Check the condition | {rname}")
         elif org_id:
             self._add("WARN", "CNT-03", "ECR", rname,
-                      f"ECR repository shared to AWS Organization {org_id} — verify | {rname}")
+                      f"ECR repository is shared with AWS Organization {org_id}. Check that this is intended | {rname}")
 
     def _check_ecr_lifecycle(self, ecr, repo: Dict) -> None:
         """CNT-05 — a lifecycle policy prevents untagged/old images (cost + stale-vuln
@@ -7122,7 +7125,7 @@ class AWSLiveScanner:
         except Exception as e:
             if "LifecyclePolicyNotFound" in str(e) or "NotFound" in str(e):
                 self._add("WARN", "CNT-05", "ECR", rname,
-                          f"No lifecycle policy — untagged/old images accumulate | {rname}")
+                          f"No lifecycle policy. Untagged and old images are not removed, so their number keeps growing | {rname}")
 
     def _record_ecr_scan_mode(self, ecr) -> None:
         """Best-effort: record the registry-wide scanning mode. ENHANCED (Inspector)
@@ -7237,7 +7240,7 @@ class AWSLiveScanner:
         if feed is None and self.vuln_db_path is None and not getattr(self, "_registry_vulndb_warned", False):
             self._registry_vulndb_warned = True
             self._add("INFO", "CWPP-04", "ECR", "registry",
-                      "no --vuln-db supplied; registry image inventory + secrets only, CVE match skipped")
+                      "No --vuln-db was supplied. The registry image scan lists software and secrets only. CVE match skipped")
         sel_notes: List[str] = []                       # select-level notes (emitted ONCE, below)
         images = aws_registry_sbom.select_registry_images(
             ecr, rname, newest_n=self.side_scan_images_max, max_image_bytes=cap, notes=sel_notes)
@@ -7274,7 +7277,7 @@ class AWSLiveScanner:
                           f"| {rname}@{r.digest[:19]}")
             for mal in r.result.malware:
                 self._add("FAIL", "CWPP-07", "ECR", f"{rname}{tag_s}",
-                          f"malware ({mal.kind}) in image layer at {mal.path} — rule {mal.rule} "
+                          f"malware ({mal.kind}) in image layer at {mal.path}. Matched rule {mal.rule} "
                           f"[sha256 {mal.sha256[:12]}] | {rname}@{r.digest[:19]}")
             # stash the FULL SBOM (all components, not just the sev-filtered CVEs) so the hosted
             # worker persists it as a durable snapshot (diff / license / VEX), best-effort.
@@ -7317,8 +7320,8 @@ class AWSLiveScanner:
                             BackupPlanId=p.get("BackupPlanId", ""))["BackupSelectionsList"]
                     except Exception as se:
                         self._add("WARN", "BCK-01", "BACKUP", p["BackupPlanName"],
-                                  f"NOT EVALUATED — Backup plan '{p['BackupPlanName']}': could not read "
-                                  f"resource selections ({se})")
+                                  f"NOT EVALUATED — could not read the resource selections of backup plan "
+                                  f"'{p['BackupPlanName']}' ({se})")
                         continue
                     if sels:
                         self._add("PASS", "BCK-01", "BACKUP", p["BackupPlanName"],
@@ -7327,7 +7330,7 @@ class AWSLiveScanner:
                     else:
                         self._add("FAIL", "BCK-01", "BACKUP", p["BackupPlanName"],
                                   f"Backup plan '{p['BackupPlanName']}' selects no "
-                                  f"resources — it backs up nothing")
+                                  f"resources. It backs up nothing")
         except Exception as e:
             self._add("WARN", "BCK-01", "BACKUP", "backup", f"NOT EVALUATED — {e}")
 
@@ -7341,7 +7344,7 @@ class AWSLiveScanner:
                 all_vaults.extend(page.get("BackupVaultList", []))
         except Exception as e:
             self._add("WARN", "BCK-02", "BACKUP", "backup",
-                      f"NOT EVALUATED — could not enumerate backup vaults for Vault Lock evaluation: {e}")
+                      f"NOT EVALUATED — could not list the backup vaults to check Vault Lock: {e}")
             all_vaults = None
         if all_vaults:
             now = datetime.now(timezone.utc)
@@ -7352,19 +7355,19 @@ class AWSLiveScanner:
                 # only distinguishing signal in the shape.
                 if not v.get("Locked", False):
                     self._add("FAIL", "BCK-02", "BACKUP", name,
-                              f"Vault Lock NOT enabled — recovery points are mutable/deletable "
-                              f"(no ransomware/insider immutability) | {name}")
+                              f"Vault Lock is NOT enabled. Recovery points can be changed or deleted, "
+                              f"so they are not locked against ransomware or a harmful insider | {name}")
                 else:
                     lock_date = v.get("LockDate")
                     if lock_date is None:
                         self._add("WARN", "BCK-02", "BACKUP", name,
-                                  f"GOVERNANCE-mode Vault Lock — a privileged principal can "
-                                  f"still delete the lock/vault; use compliance mode for true "
-                                  f"immutability | {name}")
+                                  f"GOVERNANCE-mode Vault Lock. A privileged principal can "
+                                  f"still delete the lock or the vault. Use compliance mode so the "
+                                  f"recovery points truly cannot be changed | {name}")
                     elif self._as_utc(lock_date) > now:
                         self._add("WARN", "BCK-02", "BACKUP", name,
-                                  f"Compliance Vault Lock still in CHANGEABLE grace period until "
-                                  f"{lock_date} — the lock can still be removed | {name}")
+                                  f"Compliance Vault Lock is still in its CHANGEABLE grace period until "
+                                  f"{lock_date}. The lock can still be removed | {name}")
                     else:
                         self._add("PASS", "BCK-02", "BACKUP", name,
                                   f"Compliance-mode Vault Lock ACTIVE (immutable) | {name}")
@@ -7385,9 +7388,9 @@ class AWSLiveScanner:
                     if k["known"] and k["aws_owned"]:
                         self._add("FAIL", "BCK-05", "BACKUP", name,
                                   f"Backup vault {name} encrypts recovery points with "
-                                  f"an AWS-owned key, which this account cannot audit, "
-                                  f"rotate or revoke — so the copy of last resort is "
-                                  f"held under a key you have no control over "
+                                  f"an AWS-owned key. This account cannot audit, "
+                                  f"rotate or revoke that key. So your final backup copy is "
+                                  f"protected by a key you do not control "
                                   f"| {name}")
                     elif k["known"]:
                         self._add("PASS", "BCK-05", "BACKUP", name,
@@ -7427,14 +7430,14 @@ class AWSLiveScanner:
                 continue
             if not c["any_copy"]:
                 self._add("FAIL", "BCK-04", "BACKUP", nm,
-                          f"Backup plan {nm} has {c['rules']} rule(s) and none of "
-                          f"them copies the recovery point anywhere else — the "
-                          f"backup lives in the same account and region as the thing "
-                          f"it protects, so a region loss or an account compromise "
-                          f"takes the original and the copy together | {nm}")
+                          f"Backup plan {nm} has {c['rules']} rule(s), and none of "
+                          f"them copies the recovery point to another place. The "
+                          f"backup is in the same account and region as the resource "
+                          f"it protects. If the region is lost or the account is "
+                          f"compromised, the original and the backup are lost together | {nm}")
             else:
                 self._add("PASS", "BCK-04", "BACKUP", nm,
-                          f"Backup plan {nm} copies recovery points via rule(s) "
+                          f"Backup plan {nm} copies recovery points using rule(s) "
                           f"{', '.join(c['with_copy'])} | {nm}")
 
     @staticmethod
@@ -7470,21 +7473,21 @@ class AWSLiveScanner:
             kind = res["kind"]
             if kind == "public":
                 self._add("FAIL", "BCK-03", "BACKUP", name,
-                          f"Backup vault access policy grants PUBLIC access — recovery points "
-                          f"(full data copies) restorable/deletable by any principal | {name}")
+                          f"Backup vault access policy grants PUBLIC access. Any principal can restore "
+                          f"or delete the recovery points, which are full copies of the data | {name}")
             elif kind == "public_conditioned":
                 self._add("WARN", "BCK-03", "BACKUP", name,
-                          f"Vault policy wildcard principal condition-guarded — verify | {name}")
+                          f"Vault policy has a wildcard principal that is limited by a condition. Check the condition | {name}")
             elif kind == "cross_account":
                 ext = [a for a in res.get("external_accounts", [])
                        if a not in self.trusted_accounts]
                 if ext:
                     self._add("WARN", "BCK-03", "BACKUP", name,
-                              f"Vault shared cross-account to {', '.join(ext)} — legitimate for "
-                              f"AWS Backup cross-account COPY, but verify the target | {name}")
+                              f"Vault is shared with other accounts: {', '.join(ext)}. This is normal for "
+                              f"AWS Backup cross-account COPY, but check the target accounts | {name}")
             elif kind == "org":
                 self._add("WARN", "BCK-03", "BACKUP", name,
-                          f"Vault shared to AWS Organization {res.get('org_id')} — verify | {name}")
+                          f"Vault is shared with AWS Organization {res.get('org_id')}. Check that this is intended | {name}")
 
     # ══════════════════════════════════════════════════════════════════════════
     # SECTION 9: AMAZON RDS
@@ -7661,7 +7664,7 @@ class AWSLiveScanner:
                           f"IAM DB authentication=ON | {iid} ({engine})")
             else:
                 self._add("FAIL", "RDS-08", "RDS", iid,
-                          f"IAM DB authentication=OFF — relies on static DB passwords "
+                          f"IAM DB authentication=OFF. Logins depend on static DB passwords "
                           f"| {iid} ({engine})")
 
         # RDS-14 — TLS enforced for client connections.
@@ -7695,8 +7698,8 @@ class AWSLiveScanner:
                 if not s.get("Encrypted", False):
                     unencrypted += 1
                     self._add("FAIL", "RDS-11", "RDS", sid,
-                              f"Manual RDS snapshot NOT encrypted at rest: {sid} "
-                              f"— plaintext DB data if the snapshot is shared/leaked")
+                              f"Manual RDS snapshot NOT encrypted at rest: {sid}. "
+                              f"If the snapshot is shared or leaked, the DB data can be read as plain text")
                 try:
                     attrs = rds.describe_db_snapshot_attributes(
                         DBSnapshotIdentifier=sid
@@ -7847,7 +7850,7 @@ class AWSLiveScanner:
                               f"Cluster IAM DB authentication=ON | {cid} ({engine})")
                 elif cl.get("IAMDatabaseAuthenticationEnabled") is False:
                     self._add("FAIL", "AUR-08", "RDS", cid,
-                              f"Cluster IAM DB authentication=OFF — relies on static DB "
+                              f"Cluster IAM DB authentication=OFF. Logins depend on static DB "
                               f"passwords | {cid} ({engine})")
 
         # AUR-04/05 — Aurora CLUSTER snapshots: public visibility + encryption at rest.
@@ -7884,8 +7887,8 @@ class AWSLiveScanner:
                 if not s.get("StorageEncrypted", False):
                     unenc_c += 1
                     self._add("FAIL", "AUR-05", "RDS", sid,
-                              f"Manual Aurora cluster snapshot NOT encrypted at rest: {sid} "
-                              f"— plaintext DB data if shared/leaked")
+                              f"Manual Aurora cluster snapshot NOT encrypted at rest: {sid}. "
+                              f"If it is shared or leaked, the DB data can be read as plain text")
                 # AUR-04 public visibility — OWN try/except per snapshot (surface the error,
                 # do NOT silently `pass` like RDS-06 which can mis-read a public snapshot as private)
                 try:
@@ -7913,7 +7916,7 @@ class AWSLiveScanner:
             elif csnaps and public_c == 0 and read_err:
                 self._add("WARN", "AUR-04", "RDS", "cluster-snapshots",
                           f"Public visibility UNDETERMINED for {read_err} of {len(csnaps)} "
-                          f"manual cluster snapshots (attribute read denied/throttled) — "
+                          f"manual cluster snapshots (attribute read denied/throttled). "
                           f"{read_ok} confirmed not public")
             if csnaps and unenc_c == 0:
                 self._add("PASS", "AUR-05", "RDS", "cluster-snapshots",
@@ -7942,8 +7945,8 @@ class AWSLiveScanner:
                 # Only flag when we actually have datapoints AND every one is zero-connection.
                 if pts and all((p.get("Maximum") or 0) == 0 for p in pts):
                     self._add("WARN", "RDS-13", "RDS", iid,
-                              f"Idle RDS instance — zero DatabaseConnections over "
-                              f"{IDLE_DB_WINDOW_DAYS}d, incurring cost | {iid}")
+                              f"Idle RDS instance. It had zero DatabaseConnections over "
+                              f"{IDLE_DB_WINDOW_DAYS}d and it still costs money | {iid}")
         except Exception:
             pass                                         # fail-open (cost/hygiene, not security)
 
@@ -7995,12 +7998,12 @@ class AWSLiveScanner:
                         wild = True
                 if not wild:
                     self._add("PASS", "GLC-01", "GLACIER", vname,
-                              f"Vault '{vname}' access policy scoped "
+                              f"Vault '{vname}' access policy is limited "
                               "(no wildcard principal)")
             except glacier.exceptions.ResourceNotFoundException:
                 self._add("WARN", "GLC-01", "GLACIER", vname,
-                          f"Vault '{vname}' has no access policy — "
-                          "verify intentional")
+                          f"Vault '{vname}' has no access policy. "
+                          "Check that this is intended")
             except Exception as e:
                 self._add("WARN", "GLC-01", "GLACIER", vname,
                           f"NOT EVALUATED — Could not read policy for '{vname}': {e}")
@@ -8015,14 +8018,14 @@ class AWSLiveScanner:
                               f"Vault Lock=Locked | {vname} (created: {cd})")
                 else:
                     self._add("FAIL", "GLC-02", "GLACIER", vname,
-                              f"Vault Lock state={state}, not Locked — the WORM "
-                              f"policy is not yet enforceable | {vname}")
+                              f"Vault Lock state={state}, not Locked. The WORM "
+                              f"policy cannot be enforced yet | {vname}")
             except glacier.exceptions.ResourceNotFoundException:
                 # Not an error: the API says this vault has no lock, which is the
                 # finding. The generic handler below stays WARN, because there the
                 # answer is genuinely unknown.
                 self._add("FAIL", "GLC-02", "GLACIER", vname,
-                          f"No Vault Lock on '{vname}' — WORM protection absent")
+                          f"No Vault Lock on '{vname}'. There is no WORM protection")
             except Exception as e:
                 self._add("WARN", "GLC-02", "GLACIER", vname, f"NOT EVALUATED — {e}")
 
@@ -8038,8 +8041,8 @@ class AWSLiveScanner:
                           f"| Events: {events}")
             except glacier.exceptions.ResourceNotFoundException:
                 self._add("WARN", "GLC-03", "GLACIER", vname,
-                          f"No SNS notifications on '{vname}' — "
-                          "job completion alerts absent")
+                          f"No SNS notifications on '{vname}'. "
+                          "No alerts are sent when jobs complete")
             except Exception as e:
                 self._add("WARN", "GLC-03", "GLACIER", vname, f"NOT EVALUATED — {e}")
 
@@ -8106,16 +8109,16 @@ class AWSLiveScanner:
                             and p_val in ("*", ["*"])
                             and not condition):
                         issues.append(
-                            f"Action={stmt.get('Action', '*')} allows "
-                            "wildcard with no Condition"
+                            f"Action={stmt.get('Action', '*')} allows a "
+                            "wildcard principal with no Condition"
                         )
                 if issues:
                     for i in issues:
                         self._add("FAIL", "SNS-02", "SNS", name,
-                                  f"Overly permissive policy: {i}")
+                                  f"Policy gives too much access: {i}")
                 else:
                     self._add("PASS", "SNS-02", "SNS", name,
-                              f"Access policy OK (no unconstrained wildcard) "
+                              f"Access policy OK (no wildcard without a Condition) "
                               f"| {name}")
             except Exception as e:
                 self._read_failed("SNS-02", "SNS", name, "sns:GetTopicAttributes", e)
@@ -8223,8 +8226,8 @@ class AWSLiveScanner:
                 policy_str = attrs.get("Policy", "")
                 if not policy_str:
                     self._add("WARN", "SQS-02", "SQS", name,
-                              f"No resource policy on '{name}' — "
-                              "access governed by IAM only")
+                              f"No resource policy on '{name}'. "
+                              "Only IAM controls access")
                     continue
                 policy = json.loads(policy_str)
                 issues = []
@@ -8272,8 +8275,8 @@ class AWSLiveScanner:
                               f"{dlq_arn.split(':')[-1]}")
                 else:
                     self._add("WARN", "SQS-03", "SQS", name,
-                              f"No DLQ for queue '{name}' — "
-                              "unprocessed messages may be lost")
+                              f"No DLQ for queue '{name}'. "
+                              "Messages that are not processed may be lost")
             except Exception as e:
                 self._read_failed("SQS-03", "SQS", name, "sqs:GetQueueAttributes", e)
 
@@ -8292,8 +8295,8 @@ class AWSLiveScanner:
                 ret_days   = retention / 86400
                 if ret_days > 14:
                     self._add("WARN", "SQS-04", "SQS", name,
-                              f"Retention={ret_days:.1f}d (>14d may indicate "
-                              f"stuck messages) VisibilityTimeout={visibility}s"
+                              f"Retention={ret_days:.1f}d (more than 14d can mean "
+                              f"messages are stuck) VisibilityTimeout={visibility}s"
                               f" | {name}")
                 else:
                     self._add("PASS", "SQS-04", "SQS", name,
@@ -8422,11 +8425,11 @@ class AWSLiveScanner:
                     weak = ssl_protos & {"SSLv3", "TLSv1", "TLSv1.1"}
                     if weak:
                         self._add("FAIL", "CFN-06", "CLOUDFRONT", domain,
-                                  f"Origin '{oid}' negotiates weak TLS to origin {sorted(weak)} "
+                                  f"Origin '{oid}' allows weak TLS to origin {sorted(weak)} "
                                   f"(policy={origin_proto}) | {domain}")
                     elif ssl_protos:
                         self._add("PASS", "CFN-06", "CLOUDFRONT", domain,
-                                  f"Origin '{oid}' negotiates TLS>=1.2 to origin | {domain}")
+                                  f"Origin '{oid}' uses only TLS>=1.2 to origin | {domain}")
                     else:
                         self._add("INFO", "CFN-06", "CLOUDFRONT", domain,
                                   f"Origin '{oid}' SSL protocols not reported | {domain}")
@@ -8455,8 +8458,8 @@ class AWSLiveScanner:
                                   "(migrate to OAC) | {domain}")
                     else:
                         self._add("FAIL", "CFN-05", "CLOUDFRONT", domain,
-                                  f"S3 origin '{oid}' has no OAC/OAI — "
-                                  f"bucket may be publicly accessible | {domain}")
+                                  f"S3 origin '{oid}' has no OAC/OAI. "
+                                  f"The bucket may be publicly accessible | {domain}")
 
     # ══════════════════════════════════════════════════════════════════════════
     # SECTION 14: AMAZON ROUTE 53
@@ -8569,9 +8572,9 @@ class AWSLiveScanner:
             self._not_offered(e, ("R53-03", "R53-07"), "ROUTE53", "domains")
         except Exception as e:
             self._add("WARN", "R53-03", "ROUTE53", "domains",
-                      f"NOT EVALUATED — Route 53 Domains — {e}")
+                      f"NOT EVALUATED — could not check Route 53 Domains: {e}")
             self._add("WARN", "R53-07", "ROUTE53", "domains",
-                      f"NOT EVALUATED — Route 53 Domains — {e}")
+                      f"NOT EVALUATED — could not check Route 53 Domains: {e}")
 
         # R53-04 — Health checks
         self._log("R53-04: Route 53 — health checks configured")
@@ -8579,8 +8582,8 @@ class AWSLiveScanner:
             checks = r53.list_health_checks()["HealthChecks"]
             if not checks:
                 self._add("WARN", "R53-04", "ROUTE53", "health-checks",
-                          "No Route 53 health checks — failover routing "
-                          "may not function")
+                          "No Route 53 health checks. Failover routing "
+                          "may not work.")
             else:
                 self._add("INFO", "R53-04", "ROUTE53", "health-checks",
                           f"Total health checks: {len(checks)}")
@@ -8592,7 +8595,7 @@ class AWSLiveScanner:
                     if htype == "HTTP" or port == 80:
                         self._add("WARN", "R53-04", "ROUTE53", hcid,
                                   f"Health check {hcid} uses HTTP "
-                                  "(port 80) — consider HTTPS")
+                                  "(port 80). Consider HTTPS.")
                     else:
                         self._add("PASS", "R53-04", "ROUTE53", hcid,
                                   f"Health check {hcid} type={htype} "
@@ -8617,8 +8620,8 @@ class AWSLiveScanner:
                               f"Status={a.get('Status', 'N/A')}")
             else:
                 self._add("WARN", "R53-05", "ROUTE53", "dns-firewall",
-                          "No Route 53 Resolver DNS Firewall associations — "
-                          "DNS exfiltration protection absent")
+                          "No Route 53 Resolver DNS Firewall associations. "
+                          "There is no DNS Firewall protection against data being sent out through DNS.")
             configs = r53r.list_resolver_query_log_configs().get(
                 "ResolverQueryLogConfigs", []
             )
@@ -8630,11 +8633,11 @@ class AWSLiveScanner:
                               f"→ {c.get('DestinationArn', 'N/A').split(':')[-1]}")
             else:
                 self._add("FAIL", "R53-05", "ROUTE53", "resolver-logging",
-                          "Route 53 Resolver query logging NOT configured — "
-                          "DNS activity blind spot")
+                          "Route 53 Resolver query logging NOT configured. "
+                          "DNS activity is not recorded, so you cannot see it.")
         except Exception as e:
             self._add("WARN", "R53-05", "ROUTE53", "route53resolver",
-                      f"NOT EVALUATED — Resolver checks — {e}")
+                      f"NOT EVALUATED — could not run the Resolver checks: {e}")
 
         # R53-06 — dangling DNS records / subdomain takeover
         self._check_dangling_dns()
@@ -8751,7 +8754,7 @@ class AWSLiveScanner:
             return self._dangling_elb(fqdn, target, rtype, zname)
         if ".execute-api." in target:
             self._add("WARN", "R53-06", "ROUTE53", fqdn,
-                      f"API Gateway alias {target} — manually verify the API/custom domain "
+                      f"API Gateway alias {target}. Check by hand that the API or custom domain "
                       f"still exists | zone {zname}")
             return True
         return False
@@ -8769,8 +8772,8 @@ class AWSLiveScanner:
             return False
         self._add("WARN", "R53-06", "ROUTE53", fqdn,
                   f"NOT EVALUATED — target {target} is in AWS partition {partition}, "
-                  f"outside this scan's partition {self.partition}: this account's "
-                  f"credentials cannot read it there; manually verify | zone {zname}")
+                  f"outside this scan's partition {self.partition}. This account's "
+                  f"credentials cannot read it there. Check it by hand | zone {zname}")
         return True
 
     def _emit_dangling(self, fqdn, target, rtype, zname, service, confirmed) -> None:
@@ -8811,24 +8814,24 @@ class AWSLiveScanner:
             if code in ("404", "NoSuchBucket", "NotFound"):
                 self._emit_dangling(fqdn, target, rtype, zname, "s3-website", True)
                 self._add("FAIL", "R53-06", "ROUTE53", fqdn,
-                          f"S3-website bucket '{bucket}' does not exist — subdomain {fqdn} is "
-                          f"TAKEABLE (S3 names are globally re-registerable) | zone {zname}")
+                          f"S3-website bucket '{bucket}' does not exist. Subdomain {fqdn} is "
+                          f"TAKEABLE (S3 bucket names are global, so the name can be registered again) | zone {zname}")
                 return True
             if code in ("403", "Forbidden", "AccessDenied"):
                 self._add("WARN", "R53-06", "ROUTE53", fqdn,
-                          f"S3-website bucket '{bucket}' exists outside this account — verify "
-                          f"ownership (possible takeover) | zone {zname}")
+                          f"S3-website bucket '{bucket}' exists outside this account. Check who "
+                          f"owns it. This may be a takeover | zone {zname}")
                 return True
             self._add("WARN", "R53-06", "ROUTE53", fqdn,
-                      f"could not confirm S3-website target {bucket} — manually verify | zone {zname}")
+                      f"could not confirm S3-website target {bucket}. Check it by hand | zone {zname}")
             return True
 
     def _dangling_beanstalk(self, fqdn, target, rtype, zname) -> bool:
         m = re.search(r"\." + _DNS_REGION + r"\.elasticbeanstalk\.com(?:\.cn)?$", target)
         if not m:
             self._add("WARN", "R53-06", "ROUTE53", fqdn,
-                      f"legacy non-regionalized Elastic Beanstalk name {target} — manually "
-                      f"verify | zone {zname}")
+                      f"old Elastic Beanstalk name {target} that has no region in it. Check it "
+                      f"by hand | zone {zname}")
             return True
         region = m.group(1)
         if self._foreign_target(fqdn, target, scan_partition(region), zname):
@@ -8855,8 +8858,8 @@ class AWSLiveScanner:
             return False
         self._emit_dangling(fqdn, target, rtype, zname, "elasticbeanstalk", True)
         self._add("FAIL", "R53-06", "ROUTE53", fqdn,
-                  f"Elastic Beanstalk env for {target} is gone/terminated — subdomain {fqdn} "
-                  f"is TAKEABLE (EB CNAME re-registerable in {region}) | zone {zname}")
+                  f"Elastic Beanstalk environment for {target} is gone or terminated. Subdomain {fqdn} "
+                  f"is TAKEABLE (the EB CNAME can be registered again in {region}) | zone {zname}")
         return True
 
     def _dangling_cloudfront(self, fqdn, target, rtype, zname) -> bool:
@@ -8887,13 +8890,13 @@ class AWSLiveScanner:
                 return False                # properly associated
             self._emit_dangling(fqdn, target, rtype, zname, "cloudfront", False)
             self._add("WARN", "R53-06", "ROUTE53", fqdn,
-                      f"CloudFront distribution {target} exists but {fqdn} is NOT in its "
-                      f"alternate-domain list — serves error / takeover-adjacent | zone {zname}")
+                      f"CloudFront distribution {target} exists, but {fqdn} is NOT in its "
+                      f"alternate domain names. The name serves an error and is close to a takeover risk | zone {zname}")
             return True
         self._emit_dangling(fqdn, target, rtype, zname, "cloudfront", False)
         self._add("WARN", "R53-06", "ROUTE53", fqdn,
-                  f"CloudFront target {target} not owned by this account — deleted or "
-                  f"cross-account; manually verify | zone {zname}")
+                  f"CloudFront target {target} not owned by this account. It was deleted or "
+                  f"is in another account. Check it by hand | zone {zname}")
         return True
 
     def _dangling_elb(self, fqdn, target, rtype, zname) -> bool:
@@ -8901,7 +8904,7 @@ class AWSLiveScanner:
         m = re.search(r"\." + _DNS_REGION + r"\.elb\.amazonaws\.com(?:\.cn)?$", norm)
         if not m:
             self._add("WARN", "R53-06", "ROUTE53", fqdn,
-                      f"could not parse region from ELB target {target} — manually verify "
+                      f"could not read the region from ELB target {target}. Check it by hand "
                       f"| zone {zname}")
             return True
         region = m.group(1)
@@ -8926,8 +8929,8 @@ class AWSLiveScanner:
             return False
         self._emit_dangling(fqdn, target, rtype, zname, "elb", False)
         self._add("WARN", "R53-06", "ROUTE53", fqdn,
-                  f"ELB DNS name {target} not present in {region} — LB deleted; AWS may "
-                  f"recycle the name (takeover) | zone {zname}")
+                  f"ELB DNS name {target} not present in {region}. The load balancer was deleted. "
+                  f"AWS may reuse the name (takeover risk) | zone {zname}")
         return True
 
     # ══════════════════════════════════════════════════════════════════════════
@@ -8951,8 +8954,8 @@ class AWSLiveScanner:
             )
             if not config:
                 self._add("FAIL", "BDR-01", "BEDROCK", "bedrock",
-                          "Model invocation logging NOT configured — "
-                          "no audit trail for LLM calls")
+                          "Model invocation logging NOT configured. "
+                          "There is no audit record of LLM calls.")
             else:
                 cw = config.get("cloudWatchConfig", {}).get("logGroupName", "")
                 s3 = config.get("s3Config", {}).get("bucketName", "")
@@ -8962,8 +8965,8 @@ class AWSLiveScanner:
                               f"Invocation logging enabled → {dest}")
                     if not config.get("textDataDeliveryEnabled", False):
                         self._add("WARN", "BDR-01", "BEDROCK", "bedrock",
-                                  "Text data delivery logging is disabled — "
-                                  "prompt/response content not captured")
+                                  "Text data delivery logging is disabled. "
+                                  "Prompt and response content is not recorded.")
                 else:
                     self._add("FAIL", "BDR-01", "BEDROCK", "bedrock",
                               "Invocation logging config present but "
@@ -8977,7 +8980,7 @@ class AWSLiveScanner:
             if self._is_access_denied(e):
                 self._add("INFO", "BDR-01", "BEDROCK", "bedrock",
                           "Model invocation logging NOT evaluated — missing permission "
-                          "bedrock:GetModelInvocationLoggingConfiguration (no phantom pass)")
+                          "bedrock:GetModelInvocationLoggingConfiguration (not counted as a pass)")
             else:
                 self._add("WARN", "BDR-01", "BEDROCK", "bedrock",
                           f"NOT EVALUATED — Bedrock may not be available in this region: {e}")
@@ -8988,8 +8991,8 @@ class AWSLiveScanner:
             guardrails = bedrock.list_guardrails().get("guardrails", [])
             if not guardrails:
                 self._add("FAIL", "BDR-02", "BEDROCK", "bedrock",
-                          "No Bedrock Guardrails — prompt injection, PII, "
-                          "and content risks unmitigated")
+                          "No Bedrock Guardrails. Prompt injection, PII "
+                          "and content risks are not reduced.")
             else:
                 for g in guardrails:
                     self._add("PASS", "BDR-02", "BEDROCK",
@@ -9051,8 +9054,8 @@ class AWSLiveScanner:
                               f"{ep['VpcEndpointId']} svc={svc}")
             else:
                 self._add("WARN", "BDR-04", "BEDROCK", "bedrock",
-                          "No Bedrock VPC endpoints — traffic uses public "
-                          "internet; consider PrivateLink for data isolation")
+                          "No Bedrock VPC endpoints. Traffic uses the public "
+                          "internet. Consider PrivateLink to isolate the data.")
         except Exception as e:
             self._read_failed("BDR-04", "BEDROCK", "bedrock",
                               "ec2:DescribeVpcEndpoints", e)
@@ -9131,7 +9134,7 @@ class AWSLiveScanner:
             if self._is_access_denied(e):
                 self._add("INFO", "AGT-03", "BEDROCK_AGENTS", "bedrock-agent",
                           "Knowledge Bases NOT evaluated — missing permission "
-                          "bedrock:ListKnowledgeBases (no phantom pass)")
+                          "bedrock:ListKnowledgeBases (not counted as a pass)")
             else:
                 self._add("WARN", "AGT-03", "BEDROCK_AGENTS", "bedrock-agent", f"NOT EVALUATED — {e}")
             return
@@ -9230,7 +9233,7 @@ class AWSLiveScanner:
             if self._is_access_denied(e):
                 self._add("INFO", "AGT-01", "BEDROCK_AGENTS", "bedrock-agent",
                           "Bedrock Agents NOT evaluated — missing permission "
-                          "bedrock:ListAgents (no phantom pass)")
+                          "bedrock:ListAgents (not counted as a pass)")
             else:
                 self._add("WARN", "AGT-01", "BEDROCK_AGENTS", "bedrock-agent",
                           f"NOT EVALUATED — Bedrock Agents may not be available in this region: {e}")
@@ -9353,8 +9356,8 @@ class AWSLiveScanner:
                                     self._add("FAIL", "AGT-04",
                                               "BEDROCK_AGENTS", fn_name,
                                               f"Lambda '{fn_name}' for "
-                                              f"'{gname}' has wildcard "
-                                              "invoke principal")
+                                              f"'{gname}' has a wildcard (*) "
+                                              "in its invoke principal")
                                 else:
                                     self._add("PASS", "AGT-04",
                                               "BEDROCK_AGENTS", fn_name,
@@ -9363,8 +9366,8 @@ class AWSLiveScanner:
                         except lmb.exceptions.ResourceNotFoundException:
                             self._add("PASS", "AGT-04", "BEDROCK_AGENTS",
                                       fn_name,
-                                      f"Lambda '{fn_name}' no resource "
-                                      f"policy (IAM-only) | {gname}")
+                                      f"Lambda '{fn_name}' has no resource "
+                                      f"policy (IAM only) | {gname}")
                 # AGY-01/02/03 — excessive agency, from the detail just read
                 self._emit_agency(aname, agency_groups)
                 # Slice 3.1 — the same assessment, kept for the toxic-flow computation
@@ -9392,15 +9395,15 @@ class AWSLiveScanner:
                               f"(id={grail})")
                 else:
                     self._add("FAIL", "AGT-05", "BEDROCK_AGENTS", aname,
-                              f"No Guardrail on agent '{aname}' — "
-                              "prompt injection and content policy "
-                              "risks unmitigated")
+                              f"No Guardrail on agent '{aname}'. "
+                              "Prompt injection and content policy "
+                              "risks are not reduced.")
                 session_ttl = detail.get("idleSessionTTLInSeconds", 0)
                 if session_ttl > 3600:
                     self._add("WARN", "AGT-05", "BEDROCK_AGENTS", aname,
                               f"Session TTL={session_ttl}s (>3600s) on "
-                              f"'{aname}' — long session window "
-                              "increases hijack risk")
+                              f"'{aname}'. A long session raises the risk "
+                              "that someone takes over the session.")
                 else:
                     self._add("PASS", "AGT-05", "BEDROCK_AGENTS", aname,
                               f"Session TTL={session_ttl}s | {aname}")
@@ -9451,7 +9454,7 @@ class AWSLiveScanner:
             vpc = fn.get("VpcConfig", {})
             if not vpc or not vpc.get("SubnetIds"):
                 self._add("WARN", "LMB-02", "LAMBDA", fname,
-                          f"Lambda '{fname}' not in VPC — has public internet access")
+                          f"Lambda '{fname}' is not in a VPC. It has public internet access.")
 
         # LMB-03 — Environment variable secrets
         self._log("LMB-03: Lambda functions — plaintext secrets in env vars")
@@ -9463,8 +9466,8 @@ class AWSLiveScanner:
             for k in env:
                 if any(p in k.upper() for p in secret_patterns):
                     self._add("FAIL", "LMB-03", "LAMBDA", fname,
-                              f"Potential secret in env var '{k}' on '{fname}'"
-                              " — use Secrets Manager or SSM Parameter Store")
+                              f"Possible secret in environment variable '{k}' on '{fname}'."
+                              " Use Secrets Manager or SSM Parameter Store.")
                     break
 
         # LMB-04 — Deprecated runtime
@@ -9523,13 +9526,13 @@ class AWSLiveScanner:
                           f"Lambda '{fname}' enforces code signing")
             else:
                 self._add("FAIL", "LMB-06", "LAMBDA", fname,
-                          f"Lambda '{fname}' has code signing configured but "
-                          f"UntrustedArtifactOnDeployment={mode} — unsigned/tampered code "
-                          f"deploys with only a warning (not enforced)")
+                          f"Lambda '{fname}' has code signing configured, but "
+                          f"UntrustedArtifactOnDeployment={mode}. Unsigned or changed code "
+                          f"is still deployed, with only a warning (not enforced).")
         if unknown:
             self._add("WARN", "LMB-06", "LAMBDA", "lambda",
                       f"Code-signing status undetermined for {unknown} function(s) (read "
-                      f"denied); {unsigned}/{evaluated} evaluated have no code-signing config")
+                      f"denied). {unsigned}/{evaluated} evaluated have no code-signing config")
         elif unsigned:
             self._add("INFO", "LMB-06", "LAMBDA", "lambda",
                       f"{unsigned}/{evaluated} Lambda functions have no code-signing config")
@@ -9570,9 +9573,9 @@ class AWSLiveScanner:
                           f"Function URL on '{fname}' requires AWS_IAM authentication")
             elif auth:
                 self._add("FAIL", "LMB-08", "LAMBDA", fname,
-                          f"Function URL on '{fname}' has AuthType={auth} — an "
-                          f"internet-reachable HTTPS endpoint that requires no AWS "
-                          f"authentication")
+                          f"Function URL on '{fname}' has AuthType={auth}. It is an "
+                          f"HTTPS endpoint reachable from the internet that requires no AWS "
+                          f"authentication.")
             else:
                 undetermined += 1
 
@@ -9583,10 +9586,10 @@ class AWSLiveScanner:
                     creds = bool(cors.get("AllowCredentials"))
                     self._add("FAIL", "LMB-09", "LAMBDA", fname,
                               f"Function URL on '{fname}' allows CORS origin '*'"
-                              + (" WITH AllowCredentials=true — any site can make "
-                                 "credentialed cross-origin calls and read the "
-                                 "response" if creds else
-                                 " — any site can read this endpoint's responses"))
+                              + (" WITH AllowCredentials=true. Any website can send "
+                                 "calls with credentials from another origin and read "
+                                 "the response" if creds else
+                                 ". Any website can read this endpoint's responses"))
                 elif origins:
                     self._add("PASS", "LMB-09", "LAMBDA", fname,
                               f"Function URL CORS on '{fname}' is scoped to "
@@ -9596,7 +9599,7 @@ class AWSLiveScanner:
             # Never a silent clean: a denied read is not the same as a safe config.
             self._add("WARN", "LMB-08", "LAMBDA", "lambda",
                       f"Function-URL configuration undetermined for {undetermined} "
-                      f"function(s) (read denied or malformed) — not assessed, not clean")
+                      f"function(s) (read denied or malformed). They were not assessed, so they are not counted as clean")
         elif not urls_seen:
             self._add("INFO", "LMB-08", "LAMBDA", "lambda",
                       f"No Lambda function URLs configured across {len(funcs)} function(s)")
@@ -9907,10 +9910,10 @@ class AWSLiveScanner:
                 cidrs = vpc_cfg.get("publicAccessCidrs", ["0.0.0.0/0"])
                 if "0.0.0.0/0" in cidrs:
                     self._add("FAIL", "EKS-01", "EKS", cname,
-                              f"EKS '{cname}' API endpoint public to 0.0.0.0/0")
+                              f"EKS '{cname}' API endpoint is public and open to 0.0.0.0/0")
                 else:
                     self._add("WARN", "EKS-01", "EKS", cname,
-                              f"EKS '{cname}' API endpoint public (restricted CIDRs)")
+                              f"EKS '{cname}' API endpoint is public (limited to some CIDRs)")
 
             # EKS-02 — Control plane logging
             logging_cfg = c.get("logging", {}).get("clusterLogging", [])
@@ -9948,7 +9951,7 @@ class AWSLiveScanner:
             sg_ids = vpc_cfg.get("securityGroupIds", [])
             if not sg_ids:
                 self._add("WARN", "EKS-05", "EKS", cname,
-                          f"EKS '{cname}' no additional security groups configured")
+                          f"EKS '{cname}' has no additional security groups configured")
 
             # EKS-06 — worker-nodegroup SSH exposed to the internet. OWN try/except: a
             # denied call (or a generic mock whose .get returns a non-list) must NOT break
@@ -9976,20 +9979,20 @@ class AWSLiveScanner:
                         if ra.get("ec2SshKey") and not ra.get("sourceSecurityGroups"):
                             world_open += 1
                             self._add("FAIL", "EKS-06", "EKS", f"{cname}/{ng_name}",
-                                      f"Worker-node SSH(22) reachable from 0.0.0.0/0 "
-                                      f"(remoteAccess SSH key set, no sourceSecurityGroups) "
+                                      f"Worker-node SSH(22) can be reached from 0.0.0.0/0. "
+                                      f"The remoteAccess SSH key is set and no sourceSecurityGroups are set "
                                       f"| {cname}/{ng_name}")
                         elif ra.get("ec2SshKey"):
                             self._add("INFO", "EKS-06", "EKS", f"{cname}/{ng_name}",
-                                      f"Worker SSH scoped to source security groups "
+                                      f"Worker SSH is limited to source security groups "
                                       f"| {cname}/{ng_name}")
                     # AGGREGATE-PASS-MUST-COUNT: only all-clear when every nodegroup was read
                     if world_open == 0 and not describe_err:
                         self._add("PASS", "EKS-06", "EKS", cname,
-                                  f"EKS '{cname}' nodegroups: no world-open worker SSH")
+                                  f"EKS '{cname}' nodegroups: no worker SSH is open to the world")
             except Exception as e:
                 self._add("WARN", "EKS-06", "EKS", cname,
-                          f"could not enumerate nodegroups (SSH exposure not evaluated): {e}")
+                          f"could not list nodegroups (SSH exposure not evaluated): {e}")
 
             # EKS-07 — EKS-Fargate profiles (documented agentless boundary). An AWS-only
             # reader can see the profile (namespaces/labels that run on Fargate + the pod
@@ -10015,9 +10018,9 @@ class AWSLiveScanner:
                 self._add("INFO", "EKS-07", "EKS", f"{cname}/{fp_name}",
                           f"EKS-Fargate profile '{fp_name}' runs pods in namespace(s) "
                           f"{ns or ['*']} under pod-execution role "
-                          f"{(pod_role or 'none').split('/')[-1]}. AGENTLESS BOUNDARY: running "
-                          f"pod images / IPs / IRSA app-role bindings need the Kubernetes API "
-                          f"(KSPM) and are NOT side-scanned here. | {cname}/{fp_name}")
+                          f"{(pod_role or 'none').split('/')[-1]}. AGENTLESS BOUNDARY: the images, "
+                          f"IPs and IRSA app-role bindings of running pods need the Kubernetes API "
+                          f"(KSPM). They are NOT side-scanned here. | {cname}/{fp_name}")
 
             # Phase-3 KSPM/KIEM: always-on AWS-side identity/entitlement (EKS Access Entries +
             # Pod Identity) — no cluster reachability, no grant — then the optional K8s-API layer.
@@ -10041,13 +10044,13 @@ class AWSLiveScanner:
         bootstrap = acfg.get("bootstrapClusterCreatorAdminPermissions")
         if mode == "CONFIG_MAP":
             self._add("FAIL", "EKS-08", "EKS", cname,
-                      f"EKS '{cname}' authenticationMode=CONFIG_MAP — the AWS->Kubernetes identity "
-                      f"mapping lives ONLY in the aws-auth ConfigMap, invisible to AWS APIs. Grant "
+                      f"EKS '{cname}' authenticationMode=CONFIG_MAP. The AWS->Kubernetes identity "
+                      f"mapping is stored ONLY in the aws-auth ConfigMap. AWS APIs cannot see it. Grant "
                       f"an EKS access entry (aws eks update-cluster-config --access-config "
-                      f"authenticationMode=API_AND_CONFIG_MAP) so identity/entitlement is auditable "
+                      f"authenticationMode=API_AND_CONFIG_MAP) so identities and their access can be audited "
                       f"| {cname}")
         else:
-            extra = " (residual aws-auth entries still AWS-blind)" if mode == "API_AND_CONFIG_MAP" else ""
+            extra = " (remaining aws-auth entries still cannot be seen by AWS)" if mode == "API_AND_CONFIG_MAP" else ""
             self._add("INFO", "EKS-08", "EKS", cname,
                       f"EKS '{cname}' authenticationMode={mode}{extra}; "
                       f"bootstrapClusterCreatorAdminPermissions={bool(bootstrap)}")
@@ -10081,8 +10084,8 @@ class AWSLiveScanner:
                 # entry's groups already makes it admin) rather than silently under-reporting.
                 if "system:masters" not in (entry.get("kubernetesGroups") or []):
                     self._add("INFO", "KIEM-01", "EKS", (parn or "?").split("/")[-1],
-                              f"AWS principal {parn} on EKS '{cname}': access-policy list denied "
-                              f"(eks:ListAssociatedAccessPolicies) — entitlement NOT evaluated: {e} "
+                              f"AWS principal {parn} on EKS '{cname}': the access-policy list was denied "
+                              f"(eks:ListAssociatedAccessPolicies). Its access rights were NOT evaluated: {e} "
                               f"| {parn}")
                     continue
                 assoc = []
@@ -10100,8 +10103,8 @@ class AWSLiveScanner:
             # and with them the KIEM-04 paths they would carry.
             self._add("INFO", "KIEM-01", "EKS", f"{cname}/pod-identity",
                       f"EKS '{cname}': Pod Identity associations unavailable "
-                      f"(eks:ListPodIdentityAssociations) — ServiceAccount -> IAM-role edges via "
-                      f"Pod Identity NOT evaluated, so KIEM-04 may under-report: {e} | {cname}")
+                      f"(eks:ListPodIdentityAssociations). ServiceAccount -> IAM-role edges through "
+                      f"Pod Identity were NOT evaluated, so KIEM-04 may report too few findings: {e} | {cname}")
             pias = []
         for pia in pias[:self._KUBE_ENTRY_CAP]:
             ns, sa, role_arn = pia.get("namespace"), pia.get("serviceAccount"), pia.get("roleArn")
@@ -10119,10 +10122,10 @@ class AWSLiveScanner:
         attemptable, reason = aws_kube.cluster_reachability(c)
         if not attemptable:
             self._add("INFO", "KSPM-00", "EKS", cname,
-                      f"K8s-API KSPM/RBAC layer NOT run for '{cname}': {reason}. To enable, grant "
+                      f"K8s-API KSPM/RBAC layer NOT run for '{cname}': {reason}. To enable it, grant "
                       f"the scanner role an EKS read access entry (AmazonEKSViewPolicy for "
-                      f"KSPM; AmazonEKSAdminViewPolicy or a read-only ClusterRole for the RBAC "
-                      f"graph) via `aws eks create-access-entry` + a reachable endpoint. | {cname}")
+                      f"KSPM, and AmazonEKSAdminViewPolicy or a read-only ClusterRole for the RBAC "
+                      f"graph) with `aws eks create-access-entry`. The endpoint must also be reachable. | {cname}")
             return
         ctx = self._cluster_ctx(c, cname)
         transport = self._k8s_transport(ctx)
@@ -10131,10 +10134,10 @@ class AWSLiveScanner:
         probe = k8s_source.collect(transport, ("namespaces",))
         if probe.get("namespaces") is None:
             self._add("INFO", "KSPM-00", "EKS", cname,
-                      f"K8s API for '{cname}' reachable but listing namespaces "
-                      f"{probe.not_evaluated['namespaces']} — grant the "
-                      f"scanner role an EKS read access entry (AmazonEKSViewPolicy) so KSPM/RBAC "
-                      f"can be evaluated via `aws eks create-access-entry`. | {cname}")
+                      f"K8s API for '{cname}' can be reached, but listing namespaces "
+                      f"{probe.not_evaluated['namespaces']}. Grant the "
+                      f"scanner role an EKS read access entry (AmazonEKSViewPolicy) with "
+                      f"`aws eks create-access-entry` so KSPM/RBAC can be evaluated. | {cname}")
             return
         reads = k8s_source.collect(transport, ("pods", "serviceaccounts", "networkpolicies",
                                                "clusterroles", "clusterrolebindings", "roles",
@@ -10170,14 +10173,14 @@ class AWSLiveScanner:
             sname = (a["subject"] or {}).get("name", "?")
             self._add("FAIL", "KSPM-01", "EKS", f"{cname}/{a['binding']}",
                       f"EKS '{cname}': RBAC binding '{a['binding']}' ({a['scope']}) grants role "
-                      f"'{a['role']}' to the built-in group {sname} — every matching caller "
-                      f"inherits it{' (CLUSTER-ADMIN!)' if a['admin'] else ''}. | {cname}")
+                      f"'{a['role']}' to the built-in group {sname}. Every matching caller "
+                      f"gets this role{' (CLUSTER-ADMIN!)' if a['admin'] else ''}. | {cname}")
         for w in ev["wildcard"]:
             subj = w["subject"] or {}
             self._add("FAIL", "KSPM-02", "EKS", f"{cname}/{w['binding']}",
                       f"EKS '{cname}': binding '{w['binding']}' ({w['scope']}) grants a wildcard "
                       f"role '{w['role']}' (apiGroups/resources/verbs '*') to "
-                      f"{subj.get('kind')}/{subj.get('name')} — over-broad RBAC. | {cname}")
+                      f"{subj.get('kind')}/{subj.get('name')}. This RBAC access is too broad. | {cname}")
         for ca in ev["cluster_admin"]:
             subj = ca["subject"] or {}
             sname = str(subj.get("name", ""))
@@ -10189,8 +10192,8 @@ class AWSLiveScanner:
                 continue
             self._add("FAIL", "KSPM-03", "EKS", f"{cname}/{ca['binding']}",
                       f"EKS '{cname}': ClusterRoleBinding '{ca['binding']}' grants CLUSTER-ADMIN to "
-                      f"{subj.get('kind')}/{subj.get('name')} (ns {subj.get('namespace')}) — "
-                      f"compromising that subject is full cluster takeover. | {cname}")
+                      f"{subj.get('kind')}/{subj.get('name')} (ns {subj.get('namespace')}). "
+                      f"An attacker who takes over that subject gets full control of the cluster. | {cname}")
             if subj.get("kind") == "ServiceAccount" and subj.get("name"):
                 self._kube_payloads.append({
                     "kind": "sa_admin", "admin_cap": admin_cap, "cluster_arn": cluster_arn,
@@ -10204,7 +10207,7 @@ class AWSLiveScanner:
                     and k8s_core.sa_automounts_token(sa):
                 self._add("FAIL", "KSPM-04", "EKS", f"{cname}/{meta.get('namespace')}",
                           f"EKS '{cname}' ns {meta.get('namespace')}: the default ServiceAccount "
-                          f"auto-mounts its API token (set automountServiceAccountToken: false). | {cname}")
+                          f"mounts its API token automatically (set automountServiceAccountToken: false). | {cname}")
 
         # ── KSPM-05: Pod Security Admission enforce level ──
         for ns in namespaces:
@@ -10215,17 +10218,17 @@ class AWSLiveScanner:
             if lvl == "privileged":
                 self._add("FAIL", "KSPM-05", "EKS", f"{cname}/{name}",
                           f"EKS '{cname}' ns {name}: Pod Security Admission enforce=privileged "
-                          f"(no pod hardening enforced). | {cname}")
+                          f"(no pod security limits are enforced). | {cname}")
             elif lvl is None:
                 self._add("INFO", "KSPM-05", "EKS", f"{cname}/{name}",
-                          f"EKS '{cname}' ns {name}: no namespace PSA enforce label (cluster "
-                          f"default applies; not readable via the API here). | {cname}")
+                          f"EKS '{cname}' ns {name}: no namespace PSA enforce label. The cluster "
+                          f"default applies, and it cannot be read through the API here. | {cname}")
 
         # ── KSPM-06: default-deny NetworkPolicy per namespace (skip if the read was denied) ──
         if netpols is None:
             self._add("INFO", "KSPM-00", "EKS", cname,
                       f"EKS '{cname}': the NetworkPolicy LIST "
-                      f"{reads.not_evaluated.get('networkpolicies')} — KSPM-06 (default-deny) NOT "
+                      f"{reads.not_evaluated.get('networkpolicies')}. KSPM-06 (default-deny) was NOT "
                       f"evaluated. Grant networking.k8s.io get/list to the scanner role. | {cname}")
         for ns in (namespaces if netpols is not None else []):
             name = (ns.get("metadata") or {}).get("name")
@@ -10233,8 +10236,9 @@ class AWSLiveScanner:
                 continue
             if not k8s_core.namespace_has_default_deny(netpols, name):
                 self._add("FAIL", "KSPM-06", "EKS", f"{cname}/{name}",
-                          f"EKS '{cname}' ns {name}: no default-deny NetworkPolicy — pods accept "
-                          f"all ingress/egress (flat network eases lateral movement). | {cname}")
+                          f"EKS '{cname}' ns {name}: no default-deny NetworkPolicy. Pods accept "
+                          f"all ingress and egress traffic. A flat network makes it easier for an "
+                          f"attacker to move from one workload to another. | {cname}")
 
         # ── KSPM-07: privileged / host-namespace / hostPath pods ──
         for pod in pods:
@@ -10245,8 +10249,8 @@ class AWSLiveScanner:
             issues = k8s_core.pod_security_findings(pod, self._DANGEROUS_CAPS)
             if issues:
                 self._add("FAIL", "KSPM-07", "EKS", f"{cname}/{pns}/{meta.get('name')}",
-                          f"EKS '{cname}' pod {pns}/{meta.get('name')}: escape primitive(s) "
-                          f"{issues}. | {cname}")
+                          f"EKS '{cname}' pod {pns}/{meta.get('name')}: settings that can let a container "
+                          f"escape to the host: {issues}. | {cname}")
 
         # Layer-B graph edges (pod -> SA -> IRSA role; RBAC SA -> cluster-admin) — B5.
         cluster_vpc = (c.get("resourcesVpcConfig") or {}).get("vpcId", "")
@@ -10299,8 +10303,8 @@ class AWSLiveScanner:
                 self._add("INFO", "KIEM-01", "EKS", f"{label}/{ns}/{name}",
                           f"EKS '{label}': ServiceAccount {ns}/{name} is annotated with role "
                           f"{role.split('/')[-1]}, but that role's trust policy does not admit "
-                          f"this ServiceAccount from the cluster's OIDC provider — no SA->role "
-                          f"edge drawn (the annotation alone grants nothing). | {label}")
+                          f"this ServiceAccount from the cluster's OIDC provider. No SA->role "
+                          f"edge was drawn, because the annotation alone grants nothing. | {label}")
                 continue
             self._stash_kube_sa_role(cluster_arn, ns, name, role, basis="irsa",
                                      conditioned=(verdict is None) or cond)
@@ -10358,9 +10362,9 @@ class AWSLiveScanner:
             via = "system:masters group" if "system:masters" in groups else "AmazonEKSClusterAdminPolicy"
             self._add("FAIL", "KIEM-01", "EKS", pshort,
                       f"AWS principal {parn} has KUBERNETES CLUSTER-ADMIN on EKS '{cname}' (via "
-                      f"{via}) — de-facto full control-plane admin (all Secrets, exec any pod, "
-                      f"pivot via every ServiceAccount's IRSA role)"
-                      f"{'; CROSS-ACCOUNT/root — treat as CRITICAL' if crit else ''}. | {parn}")
+                      f"{via}). In practice this is full control-plane admin: it can read all Secrets, "
+                      f"exec into any pod, and move to the IRSA role of every ServiceAccount"
+                      f"{'. CROSS-ACCOUNT/root: treat as CRITICAL' if crit else ''}. | {parn}")
             # stash the cross-plane escalation edge (principal already a graph node post-IAMPRIVESC)
             self._kube_payloads.append({
                 "kind": "principal_admin", "principal": parn, "admin_cap": admin_cap,
@@ -10368,14 +10372,14 @@ class AWSLiveScanner:
         elif tier in ("NAMESPACE_ADMIN", "EDIT"):
             self._add("FAIL", "KIEM-02", "EKS", pshort,
                       f"AWS principal {parn} has {tier.lower().replace('_', '-')} "
-                      f"({scope} scope) on EKS '{cname}' — in-cluster privilege that can often be "
-                      f"escalated (rbac write / SA impersonation / secrets). Scope to least "
-                      f"privilege. | {parn}")
+                      f"({scope} scope) on EKS '{cname}'. This in-cluster privilege can often be "
+                      f"raised to more access (through rbac write, SA impersonation or secrets). "
+                      f"Limit it to the least privilege needed. | {parn}")
         elif tier == "SECRET":
             self._add("FAIL", "KIEM-03", "EKS", pshort,
                       f"AWS principal {parn} can READ Kubernetes Secrets on EKS '{cname}' "
-                      f"(AmazonEKSAdminViewPolicy). K8s Secrets often hold DB/cloud credentials — "
-                      f"a crown-jewel read surface. | {parn}")
+                      f"(AmazonEKSAdminViewPolicy). K8s Secrets often hold DB and cloud credentials. "
+                      f"This is read access to the most sensitive data. | {parn}")
 
     def _stash_kube_sa_role(self, cluster_arn, ns, sa, role_arn, basis, conditioned=False):
         """Stash a KubeServiceAccount -CAN_ASSUME-> IAM-role cross-plane edge (IRSA / Pod
@@ -10450,7 +10454,7 @@ class AWSLiveScanner:
                     if any(p in e.get("name", "").upper() for p in secret_patterns):
                         self._add("FAIL", "ECS-04", "ECS", f"{td_name}/{cname}",
                                   f"Plaintext secret in env var '{e['name']}' "
-                                  f"on '{cname}' — use secrets or SSM")
+                                  f"on '{cname}'. Use secrets or SSM")
                         break
                 # ECS-05 — Read-only root filesystem
                 if not cd.get("readonlyRootFilesystem", False):
@@ -10464,8 +10468,8 @@ class AWSLiveScanner:
                 if risky:
                     self._add("FAIL", "ECS-08", "ECS", f"{td_name}/{cname}",
                               f"Container '{cname}' adds dangerous capabilities "
-                              f"{sorted(risky)} (SYS_ADMIN/ALL ~ privileged; SYS_PTRACE crosses "
-                              f"the container boundary)")
+                              f"{sorted(risky)} (SYS_ADMIN or ALL is close to privileged mode. "
+                              f"SYS_PTRACE can reach outside the container)")
 
             # ── Task-level escape primitives (evaluate ONCE per task def, OUTSIDE the
             # containerDefinitions loop — pidMode/ipcMode/networkMode/volumes are on the
@@ -10475,9 +10479,9 @@ class AWSLiveScanner:
                        if td.get(k) == "host"]
             if host_ns:
                 self._add("FAIL", "ECS-06", "ECS", td_name,
-                          f"Task shares host namespace(s) {host_ns} — host PID/IPC can "
-                          f"read/ptrace host processes & secrets; host network reaches the "
-                          f"node IMDS -> node-role credential theft | {td_name}")
+                          f"Task shares host namespace(s) {host_ns}. Host PID or IPC can "
+                          f"read or ptrace host processes and secrets. Host network can reach the "
+                          f"node IMDS, which can lead to theft of node-role credentials | {td_name}")
             # ECS-07 — sensitive host-path bind mount
             for v in td.get("volumes", []):
                 sp = (v.get("host") or {}).get("sourcePath")
@@ -10488,9 +10492,9 @@ class AWSLiveScanner:
                                     for d in self._SENSITIVE_HOST_DIRS))
                 if sensitive:
                     self._add("FAIL", "ECS-07", "ECS", td_name,
-                              f"Task bind-mounts sensitive host path '{sp}' "
-                              f"(container->host escape; docker.sock = instant host root) "
-                              f"| {td_name}")
+                              f"Task bind-mounts sensitive host path '{sp}'. "
+                              f"A container can escape to the host through it. A docker.sock mount "
+                              f"gives root on the host at once | {td_name}")
                 else:
                     self._add("WARN", "ECS-07", "ECS", td_name,
                               f"Task bind-mounts host path '{sp}' (hostPath mount) | {td_name}")
@@ -10700,7 +10704,7 @@ class AWSLiveScanner:
                     task_arns.extend(page.get("taskArns", []))
             except Exception as e:
                 self._add("INFO", "FARGATE-01", "ECS", cname,
-                          f"NOT EVALUATED — Fargate task enumeration unavailable on cluster {cname}: {e}")
+                          f"NOT EVALUATED — Fargate tasks could not be listed on cluster {cname}: {e}")
                 continue
             task_arns = task_arns[:self._FARGATE_TASK_CAP]
             for i in range(0, len(task_arns), 100):
@@ -10710,7 +10714,7 @@ class AWSLiveScanner:
                 except Exception as e:
                     self._add("INFO", "FARGATE-01", "ECS", cname,
                               f"NOT EVALUATED — Fargate task detail unavailable on cluster {cname} "
-                              f"(DescribeTasks denied) — those tasks are not graphed: {e}")
+                              f"(DescribeTasks denied). Those tasks are not added to the graph: {e}")
                     continue
                 for t in tasks:
                     self._stash_fargate_task(ecs, cname, t, td_cache)
@@ -10808,7 +10812,7 @@ class AWSLiveScanner:
         self._add("INFO", "FARGATE-01", "ECS", cluster,
                   f"Running Fargate task {task_arn.split('/')[-1]} "
                   f"(family {td.get('family') or '?'}, {len(image_nodes)} image ref(s), "
-                  f"task role {(task_role or 'none').split('/')[-1]}) — folded into the "
+                  f"task role {(task_role or 'none').split('/')[-1]}). It was added to the "
                   f"attack-path graph | {task_arn}")
 
     @staticmethod
@@ -10952,9 +10956,9 @@ class AWSLiveScanner:
                 days = rules.get("AutomaticallyAfterDays", 0)
                 if days > 90:
                     self._add("FAIL", "SEC-02", "SECRETS", sname,
-                              f"Secret '{sname}' rotates every {days}d, past the "
-                              f"90-day maximum — a credential lives that long "
-                              f"after a compromise nobody noticed")
+                              f"Secret '{sname}' rotates every {days}d. This is more than the "
+                              f"90-day maximum. If the secret is stolen and nobody notices, "
+                              f"it stays valid that long")
                 else:
                     self._add("PASS", "SEC-02", "SECRETS", sname,
                               f"Secret '{sname}' rotation every {days}d")
@@ -11020,7 +11024,7 @@ class AWSLiveScanner:
             g.add_edge("internet", arn, "SHARED_SECRET", public=True, scan_source="secrets")
             self._add("FAIL", "SEC-05", "SECRETS", sname,
                       f"Secret resource policy grants PUBLIC access (wildcard principal, "
-                      f"unconditioned) — readable by any AWS principal | {sname}")
+                      f"no condition). Any AWS principal can read it | {sname}")
         elif cross:
             for acct in sorted(cross):
                 g.add_node("account:" + acct, "AWSAccount", account=acct, external=True)
@@ -11031,12 +11035,12 @@ class AWSLiveScanner:
                       f"{', '.join(sorted(cross))} | {sname}")
         elif public_cond:
             self._add("WARN", "SEC-05", "SECRETS", sname,
-                      f"Secret resource policy wildcard principal is condition-guarded — "
-                      f"verify it restricts access | {sname}")
+                      f"Secret resource policy has a wildcard principal that is limited by a "
+                      f"condition. Check that the condition restricts access | {sname}")
         elif org_id:
             self._add("WARN", "SEC-05", "SECRETS", sname,
-                      f"Secret resource policy shares to AWS Organization {org_id} — "
-                      f"verify it is your org | {sname}")
+                      f"Secret resource policy shares the secret with AWS Organization {org_id}. "
+                      f"Check that it is your organization | {sname}")
 
     # ══════════════════════════════════════════════════════════════════════════
     # SECTION 21: AWS WAF
@@ -11113,9 +11117,9 @@ class AWSLiveScanner:
                     default_action = detail.get("DefaultAction", {})
                     if "Allow" in default_action:
                         self._add("FAIL", "WAF-04", "WAF", aname,
-                                  f"WAF '{aname}' default action is ALLOW — any "
-                                  f"request matching no rule is permitted, so the "
-                                  f"ACL only blocks what it explicitly names")
+                                  f"WAF '{aname}' default action is ALLOW. Any "
+                                  f"request matching no rule is permitted. The "
+                                  f"ACL blocks only what its rules name")
                     # WAF-05 — managed rule group presence (baseline OWASP coverage). Only
                     # when rules exist (WAF-03 owns the no-rules FAIL). A managed group nested
                     # inside And/Or/Not/ScopeDown is not detected — top-level is the norm.
@@ -11129,7 +11133,7 @@ class AWSLiveScanner:
                         else:
                             self._add("FAIL", "WAF-05", "WAF", aname,
                                       f"WAF '{aname}' has {len(rules)} rule(s) but NO AWS/vendor "
-                                      f"managed rule group — no managed OWASP/known-bad-input coverage")
+                                      f"managed rule group. There is no managed protection for OWASP risks or known bad inputs")
                 except Exception as e:
                     # was a bare `except: pass` — surface the read error instead of vanishing
                     self._add("WARN", "WAF-03", "WAF", aname,
@@ -11170,10 +11174,10 @@ class AWSLiveScanner:
             if p["encryption_known"] and p["unencrypted"]:
                 self._add("FAIL", "DRS-01", "DRS", name,
                           f"Replication template {name} stages replicated disks with "
-                          f"EBS encryption set to NONE — a continuous copy of every "
-                          f"protected volume sits unencrypted in the staging subnet, "
-                          f"which is the one place production data lives outside "
-                          f"production | {name}")
+                          f"EBS encryption set to NONE. A continuous copy of every "
+                          f"protected volume is stored unencrypted in the staging "
+                          f"subnet. This is the one place where production data is "
+                          f"kept outside production | {name}")
             elif p["encryption_known"]:
                 self._add("PASS", "DRS-01", "DRS", name,
                           f"Replication template {name} encrypts staging volumes "
@@ -11182,10 +11186,10 @@ class AWSLiveScanner:
             if p["routing_known"] and p["public_routing"]:
                 self._add("FAIL", "DRS-02", "DRS", name,
                           f"Replication template {name} routes replication traffic "
-                          f"over PUBLIC_IP — a byte-for-byte copy of production "
-                          f"disks crosses the public internet continuously. The "
-                          f"benchmark's own guidance for this setting is to keep it "
-                          f"on private connectivity | {name}")
+                          f"over PUBLIC_IP. An exact copy of production disks "
+                          f"crosses the public internet all the time. The "
+                          f"benchmark says to keep this setting on private "
+                          f"connectivity | {name}")
             elif p["routing_known"]:
                 self._add("PASS", "DRS-02", "DRS", name,
                           f"Replication template {name} keeps replication on "
@@ -11209,10 +11213,10 @@ class AWSLiveScanner:
             if p["state_known"] and p["unhealthy"]:
                 lag = f", lag {p['lag']}" if p["lag"] else ""
                 self._add("FAIL", "DRS-03", "DRS", name,
-                          f"Source server {name} replication is {p['state']}{lag} — "
-                          f"the recovery point is frozen at whenever it stopped, so "
-                          f"the protection this server appears to have is stale by "
-                          f"an unknown amount | {name}")
+                          f"Source server {name} replication is {p['state']}{lag}. "
+                          f"The recovery point has not moved since replication "
+                          f"stopped. So the protection this server seems to have is "
+                          f"out of date by an unknown amount | {name}")
             elif p["state_known"]:
                 self._add("PASS", "DRS-03", "DRS", name,
                           f"Source server {name} replication is {p['state']} | {name}")
@@ -11221,15 +11225,16 @@ class AWSLiveScanner:
             # drill; lastLaunchResult answers it without inference.
             if p["never_launched"]:
                 self._add("FAIL", "DRS-04", "DRS", name,
-                          f"Source server {name} has never been launched — no drill "
+                          f"Source server {name} has never been launched. No drill "
                           f"and no real recovery has ever run against it, so nothing "
-                          f"has demonstrated that the replicated disks boot. An "
-                          f"untested recovery is a plan, not a capability | {name}")
+                          f"has shown that the replicated disks start. A recovery "
+                          f"that was never tested is only a plan. It is not proven "
+                          f"to work | {name}")
             elif p["launch_failed"]:
                 self._add("FAIL", "DRS-04", "DRS", name,
                           f"Source server {name} last recovery launch FAILED and has "
-                          f"not succeeded since — worse than untested, because the "
-                          f"one attempt on record did not work | {name}")
+                          f"not succeeded since. This is worse than no test, because "
+                          f"the one attempt on record did not work | {name}")
             elif p["launch_known"]:
                 self._add("PASS", "DRS-04", "DRS", name,
                           f"Source server {name} last recovery launch: "
@@ -11285,10 +11290,10 @@ class AWSLiveScanner:
             if p["web_known"] and p["web_allowed"]:
                 self._add("FAIL", "WKS-02", "WORKSPACES", name,
                           f"WorkSpaces directory {name} permits browser access to "
-                          f"desktops — the one client that runs on an unmanaged "
-                          f"machine with nothing installed, which is what makes it "
-                          f"convenient and what makes it the weakest way in "
-                          f"| {name}")
+                          f"desktops. The browser is the one client that runs on an "
+                          f"unmanaged machine with nothing installed. That makes it "
+                          f"easy to use, and it also makes it the weakest way to get "
+                          f"access | {name}")
             elif p["web_known"]:
                 self._add("PASS", "WKS-02", "WORKSPACES", name,
                           f"WorkSpaces directory {name} denies browser access "
@@ -11307,8 +11312,8 @@ class AWSLiveScanner:
 
             if p["maintenance_known"] and not p["maintenance_enabled"]:
                 self._add("FAIL", "WKS-04", "WORKSPACES", name,
-                          f"WorkSpaces directory {name} has maintenance mode off, "
-                          f"so desktops get no window in which to install "
+                          f"WorkSpaces directory {name} has maintenance mode off. "
+                          f"Desktops get no set time in which to install "
                           f"operating-system patches. If another tool patches them, "
                           f"record that and accept this finding | {name}")
             elif p["maintenance_known"]:
@@ -11319,10 +11324,10 @@ class AWSLiveScanner:
             if p["local_admin_known"] and p["users_are_local_admin"]:
                 self._add("FAIL", "WKS-08", "WORKSPACES", name,
                           f"WorkSpaces directory {name} makes every user a local "
-                          f"administrator of their own desktop, so anything running "
-                          f"as them can install a service, disable the agent and "
-                          f"survive a reboot. The benchmark never asks this "
-                          f"| {name}")
+                          f"administrator of their own desktop. Any program running "
+                          f"as the user can install a service, turn off the agent "
+                          f"and keep running after a reboot. The benchmark does not "
+                          f"ask about this | {name}")
             elif p["local_admin_known"]:
                 self._add("PASS", "WKS-08", "WORKSPACES", name,
                           f"WorkSpaces directory {name} does not grant users local "
@@ -11330,10 +11335,10 @@ class AWSLiveScanner:
 
             if p["internet_known"] and p["direct_internet"]:
                 self._add("FAIL", "WKS-09", "WORKSPACES", name,
-                          f"WorkSpaces directory {name} attaches a public address "
-                          f"to every desktop it creates, putting each one directly "
-                          f"on the internet instead of behind mediated egress "
-                          f"| {name}")
+                          f"WorkSpaces directory {name} gives a public address to "
+                          f"every desktop it creates. This puts each desktop directly "
+                          f"on the internet, instead of sending its outbound traffic "
+                          f"through a controlled path | {name}")
             elif p["internet_known"]:
                 self._add("PASS", "WKS-09", "WORKSPACES", name,
                           f"WorkSpaces directory {name} does not assign public "
@@ -11345,20 +11350,20 @@ class AWSLiveScanner:
                        "that sign-in does not actually require"
                        if r["failed"] else "has no RADIUS server attached")
                 self._add("FAIL", "WKS-06", "WORKSPACES", name,
-                          f"The directory behind WorkSpaces {name} {why} — desktop "
-                          f"sign-in rests on a password alone | {name}")
+                          f"The directory behind WorkSpaces {name} {why}. Desktop "
+                          f"sign-in depends on a password alone | {name}")
             elif r is not None:
                 self._add("PASS", "WKS-06", "WORKSPACES", name,
                           f"The directory behind WorkSpaces {name} requires a second "
                           f"factor (RADIUS {r['status']}) | {name}")
             if r is not None and r["protocol_known"] and r["weak_protocol"]:
                 self._add("FAIL", "WKS-07", "WORKSPACES", name,
-                          f"The directory behind WorkSpaces {name} carries its "
-                          f"second factor over {r['protocol']}, which does not "
-                          f"protect the credential it transports. "
+                          f"The directory behind WorkSpaces {name} sends its "
+                          f"second factor over {r['protocol']}. This protocol does "
+                          f"not protect the credential it carries. "
                           f"{aws_cis_euc.STRONGEST_RADIUS_PROTOCOL} is the "
-                          f"strongest of the four protocols the service offers — "
-                          f"which is not the same as strong | {name}")
+                          f"strongest of the four protocols the service offers. "
+                          f"That does not mean it is strong | {name}")
             elif r is not None and r["protocol_known"]:
                 self._add("PASS", "WKS-07", "WORKSPACES", name,
                           f"The directory behind WorkSpaces {name} uses "
@@ -11378,9 +11383,9 @@ class AWSLiveScanner:
             if p["known"] and p["any_unencrypted"]:
                 self._add("FAIL", "WKS-01", "WORKSPACES", name,
                           f"WorkSpace {name}{who} has its "
-                          f"{' and '.join(p['unencrypted'])} volume(s) unencrypted "
-                          f"— the desktop holds whatever its owner put on it, and "
-                          f"encryption cannot be added after launch | {name}")
+                          f"{' and '.join(p['unencrypted'])} volume(s) unencrypted. "
+                          f"The desktop holds whatever its owner put on it. "
+                          f"Encryption cannot be added after launch | {name}")
             elif p["known"]:
                 self._add("PASS", "WKS-01", "WORKSPACES", name,
                           f"WorkSpace {name}{who} encrypts both volumes | {name}")
@@ -11437,8 +11442,8 @@ class AWSLiveScanner:
             if n["internet_known"] and n["direct_internet"]:
                 self._add("FAIL", "APS-01", "APPSTREAM", name,
                           f"AppStream fleet {name} gives streaming instances public "
-                          f"addresses through the default internet path rather than "
-                          f"routing their egress through your VPC | {name}")
+                          f"addresses through the default internet path. Their "
+                          f"outbound traffic does not go through your VPC | {name}")
             elif n["internet_known"]:
                 self._add("PASS", "APS-01", "APPSTREAM", name,
                           f"AppStream fleet {name} does not use default internet "
@@ -11446,9 +11451,9 @@ class AWSLiveScanner:
 
             if not n["in_vpc"]:
                 self._add("FAIL", "APS-02", "APPSTREAM", name,
-                          f"AppStream fleet {name} is not attached to a VPC, so its "
-                          f"traffic is subject to none of your routing, security "
-                          f"groups or flow logs | {name}")
+                          f"AppStream fleet {name} is not attached to a VPC. None of "
+                          f"your routing, security groups or flow logs apply to its "
+                          f"traffic | {name}")
             else:
                 self._add("PASS", "APS-02", "APPSTREAM", name,
                           f"AppStream fleet {name} runs in your VPC "
@@ -11456,10 +11461,11 @@ class AWSLiveScanner:
 
             if n["imds_known"] and n["imdsv1_enabled"]:
                 self._add("FAIL", "APS-05", "APPSTREAM", name,
-                          f"AppStream fleet {name} still answers IMDSv1, so any "
+                          f"AppStream fleet {name} still answers IMDSv1. Any "
                           f"process inside a streaming session can read the fleet "
-                          f"role's credentials with one unauthenticated request. "
-                          f"The benchmark never asks this | {name}")
+                          f"role's credentials with one request that needs no "
+                          f"authentication. The benchmark does not ask about this "
+                          f"| {name}")
             elif n["imds_known"]:
                 self._add("PASS", "APS-05", "APPSTREAM", name,
                           f"AppStream fleet {name} requires IMDSv2 | {name}")
@@ -11468,8 +11474,8 @@ class AWSLiveScanner:
             if s["known"] and s["any_over"]:
                 self._add("FAIL", "APS-04", "APPSTREAM", name,
                           f"AppStream fleet {name} session limits exceed the "
-                          f"benchmark: {'; '.join(s['over'])} — a session nobody is "
-                          f"sitting at stays live and billable | {name}")
+                          f"benchmark: {'; '.join(s['over'])}. A session that no one "
+                          f"is using stays open and is still billed | {name}")
             elif s["known"]:
                 self._add("PASS", "APS-04", "APPSTREAM", name,
                           f"AppStream fleet {name} session limits are within the "
@@ -11487,9 +11493,10 @@ class AWSLiveScanner:
             name = p["name"] or "stack"
             if not p["private_streaming"]:
                 self._add("FAIL", "APS-03", "APPSTREAM", name,
-                          f"AppStream stack {name} has no VPC streaming endpoint, "
-                          f"so every session — keystrokes, screen and clipboard — "
-                          f"crosses the public internet to reach the user | {name}")
+                          f"AppStream stack {name} has no VPC streaming endpoint. "
+                          f"Every session, including keystrokes, screen and "
+                          f"clipboard, crosses the public internet to reach the "
+                          f"user | {name}")
             else:
                 self._add("PASS", "APS-03", "APPSTREAM", name,
                           f"AppStream stack {name} streams over a VPC endpoint "
@@ -11508,9 +11515,9 @@ class AWSLiveScanner:
             p = aws_cis_euc.image_age_posture((im or {}).get("CreatedTime"), now)
             if p["known"] and p["stale"]:
                 self._add("FAIL", "APS-06", "APPSTREAM", name,
-                          f"AppStream image {name} was built {p['days']} days ago, "
-                          f"so every session launched from it carries whatever was "
-                          f"unpatched that day | {name}")
+                          f"AppStream image {name} was built {p['days']} days ago. "
+                          f"Every session started from it has every flaw that was "
+                          f"not patched on that day | {name}")
             elif p["known"]:
                 self._add("PASS", "APS-06", "APPSTREAM", name,
                           f"AppStream image {name} was built {p['days']} day(s) ago "
@@ -11584,9 +11591,9 @@ class AWSLiveScanner:
             else:
                 self._add("FAIL", "WAF-06", "WAF", name or arn,
                           f"Internet-facing application load balancer {name} has "
-                          f"no WAFv2 Web ACL associated — every request reaches "
-                          f"the application unfiltered, including the "
-                          f"known-bad-input classes a managed rule group would "
+                          f"no WAFv2 Web ACL associated. Every request reaches "
+                          f"the application without filtering. This includes the "
+                          f"known bad input types that a managed rule group would "
                           f"drop | {name}")
 
     # ══════════════════════════════════════════════════════════════════════════
@@ -11657,8 +11664,9 @@ class AWSLiveScanner:
                               f"RBAC user group attached | {rgid}")
                 else:
                     self._add("FAIL", "ELC-06", "ELASTICACHE", rgid,
-                              f"No RBAC user group — no per-user access control "
-                              f"(relies on AUTH token / network isolation) | {rgid}")
+                              f"No RBAC user group. There is no per-user access "
+                              f"control (relies on AUTH token / network isolation) "
+                              f"| {rgid}")
             # ELC-07 — automatic backups. A retention of 0 means ElastiCache takes no
             # snapshots at all, so a flushed or corrupted cache is gone: for the many
             # deployments that treat Redis as a datastore rather than a cache, that is
@@ -12037,7 +12045,7 @@ class AWSLiveScanner:
                           f"CMK encryption | {tname}")
             else:
                 self._add("WARN", "DDB-01", "DYNAMODB", tname,
-                          f"AWS-owned encryption (consider CMK) | {tname}")
+                          f"AWS-owned encryption. Consider using a CMK | {tname}")
             # DDB-02 — Point-in-time recovery
             try:
                 pitr = ddb.describe_continuous_backups(TableName=tname
@@ -12061,7 +12069,7 @@ class AWSLiveScanner:
                           f"On-demand billing (auto scales) | {tname}")
             else:
                 self._add("INFO", "DDB-03", "DYNAMODB", tname,
-                          f"Provisioned billing — ensure auto scaling | {tname}")
+                          f"Provisioned billing. Make sure auto scaling is on | {tname}")
             # DDB-04 — Deletion protection
             if t.get("DeletionProtectionEnabled", False):
                 self._add("PASS", "DDB-04", "DYNAMODB", tname,
@@ -12093,11 +12101,11 @@ class AWSLiveScanner:
                     kind = res["kind"]
                     if kind == "public":
                         self._add("FAIL", "DDB-05", "DYNAMODB", tname,
-                                  f"Table resource policy grants PUBLIC access (any AWS "
-                                  f"principal can read/write table data) | {tname}")
+                                  f"Table resource policy grants PUBLIC access. Any AWS "
+                                  f"principal can read and write table data | {tname}")
                     elif kind == "public_conditioned":
                         self._add("WARN", "DDB-05", "DYNAMODB", tname,
-                                  f"Wildcard principal condition-guarded — verify | {tname}")
+                                  f"Wildcard principal is limited by a condition. Check it | {tname}")
                     elif kind == "cross_account":
                         ext = [a for a in res.get("external_accounts", [])
                                if a not in self.trusted_accounts]
@@ -12107,7 +12115,7 @@ class AWSLiveScanner:
                                       f"{', '.join(ext)} | {tname}")
                     elif kind == "org":
                         self._add("WARN", "DDB-05", "DYNAMODB", tname,
-                                  f"Shared to AWS Organization {res.get('org_id')} — verify | {tname}")
+                                  f"Shared with AWS Organization {res.get('org_id')}. Check this | {tname}")
 
     # ══════════════════════════════════════════════════════════════════════════
     # SECTION 25: AWS STEP FUNCTIONS
@@ -12291,7 +12299,7 @@ class AWSLiveScanner:
                 # a usage plan); unread usage plans leave an unthrottled stage undecided.
                 if not public:
                     self._add("INFO", "APIGW-06", "APIGATEWAY", label,
-                              f"Private REST API stage; not internet-facing | {label}")
+                              f"Private REST API stage. It is not internet-facing | {label}")
                 elif aws_apisec.stage_throttled(st) or (
                         plan_throttles is not None and (api_id, stage) in plan_throttles):
                     self._add("PASS", "APIGW-06", "APIGATEWAY", label,
@@ -12302,8 +12310,8 @@ class AWSLiveScanner:
                               f"plans that could throttle the stage were not read | {label}")
                 else:
                     self._add("FAIL", "APIGW-06", "APIGATEWAY", label,
-                              f"Internet-facing stage has no throttling (no stage-wide "
-                              f"rate/burst limit and no throttled usage plan) | {label}")
+                              f"Internet-facing stage has no throttling. It has no stage-wide "
+                              f"rate or burst limit and no throttled usage plan | {label}")
 
                 # APIGW-01 — Stage logging (access logs or execution logging)
                 access_log = st.get("accessLogSettings", {}).get("destinationArn")
@@ -12415,8 +12423,8 @@ class AWSLiveScanner:
                               f"Desync mitigation mode='{mode}' | {name}")
                 else:
                     self._add("FAIL", "ELB-07", "ELB", name,
-                              f"Desync mitigation mode='{mode}' — HTTP request-smuggling "
-                              f"exposure; set 'defensive' or 'strictest' | {name}")
+                              f"Desync mitigation mode='{mode}'. This exposes it to HTTP request "
+                              f"smuggling. Set 'defensive' or 'strictest' | {name}")
 
             # ELB-08 — Load balancer with no healthy backend targets (cost/hygiene; ALB + NLB).
             # Fail-open: a throttled/denied read must NOT change the scan outcome.
@@ -12434,8 +12442,8 @@ class AWSLiveScanner:
                             break
                     if not any_healthy:
                         self._add("WARN", "ELB-08", "ELB", name,
-                                  f"Load balancer has no healthy backend targets across "
-                                  f"{len(tgs)} target group(s) — likely orphaned, incurring cost | {name}")
+                                  f"Load balancer has no healthy backend targets in "
+                                  f"{len(tgs)} target group(s). It is likely unused and still costs money | {name}")
             except Exception:
                 pass                                     # fail-open (cost/hygiene, not security)
 
@@ -12509,8 +12517,8 @@ class AWSLiveScanner:
                 self._add("INFO", "CLB-01", "ELB", name, f"Classic LB has no listeners | {name}")
             elif not secure and scheme == "internet-facing":
                 self._add("FAIL", "CLB-01", "ELB", name,
-                          f"Internet-facing Classic LB has NO HTTPS/SSL listener — plaintext "
-                          f"in transit | {name}")
+                          f"Internet-facing Classic LB has NO HTTPS/SSL listener. Traffic "
+                          f"travels in plaintext | {name}")
             elif not secure:
                 self._add("INFO", "CLB-01", "ELB", name,
                           f"Internal Classic LB has no HTTPS/SSL listener (lower risk) | {name}")
@@ -12540,8 +12548,8 @@ class AWSLiveScanner:
                             weak = True
                 if weak:
                     self._add("FAIL", "CLB-02", "ELB", name,
-                              f"Classic LB HTTPS/SSL listener uses a weak SSL policy "
-                              f"(permits TLS 1.0/1.1) | {name}")
+                              f"Classic LB HTTPS/SSL listener uses a weak SSL policy. "
+                              f"It allows TLS 1.0/1.1 | {name}")
                 else:
                     self._add("PASS", "CLB-02", "ELB", name,
                               f"Classic LB SSL policy OK | {name}")
@@ -12588,7 +12596,7 @@ class AWSLiveScanner:
             # EBS-05 — orphaned (unattached) volumes: cost/hygiene WARN, no posture-score impact
             for vid in orphaned:
                 self._add("WARN", "EBS-05", "EBS", vid,
-                          f"Orphaned EBS volume — 'available' (unattached), incurring cost | {vid}")
+                          f"Unused EBS volume. Its state is 'available' (not attached), and it still costs money | {vid}")
         except Exception as e:
             self._add("WARN", "EBS-02", "EBS", "volumes", f"NOT EVALUATED — {e}")
 
@@ -12621,7 +12629,7 @@ class AWSLiveScanner:
             if public:
                 for sid in public:
                     self._add("FAIL", "EBS-04", "EBS", sid,
-                              f"PUBLIC EBS snapshot (restorable by anyone) | {sid}")
+                              f"PUBLIC EBS snapshot (anyone can restore it) | {sid}")
             else:
                 self._add("PASS", "EBS-04", "EBS", "all-snapshots",
                           "No public EBS snapshots")
@@ -12721,10 +12729,10 @@ class AWSLiveScanner:
                               f"require_ssl=true (TLS required) | {cid}")
                 else:
                     self._add("FAIL", "RS-06", "REDSHIFT", cid,
-                              f"require_ssl not enforced (in-transit encryption optional) | {cid}")
+                              f"require_ssl is not turned on. Encryption in transit is optional | {cid}")
             else:
                 self._add("WARN", "RS-06", "REDSHIFT", cid,
-                          f"No cluster parameter group resolved (require_ssl unknown) | {cid}")
+                          f"No cluster parameter group was found, so the require_ssl value is unknown | {cid}")
 
             # RS-07 — AllowVersionUpgrade (managed maintenance-track patching). Default is
             # True; OFF means the cluster is pinned and receives no managed upgrades.
@@ -12735,7 +12743,7 @@ class AWSLiveScanner:
                 mt = c.get("MaintenanceTrackName", "")
                 extra = f" (maintenance track '{mt}')" if mt else ""
                 self._add("WARN", "RS-07", "REDSHIFT", cid,
-                          f"AllowVersionUpgrade=OFF — pinned, no managed upgrades{extra} | {cid}")
+                          f"AllowVersionUpgrade=OFF. The cluster stays on its version and gets no managed upgrades{extra} | {cid}")
 
         # ── RSS-01..04 — Redshift Serverless (separate client + camelCase API). Runs
         # regardless of provisioned clusters. Region-guarded: Serverless is unavailable in
@@ -12782,7 +12790,7 @@ class AWSLiveScanner:
                         self._add("PASS", "RSS-03", "REDSHIFT", wgn, f"require_ssl=true | {wgn}")
                     elif ssl_val is None:
                         self._add("INFO", "RSS-03", "REDSHIFT", wgn,
-                                  f"require_ssl not in workgroup projection | {wgn}")
+                                  f"require_ssl is not in the workgroup settings that the API returned | {wgn}")
                     else:
                         self._add("FAIL", "RSS-03", "REDSHIFT", wgn,
                                   f"require_ssl not enforced | {wgn}")
@@ -12970,19 +12978,19 @@ class AWSLiveScanner:
             status = cert.get("Status", "")
             if status in ("FAILED", "VALIDATION_TIMED_OUT", "REVOKED"):
                 self._add("FAIL", "ACM-04", "ACM", domain,
-                          f"Certificate status is {status} — TLS is broken for this "
+                          f"Certificate status is {status}. TLS does not work for this "
                           f"domain | {domain}")
 
             # ACM-05 — Renewal risk (imported / ineligible for managed auto-renewal)
             ctype = cert.get("Type", "")
             if cert.get("RenewalEligibility") == "INELIGIBLE" and status == "ISSUED":
                 self._add("WARN", "ACM-05", "ACM", domain,
-                          f"Certificate is INELIGIBLE for managed renewal — it will "
-                          f"expire without action | {domain}")
+                          f"Certificate is INELIGIBLE for managed renewal. It will "
+                          f"expire unless someone renews it | {domain}")
             elif ctype == "IMPORTED":
                 self._add("WARN", "ACM-05", "ACM", domain,
-                          f"Imported certificate — ACM will not auto-renew; rotate "
-                          f"manually before expiry | {domain}")
+                          f"Imported certificate. ACM will not renew it automatically. "
+                          f"Replace it manually before it expires | {domain}")
 
     # ══════════════════════════════════════════════════════════════════════════
     # SECTION 35: SHADOW AI (slice 4.4)
@@ -13035,8 +13043,8 @@ class AWSLiveScanner:
             for cid in ("SHAI-01", "SHAI-02"):
                 self._coverage.note_denied(cid, "cloudtrail:LookupEvents")
             self._add("INFO", "SHAI-00", "SHADOW_AI", "cloudtrail",
-                      f"CloudTrail event history not readable ({denied[0]}) — who built "
-                      f"AI in this account was NOT established, which is not the same "
+                      f"CloudTrail event history could not be read ({denied[0]}). Who "
+                      f"built AI in this account was NOT established. This is not the same "
                       f"as nobody having built any | cloudtrail")
             return
 
@@ -13070,10 +13078,10 @@ class AWSLiveScanner:
         unassessed = sorted(seen - scanned)
         if unassessed:
             self._add("FAIL", "SHAI-02", "SHADOW_AI", "shadow-ai",
-                      f"AI resources were created in {', '.join(unassessed)}, which "
-                      f"this scan did not enumerate — their guardrails, network posture "
-                      f"and key custody are unknown rather than clean. Re-run with "
-                      f"--all-regions | shadow-ai")
+                      f"AI resources were created in {', '.join(unassessed)}. This scan "
+                      f"did not list resources there. Their guardrails, network settings "
+                      f"and key control are unknown rather than clean. Run the scan again "
+                      f"with --all-regions | shadow-ai")
 
     def _check_bedrock_private_path(self):
         """SHAI-03 — whether Bedrock traffic has a governed path.
@@ -13089,7 +13097,7 @@ class AWSLiveScanner:
             if self._is_access_denied(e):
                 self._coverage.note_denied("SHAI-03", "ec2:DescribeVpcEndpoints")
                 self._add("INFO", "SHAI-00", "SHADOW_AI", "vpc",
-                          "Bedrock private-path posture NOT audited — missing "
+                          "Bedrock private network path NOT checked. The scan is missing "
                           "ec2:DescribeVpcEndpoints (no phantom pass) | vpc")
             return
         try:
@@ -13105,8 +13113,8 @@ class AWSLiveScanner:
         if posture["without_endpoint"]:
             self._add("WARN", "SHAI-03", "SHADOW_AI", "vpc",
                       f"{len(posture['without_endpoint'])} VPC(s) have no Bedrock "
-                      f"interface endpoint ({', '.join(posture['without_endpoint'])}) — "
-                      f"any Bedrock traffic from them leaves via NAT or an internet "
+                      f"interface endpoint ({', '.join(posture['without_endpoint'])}). "
+                      f"Any Bedrock traffic from them leaves through NAT or an internet "
                       f"gateway, where no VPC endpoint policy can bound which models "
                       f"are reachable. Not applicable if the VPC does not use Bedrock "
                       f"| vpc")
@@ -13153,7 +13161,7 @@ class AWSLiveScanner:
                     self._coverage.note_denied(
                         cid, "bedrock:GetModelInvocationLoggingConfiguration")
                 self._add("INFO", "AILOG-00", "AI_LOGGING", "bedrock",
-                          "Prompt-log destinations NOT audited — missing "
+                          "Prompt-log destinations NOT checked. The scan is missing "
                           "bedrock:GetModelInvocationLoggingConfiguration "
                           "(no phantom pass)")
             return
@@ -13166,9 +13174,9 @@ class AWSLiveScanner:
             # Metrics-shaped logging. Saying nothing would be wrong too: an operator who
             # believes they have an audit trail of prompts should learn they do not.
             self._add("INFO", "AILOG-00", "AI_LOGGING", "bedrock",
-                      f"Invocation logging is on but delivers no prompt or completion "
-                      f"payloads ({', '.join(posture['modalities']) or 'metadata only'}) "
-                      f"— there is no record of what was actually asked or answered")
+                      f"Invocation logging is on, but it delivers no prompt or completion "
+                      f"payloads ({', '.join(posture['modalities']) or 'metadata only'}). "
+                      f"There is no record of what was actually asked or answered")
             return
 
         self._add("INFO", "AILOG-00", "AI_LOGGING", "bedrock",
@@ -13199,7 +13207,7 @@ class AWSLiveScanner:
                 self._coverage.note_denied("AILOG-01", "s3:GetBucketPublicAccessBlock")
                 self._add("INFO", "AILOG-00", "AI_LOGGING", bucket,
                           f"Prompt-log bucket '{bucket}'{role} is owned by another "
-                          f"account — its exposure cannot be verified from here "
+                          f"account. This scan cannot check from here whether it is public "
                           f"(no phantom pass)")
                 return
             blocked = False
@@ -13226,9 +13234,9 @@ class AWSLiveScanner:
         if exposed:
             self._add("FAIL", "AILOG-01", "AI_LOGGING", bucket,
                       f"Prompt-log bucket '{bucket}'{role} is PUBLICLY accessible and "
-                      f"receives {' and '.join(posture['modalities'])} payloads — every "
+                      f"receives {' and '.join(posture['modalities'])} payloads. That is every "
                       f"prompt users sent and every completion the model returned. "
-                      f"Treat as a disclosure until access logs say otherwise | {bucket}")
+                      f"Treat this as a data disclosure until access logs show otherwise | {bucket}")
         elif blocked:
             self._add("PASS", "AILOG-01", "AI_LOGGING", bucket,
                       f"Prompt-log bucket '{bucket}'{role} blocks public access | {bucket}")
@@ -13246,7 +13254,7 @@ class AWSLiveScanner:
             cmk = False
         self._add("FAIL" if not cmk else "PASS", "AILOG-02", "AI_LOGGING", bucket,
                   (f"Prompt-log bucket '{bucket}'{role} is not encrypted with a "
-                   f"customer-managed key — no key you can disable to cut access to "
+                   f"customer-managed key. There is no key you can disable to stop access to "
                    f"the prompt history | {bucket}") if not cmk else
                   f"Prompt-log bucket '{bucket}'{role} uses a customer-managed key "
                   f"| {bucket}")
@@ -13270,19 +13278,19 @@ class AWSLiveScanner:
         if lg is None:
             self._add("INFO", "AILOG-00", "AI_LOGGING", group,
                       f"Prompt-log group '{group}' is configured on Bedrock but was not "
-                      f"found in this region — logging may be silently failing")
+                      f"found in this region. Logging may be silently failing")
             return
         cmk = bool(lg.get("kmsKeyId"))
         self._add("FAIL" if not cmk else "PASS", "AILOG-02", "AI_LOGGING", group,
                   (f"Prompt-log group '{group}' is not encrypted with a customer-managed "
-                   f"key — no key you can disable to cut access to the prompt history "
+                   f"key. There is no key you can disable to stop access to the prompt history "
                    f"| {group}") if not cmk else
                   f"Prompt-log group '{group}' uses a customer-managed key | {group}")
         retention = lg.get("retentionInDays")
         self._add("FAIL" if not retention else "PASS", "AILOG-03", "AI_LOGGING", group,
-                  (f"Prompt-log group '{group}' has NO retention policy — every prompt "
-                   f"and completion is kept indefinitely. Prompt logs are evidence, and "
-                   f"evidence with no expiry is also a growing liability | {group}")
+                  (f"Prompt-log group '{group}' has NO retention policy. Every prompt "
+                   f"and completion is kept with no time limit. Prompt logs are evidence, and "
+                   f"evidence that never expires is also a growing liability | {group}")
                   if not retention else
                   f"Prompt-log group '{group}' retains for {retention} day(s) | {group}")
 
@@ -13301,7 +13309,7 @@ class AWSLiveScanner:
                 for cid in ("AILOG-04", "AILOG-05", "AILOG-06"):
                     self._coverage.note_denied(cid, "cloudtrail:DescribeTrails")
                 self._add("INFO", "AILOG-00", "AI_LOGGING", "cloudtrail",
-                          "AI data-event coverage NOT audited — missing "
+                          "AI data-event coverage NOT checked. The scan is missing "
                           "cloudtrail:DescribeTrails (no phantom pass)")
             return
 
@@ -13321,8 +13329,8 @@ class AWSLiveScanner:
             for cid in ("AILOG-04", "AILOG-05", "AILOG-06"):
                 self._coverage.note_denied(cid, "cloudtrail:GetEventSelectors")
             self._add("INFO", "AILOG-00", "AI_LOGGING", "cloudtrail",
-                      "AI data-event coverage NOT established — event selectors "
-                      "unreadable on every trail (no phantom pass)")
+                      "AI data-event coverage NOT established. The event selectors "
+                      "could not be read on any trail (no phantom pass)")
             return
         if not collected:
             return                      # no trails at all: LOG-01 already reports that
@@ -13331,9 +13339,9 @@ class AWSLiveScanner:
 
         self._add("FAIL" if not cov["model_invocations"] else "PASS", "AILOG-04",
                   "AI_LOGGING", "cloudtrail",
-                  ("No CloudTrail trail records AWS::Bedrock::Model data events — there "
+                  ("No CloudTrail trail records AWS::Bedrock::Model data events. There "
                    "is no record of who invoked which model, with which identity, from "
-                   "where. Basic event selectors cannot express this; it needs an "
+                   "where. Basic event selectors cannot do this. It needs an "
                    "ADVANCED selector | cloudtrail")
                   if not cov["model_invocations"] else
                   f"Model invocations are recorded as data events by "
@@ -13355,13 +13363,13 @@ class AWSLiveScanner:
                 # prevent, and which the bucket-B pass nearly did.
                 self._add("WARN", "AILOG-05", "AI_LOGGING", "cloudtrail",
                           f"Bedrock data events cover model invocations but not "
-                          f"{', '.join(missing)} — agent, knowledge-base and guardrail "
+                          f"{', '.join(missing)}. Agent, knowledge-base and guardrail "
                           f"activity leaves no data-plane record | cloudtrail")
             if cov["agentcore_missing"] and self._has_agentcore_estate():
                 self._add("WARN", "AILOG-06", "AI_LOGGING", "cloudtrail",
                           f"No data events for {len(cov['agentcore_missing'])} AgentCore "
-                          f"resource type(s) — an agent's own actions leave no "
-                          f"data-plane record, which is the trail an incident responder "
+                          f"resource type(s). An agent's own actions leave no "
+                          f"data-plane record. That record is what an incident responder "
                           f"follows after a prompt injection | cloudtrail")
 
     def _has_agentcore_estate(self) -> bool:
@@ -13531,7 +13539,7 @@ class AWSLiveScanner:
                           f"{r['statement']} | {nm}")
             elif r["remediates"]:
                 self._add("PASS", "FMS-01", "FIREWALLMANAGER", nm,
-                          f"Firewall Manager policy {nm} remediates non-compliance "
+                          f"Firewall Manager policy {nm} fixes non-compliance "
                           f"| {nm}")
 
         try:
@@ -14686,7 +14694,7 @@ class AWSLiveScanner:
                           f"{r['statement']} | {name}")
             else:
                 self._add("PASS", "LSAIL-01", "LIGHTSAIL", name,
-                          f"Lightsail instance {name} has no world-open ports | {name}")
+                          f"Lightsail instance {name} has no ports open to the whole internet | {name}")
             # LSAIL-03 (CIS-Compute 5.6) — same get_instances result, no new call.
             v6 = aws_cis_compute.lightsail_ipv6(inst)
             if v6["enabled"]:
@@ -15088,7 +15096,7 @@ class AWSLiveScanner:
                     self._add("FAIL", "IOT-01", "IOT", name, f"{r['statement']} | {name}")
                 elif r["parsed"]:
                     self._add("PASS", "IOT-01", "IOT", name,
-                              f"IoT policy {name} is scoped rather than iot:* on * | {name}")
+                              f"IoT policy {name} is limited. It does not grant iot:* on * | {name}")
 
         # IOT-02 — account-wide logging switch
         try:
@@ -15254,7 +15262,8 @@ class AWSLiveScanner:
             if (sn or {}).get("StorageEncrypted") is False:
                 self._add("FAIL", "DOCDB-05", "DOCDB", sid,
                           f"Manual DocumentDB cluster snapshot NOT encrypted at rest: "
-                          f"{sid} — a plaintext copy of the cluster that outlives it")
+                          f"{sid}. It is an unencrypted copy of the cluster, and it stays "
+                          f"after the cluster is deleted")
             elif (sn or {}).get("StorageEncrypted") is True:
                 self._add("PASS", "DOCDB-05", "DOCDB", sid,
                           f"DocumentDB cluster snapshot encrypted at rest | {sid}")
@@ -15566,7 +15575,8 @@ class AWSLiveScanner:
                 if sn.get("StorageEncrypted") is False:
                     self._add("FAIL", "NEP-04", "NEPTUNE", sid,
                               f"Manual Neptune cluster snapshot NOT encrypted at rest: "
-                              f"{sid} — a plaintext copy of the graph that outlives it")
+                              f"{sid}. It is an unencrypted copy of the graph, and it "
+                              f"stays after the graph itself is gone")
                 elif sn.get("StorageEncrypted") is True:
                     self._add("PASS", "NEP-04", "NEPTUNE", sid,
                               f"Neptune cluster snapshot encrypted at rest | {sid}")
@@ -15586,7 +15596,7 @@ class AWSLiveScanner:
                        for a in attrs):
                     self._add("FAIL", "NEP-03", "NEPTUNE", sid,
                               f"Neptune cluster snapshot PUBLICLY RESTORABLE by any AWS "
-                              f"account: {sid} — CRITICAL")
+                              f"account: {sid}. CRITICAL")
                 else:
                     self._add("PASS", "NEP-03", "NEPTUNE", sid,
                               f"Neptune cluster snapshot {sid} is not shared publicly "
@@ -15948,7 +15958,8 @@ class AWSLiveScanner:
                 self._add("FAIL", "APRUN-01", "APPRUNNER", nm, f"{r['statement']} | {nm}")
             else:
                 self._add("PASS", "APRUN-01", "APPRUNNER", nm,
-                          f"App Runner service {nm} egresses through a VPC connector | {nm}")
+                          f"App Runner service {nm} sends outbound traffic through a VPC "
+                          f"connector | {nm}")
 
     # ══════════════════════════════════════════════════════════════════════════
     # SECTION 93: AWS BATCH  (CIS-Compute 8.1, 8.2)
@@ -16003,11 +16014,11 @@ class AWSLiveScanner:
                           f"{r['statement']} | {r['role']}")
         if checked and not unguarded:
             self._add("PASS", "BATCH-02", "BATCH", "batch",
-                      f"All {checked} Batch service role(s) carry a source-scoping "
-                      f"condition")
+                      f"All {checked} Batch service role(s) have a condition that "
+                      f"limits the source of the request")
         elif not checked:
             self._add("INFO", "BATCH-02", "BATCH", "batch",
-                      "No IAM role in this account is assumable by the Batch service")
+                      "No IAM role in this account can be assumed by the Batch service")
 
     # ══════════════════════════════════════════════════════════════════════════
     # SECTION 94: AWS ELASTIC BEANSTALK  (CIS-Compute 10.1 - 10.4)
@@ -16244,8 +16255,8 @@ class AWSLiveScanner:
                 for cid in ("NITRO-01", "NITRO-02"):
                     self._coverage.note_denied(cid, "ec2:DescribeInstanceTypes")
                 self._add("INFO", "NITRO-00", "EC2", "platform-encryption",
-                          "Platform in-transit encryption NOT assessed — missing "
-                          "ec2:DescribeInstanceTypes (no phantom pass)")
+                          "Platform in-transit encryption NOT assessed. The permission "
+                          "ec2:DescribeInstanceTypes is missing (no phantom pass)")
             return
 
         postures = [aws_nitro.instance_posture(i, types) for i in instances]
@@ -16268,8 +16279,8 @@ class AWSLiveScanner:
                           f"instances | {p['instance_id']}")
             if p.get("running") and p.get("hypervisor") == aws_nitro.XEN:
                 self._add("FAIL", "NITRO-02", "EC2", p["instance_id"],
-                          f"Instance {p['instance_id']} runs on the Xen hypervisor — "
-                          f"it predates the Nitro platform generation, so automatic "
+                          f"Instance {p['instance_id']} runs on the Xen hypervisor. "
+                          f"Xen is older than the Nitro platform generation, so automatic "
                           f"in-transit encryption, Nitro Enclaves and NitroTPM are all "
                           f"unavailable to it | {p['instance_id']}")
 
@@ -16310,17 +16321,18 @@ class AWSLiveScanner:
                     for cid in ("VEC-01", "VEC-04"):
                         self._coverage.note_denied(cid, "aoss:BatchGetCollection")
                     self._add("INFO", "VEC-00", "VECTORSTORE", "aoss",
-                              "Collections NOT audited — missing "
-                              "aoss:BatchGetCollection (no phantom pass)")
+                              "Collections NOT audited. The permission "
+                              "aoss:BatchGetCollection is missing (no phantom pass)")
                 return
 
         vectors = [d for d in details
                    if aws_vectorstore.collection_key_custody(d)["is_vector"]]
         if not vectors:
             self._add("INFO", "VEC-00", "VECTORSTORE", "aoss",
-                      f"No VECTORSEARCH collections found "
-                      f"({len(details)} collection(s) of other types were not "
-                      f"assessed — SEARCH and TIMESERIES are not an agent's corpus)")
+                      f"No VECTORSEARCH collections found. "
+                      f"{len(details)} collection(s) of other types were not "
+                      f"assessed. SEARCH and TIMESERIES collections do not hold an "
+                      f"agent's knowledge data")
             return
 
         net_policies = self._vec_policies(aoss, "list_security_policies",
@@ -16354,36 +16366,37 @@ class AWSLiveScanner:
                 # No matching policy is not a private one, and must not read as safe.
                 self._add("INFO", "VEC-00", "VECTORSTORE", name,
                           f"Vector collection '{name}' is matched by NO network policy "
-                          f"this scan could read — its reachability could not be "
+                          f"that this scan could read. Its reachability could not be "
                           f"established rather than being private (no phantom pass)")
 
             # VEC-02 — READ.
             if acc["broad"]:
                 self._add("FAIL", "VEC-02", "VECTORSTORE", name,
                           f"Vector collection '{name}' has a data access policy "
-                          f"granting a wildcard principal — anyone the network admits "
-                          f"can read the corpus. {aws_vectorstore.CONTENTS_NOT_READ} "
+                          f"that grants a wildcard principal. Anyone the network lets in "
+                          f"can read the data in it. {aws_vectorstore.CONTENTS_NOT_READ} "
                           f"| {name}")
             elif acc["governed"]:
                 self._add("PASS", "VEC-02", "VECTORSTORE", name,
-                          f"Vector collection '{name}' data access is scoped to "
+                          f"Vector collection '{name}' data access is limited to "
                           f"{len(acc['principals'])} named principal(s) | {name}")
 
             # VEC-03 — the composition, and ONLY when both halves were established.
             if net["public"] and acc["broad"]:
                 self._add("FAIL", "VEC-03", "VECTORSTORE", name,
                           f"Vector collection '{name}' is reachable from the public "
-                          f"internet AND readable by a wildcard principal — both gates "
-                          f"are open, so the corpus is retrievable by anyone who finds "
-                          f"the endpoint. {aws_vectorstore.CONTENTS_NOT_READ} | {name}")
+                          f"internet AND readable by a wildcard principal. Both gates "
+                          f"are open, so anyone who finds the endpoint can get the data "
+                          f"in it. {aws_vectorstore.CONTENTS_NOT_READ} | {name}")
 
             # VEC-04 — key custody.
             self._add("FAIL" if not custody["cmk"] else "PASS", "VEC-04",
                       "VECTORSTORE", name,
-                      (f"Vector collection '{name}' is encrypted with an AWS-owned key "
-                       f"— there is no key you can disable to cut access to the corpus "
-                       f"| {name}") if not custody["cmk"] else
-                      f"Vector collection '{name}' is on a customer-managed key | {name}")
+                      (f"Vector collection '{name}' is encrypted with an AWS-owned key. "
+                       f"There is no key you can disable to stop access to the data in "
+                       f"it | {name}") if not custody["cmk"] else
+                      f"Vector collection '{name}' is encrypted with a customer-managed "
+                      f"key | {name}")
 
     def _check_s3vectors(self):
         """VEC-05..07 — S3 Vectors buckets."""
@@ -16411,9 +16424,10 @@ class AWSLiveScanner:
                       "VECTORSTORE", name,
                       (f"S3 Vectors bucket '{name}' is encrypted with "
                        f"{enc['sse_type'] or 'an AWS-managed key'} rather than a "
-                       f"customer-managed key — no key you can disable to cut access "
-                       f"to the corpus | {name}") if not enc["cmk"] else
-                      f"S3 Vectors bucket '{name}' is on a customer-managed key | {name}")
+                       f"customer-managed key. There is no key you can disable to stop "
+                       f"access to the data in it | {name}") if not enc["cmk"] else
+                      f"S3 Vectors bucket '{name}' is encrypted with a customer-managed "
+                      f"key | {name}")
 
             try:
                 pol = (s3v.get_vector_bucket_policy(vectorBucketName=name) or {}
@@ -16424,21 +16438,21 @@ class AWSLiveScanner:
                         self._coverage.note_denied(
                             cid, "s3vectors:GetVectorBucketPolicy")
                     self._add("INFO", "VEC-00", "VECTORSTORE", name,
-                              f"S3 Vectors bucket '{name}' policy NOT read — missing "
-                              f"s3vectors:GetVectorBucketPolicy (no phantom pass)")
+                              f"S3 Vectors bucket '{name}' policy NOT read. The permission "
+                              f"s3vectors:GetVectorBucketPolicy is missing (no phantom pass)")
                 continue                # no policy at all is the common, safe case
             exp = aws_vectorstore.bucket_policy_exposure(pol, self.account or "")
             if exp["public"]:
                 self._add("FAIL", "VEC-05", "VECTORSTORE", name,
                           f"S3 Vectors bucket '{name}' policy grants a wildcard "
-                          f"principal — the RAG corpus is exposed to anyone. "
+                          f"principal. The RAG data in it is open to anyone. "
                           f"{aws_vectorstore.CONTENTS_NOT_READ} | {name}")
             if exp["cross_account"]:
                 self._add("FAIL", "VEC-06", "VECTORSTORE", name,
                           f"S3 Vectors bucket '{name}' policy grants "
                           f"{len(exp['cross_account'])} external principal(s) "
-                          f"({', '.join(exp['cross_account'])}) — confirm each is a "
-                          f"sharing decision you made | {name}")
+                          f"({', '.join(exp['cross_account'])}). Confirm that you chose "
+                          f"to share with each one | {name}")
 
     def _vec_page(self, client, op, key, cid, label):
         """Inline-paginate a vector-store list call, distinguishing denied from empty."""
@@ -16459,7 +16473,7 @@ class AWSLiveScanner:
                 action = f"{'aoss' if 'collection' in op or 'polic' in op else 's3vectors'}:{_op_to_api(op)}"
                 self._coverage.note_denied(cid, action)
                 self._add("INFO", "VEC-00", "VECTORSTORE", label,
-                          f"{label} NOT enumerated — missing {action} "
+                          f"{label} NOT listed. The permission {action} is missing "
                           f"(no phantom pass)")
             else:
                 self._add("WARN", cid, "VECTORSTORE", label, f"NOT EVALUATED — {e}")
@@ -16580,10 +16594,10 @@ class AWSLiveScanner:
             if plat["known"] and not plat["supported"]:
                 self._add("FAIL", "SM-12", "SAGEMAKER", name,
                           f"Notebook '{name}' runs on platform "
-                          f"{plat['platform']}, which is not in the supported set "
+                          f"{plat['platform']}. This platform is not in the supported set "
                           f"{', '.join(aws_sagemaker.SUPPORTED_NOTEBOOK_PLATFORMS)} "
-                          f"as of {aws_sagemaker.PLATFORM_SOURCE_DATE} — an "
-                          f"unsupported platform stops receiving patches | {name}")
+                          f"as of {aws_sagemaker.PLATFORM_SOURCE_DATE}. An "
+                          f"unsupported platform no longer gets patches | {name}")
             elif plat["known"]:
                 self._add("PASS", "SM-12", "SAGEMAKER", name,
                           f"Notebook '{name}' runs on supported platform "
@@ -16642,8 +16656,8 @@ class AWSLiveScanner:
             if self._is_access_denied(e):
                 self._coverage.note_denied(cid, f"sagemaker:{_op_to_api(op)}")
                 self._add("INFO", "SM-00", "SAGEMAKER", label,
-                          f"{label} NOT audited — missing sagemaker:{_op_to_api(op)} "
-                          f"(no phantom pass)")
+                          f"{label} NOT audited. The permission "
+                          f"sagemaker:{_op_to_api(op)} is missing (no phantom pass)")
             else:
                 self._add("WARN", cid, "SAGEMAKER", label, f"NOT EVALUATED — {e}")
             return None
@@ -16667,8 +16681,8 @@ class AWSLiveScanner:
             self._emit_model_artifacts(name, detail)
             p = aws_sagemaker.model_posture(detail)
             self._add("FAIL" if not p["isolated"] else "PASS", "SM-09", "SAGEMAKER", name,
-                      (f"Model '{name}' has network isolation disabled — the container "
-                       f"can reach the internet and AWS credentials are placed in its "
+                      (f"Model '{name}' has network isolation disabled. The container "
+                       f"can reach the internet, and AWS credentials are placed in its "
                        f"runtime environment | {name}") if not p["isolated"] else
                       f"Model '{name}' is network-isolated | {name}")
             self._add("FAIL" if not p["primary_private_registry"] else "PASS",
@@ -16721,11 +16735,11 @@ class AWSLiveScanner:
         if scope in aws_toxicflow._EXTERNAL_SCOPES:
             self._add("FAIL", "MART-01", "SAGEMAKER", where,
                       f"{aws_modelartifact.describe_source(src, scope)}. A model "
-                      f"artifact is executable code, so this is remote code execution "
+                      f"artifact is code that runs. So this is remote code execution "
                       f"in the endpoint on its next deploy | {where}")
         elif scope is None and bucket:
             self._add("INFO", "MART-00", "SAGEMAKER", where,
-                      f"Artifact bucket '{bucket}' policy was not readable — who may "
+                      f"The policy of artifact bucket '{bucket}' was not readable. Who may "
                       f"replace the model code for '{model_name}' could not be "
                       f"established rather than being nobody (no phantom pass)")
 
@@ -16733,8 +16747,8 @@ class AWSLiveScanner:
         if not src.get("pinned"):
             self._add("FAIL", "MART-02", "SAGEMAKER", where,
                       f"Model '{model_name}' loads its {src.get('channel')} artifact "
-                      f"from {uri} with no ETag — what runs is whatever sits at that "
-                      f"URI at deploy time, and nothing in the account records that it "
+                      f"from {uri} with no ETag. What runs is whatever sits at that "
+                      f"URI at deploy time. Nothing in the account records that it "
                       f"changed | {where}")
 
         # MART-03 -- an artifact owned by somebody else's account.
@@ -16745,8 +16759,8 @@ class AWSLiveScanner:
         # from a naming convention, which is the thing that helper exists not to do.
         if bucket and self.account and self._foreign_artifact_bucket(bucket):
             self._add("WARN", "MART-03", "SAGEMAKER", where,
-                      f"Model '{model_name}' loads executable model code from "
-                      f"{uri}, a bucket this account does not appear to own — confirm "
+                      f"Model '{model_name}' loads model code that runs from "
+                      f"{uri}, a bucket this account does not appear to own. Confirm "
                       f"it is a source you intend to run code from | {where}")
 
         # MART-05 -- can this format execute at all? Suffix only; no bytes read.
@@ -16757,8 +16771,8 @@ class AWSLiveScanner:
                       f"execute on load | {where}")
         elif fmt["executes"]:
             self._add("FAIL", "MART-05", "SAGEMAKER", where,
-                      f"Model '{model_name}' loads {uri} — {fmt['why']}, so loading it "
-                      f"executes whatever the stream names. safetensors is the direct "
+                      f"Model '{model_name}' loads {uri}: {fmt['why']}. Loading it "
+                      f"runs whatever the stream names. safetensors is the direct "
                       f"replacement | {where}")
 
         # MART-04 -- the opt-in crossing.
@@ -16802,7 +16816,7 @@ class AWSLiveScanner:
             if self._is_access_denied(e):
                 self._coverage.note_denied("MART-04", "s3:GetObject")
                 self._add("INFO", "MART-00", "SAGEMAKER", where,
-                          f"Artifact {uri} NOT scanned — missing s3:GetObject on it. "
+                          f"Artifact {uri} NOT scanned. The scanner does not have s3:GetObject on it. "
                           f"An artifact that could not be fetched is not a clean one "
                           f"(no phantom pass)")
             else:
@@ -16816,7 +16830,7 @@ class AWSLiveScanner:
         if verdict == "MALICIOUS":
             self._add("FAIL", "MART-04", "SAGEMAKER", where,
                       f"Model '{model_name}' artifact {uri} ({scan.get('format')}): "
-                      f"{found} — there is no legitimate reason for a serialized model to "
+                      f"{found}. A serialized model has no valid reason to "
                       f"do that. Do NOT load it to investigate. "
                       f"{aws_modelartifact.CONTENTS_NOT_READ} | {where}")
         elif verdict == "SUSPICIOUS":
@@ -16827,11 +16841,11 @@ class AWSLiveScanner:
         elif verdict == "UNKNOWN":
             self._add("INFO", "MART-00", "SAGEMAKER", where,
                       f"Artifact {uri} could not be parsed as a model format "
-                      f"({gaps or 'not a format this scan reads'}) — unreadable, not clean")
+                      f"({gaps or 'not a format this scan reads'}). It is unreadable, not clean")
         if verdict != "UNKNOWN" and not scan.get("complete"):
             self._add("INFO", "MART-00", "SAGEMAKER", where,
                       f"Artifact {uri} was scanned in part (at most the first "
-                      f"{aws_modelartifact.MAX_SCAN_BYTES} bytes are read): {gaps} — what "
+                      f"{aws_modelartifact.MAX_SCAN_BYTES} bytes are read): {gaps}. What "
                       f"was not examined is not clean")
 
     def _check_sagemaker_monitoring(self, sm):
@@ -16862,7 +16876,7 @@ class AWSLiveScanner:
                 p = aws_sagemaker.monitoring_posture(detail)
                 self._add("FAIL" if not p["isolated"] else "PASS", iso_id,
                           "SAGEMAKER", name,
-                          (f"{label} '{name}' has network isolation disabled — its "
+                          (f"{label} '{name}' has network isolation disabled. Its "
                            f"containers can make outbound network calls | {name}")
                           if not p["isolated"] else
                           f"{label} '{name}' is network-isolated | {name}")
@@ -16898,7 +16912,7 @@ class AWSLiveScanner:
                 self._add("FAIL" if not p["offline_kms"] else "PASS", "SM-23",
                           "SAGEMAKER", name,
                           (f"Feature group '{name}' offline store is not encrypted with "
-                           f"a KMS key — it holds the historical record of every feature "
+                           f"a KMS key. It holds the historical record of every feature "
                            f"value your models trained on | {name}")
                           if not p["offline_kms"] else
                           f"Feature group '{name}' offline store is KMS-encrypted | {name}")
@@ -16938,7 +16952,7 @@ class AWSLiveScanner:
                 self._add("FAIL" if not p["data_kms"] else "PASS", "SM-26",
                           "SAGEMAKER", name,
                           (f"Inference experiment '{name}' captures inference requests "
-                           f"and responses to S3 with no KMS key — captured payloads are "
+                           f"and responses to S3 with no KMS key. Captured payloads are "
                            f"the real inference traffic | {name}") if not p["data_kms"]
                           else f"Inference experiment '{name}' captured data is "
                                f"KMS-encrypted | {name}")
@@ -16965,7 +16979,7 @@ class AWSLiveScanner:
                       "SAGEMAKER", name,
                       (f"Endpoint config '{name}' has {len(p['single_instance'])} "
                        f"production variant(s) on a single instance "
-                       f"({', '.join(p['single_instance'])}) — no multi-AZ redundancy "
+                       f"({', '.join(p['single_instance'])}). There is no multi-AZ redundancy "
                        f"| {name}") if p["single_instance"] else
                       f"Endpoint config '{name}' production variants are "
                       f"multi-instance | {name}")
@@ -17001,8 +17015,8 @@ class AWSLiveScanner:
                 missing = aws_sagemaker.missing_tag_keys(tags, self._sm_required_tags)
                 self._add("FAIL" if missing else "PASS", cid, "SAGEMAKER", name,
                           (f"SageMaker {label} '{name}' is missing tag key(s): "
-                           f"{', '.join(missing)} — untagged resources cannot be "
-                           f"attributed to an owner | {name}") if missing else
+                           f"{', '.join(missing)}. Untagged resources cannot be "
+                           f"linked to an owner | {name}") if missing else
                           f"SageMaker {label} '{name}' is tagged | {name}")
 
     def _check_sagemaker_domains(self, sm):
@@ -17034,9 +17048,9 @@ class AWSLiveScanner:
             # SM-05 — public egress (missing key defaults service-side to PublicInternetOnly)
             if detail.get("AppNetworkAccessType", "PublicInternetOnly") == "PublicInternetOnly":
                 self._add("FAIL", "SM-05", "SAGEMAKER", dname,
-                          f"Studio domain allows direct public-internet egress "
-                          f"(AppNetworkAccessType=PublicInternetOnly) — bypasses VPC egress "
-                          f"controls (data-exfil path) | {dname}")
+                          f"Studio domain allows direct outbound traffic to the public internet "
+                          f"(AppNetworkAccessType=PublicInternetOnly). This goes around the VPC "
+                          f"egress controls. It is a path to take data out | {dname}")
             else:
                 self._add("PASS", "SM-05", "SAGEMAKER", dname,
                           f"Studio domain egress restricted to the VPC | {dname}")
@@ -17046,8 +17060,8 @@ class AWSLiveScanner:
                           f"Studio home-EFS encrypted with a customer-managed KMS key | {dname}")
             else:
                 self._add("FAIL", "SM-06", "SAGEMAKER", dname,
-                          f"Studio home-EFS uses the AWS-owned key (no CMK) — home dirs hold "
-                          f"notebooks/source/cached credentials | {dname}")
+                          f"Studio home-EFS uses the AWS-owned key (no CMK). Home directories hold "
+                          f"notebooks, source code and cached credentials | {dname}")
 
             # AI-SPM stash — Studio domain is a data-bearing crown (home-EFS holds source/creds)
             net_type = detail.get("AppNetworkAccessType", "PublicInternetOnly")
@@ -17094,8 +17108,8 @@ class AWSLiveScanner:
                           f"Endpoint-config storage encrypted with a CMK | {name}")
             else:
                 self._add("FAIL", "SM-07", "SAGEMAKER", name,
-                          f"Endpoint-config storage uses the AWS-owned key (no CMK) — model "
-                          f"artifacts + captured inference payloads unprotected | {name}")
+                          f"Endpoint-config storage uses the AWS-owned key (no CMK). Model "
+                          f"artifacts and captured inference payloads are unprotected | {name}")
 
     # ══════════════════════════════════════════════════════════════════════════
     # SECTION 33: AMAZON COGNITO
@@ -17224,7 +17238,7 @@ class AWSLiveScanner:
             if not unauth:
                 self._add("WARN", "COG-05", "COGNITO_IDENTITY", pname,
                           f"Identity pool '{pname}' allows unauthenticated identities but has "
-                          f"no unauthenticated role configured — latent misconfig | {pid}")
+                          f"no unauthenticated role configured. This misconfiguration is not active yet | {pid}")
                 continue
             self._add("FAIL", "COG-05", "COGNITO_IDENTITY", pname,
                       f"Identity pool '{pname}' issues AWS credentials to ANONYMOUS internet "
@@ -17262,12 +17276,12 @@ class AWSLiveScanner:
                 pass
         if confirmed:
             self._add("FAIL", "COG-06", "COGNITO_IDENTITY", pname,
-                      f"Unauthenticated role of pool '{pname}' is over-permissioned "
-                      f"(admin/privesc) — anonymous internet → admin | {pid}")
+                      f"Unauthenticated role of pool '{pname}' has too many permissions "
+                      f"(admin/privesc). Anonymous internet users can reach admin | {pid}")
         elif conditioned_only:
             self._add("WARN", "COG-06", "COGNITO_IDENTITY", pname,
-                      f"Unauthenticated role of pool '{pname}' has a Condition-gated privesc "
-                      f"primitive — verify the condition is unsatisfiable | {pid}")
+                      f"Unauthenticated role of pool '{pname}' has a privesc primitive that "
+                      f"a Condition limits. Verify that the condition can never be met | {pid}")
         else:
             self._add("PASS", "COG-06", "COGNITO_IDENTITY", pname,
                       f"Unauthenticated role of pool '{pname}' shows no admin/privesc primitive")
@@ -18146,7 +18160,7 @@ class AWSLiveScanner:
             return
         if not principals:
             self._add("INFO", "NHI-00", "NHI", "iam",
-                      "No IAM principals enumerated — machine-identity posture not "
+                      "No IAM principals enumerated. Machine-identity posture was not "
                       "assessed | iam")
             return
 
@@ -18384,8 +18398,8 @@ class AWSLiveScanner:
                 if not aud or any("unauthenticated" in str(v).lower() for v in amr):
                     found = True
                     self._add("WARN", "IAMPE-23", "IAMPRIVESC", role_res,
-                              f"Role trusts a Cognito identity pool with no aud / "
-                              f"unauthenticated amr — guest/any-pool assume | role {p['name']}")
+                              f"Role trusts a Cognito identity pool with no aud condition or an "
+                              f"unauthenticated amr. Guests or any pool can assume it | role {p['name']}")
             elif is_oidc:
                 sub = [v for k, vs in ckeys.items() if k.endswith(":sub") for v in vs]
                 scope = self._oidc_sub_scope(sub)
@@ -18394,27 +18408,27 @@ class AWSLiveScanner:
                     found = True
                     self._add("FAIL", "IAMPE-23", "IAMPRIVESC", role_res,
                               f"Role trusts {provider} OIDC with "
-                              f"{'no' if scope == 'open' else 'org-wildcard'} :sub condition "
-                              f"— ANY {provider} workflow on the internet can assume it "
+                              f"{'no' if scope == 'open' else 'org-wildcard'} :sub condition. "
+                              f"ANY {provider} workflow on the internet can assume it "
                               f"| role {p['name']}")
                     self._emit_federated_edge(g, host or "oidc", "oidc", p, st, scope, True)
                 elif provider and scope == "branch-wildcard":
                     found = True
                     self._add("WARN", "IAMPE-23", "IAMPRIVESC", role_res,
-                              f"Role trusts {provider} OIDC scoped to a repo but ANY "
-                              f"branch/PR can assume — verify | role {p['name']}")
+                              f"Role trusts {provider} OIDC scoped to a repo, but ANY "
+                              f"branch or PR can assume it. Verify this | role {p['name']}")
                     self._emit_federated_edge(g, host or "oidc", "oidc", p, st, scope, True)
                 elif not provider and scope == "open":
                     found = True
                     self._add("WARN", "IAMPE-23", "IAMPRIVESC", role_res,
-                              f"Role trusts OIDC issuer '{host or '?'}' with no :sub condition "
-                              f"— verify the issuer is single-tenant/private | role {p['name']}")
+                              f"Role trusts OIDC issuer '{host or '?'}' with no :sub condition. "
+                              f"Verify that the issuer is single-tenant or private | role {p['name']}")
             elif is_saml:
                 scoped = any(k.endswith("saml:aud") or k.endswith("saml:iss") for k in ckeys)
                 if not scoped:
                     found = True
                     self._add("WARN", "IAMPE-23", "IAMPRIVESC", role_res,
-                              f"Role SAML trust gated only by the IdP — add a "
+                              f"Role SAML trust is limited only by the IdP. Add a "
                               f"SAML:aud=https://signin.aws.amazon.com/saml condition "
                               f"| role {p['name']}")
         return found
@@ -18435,7 +18449,7 @@ class AWSLiveScanner:
             if self._iam_principals_error:
                 self._coverage.not_evaluated["IAMPE-01"] = self._iam_principals_error
                 self._add("INFO", "IAMPE-01", "IAMPRIVESC", "iam",
-                          f"NOT EVALUATED — {self._iam_principals_error}: the account's "
+                          f"NOT EVALUATED — {self._iam_principals_error}. The account's "
                           f"users and roles were not read, so no escalation path was "
                           f"evaluated")
                 return
@@ -18462,13 +18476,13 @@ class AWSLiveScanner:
                 if f.get("conditioned"):
                     self._add("WARN", f["id"], "IAMPRIVESC",
                               f"{p['type']}:{p['name']}",
-                              f"{f['name']} — {f['desc']}{scope_note} "
-                              f"[conditioned: exploitable only if the policy Condition "
-                              f"is satisfiable] | {p['type']} {p['name']}")
+                              f"{f['name']}: {f['desc']}{scope_note} "
+                              f"[conditioned: can be used only if the policy Condition "
+                              f"can be met] | {p['type']} {p['name']}")
                 else:
                     self._add("FAIL", f["id"], "IAMPRIVESC",
                               f"{p['type']}:{p['name']}",
-                              f"{f['name']} — {f['desc']}{scope_note} | {p['type']} {p['name']}")
+                              f"{f['name']}: {f['desc']}{scope_note} | {p['type']} {p['name']}")
 
         # 2) Dangerous role trust — assumable by ANY AWS principal (IAMPE-22)
         for p in principals:
@@ -18481,14 +18495,14 @@ class AWSLiveScanner:
                         self._add("WARN", "IAMPE-22", "IAMPRIVESC",
                                   f"role:{p['name']}",
                                   f"Role trust allows ANY AWS principal (Principal '*') "
-                                  f"but is Condition-guarded — verify the condition "
+                                  f"but a Condition limits it. Verify the condition "
                                   f"(ExternalId/OrgID/SourceArn) | role {p['name']}")
                     else:
                         self._add("FAIL", "IAMPE-22", "IAMPRIVESC",
                                   f"role:{p['name']}",
                                   f"Role trust policy allows ANY AWS principal "
-                                  f"(Principal '*') to assume it with no condition — "
-                                  f"account takeover risk | role {p['name']}")
+                                  f"(Principal '*') to assume it with no condition. "
+                                  f"This is a risk of account takeover | role {p['name']}")
 
         # 2b) Federated OIDC/SAML wildcard trust — anyone-can-assume (IAMPE-23)
         for p in principals:
@@ -18518,8 +18532,8 @@ class AWSLiveScanner:
                 )
                 self._add("FAIL", "IAMPE-21", "IAMPRIVESC",
                           f"{p['type']}:{p['name']}",
-                          f"Transitive privilege-escalation chain: {hops} → (admin) — "
-                          f"{p['type']} {p['name']} can reach escalation via role "
+                          f"Multi-step privilege-escalation chain: {hops} → (admin). "
+                          f"{p['type']} {p['name']} can reach escalation through role "
                           f"{tname} | {p['type']} {p['name']}")
 
         if not found:
@@ -18715,16 +18729,16 @@ class AWSLiveScanner:
         if not readable:
             reasons = sorted({aws_flowlog.flow_readability(fl)["reason"] for fl in fls
                               if aws_flowlog.flow_readability(fl)["reason"]})
-            why = "; ".join(reasons) if reasons else ("no flow logs enabled — enable VPC Flow "
+            why = "; ".join(reasons) if reasons else ("no flow logs enabled. Enable VPC Flow "
                                                       "Logs to a CloudWatch log group")
             self._add("INFO", "FLOW-00", "EXPOSURE", "flow-logs",
-                      f"VPC Flow-Log observed-traffic overlay skipped — {why}")
+                      f"VPC Flow-Log observed-traffic overlay skipped: {why}")
             return False
 
         fields = aws_flowlog.parse_log_format(readable[0][0].get("LogFormat"))
         if not aws_flowlog.required_fields_present(fields):
             self._add("INFO", "FLOW-00", "EXPOSURE", "flow-logs",
-                      "VPC Flow-Log overlay skipped — custom LogFormat is missing required "
+                      "VPC Flow-Log overlay skipped. The custom LogFormat is missing required "
                       "fields (need srcaddr, dstaddr, dstport, action, interface-id)")
             return False
 
@@ -18754,13 +18768,13 @@ class AWSLiveScanner:
         if attempted and all(not x for x in attempted):     # every attempted read None or []
             if all(x is None for x in attempted):
                 why = ("Insights query returned no result (logs:StartQuery/GetQueryResults "
-                       "denied, or the query timed out) — grant the optional resource-scoped "
+                       "denied, or the query timed out). Grant the optional resource-scoped "
                        "logs:StartQuery on the flow-log log group to enable this overlay")
             else:
-                why = (f"no observed flows in the last {self.flow_logs_window_hours}h window "
-                       f"— cannot evidence-tighten the security groups")
+                why = (f"no observed flows in the last {self.flow_logs_window_hours}h window. "
+                       f"The security groups cannot be tightened from evidence")
             self._add("INFO", "FLOW-00", "EXPOSURE", "flow-logs",
-                      f"VPC Flow-Log overlay produced no evidence — {why}")
+                      f"VPC Flow-Log overlay produced no evidence: {why}")
             return False
 
         world_open = aws_flowlog.world_open_single_ports(enis, sg_perms)
@@ -18778,7 +18792,7 @@ class AWSLiveScanner:
             self._add("WARN", "FLOW-01", "EXPOSURE", eni,
                       f"ENI {eni} allows port {port} from 0.0.0.0/0 but only {rec['flows']} "
                       f"accepted flow(s) from {len(rec['cidrs'])} source /24(s) were observed "
-                      f"{wtxt} — scope the rule to {cidrs} | {eni}")
+                      f"{wtxt}. Limit the rule to {cidrs} | {eni}")
             if g.node(eni) is None:
                 continue
             if _exposed_edge(eni):
@@ -18799,9 +18813,9 @@ class AWSLiveScanner:
             eni, port = rec["eni"], rec["port"]
             zero_by_eni.setdefault(eni, []).append(port)
             self._add("WARN", "FLOW-02", "EXPOSURE", eni,
-                      f"ENI {eni} allows port {port} from 0.0.0.0/0 but observed ZERO accepted "
-                      f"flows on it {wtxt} while the ENI was otherwise active — candidate for "
-                      f"removal (confirm over a representative window first) | {eni}")
+                      f"ENI {eni} allows port {port} from 0.0.0.0/0, but ZERO accepted flows "
+                      f"on it were observed {wtxt} while the ENI was otherwise active. The port is "
+                      f"a candidate for removal. Confirm over a representative window first | {eni}")
         for eni, ports in zero_by_eni.items():
             if g.node(eni) is not None and _exposed_edge(eni):
                 g.add_edge("internet", eni, "EXPOSED_TO",
@@ -18814,8 +18828,8 @@ class AWSLiveScanner:
             summ = ", ".join(f"{t['src']} ({t['attempts']} rejects/{t['ports_probed']} ports)"
                              for t in talkers)
             self._add("INFO", "FLOW-03", "EXPOSURE", "flow-logs",
-                      f"Top blocked-inbound source(s) {wtxt}: {summ} — high distinct-port "
-                      f"counts indicate active scanning/recon against this account")
+                      f"Top blocked-inbound source(s) {wtxt}: {summ}. High counts of distinct "
+                      f"ports indicate active scanning or reconnaissance against this account")
         return emitted
 
     def _check_exposure(self):
@@ -18974,8 +18988,8 @@ class AWSLiveScanner:
                         any_finding = True
                         self._add("FAIL", "FARGATE-02", "EXPOSURE", task_node.split("/")[-1],
                                   f"Fargate task {task_node.split('/')[-1]} has a PUBLIC task IP "
-                                  f"(assignPublicIp=ENABLED) — the container ENI is directly "
-                                  f"internet-reachable, no load-balancer/WAF in front. | {task_node}")
+                                  f"(assignPublicIp=ENABLED). The container ENI can be reached directly "
+                                  f"from the internet. No load balancer or WAF is in front of it. | {task_node}")
 
             # One edge per interface, whatever its families: drawn once per family under one
             # key, the IPv6 properties overwrote the IPv4 ones and a dual-stack interface
@@ -19005,11 +19019,11 @@ class AWSLiveScanner:
                     sens = ", ".join(sorted({f"{name}({proto}/{port})"
                                              for proto, port, name in hits}))
                     self._add("FAIL", "EXPOSURE-01", "EXPOSURE", res,
-                              f"Internet-reachable sensitive port(s) {sens} over "
+                              f"Sensitive port(s) {sens} can be reached from the internet over "
                               f"{family} [{summary}] (public IP: {ipk}) | {res}")
                 else:
                     self._add("FAIL", "EXPOSURE-02", "EXPOSURE", res,
-                              f"Internet-reachable on {family} [{summary}] "
+                              f"Can be reached from the internet over {family} [{summary}] "
                               f"(public IP: {ipk}) | {res}")
 
         self._limited_exposure_summary()
@@ -19060,16 +19074,16 @@ class AWSLiveScanner:
                 self._add("FAIL", "ATTACK-01", "EXPOSURE", instance_id,
                           f"ATTACK PATH: Internet -> exposed EC2 {instance_id} -> "
                           f"instance-profile role {rname} -> privilege escalation to admin. "
-                          f"An attacker reaching this host inherits a role that can become "
+                          f"An attacker who reaches this host gets a role that can become "
                           f"account administrator. | {instance_id}")
             elif admin in g.reachable(role_arn, kinds, max_hops=6):
                 any_finding = True
                 self._add("WARN", "ATTACK-01", "EXPOSURE", instance_id,
                           f"ATTACK PATH (conditioned): Internet -> exposed EC2 {instance_id} "
-                          f"-> instance-profile role {rname} -> admin is reachable ONLY via a "
-                          f"Condition-guarded privesc/trust (MFA/ExternalId/tag/SourceIp) — "
-                          f"exploitable only if the attacker can satisfy the condition. Verify. "
-                          f"| {instance_id}")
+                          f"-> instance-profile role {rname} -> admin. Admin can be reached ONLY "
+                          f"through a privilege escalation or trust step that has a Condition "
+                          f"(MFA/ExternalId/tag/SourceIp). An attacker can use this path only if "
+                          f"they can meet the condition. Verify. | {instance_id}")
 
         # Record every internet-reachable workload (direct ENI + L7 backend, since L7
         # targets were folded into exposed_instances above) so the VULN section can tag
@@ -19108,14 +19122,15 @@ class AWSLiveScanner:
                 self._add("FAIL", "ATTACK-01", "EXPOSURE", tid,
                           f"ATTACK PATH: Internet -> exposed Fargate task {tid} -> task role "
                           f"{rname} -> privilege escalation to admin. An attacker who "
-                          f"compromises this serverless container inherits a role that can "
+                          f"takes control of this serverless container gets a role that can "
                           f"become account administrator. | {tid}")
             elif admin in g.reachable(role_arn, kinds, max_hops=6):
                 any_finding = True
                 self._add("WARN", "ATTACK-01", "EXPOSURE", tid,
                           f"ATTACK PATH (conditioned): Internet -> exposed Fargate task {tid} "
-                          f"-> task role {rname} -> admin reachable ONLY via a Condition-guarded "
-                          f"privesc/trust — exploitable only if the attacker satisfies it. | {tid}")
+                          f"-> task role {rname} -> admin. Admin can be reached ONLY through a "
+                          f"privilege escalation or trust step that has a Condition. An attacker "
+                          f"can use this path only if they meet the condition. | {tid}")
 
         # Phase 3: an internet-facing ALB fronting an EKS pod (ip-target). Emit the WHOLE stashed
         # K8s subgraph inline (MERGE-idempotent) so internet -> LB -> pod -> SA -> IRSA role ->
@@ -19142,9 +19157,9 @@ class AWSLiveScanner:
             # (UNDETERMINED) — an internet-facing LB fronting an admin-role host could be hidden.
             if self._l7_read_error:
                 self._add("WARN", "EXPOSURE-02", "EXPOSURE", "all-enis",
-                          f"No DIRECTLY internet-reachable workloads across {len(enis)} "
-                          f"interface(s), but L7 (load-balancer / CloudFront / API-Gateway) "
-                          f"enumeration was DENIED/incomplete — internet-facing fronts could "
+                          f"No workload is DIRECTLY reachable from the internet across {len(enis)} "
+                          f"interface(s). But the L7 (load-balancer / CloudFront / API-Gateway) "
+                          f"listing was DENIED or incomplete. Internet-facing fronts could "
                           f"not be evaluated (UNDETERMINED)")
             else:
                 self._add("PASS", "EXPOSURE-02", "EXPOSURE", "all-enis",
@@ -19190,11 +19205,11 @@ class AWSLiveScanner:
         if wide:
             le["wide"] += 1
             self._add("FAIL", "EXPOSURE-04", "EXPOSURE", res,
-                      f"Public address, internet route and a security group admitting "
+                      f"Public address, internet route and a security group that allows "
                       f"wide public range(s) {_txt(wide)} ({note}) | {res}")
         if narrow:
             self._add("INFO", "EXPOSURE-04", "EXPOSURE", res,
-                      f"Public address, internet route and a security group admitting "
+                      f"Public address, internet route and a security group that allows "
                       f"narrow public range(s) {_txt(narrow)} ({note}) | {res}")
 
     def _limited_exposure_summary(self) -> None:
@@ -19203,8 +19218,8 @@ class AWSLiveScanner:
         le = self.limited_exposure
         if le and le["interfaces_judged"] and not le["wide"]:
             self._add("PASS", "EXPOSURE-04", "EXPOSURE", "public-interfaces",
-                      f"No interface with a public address admits a wide public range "
-                      f"across {le['interfaces_judged']} interface(s) judged")
+                      f"No interface with a public address allows a wide public range "
+                      f"across {le['interfaces_judged']} interface(s) checked")
 
     # ── Phase 7 — L7 reachability (un-defers aws_exposure's deferred L7 axis) ──────
     @staticmethod
@@ -19337,7 +19352,7 @@ class AWSLiveScanner:
         except Exception as e:
             self._l7_read_error = True                       # F2: denied -> no phantom PASS
             self._add("INFO", "EXPOSURE-03", "EXPOSURE", "elbv2",
-                      f"NOT EVALUATED — Could not enumerate ALB/NLB in {self.region}: {e}")
+                      f"NOT EVALUATED — Could not list ALB/NLB in {self.region}: {e}")
             return False
         found = False
         drawn: List[tuple] = []                       # (arn, node) of each front drawn
@@ -19406,17 +19421,17 @@ class AWSLiveScanner:
             found = True
             label = "ALB" if typ == "application" else "NLB"
             portstr = ",".join(str(p) for p in sorted(open_ports))
-            authnote = " [no edge auth — open to targets]" if (alb_posture and alb_posture["authless"]) \
-                else " [edge-authenticated]" if cond else ""
+            authnote = " [no authentication at the load balancer, targets are open]" if (alb_posture and alb_posture["authless"]) \
+                else " [authenticated at the load balancer]" if cond else ""
             if resolved:
                 self._add("FAIL", "EXPOSURE-03", "EXPOSURE", name,
                           f"Internet-facing {label} {name} ({dns}) on port(s) [{portstr}]{authnote} "
-                          f"fronts {len(resolved)} reachable workload(s): "
+                          f"is in front of {len(resolved)} reachable workload(s): "
                           f"{', '.join(sorted(resolved)[:8])} | {name}")
             else:
                 self._add("INFO", "EXPOSURE-03", "EXPOSURE", name,
-                          f"Internet-facing {label} {name} ({dns}) has no resolvable "
-                          f"in-rotation backend — internet entry, no mapped workload | {name}")
+                          f"Internet-facing {label} {name} ({dns}) has no in-service backend "
+                          f"that could be resolved. It is an internet entry point with no mapped workload | {name}")
         self._l7_k8s_tags(g, elb, drawn, "ResourceArns", "ResourceArn")
         return found
 
@@ -19534,7 +19549,7 @@ class AWSLiveScanner:
         except Exception as e:
             self._l7_read_error = True                       # F2: denied -> no phantom PASS
             self._add("INFO", "EXPOSURE-03", "EXPOSURE", "classic-elb",
-                      f"NOT EVALUATED — Could not enumerate Classic ELBs in {self.region}: {e}")
+                      f"NOT EVALUATED — Could not list Classic ELBs in {self.region}: {e}")
             return False
         found = False
         drawn: List[tuple] = []                       # (name, node) of each front drawn
@@ -19576,7 +19591,7 @@ class AWSLiveScanner:
             if resolved:
                 self._add("FAIL", "EXPOSURE-03", "EXPOSURE", name,
                           f"Internet-facing Classic ELB {name} ({dns}) on port(s) "
-                          f"[{portstr}] fronts {len(resolved)} registered instance(s): "
+                          f"[{portstr}] is in front of {len(resolved)} registered instance(s): "
                           f"{', '.join(sorted(resolved)[:8])} | {name}")
             else:
                 self._add("INFO", "EXPOSURE-03", "EXPOSURE", name,
@@ -19605,7 +19620,7 @@ class AWSLiveScanner:
         except Exception as e:
             self._l7_read_error = True                       # F2: denied -> no phantom PASS
             self._add("INFO", "EXPOSURE-03", "EXPOSURE", "cloudfront",
-                      f"NOT EVALUATED — Could not enumerate CloudFront distributions: {e}")
+                      f"NOT EVALUATED — Could not list CloudFront distributions: {e}")
             return False
         self._l7_cf_done = True
         found = False
@@ -19646,15 +19661,15 @@ class AWSLiveScanner:
                         unresolved = True
             if compute_backed:
                 self._add("FAIL", "EXPOSURE-03", "EXPOSURE", did,
-                          f"Internet-facing CloudFront distribution {did} ({domain}) fronts "
-                          f"an internet-facing load-balancer origin | {did}")
+                          f"Internet-facing CloudFront distribution {did} ({domain}) is in front "
+                          f"of an internet-facing load-balancer origin | {did}")
             elif unresolved:
                 # F9: don't assert absence — under --all-regions the LB may live in a region
                 # not yet enumerated when this global CloudFront pass runs.
                 self._add("INFO", "EXPOSURE-03", "EXPOSURE", did,
                           f"Internet-facing CloudFront distribution {did} ({domain}) has a "
-                          f"custom origin not matched to an enumerated in-account load balancer "
-                          f"(a cross-region origin may be unresolved under --all-regions) | {did}")
+                          f"custom origin not matched to an enumerated load balancer in this account "
+                          f"(an origin in another region may be unresolved under --all-regions) | {did}")
         return found
 
     def _l7_apigateway(self, g, internet, lb_dns: Optional[Dict[str, str]] = None) -> bool:
@@ -19668,7 +19683,7 @@ class AWSLiveScanner:
             self._api_source("aws.apigateway.rest", False, str(e)[:200])
             self._l7_read_error = True                       # F2: denied -> no phantom PASS
             self._add("INFO", "EXPOSURE-03", "EXPOSURE", "apigateway",
-                      f"NOT EVALUATED — Could not enumerate REST APIs in {self.region}: {e}")
+                      f"NOT EVALUATED — Could not list REST APIs in {self.region}: {e}")
             return False
         found = False
         self._api_source("aws.apigateway.rest", True)
@@ -19716,20 +19731,20 @@ class AWSLiveScanner:
                 # thereby open to anonymous callers; that policy is not evaluated here.
                 self._add("WARN", "APIGW-05", "APIGATEWAY", name,
                           f"APIGW-05 NOT EVALUATED — REST API {name} ({aid}) has methods with "
-                          f"authorizationType NONE, but its resource policy restricts which "
-                          f"callers are served; whether anonymous callers reach them is not "
+                          f"authorizationType NONE. But its resource policy restricts which "
+                          f"callers are served. Whether anonymous callers can reach them is not "
                           f"established | {name}")
             elif posture and posture["authless"]:
                 n_open = posture.get("open_method_count", len(posture["open_methods"]))
                 self._add("FAIL", "APIGW-05", "APIGATEWAY", name,
                           f"Internet-facing REST API {name} ({aid}) exposes {n_open} "
-                          f"method(s) with NO authorization (authorizationType=NONE, no API key) — "
-                          f"unauthenticated internet access to its backend | {name}")
+                          f"method(s) with NO authorization (authorizationType=NONE, no API key). "
+                          f"Callers on the internet can reach its backend without authentication | {name}")
             else:
-                pl = posture["posture"] if posture else "auth posture unread"
+                pl = posture["posture"] if posture else "auth settings not read"
                 self._add("INFO", "EXPOSURE-03", "EXPOSURE", name,
-                          f"Internet-facing REST API {name} ({aid}, {'/'.join(types)}) — "
-                          f"internet entry ({pl}) | {name}")
+                          f"Internet-facing REST API {name} ({aid}, {'/'.join(types)}). "
+                          f"It is an internet entry point ({pl}) | {name}")
         return found
 
     def _rest_resources(self, api, aid: str):
@@ -19769,7 +19784,7 @@ class AWSLiveScanner:
             self._api_source("aws.apigatewayv2", False, str(e)[:200])
             self._l7_read_error = True                       # F2: denied -> no phantom PASS
             self._add("INFO", "EXPOSURE-03", "EXPOSURE", "apigatewayv2",
-                      f"NOT EVALUATED — Could not enumerate HTTP/WebSocket APIs in {self.region}: {e}")
+                      f"NOT EVALUATED — Could not list HTTP/WebSocket APIs in {self.region}: {e}")
             return False
         found = False
         self._api_source("aws.apigatewayv2", True)
@@ -19820,10 +19835,10 @@ class AWSLiveScanner:
                                    target_type="lambda")
             # The open-route FINDING is AGW2-02 (the config-check lane); here we add the
             # exposure/attack-path context: posture on the node + a conditioned entry edge.
-            pl = posture["posture"] if posture else "auth posture unread"
-            unauth = " — UNAUTHENTICATED internet access to its backend" if (posture and posture["authless"]) else ""
+            pl = posture["posture"] if posture else "auth settings not read"
+            unauth = ". Its backend is open to UNAUTHENTICATED callers from the internet" if (posture and posture["authless"]) else ""
             self._add("INFO", "EXPOSURE-03", "EXPOSURE", name,
-                      f"Internet-facing {proto} API {name} ({aid}) — internet entry ({pl}){unauth} | {name}")
+                      f"Internet-facing {proto} API {name} ({aid}). It is an internet entry point ({pl}){unauth} | {name}")
         return found
 
     def _apigw_routes_http(self, api, aid: str):
@@ -19934,15 +19949,15 @@ class AWSLiveScanner:
             if sprops.get("crown_jewel") and (cross or ((g.node(dst) or {}).get("props") or {}).get("public")):
                 where = f"account {fl.get('dst_account') or '?'}" if cross else "a public destination"
                 self._add("FAIL", "DATAFLOW-01", "DATA_MOVEMENT", label,
-                          f"Sensitive data moves via {fl['via']} from {label} to {where} "
-                          f"({dlabel}) — a copy leaving its trust boundary | {label}")
+                          f"Sensitive data moves through {fl['via']} from {label} to {where} "
+                          f"({dlabel}). A copy of the data leaves its trust boundary | {label}")
             else:
                 self._add("INFO", "DATAFLOW-01", "DATA_MOVEMENT", label,
                           f"Data movement ({fl['via']}): {label} -> {dlabel}"
                           f"{' [cross-account]' if cross else ''} | {label}")
         if emitted == 0:
             self._add("INFO", "DATAFLOW-01", "DATA_MOVEMENT", "data-movement",
-                      "no configured data-movement (S3 replication / Firehose / RDS export / "
+                      "No configured data movement (S3 replication / Firehose / RDS export / "
                       "DynamoDB streams) found in this region")
 
     def _l7_appsync(self, g, internet) -> bool:
@@ -19959,7 +19974,7 @@ class AWSLiveScanner:
             self._api_source("aws.appsync", False, str(e)[:200])
             self._l7_read_error = True                       # F2: denied -> no phantom PASS
             self._add("INFO", "EXPOSURE-03", "EXPOSURE", "appsync",
-                      f"NOT EVALUATED — Could not enumerate AppSync APIs in {self.region}: {e}")
+                      f"NOT EVALUATED — Could not list AppSync APIs in {self.region}: {e}")
             return False
         self._api_source("aws.appsync", True)
         found = False
@@ -19984,12 +19999,12 @@ class AWSLiveScanner:
             if posture["authless"]:
                 self._add("FAIL", "APIGW-05", "APPSYNC", name,
                           f"Internet-facing AppSync GraphQL API {name} ({aid}) auth is "
-                          f"{'/'.join(posture['auth_modes']) or 'unknown'} — no strong identity "
-                          f"(an API key is a shared public secret); anonymous-equivalent access "
-                          f"to the entire schema | {name}")
+                          f"{'/'.join(posture['auth_modes']) or 'unknown'}. There is no strong identity "
+                          f"check (an API key is a secret shared in public). Access to the entire "
+                          f"schema is the same as anonymous access | {name}")
             else:
                 self._add("INFO", "EXPOSURE-03", "EXPOSURE", name,
-                          f"Internet-facing AppSync API {name} ({aid}) — internet entry "
+                          f"Internet-facing AppSync API {name} ({aid}). It is an internet entry point "
                           f"({posture['posture']}) | {name}")
         return found
 
@@ -20071,7 +20086,7 @@ class AWSLiveScanner:
                 idle = _cred_idle_days(row.get(f"{k}_last_used_date", ""),
                                        row.get(f"{k}_last_rotated", ""))
                 if age is not None and age > 90:
-                    reasons.append(f"{k} unrotated {age}d")
+                    reasons.append(f"{k} not rotated {age}d")
                 elif idle is not None and idle > 45:
                     reasons.append(f"{k} unused {idle}d")
             if not reasons:
@@ -20080,11 +20095,11 @@ class AWSLiveScanner:
                        confidence="exposed-secret")
             found = True
             status = "FAIL" if confirmed else "WARN"
-            note = "" if confirmed else " (admin reachable ONLY via a Condition-guarded hop)"
+            note = "" if confirmed else " (admin can be reached ONLY through a step that has a Condition)"
             self._add(status, "IDENTITY-01", "EXPOSURE", user,
-                      f"Admin-capable IAM user {user} holds an ACTIVE long-lived access key "
-                      f"({'; '.join(reasons)}){note} — a static credential to an administrator "
-                      f"identity is a pre-auth account-takeover path | {user}")
+                      f"IAM user {user} can become admin and holds an ACTIVE long-lived access key "
+                      f"({'; '.join(reasons)}){note}. A static key for an administrator identity "
+                      f"is a path to take over the account: the key alone is enough to get in | {user}")
         return found
 
     # ══════════════════════════════════════════════════════════════════════════
@@ -20223,7 +20238,7 @@ class AWSLiveScanner:
             win = self._collect_windows_hosts(ec2)
         except Exception as e:
             self._add("INFO", "WINVULN-03", "WINVULN", "ec2",
-                      f"NOT EVALUATED — could not enumerate instances in {self.region}: {e}")
+                      f"NOT EVALUATED — could not list instances in {self.region}: {e}")
             return
         if not win:
             return                                  # silent no-op: no Windows hosts in this region
@@ -20235,7 +20250,7 @@ class AWSLiveScanner:
         except Exception as e:
             ssm = None
             self._add("INFO", "WINVULN-03", "WINVULN", "ssm",
-                      f"NOT EVALUATED — SSM inventory unavailable in {self.region} ({e}) — hosts UNDETERMINED")
+                      f"NOT EVALUATED — SSM inventory unavailable in {self.region} ({e}). Hosts are UNDETERMINED")
 
         bundle = self._load_vuln_db() if self.vuln_db_path else None
         epss = bundle[1] if bundle else {}
@@ -20275,7 +20290,7 @@ class AWSLiveScanner:
                     g.add_edge(arn, m.cve, "HAS_VULN", scan_source="ssm-patch")
                     fid = "WINVULN-02" if m.kev else "WINVULN-01"
                     self._add("FAIL", fid, "WINVULN", iid,
-                              f"{m.severity} {m.cve} — missing fix {m.fixed_version} "
+                              f"{m.severity} {m.cve}. Missing fix {m.fixed_version} "
                               f"({m.package}, EPSS {m.epss}, exploit={m.exploit_available}) "
                               f"on Windows {osver or caption} | {iid}")
             elif verdict == "VULN":                 # counts-only non-compliance (no per-CVE detail)
@@ -20285,7 +20300,7 @@ class AWSLiveScanner:
                           f"non-compliant patch(es) on Windows {caption} | {iid}")
             elif verdict == "CLEAN":
                 self._add("PASS", "WINVULN-04", "WINVULN", iid,
-                          f"assessed via SSM patch compliance — 0 missing/critical/security "
+                          f"Assessed through SSM patch compliance. 0 missing/critical/security "
                           f"on Windows {osver or caption} | {iid}")
             else:  # UNDETERMINED -> the interim explicit-WARN (removes the silent false-clean)
                 reason = ("not SSM-managed" if not is_managed else
@@ -20293,8 +20308,8 @@ class AWSLiveScanner:
                           "patch read denied/failed" if not read_ok else
                           "no patch baseline / never scanned")
                 self._add("WARN", "WINVULN-03", "WINVULN", iid,
-                          f"Windows OS-vuln posture UNDETERMINED ({reason}) — NOT assessed as "
-                          f"clean; onboard to SSM + a patch baseline | {iid}")
+                          f"Windows OS vulnerability status UNDETERMINED ({reason}). It is NOT "
+                          f"assessed as clean. Add the host to SSM and give it a patch baseline | {iid}")
 
     def _check_vuln(self):
         self._section_header("VULN")
@@ -20324,12 +20339,12 @@ class AWSLiveScanner:
                          or (rs.get("lambdaCode") or {}).get("status") == "ENABLED")
         except Exception as e:
             self._add("INFO", "VULN-01", "VULN", "inspector2",
-                      f"NOT EVALUATED — Amazon Inspector not enabled/accessible in {self.region}: {e}")
+                      f"NOT EVALUATED — Amazon Inspector not enabled or not accessible in {self.region}: {e}")
             return
         if not (ec2_on or ecr_on or lambda_on):
             self._add("INFO", "VULN-01", "VULN", "inspector2",
-                      f"Amazon Inspector disabled in {self.region} (ec2/ecr/lambda not "
-                      "ENABLED) — no vulnerability signal")
+                      f"Amazon Inspector is disabled in {self.region} (ec2/ecr/lambda not "
+                      "ENABLED). There is no vulnerability data")
             return
 
         g = self._ensure_graph()
@@ -20457,22 +20472,22 @@ class AWSLiveScanner:
                 unblocked += 1
                 self._add("FAIL", "AITHR-04", "AI_THREAT", user,
                           f"GuardDuty {a['type']} ({a['atlas']} {a['atlas_name']}) on "
-                          f"'{user}': the guardrail detected a HIGH-confidence prompt "
-                          f"attack and was configured only to REPORT it, so the prompt "
+                          f"'{user}'. The guardrail found a HIGH-confidence prompt "
+                          f"attack. It was set only to REPORT it, so the prompt "
                           f"reached the model. GuardDuty rates this Low | {user}")
             if a["escalated"]:
                 escalated += 1
                 self._add("FAIL", "AITHR-03", "AI_THREAT", user,
                           f"GuardDuty {a['type']} ({a['atlas']}) on '{user}' is rated Low "
-                          f"by GuardDuty, which cannot see the blast radius: {why}"
+                          f"by GuardDuty. GuardDuty cannot see how much this identity can reach: {why}"
                           f"{' | models: ' + models if models else ''} | {user}")
             elif not a["unblocked_injection"]:
                 # Surfaced, not escalated. An AI Protection finding against a scoped
                 # identity is GuardDuty being right, and saying so is what makes the
                 # escalations mean something.
                 self._add("INFO", "AITHR-03", "AI_THREAT", user,
-                          f"GuardDuty {a['type']} ({a['atlas']}) on '{user}' — the acting "
-                          f"identity has no escalation path and reaches no crown-jewel "
+                          f"GuardDuty {a['type']} ({a['atlas']}) on '{user}'. The identity that "
+                          f"acted has no escalation path and cannot reach the most sensitive "
                           f"data, so the Low stands")
 
         self._log(f"AI Protection: {len(self._ai_protection)} finding(s), "
@@ -20492,7 +20507,7 @@ class AWSLiveScanner:
             return
         if not detectors:
             self._add("INFO", "THREAT-01", "THREAT", "guardduty",
-                      f"GuardDuty not enabled in {self.region} — no live threat signal")
+                      f"GuardDuty is not enabled in {self.region}. There is no live threat data")
             return
         det = detectors[0]
         try:
@@ -20593,8 +20608,8 @@ class AWSLiveScanner:
             # and the report both say so, rather than implying an absence of abuse.
             self._coverage.note_denied("AITHR-01", "cloudtrail:LookupEvents")
             self._add("INFO", "AITHR-00", "AI_THREAT", "cloudtrail",
-                      f"CloudTrail event history not readable ({denied[0]}) — LLMjacking "
-                      f"and AI tamper detection NOT evaluated, which is not the same as "
+                      f"CloudTrail event history could not be read ({denied[0]}). LLMjacking "
+                      f"and AI tamper detection were NOT evaluated. This is not the same as "
                       f"no abuse | cloudtrail")
             return
 
@@ -20687,8 +20702,8 @@ class AWSLiveScanner:
             return crown
         if sess.get("status") != "ENABLED":
             self._add("INFO", "DATA-01", "DATA", "macie",
-                      f"Macie not active (status={sess.get('status')}) in {self.region} "
-                      "— no crown-jewel signal")
+                      f"Macie is not active (status={sess.get('status')}) in {self.region}. "
+                      "There is no data on which buckets are most sensitive")
             return crown
         buckets: List[Dict] = []
         try:
@@ -20709,18 +20724,18 @@ class AWSLiveScanner:
                        sensitivity=cj["sensitivity"], public=cj["public"],
                        encrypted=cj["encrypted"])
             self._add("FAIL", "DATA-01", "DATA", name,
-                      f"Crown-jewel S3 bucket (Macie sensitivity {cj['sensitivity']}) "
+                      f"Most sensitive S3 bucket (Macie sensitivity {cj['sensitivity']}) "
                       f"holds sensitive data | {name}")
             if cj["public"] or cj["shared"]:
                 self._add("FAIL", "DATA-02", "DATA", name,
-                          f"Crown-jewel bucket {name} is "
-                          f"{'PUBLIC' if cj['public'] else 'externally shared'} | {name}")
+                          f"Bucket {name} holds the most sensitive data and is "
+                          f"{'PUBLIC' if cj['public'] else 'shared externally'} | {name}")
             if not cj["encrypted"]:
                 self._add("FAIL", "DATA-03", "DATA", name,
-                          f"Crown-jewel bucket {name} is unencrypted | {name}")
+                          f"Bucket {name} holds the most sensitive data and is unencrypted | {name}")
         if not crown:
             self._add("INFO", "DATA-01", "DATA", "all",
-                      "Macie enabled; no crown-jewel buckets identified")
+                      "Macie is enabled. No bucket was identified as holding the most sensitive data")
         return crown
 
     def _collect_access_analyzer(self, g):
@@ -20740,7 +20755,7 @@ class AWSLiveScanner:
         arn = ext[0].get("arn")
         if not arn:
             self._add("INFO", "EXTACCESS-01", "DATA", "accessanalyzer",
-                      f"Access Analyzer analyzer has no ARN in {self.region}; skipping")
+                      f"Access Analyzer analyzer has no ARN in {self.region}. Skipping")
             return
         findings: List[Dict] = []
         try:
@@ -20814,7 +20829,7 @@ class AWSLiveScanner:
                 bname = barn.split(":::")[-1]
                 self._add("WARN" if cond else "FAIL", "EXTACCESS-03", "DATA",
                           f"role:{p['name']}",
-                          f"Role {p['name']} can read crown-jewel data in {bname} "
+                          f"Role {p['name']} can read the most sensitive data in {bname} "
                           f"(identity policy, paths-to-verify)"
                           f"{' [conditioned]' if cond else ''} | {p['name']}")
 
@@ -20863,12 +20878,12 @@ class AWSLiveScanner:
                 self._add("FAIL", "ATTACK-02", "DATA", iid,
                           f"FLAGSHIP ATTACK PATH: Internet -> exposed EC2 {iid} -> "
                           f"exploitable{'/KEV' if kev else ''} {cve} -> instance-profile "
-                          f"role -> reads crown-jewel data {bucket}.{boost} | {iid}")
+                          f"role -> reads the most sensitive data {bucket}.{boost} | {iid}")
             else:
                 self._add("WARN", "ATTACK-02", "DATA", iid,
                           f"FLAGSHIP ATTACK PATH (conditioned): Internet -> exposed EC2 "
-                          f"{iid} -> exploitable {cve} -> role -> crown-jewel data {bucket} "
-                          f"reachable only via a Condition-guarded hop; verify.{boost} | {iid}")
+                          f"{iid} -> exploitable {cve} -> role -> most sensitive data {bucket}. "
+                          f"The data can be reached only through a step that has a Condition. Verify.{boost} | {iid}")
 
         # Phase 3: the same flagship for a Fargate task — the container image's CVE is
         # inherited via RUNS_IMAGE (_iter_vuln_edges), the role via HAS_ROLE (task -> role).
@@ -20896,13 +20911,13 @@ class AWSLiveScanner:
                 self._add("FAIL", "ATTACK-02", "DATA", tid,
                           f"FLAGSHIP ATTACK PATH: Internet -> exposed Fargate task {tid} -> "
                           f"exploitable{'/KEV' if kev else ''} {cve} (container image) -> "
-                          f"task role -> reads crown-jewel data {bucket}.{boost} | {tid}")
+                          f"task role -> reads the most sensitive data {bucket}.{boost} | {tid}")
             else:
                 self._add("WARN", "ATTACK-02", "DATA", tid,
                           f"FLAGSHIP ATTACK PATH (conditioned): Internet -> exposed Fargate "
                           f"task {tid} -> exploitable {cve} (container image) -> task role -> "
-                          f"crown-jewel data {bucket} reachable only via a Condition-guarded "
-                          f"hop; verify.{boost} | {tid}")
+                          f"most sensitive data {bucket}. The data can be reached only through a "
+                          f"step that has a Condition. Verify.{boost} | {tid}")
 
     def _check_kiem_irsa(self, g):
         """KIEM-04 — IRSA / Pod-Identity cross-plane: a Kubernetes ServiceAccount whose assumed
@@ -20925,14 +20940,14 @@ class AWSLiveScanner:
                 if not (hits_admin or hits_crown):
                     continue
                 label = "AWS account-admin" if hits_admin else \
-                    f"crown-jewel data {aws_correlate._label(g, sorted(hits_crown)[0])}"
+                    f"the most sensitive data {aws_correlate._label(g, sorted(hits_crown)[0])}"
                 sa_label = f"{(sa.get('props') or {}).get('namespace')}/" \
                            f"{(sa.get('props') or {}).get('name')}"
                 self._add("FAIL", "KIEM-04", "DATA", sa_label,
                           f"CROSS-PLANE: Kubernetes ServiceAccount {sa_label} assumes AWS role "
                           f"{role.split('/')[-1]} (IRSA/Pod-Identity) which reaches {label}. Any "
-                          f"pod using this SA — or an attacker who reaches it — inherits that AWS "
-                          f"access. | {sa_label}")
+                          f"pod that uses this SA gets that AWS access. An attacker who reaches "
+                          f"the SA gets it too. | {sa_label}")
 
     # ── Phase 7 DSPM: crown-jewel datastores (RDS/Redshift/DynamoDB/EFS) w/o Macie ─
     def _collect_dspm(self, g):
@@ -20994,7 +21009,7 @@ class AWSLiveScanner:
         for check_id, actions in self._perm_ledger.blocked.items():
             self._coverage.note_denied(check_id, ", ".join(actions))
             self._add("INFO", "AISPM-00", "DATA", "coverage",
-                      f"{check_id} will NOT be evaluated: the scanner role is not "
+                      f"{check_id} will NOT be evaluated. The scanner role is not "
                       f"granted {', '.join(actions)}. This is an absence of evidence, "
                       f"not a pass | coverage")
 
@@ -21030,20 +21045,20 @@ class AWSLiveScanner:
             shown = ", ".join(others[:8])
             more = f" (+{len(others) - 8} more)" if len(others) > 8 else ""
             self._add("INFO", "AISPM-00", "DATA", "aispm",
-                      f"AI coverage is REGIONAL and this scan examined {self.region} "
-                      f"only: {which} were not run in {len(others)} other enabled "
-                      f"region(s) — {shown}{more}. A clean AI result here is not "
-                      f"evidence that no AI resources exist elsewhere; re-run with "
-                      f"--all-regions for a complete AI picture | aispm")
+                      f"AI coverage is REGIONAL. This scan examined {self.region} "
+                      f"only. {which} were not run in {len(others)} other enabled "
+                      f"region(s): {shown}{more}. A clean AI result here is not "
+                      f"evidence that no AI resources exist elsewhere. Run the scan again "
+                      f"with --all-regions to check AI in every region | aispm")
         else:
             # _get_all_regions falls back to [self.region] when describe_regions is
             # denied, so an empty `others` cannot be distinguished from a genuine
             # single-region account. Say so rather than pick one and be wrong.
             self._add("INFO", "AISPM-00", "DATA", "aispm",
-                      f"AI coverage is REGIONAL and this scan examined {self.region} "
+                      f"AI coverage is REGIONAL. This scan examined {self.region} "
                       f"only ({which}). No other enabled region was returned by "
-                      f"describe_regions — either this account is single-region or "
-                      f"the region list could not be read, and those two cases are "
+                      f"describe_regions. Either this account is single-region, or "
+                      f"the region list could not be read. Those two cases are "
                       f"not distinguishable here | aispm")
 
     def _premark_ai_topology(self, g):
@@ -21138,7 +21153,7 @@ class AWSLiveScanner:
             principals = None
         if principals is None:
             self._add("INFO", "AISPM-00", "DATA", "aispm",
-                      "Could not enumerate IAM principals — AI execution-role posture "
+                      "Could not list IAM principals. AI execution-role settings were "
                       "left unevaluated (no phantom pass)")
             principals = {}
         # Resolved ONCE for the whole pass: the SCP ceiling is account-wide, and
@@ -21179,7 +21194,7 @@ class AWSLiveScanner:
             # unsupported region has no such client. Say so rather than reporting an
             # account with no agents.
             self._add("INFO", "AGC-00", "AGENTCORE", "agentcore",
-                      f"AgentCore NOT evaluated — no bedrock-agentcore-control client "
+                      f"AgentCore NOT evaluated. There is no bedrock-agentcore-control client "
                       f"in this SDK/region: {e} (no phantom pass)")
             return
 
@@ -21201,7 +21216,7 @@ class AWSLiveScanner:
         inv = aws_agentcore.inventory_counts(estate)
         if denied:
             self._add("INFO", "AGC-00", "AGENTCORE", "agentcore",
-                      f"AgentCore only partly enumerated — some reads were refused "
+                      f"AgentCore was only partly listed. Some reads were refused "
                       f"(missing {aws_agentcore.IAM_PREFIX}:List*). What was seen: "
                       f"{aws_agentcore.summarize(estate)}. An absence here is not "
                       f"evidence of absence (no phantom pass)")
@@ -21211,19 +21226,19 @@ class AWSLiveScanner:
             return
         else:
             extra = (f", including {inv['credential_providers']} credential provider(s) "
-                     f"holding access to systems outside AWS"
+                     f"that hold access to systems outside AWS"
                      if inv["credential_providers"] else "")
             self._add("INFO", "AGC-00", "AGENTCORE", "agentcore",
-                      f"AgentCore estate: {aws_agentcore.summarize(estate)}{extra}")
+                      f"AgentCore resources: {aws_agentcore.summarize(estate)}{extra}")
 
         # AGC-03 — credentials that reach OUTSIDE AWS entirely
         cred = [r for k in aws_agentcore.CREDENTIAL_KINDS for r in estate.get(k) or []]
         if cred:
             self._add("WARN", "AGC-03", "AGENTCORE", "agentcore",
                       f"{len(cred)} AgentCore credential provider(s) hold access to "
-                      f"systems OUTSIDE AWS — no IAM policy bounds them, no CloudTrail "
-                      f"records their use, and no KMS key protects what they open. "
-                      f"Their least-privilege posture lives in the third-party system "
+                      f"systems OUTSIDE AWS. No IAM policy limits them. CloudTrail does "
+                      f"not record their use. No KMS key protects what they open. "
+                      f"Their least-privilege settings are kept in the third-party system "
                       f"| agentcore")
 
         # AGC-04 — the tool surface: fetch arbitrary URLs, run arbitrary code
@@ -21234,9 +21249,9 @@ class AWSLiveScanner:
         if exec_surface:
             self._add("WARN", "AGC-04", "AGENTCORE", "agentcore",
                       f"AgentCore tool surface: {tools['AgentCoreCodeInterpreter']} code "
-                      f"interpreter(s) and {tools['AgentCoreBrowser']} browser(s) — "
-                      f"arbitrary code execution and arbitrary URL fetching, both "
-                      f"carrying the agent's own identity. Confirm each is still used "
+                      f"interpreter(s) and {tools['AgentCoreBrowser']} browser(s). "
+                      f"They can run any code and fetch any URL, and both use "
+                      f"the agent's own identity. Confirm each one is still used "
                       f"| agentcore")
 
         self._audit_agentcore_gateways(ac, estate.get("AgentCoreGateway") or [])
@@ -21267,27 +21282,27 @@ class AWSLiveScanner:
                 vid = posture["vault_id"] or "default"
                 if not posture["known"]:
                     self._add("INFO", "AGC-00", "AGENTCORE", vid,
-                              "Token vault returned no kmsConfiguration — key custody "
-                              "unknown, not assumed (no phantom pass)")
+                              "Token vault returned no kmsConfiguration. Who controls the "
+                              "key is unknown and not assumed (no phantom pass)")
                 elif posture["customer_managed"]:
                     self._add("PASS", "AGC-07", "AGENTCORE", vid,
                               f"Token vault '{vid}' is encrypted with a customer-managed "
                               f"key | {vid}")
                 else:
                     self._add("FAIL", "AGC-07", "AGENTCORE", vid,
-                              f"Token vault '{vid}' uses a {posture['key_type']} — it "
+                              f"Token vault '{vid}' uses a {posture['key_type']}. It "
                               f"holds {len(creds)} credential(s) for systems outside "
-                              f"AWS, and with a service-managed key you cannot revoke "
-                              f"access by disabling a key, see decrypts through your own "
-                              f"key policy, or bound who decrypts | {vid}")
+                              f"AWS. With a service-managed key you cannot revoke "
+                              f"access by disabling a key. You also cannot see decrypts "
+                              f"through your own key policy, or limit who decrypts | {vid}")
             except Exception as e:
                 if self._is_access_denied(e):
                     self._coverage.note_denied(
                         "AGC-07", f"{aws_agentcore.IAM_PREFIX}:GetTokenVault")
                     self._add("INFO", "AGC-00", "AGENTCORE", "token-vault",
-                              f"Token vault NOT evaluated — missing "
+                              f"Token vault NOT evaluated. Missing "
                               f"{aws_agentcore.IAM_PREFIX}:GetTokenVault. Credentials "
-                              f"are stored; their key custody is unknown (no phantom "
+                              f"are stored, but who controls their key is unknown (no phantom "
                               f"pass)")
                 else:
                     self._add("WARN", "AGC-00", "AGENTCORE", "token-vault",
@@ -21311,9 +21326,9 @@ class AWSLiveScanner:
             bad = aws_agentcore.unsafe_return_urls(detail)
             if bad:
                 self._add("FAIL", "AGC-08", "AGENTCORE", name,
-                          f"Workload identity '{name}' permits OAuth2 return URL(s) over "
-                          f"plaintext: {', '.join(bad[:3])} — an authorization code "
-                          f"handed back over http is a code an observer can redeem "
+                          f"Workload identity '{name}' allows OAuth2 return URL(s) over "
+                          f"plaintext: {', '.join(bad[:3])}. An authorization code "
+                          f"sent back over http can be used by anyone who can see the traffic "
                           f"| {name}")
 
     def _audit_agentcore_gateways(self, ac, gateways):
@@ -21341,7 +21356,7 @@ class AWSLiveScanner:
                         self._coverage.note_denied(
                             cid, f"{aws_agentcore.IAM_PREFIX}:GetGateway")
                     self._add("INFO", "AGC-00", "AGENTCORE", gname,
-                              f"Gateway '{gname}' NOT audited — missing "
+                              f"Gateway '{gname}' NOT audited. Missing "
                               f"{aws_agentcore.IAM_PREFIX}:GetGateway (no phantom pass)")
                 else:
                     self._add("WARN", "AGC-00", "AGENTCORE", gname,
@@ -21371,16 +21386,16 @@ class AWSLiveScanner:
 
             if verdict["verdict"] == aws_agentcore.GW_OPEN:
                 self._add("FAIL", "AGC-05", "AGENTCORE", gname,
-                          f"MCP gateway '{gname}' admits {who} and calls its targets with "
-                          f"the gateway's own credentials — {verdict['reason']}. The "
+                          f"MCP gateway '{gname}' lets in {who} and calls its targets with "
+                          f"the gateway's own credentials: {verdict['reason']}. The "
                           f"gateway execution role is the upper bound of what any such "
-                          f"caller can exercise | {gname}")
+                          f"caller can do | {gname}")
             elif verdict["verdict"] == aws_agentcore.GW_UNKNOWN:
                 self._add("INFO", "AGC-00", "AGENTCORE", gname,
                           f"Gateway '{gname}': {verdict['reason']} (no phantom pass)")
             elif verdict["verdict"] == aws_agentcore.GW_COMPENSATED:
                 self._add("WARN", "AGC-05", "AGENTCORE", gname,
-                          f"MCP gateway '{gname}' admits {who} at the edge — "
+                          f"MCP gateway '{gname}' lets in {who} at the edge: "
                           f"{verdict['reason']} | {gname}")
             else:
                 self._add("PASS", "AGC-05", "AGENTCORE", gname,
@@ -21393,8 +21408,8 @@ class AWSLiveScanner:
             if aws_agentcore.gateway_debug_errors(gw):
                 self._add("FAIL", "AGC-06", "AGENTCORE", gname,
                           f"MCP gateway '{gname}' returns DEBUG exception detail to "
-                          f"callers — granular errors describe the targets behind the "
-                          f"gateway to whoever provoked them | {gname}")
+                          f"callers. These detailed errors describe the targets behind the "
+                          f"gateway to whoever caused them | {gname}")
 
             role = gw.get("roleArn")
             if role:
@@ -21454,8 +21469,8 @@ class AWSLiveScanner:
             if f["template_tokens"] or f["hidden"] or f["pattern_hits"]:
                 self._add("FAIL", "MCP-03", "AGENTCORE", gname,
                           f"MCP gateway '{gname}' instructions {aws_toolpoison.summarize(f)}"
-                          f" — this string is handed to the model as direction, and the "
-                          f"operator reading the console sees a field that documents how "
+                          f". This string is handed to the model as direction. The "
+                          f"operator who reads the console sees a field that documents how "
                           f"to use the gateway | {gname}")
 
         assessed = [aws_mcp.assess_target(t) for t in (targets or [])]
@@ -21563,15 +21578,15 @@ class AWSLiveScanner:
                 moved.append("now reaches " + ", ".join(d["added"]))
             if d["removed"]:
                 moved.append("no longer reaches " + ", ".join(d["removed"]))
-            what = ("; ".join(moved) if moved else
-                    "the endpoints are unchanged, so what moved is the gateway's own "
-                    "configuration — its MCP instructions or its target list")
+            what = (" and ".join(moved) if moved else
+                    "the endpoints did not change, so the change is in the gateway's own "
+                    "configuration: its MCP instructions or its target list")
             self._add("FAIL", "MCP-05", "AGENTCORE", surf["name"],
-                      f"MCP gateway '{surf['name']}' tool surface CHANGED since the "
-                      f"last scan ({what}). This is change {d['change_count']} on this "
-                      f"gateway. Confirm it was yours — a tool surface that moves "
-                      f"without a corresponding change of your own is the visible half "
-                      f"of a rug pull | {surf['name']}")
+                      f"The tools that MCP gateway '{surf['name']}' offers CHANGED since "
+                      f"the last scan ({what}). This is change {d['change_count']} on this "
+                      f"gateway. Confirm it was yours. If you made no matching change, "
+                      f"this is the visible half of a rug pull (a tool source that "
+                      f"is swapped after it was trusted) | {surf['name']}")
 
     def _audit_agentcore_runtime(self, ac, summary):
         """One runtime: AGC-01/02, plus the AI-SPM stash that does everything else."""
@@ -21587,9 +21602,9 @@ class AWSLiveScanner:
                     self._coverage.note_denied(
                         cid, f"{aws_agentcore.IAM_PREFIX}:GetAgentRuntime")
                 self._add("INFO", "AGC-00", "AGENTCORE", name,
-                          f"AgentCore runtime '{name}' NOT audited — missing "
-                          f"{aws_agentcore.IAM_PREFIX}:GetAgentRuntime. Its existence is "
-                          f"known; its configuration is not (no phantom pass)")
+                          f"AgentCore runtime '{name}' NOT audited. The permission "
+                          f"{aws_agentcore.IAM_PREFIX}:GetAgentRuntime is missing. The runtime "
+                          f"is known to exist. Its configuration is not known (no phantom pass)")
             else:
                 self._add("WARN", "AGC-00", "AGENTCORE", name,
                           f"NOT EVALUATED — AgentCore runtime '{name}' could not be read: {e}")
@@ -21602,11 +21617,11 @@ class AWSLiveScanner:
         meta = aws_agentcore.metadata_posture(rt)
         if meta["required"] is False:
             self._add("FAIL", "AGC-01", "AGENTCORE", name,
-                      f"AgentCore runtime '{name}' does not require MMDSv2 — a request "
-                      f"the agent can be persuaded to make can read the microVM metadata "
-                      f"service and return the execution role's credentials. Persuading "
-                      f"an agent to fetch a URL is what prompt injection already does "
-                      f"| {name}")
+                      f"AgentCore runtime '{name}' does not require MMDSv2. If the agent "
+                      f"can be persuaded to make a request, that request can read the "
+                      f"microVM metadata service and return the execution role's "
+                      f"credentials. Making an agent fetch a URL is what prompt injection "
+                      f"already does | {name}")
         elif meta["required"] is True:
             self._add("PASS", "AGC-01", "AGENTCORE", name,
                       f"AgentCore runtime '{name}' requires MMDSv2 | {name}")
@@ -21614,17 +21629,17 @@ class AWSLiveScanner:
             # Absent is not False. The reference states no default, so an omitted block
             # is unknown, and an unknown reported as a failure is an invented finding.
             self._add("INFO", "AGC-00", "AGENTCORE", name,
-                      f"AgentCore runtime '{name}' returned no metadataConfiguration — "
-                      f"MMDSv2 posture unknown, not assumed")
+                      f"AgentCore runtime '{name}' returned no metadataConfiguration. "
+                      f"Its MMDSv2 setting is unknown, not assumed")
 
         # AGC-02 — secret-shaped environment variables (names only, never values)
         keys = aws_agentcore.env_secret_keys(rt)
         if keys:
             self._add("FAIL", "AGC-02", "AGENTCORE", name,
                       f"AgentCore runtime '{name}' carries secret-shaped environment "
-                      f"variable(s): {', '.join(keys[:5])} — a literal credential in a "
-                      f"runtime's environment is readable by anyone who can describe it, "
-                      f"and travels with every version of the agent | {name}")
+                      f"variable(s): {', '.join(keys[:5])}. A credential written directly "
+                      f"into a runtime's environment can be read by anyone who can describe "
+                      f"the runtime. It also stays in every version of the agent | {name}")
 
         # The stash: everything else about this runtime is answered by the AI-SPM
         # pipeline that already exists. `network` is mapped into the shape
@@ -21659,9 +21674,9 @@ class AWSLiveScanner:
             return
         if w["band"] == "unknown":
             self._add("INFO", "AMEM-00", "BEDROCK_AGENTS", aname,
-                      f"Agent '{aname}' has memory enabled but no retention value — the "
-                      f"exposure window could not be established rather than being "
-                      f"short (no phantom pass)")
+                      f"Agent '{aname}' has memory enabled but no retention value. The "
+                      f"time that stored memory stays exposed (the exposure window) "
+                      f"could not be established rather than being short (no phantom pass)")
             return
         status = "FAIL" if w["band"] in ("long", "extended") else "PASS"
         self._add(status, "AMEM-01", "BEDROCK_AGENTS", aname,
@@ -21705,8 +21720,8 @@ class AWSLiveScanner:
             if not p["cmk"]:
                 self._add("FAIL", "AMEM-02", "AGENTCORE", name,
                           f"AgentCore memory '{name}' is encrypted with an AWS-managed "
-                          f"key — the store that carries instructions between an agent's "
-                          f"sessions has no key you can disable to cut access to it "
+                          f"key. This store carries instructions between an agent's "
+                          f"sessions, and it has no key you can disable to stop access to it "
                           f"| {name}")
 
     def _emit_ai_detections(self):
@@ -21726,9 +21741,9 @@ class AWSLiveScanner:
 
         if parsed.get("skipped_content_fields"):
             self._add("INFO", "AIDR-00", "AI_THREAT", "ai-detections",
-                      f"Ingested {len(parsed['detections'])} AI runtime detection(s); "
+                      f"Ingested {len(parsed['detections'])} AI runtime detection(s). "
                       f"{parsed['skipped_content_fields']} content field(s) were NOT "
-                      f"read — {aws_ingest_aidr.CONTENTS_NOT_READ} | ai-detections")
+                      f"read. {aws_ingest_aidr.CONTENTS_NOT_READ} | ai-detections")
 
         held = 0
         for det in parsed["detections"]:
@@ -21739,16 +21754,16 @@ class AWSLiveScanner:
             label = det.get("rule") or det.get("category") or det.get("detector")
             self._add("FAIL", "AIDR-01", "AI_THREAT", label,
                       f"{aws_ingest_aidr.describe(det, rating)}. This is a result your "
-                      f"own detector produced, ingested as reported. "
+                      f"own detector produced. It was ingested as it was reported. "
                       f"{aws_ingest_aidr.CONTENTS_NOT_READ} | {label}")
 
         if held:
             # Reported as assurance, deliberately at INFO. An operator whose detector is
             # working should see that in the report rather than only its failures.
             self._add("INFO", "AIDR-00", "AI_THREAT", "ai-detections",
-                      f"{held} detection(s) were BLOCKED by your detector — evidence "
-                      f"the control held, recorded as assurance rather than as "
-                      f"findings | ai-detections")
+                      f"{held} detection(s) were BLOCKED by your detector. This is "
+                      f"evidence the control held. They are recorded as assurance, not "
+                      f"as findings | ai-detections")
 
     def _emit_pentest_results(self):
         """PENT-01/02 — adversarial test results the operator produced.
@@ -21766,9 +21781,9 @@ class AWSLiveScanner:
             return
         if parsed.get("skipped_content_rows"):
             self._add("INFO", "PENT-00", "AI_THREAT", "pentest",
-                      f"Ingested {len(parsed['results'])} adversarial test verdict(s); "
-                      f"{parsed['skipped_content_rows']} transcript row(s) were NOT read "
-                      f"— MonitorCloud ingests the verdict, never the prompts or the "
+                      f"Ingested {len(parsed['results'])} adversarial test verdict(s). "
+                      f"{parsed['skipped_content_rows']} transcript row(s) were NOT read. "
+                      f"MonitorCloud ingests the verdict, never the prompts or the "
                       f"model's responses")
         g = self._ensure_graph()
         for r in parsed["results"]:
@@ -21782,8 +21797,8 @@ class AWSLiveScanner:
             # against arn:...:agent/A1" in a report where nothing links the two
             # invites the reader to assume the link was checked and held.
             if r.get("target") and not resolved:
-                whither = (f" against {r['target']}, which does not match any resource "
-                           f"this scan enumerated — the probe is recorded, its reach "
+                whither = (f" against {r['target']}. That target does not match any resource "
+                           f"this scan enumerated. The probe is recorded, but its reach "
                            f"is not")
             elif resolved:
                 whither = f" against {r['target']}"
@@ -21792,7 +21807,7 @@ class AWSLiveScanner:
             self._add("FAIL", cid, "AI_THREAT", label or r.get("tool", "pentest"),
                       f"{aws_ingest_pentest.describe(r, rating)}"
                       f"{whither}. "
-                      f"This is a result you produced, ingested as reported "
+                      f"This is a result you produced. It was ingested as it was reported "
                       f"| {label or r.get('tool')}")
             try:
                 node = g.add_node(f"pentest:{r.get('tool')}:{label}", "PentestResult",
@@ -21884,25 +21899,25 @@ class AWSLiveScanner:
         for cap in a["capabilities"]:
             cid = "AGY-01" if cap["severity"] == "CRITICAL" else "AGY-02"
             self._add("FAIL", cid, "BEDROCK_AGENTS", aname,
-                      f"Agent '{aname}' holds {cap['signature']} — {cap['grants']}. "
+                      f"Agent '{aname}' holds {cap['signature']}, which gives {cap['grants']}. "
                       f"{cap['why'][0].upper()}{cap['why'][1:]} | {aname}")
 
         cov = a["coverage"]
         if cov["total"]:
             if cov["gated"] == 0:
-                extra = (" — and it holds "
+                extra = (". The agent also holds "
                          + ", ".join(a["signatures"])
                          if a["ungated_high_agency"] else "")
                 self._add("FAIL", "AGY-03", "BEDROCK_AGENTS", aname,
                           f"None of agent '{aname}'s {cov['total']} action(s) require "
                           f"human confirmation{extra}. AWS documents this field as the "
-                          f"prompt-injection safeguard, and it is DISABLED unless set "
+                          f"prompt-injection safeguard. It is DISABLED unless set "
                           f"| {aname}")
             elif cov["gated"] < cov["total"]:
                 self._add("WARN", "AGY-03", "BEDROCK_AGENTS", aname,
                           f"{cov['gated']} of {cov['total']} action(s) on agent "
-                          f"'{aname}' require confirmation ({cov['pct']}%) — ungated: "
-                          f"{', '.join(cov['ungated'][:5])} | {aname}")
+                          f"'{aname}' require confirmation ({cov['pct']}%). Actions with "
+                          f"no confirmation: {', '.join(cov['ungated'][:5])} | {aname}")
             else:
                 self._add("PASS", "AGY-03", "BEDROCK_AGENTS", aname,
                           f"All {cov['total']} action(s) on agent '{aname}' require "
@@ -21914,8 +21929,8 @@ class AWSLiveScanner:
         if cov["openapi_groups_not_assessed"]:
             self._add("INFO", "AGY-00", "BEDROCK_AGENTS", aname,
                       f"Confirmation posture NOT assessed for OpenAPI action group(s) on "
-                      f"'{aname}': {', '.join(cov['openapi_groups_not_assessed'])} — "
-                      f"x-requireConfirmation lives inside the schema payload "
+                      f"'{aname}': {', '.join(cov['openapi_groups_not_assessed'])}. "
+                      f"The x-requireConfirmation field is stored inside the schema payload "
                       f"(no phantom pass)")
 
     def _grade_guardrails(self, bedrock):
@@ -21954,10 +21969,10 @@ class AWSLiveScanner:
                     for cid in _checks_gated_by("bedrock:GetGuardrail"):
                         self._coverage.note_denied(cid, "bedrock:GetGuardrail")
                     self._add("INFO", "AIGRD-00", "BEDROCK", gname,
-                              f"Guardrail '{gname}' NOT graded — missing permission "
-                              f"bedrock:GetGuardrail. Its presence is known; its strength "
-                              f"is not, and an ungraded guardrail is not a passing one "
-                              f"(no phantom pass)")
+                              f"Guardrail '{gname}' NOT graded. The permission "
+                              f"bedrock:GetGuardrail is missing. The guardrail is known to "
+                              f"exist, but its strength is not known. A guardrail that is "
+                              f"not graded is not a passing one (no phantom pass)")
                 else:
                     self._add("WARN", "AIGRD-00", "BEDROCK", gname,
                               f"NOT EVALUATED — Guardrail '{gname}' could not be graded: {e}")
@@ -21975,9 +21990,9 @@ class AWSLiveScanner:
                        else f"blocks prompt attacks only at "
                             f"{inj['input_strength']} strength (below MEDIUM)")
                 self._add("FAIL", "AIGRD-01", "BEDROCK", gname,
-                          f"Guardrail '{gname}' {why} — it is graded {g['grade']} and "
-                          f"does not defend the injection path, though a presence check "
-                          f"passes on it | {gname}")
+                          f"Guardrail '{gname}' {why}. It is graded {g['grade']}. It "
+                          f"does not defend against prompt injection, even though a check "
+                          f"that only looks for a guardrail passes on it | {gname}")
             else:
                 self._add("PASS", "AIGRD-01", "BEDROCK", gname,
                           f"Guardrail '{gname}' blocks prompt attacks at "
@@ -21989,16 +22004,16 @@ class AWSLiveScanner:
                 verb = ("every filter is" if g["grade"] == aws_aiguard.DETECT_ONLY
                         else "some filters are")
                 self._add("FAIL", "AIGRD-02", "BEDROCK", gname,
-                          f"Guardrail '{gname}': {verb} set to detect without blocking — "
-                          f"action NONE returns detection information and lets the "
+                          f"Guardrail '{gname}': {verb} set to detect without blocking. "
+                          f"Action NONE returns detection information and lets the "
                           f"content through. Detect-only: {named} | {gname}")
 
             if g["draft_only"]:
                 self._add("FAIL", "AIGRD-04", "BEDROCK", gname,
-                          f"Guardrail '{gname}' exists only as DRAFT — an edit takes "
-                          f"effect immediately with no published version, and a "
-                          f"bedrock:GuardrailIdentifier condition cannot pin what has no "
-                          f"version number | {gname}")
+                          f"Guardrail '{gname}' exists only as DRAFT. An edit takes "
+                          f"effect at once, with no published version. A "
+                          f"bedrock:GuardrailIdentifier condition cannot point to a fixed "
+                          f"version, because there is no version number | {gname}")
 
     def _emit_guardrail_enforcement(self, principals):
         """AIGRD-03 — is the guardrail MANDATORY, or merely available?
@@ -22038,15 +22053,15 @@ class AWSLiveScanner:
 
         if allow_only:
             self._add("FAIL", "AIGRD-03", "DATA", "guardrail-enforcement",
-                      f"{len(allow_only)} principal(s) pin a guardrail with an Allow "
-                      f"condition but no matching explicit Deny, so a caller can still "
+                      f"{len(allow_only)} principal(s) name a guardrail in an Allow "
+                      f"condition but have no matching explicit Deny. So a caller can still "
                       f"invoke with no guardrail at all: "
-                      f"{', '.join(sorted(allow_only)[:5])} — this policy reads like "
+                      f"{', '.join(sorted(allow_only)[:5])}. This policy reads like "
                       f"enforcement and is not | guardrail-enforcement")
         if unenforced:
             self._add("FAIL", "AIGRD-03", "DATA", "guardrail-enforcement",
                       f"{len(unenforced)} principal(s) can invoke a model with no "
-                      f"bedrock:GuardrailIdentifier condition on any statement — the "
+                      f"bedrock:GuardrailIdentifier condition on any statement. The "
                       f"guardrail is optional at the caller's discretion: "
                       f"{', '.join(sorted(unenforced)[:5])} | guardrail-enforcement")
         if enforced and not (allow_only or unenforced):
@@ -22056,9 +22071,9 @@ class AWSLiveScanner:
         for name, acts in conflicted:
             self._add("WARN", "AIGRD-03", "DATA", "guardrail-enforcement",
                       f"Principal {name} enforces a guardrail AND holds "
-                      f"{', '.join(acts)} — AWS documents that these APIs make internal "
-                      f"InvokeModel calls that do not all carry a guardrail, so they will "
-                      f"fail with AccessDenied. Split the roles rather than removing the "
+                      f"{', '.join(acts)}. AWS documents that these APIs make internal "
+                      f"InvokeModel calls, and not all of them carry a guardrail. So these "
+                      f"APIs will fail with AccessDenied. Split the roles. Do not remove the "
                       f"enforcement | guardrail-enforcement")
 
     def _stash_flow_inputs(self, ba, aid, aname, detail, agency_groups):
@@ -22244,7 +22259,7 @@ class AWSLiveScanner:
                  "not externally reachable")
         self._add("FAIL", "AGT-06", "BEDROCK_AGENTS", "guardrail-coverage",
                   f"Only {governed} of {total} Bedrock agent(s) are behind a guardrail "
-                  f"({pct}%) — {len(cov['gaps'])} ungoverned, worst is "
+                  f"({pct}%). {len(cov['gaps'])} have no guardrail. The worst case is "
                   f"'{headline['label']}' ({where}) | guardrail-coverage")
 
     def _aispm_emit(self, g, res, principals, scp_levels=None):
@@ -22263,8 +22278,8 @@ class AWSLiveScanner:
         if res.get("network_checkable"):
             if exposed:
                 self._add("FAIL", "AISPM-03", "DATA", name,
-                          f"AI resource {name} ({kind}) has no network isolation — direct "
-                          f"internet egress bypasses VPC egress controls | {name}")
+                          f"AI resource {name} ({kind}) has no network isolation. Its direct "
+                          f"internet egress goes around VPC egress controls | {name}")
             else:
                 self._add("PASS", "AISPM-03", "DATA", name,
                           f"AI resource {name} is network-isolated (VPC-only) | {name}")
@@ -22276,8 +22291,8 @@ class AWSLiveScanner:
             prin = principals.get(role_arn.lower())
             if prin is None:
                 self._add("INFO", "AISPM-00", "DATA", name,
-                          f"AI execution role {role_arn.split('/')[-1]} not enumerable — role "
-                          f"posture for {name} left unevaluated | {name}")
+                          f"AI execution role {role_arn.split('/')[-1]} could not be enumerated. "
+                          f"So the role's settings for {name} were not checked | {name}")
             else:
                 # Ceiling-aware: a boundary/SCP that provably neutralises every
                 # escalation route means this role is NOT privesc-capable, whatever
@@ -22290,22 +22305,22 @@ class AWSLiveScanner:
                 if verdict == aws_effperm.KEEP:
                     privesc = reason
                     self._add("FAIL", "AISPM-01", "DATA", name,
-                              f"AI execution role {rolename} for {name} is privilege-escalation "
-                              f"capable: {privesc} — compromise of the model/agent inherits it "
-                              f"| {name}")
+                              f"AI execution role {rolename} for {name} can escalate "
+                              f"privilege: {privesc}. Whoever compromises the model or agent "
+                              f"also gets this ability | {name}")
                 elif verdict == aws_effperm.CONDITIONED:
                     # Survives only under a Condition. Worth a human's attention,
                     # but not enough to assert the pair -- so it does NOT set
                     # `privesc` and therefore cannot itself raise AIPATH-01.
                     self._add("WARN", "AISPM-01", "DATA", name,
                               f"AI execution role {rolename} for {name} {reason}, but the "
-                              f"permission boundary / SCP allows it only under a Condition — "
-                              f"escalation is possible if the Condition is met | {name}")
+                              f"permission boundary / SCP allows it only under a Condition. "
+                              f"Escalation is possible if the Condition is met | {name}")
                 if crown:
                     self._add("FAIL", "AISPM-02", "DATA", name,
-                              f"AI execution role {rolename} for {name} can read crown-jewel data "
-                              f"{crown} (CAN_READ_DATA) — the model has a standing line to "
-                              f"sensitive data | {name}")
+                              f"AI execution role {rolename} for {name} can read {crown}, a "
+                              f"datastore marked as most sensitive (CAN_READ_DATA). The model has constant "
+                              f"access to sensitive data | {name}")
 
         # AIPATH-01 — the two true legs, and the premise that joins them.
         # Deliberately NOT called an attack path. `exposed` is built only from egress
@@ -22318,11 +22333,11 @@ class AWSLiveScanner:
         if exposed and (privesc or crown):
             leg = "escalate privilege" if privesc else f"read crown data {crown}"
             self._add("FAIL", "AIPATH-01", "DATA", name,
-                      f"CONDITIONAL AI EXPOSURE: {kind} {name} pairs unrestricted egress "
-                      f"with an execution role that can {leg}. No inbound route is "
-                      f"asserted — every network signal here is an egress signal. IF the "
+                      f"CONDITIONAL AI EXPOSURE: {kind} {name} has unrestricted egress "
+                      f"and an execution role that can {leg}. No inbound route is "
+                      f"asserted. Every network signal here is an egress signal. IF the "
                       f"resource is compromised (prompt injection arrives in content, not "
-                      f"over the network), the attacker inherits those credentials AND an "
+                      f"over the network), the attacker gets those credentials AND an "
                       f"open channel to move the results out. | {name}")
 
     def _dspm_emit(self, g, arn, kind, name, cj, public, encrypted, roles, read_actions,
@@ -22338,11 +22353,12 @@ class AWSLiveScanner:
                    sensitivity=cj["sensitivity"], public=public, encrypted=encrypted)
         mk, mv = cj["matched"]
         self._add("FAIL", "DSPM-01", "DATA", name,
-                  f"Crown-jewel {kind} (tag {mk}={mv}) holds sensitive data"
-                  f"{'' if encrypted else ' — UNENCRYPTED'} | {name}")
+                  f"{kind} marked as most sensitive (tag {mk}={mv}) holds sensitive data"
+                  f"{'' if encrypted else '. It is UNENCRYPTED'} | {name}")
         if public:
             self._add("FAIL", "DSPM-02", "DATA", name,
-                      f"Crown-jewel {kind} {name} is publicly reachable | {name}")
+                      f"{kind} {name} is marked as most sensitive and is publicly "
+                      f"reachable | {name}")
         probe = read_probe or arn
         # No RCP ceiling here on purpose: not one DSPM datastore kind uses an RCP-governed
         # service (RCPs cover s3/sts/kms/sqs/secretsmanager — see
@@ -22357,8 +22373,8 @@ class AWSLiveScanner:
                        confidence="paths-to-verify", conditioned=r["conditioned"])
             self._add("WARN" if r["conditioned"] else "FAIL", "EXTACCESS-03", "DATA",
                       f"role:{p['name']}",
-                      f"Role {p['name']} can read crown-jewel {kind} {name} (identity "
-                      f"policy, coarse, paths-to-verify)"
+                      f"Role {p['name']} can read the most sensitive {kind} {name} (identity "
+                      f"policy, coarse check, paths-to-verify)"
                       f"{' [conditioned]' if r['conditioned'] else ''} | {p['name']}")
 
     def _dspm_rds(self, g, roles):
@@ -22437,8 +22453,8 @@ class AWSLiveScanner:
         if len(names) > 300:
             self._add("INFO", "DSPM-01", "DATA", "dynamodb",
                       f"DynamoDB DSPM classified only the first 300 of {len(names)} tables in "
-                      f"{self.region}; {len(names) - 300} not inspected for crown-jewel tags "
-                      f"(rerun scoped, or raise the cap)")
+                      f"{self.region}. {len(names) - 300} were not checked for crown-jewel tags "
+                      f"(run again with a narrower scope, or raise the cap)")
         for name in names[:300]:                     # bound the per-table tag read cost
             arn = f"arn:{self.partition}:dynamodb:{self.region}:{self.account}:table/{name}"
             try:
@@ -22493,7 +22509,7 @@ class AWSLiveScanner:
         if len(names) > 300:
             self._add("INFO", "DSPM-01", "DATA", "kinesis",
                       f"Kinesis DSPM classified only the first 300 of {len(names)} streams in "
-                      f"{self.region}; {len(names) - 300} not inspected for crown-jewel tags")
+                      f"{self.region}. {len(names) - 300} were not checked for crown-jewel tags")
         for name in names[:300]:
             try:
                 tags = kin.list_tags_for_stream(StreamName=name).get("Tags", [])
@@ -22532,8 +22548,9 @@ class AWSLiveScanner:
             return
         if truncated:                                    # visibility, never a silent all-clear
             self._add("INFO", "DSPM-01", "DATA", "memorydb",
-                      f"MemoryDB DSPM stopped after 50 pages in {self.region}; remaining clusters "
-                      f"not inspected for crown-jewel tags (rerun scoped)")
+                      f"MemoryDB DSPM stopped after 50 pages in {self.region}. The remaining "
+                      f"clusters were not checked for crown-jewel tags (run again with a "
+                      f"narrower scope)")
         for c in clusters:
             arn = c.get("ARN", "")
             try:
@@ -22668,10 +22685,10 @@ class AWSLiveScanner:
                ("accounts " + ",".join(worst.get("external_accounts") or [])
                 if worst.get("external_accounts") else
                 ("org " + worst["org_id"] if worst.get("org_id") else "an external principal")))
-        note = " [FGAC enabled — may gate at the identity layer, paths-to-verify]" if fgac_covered else ""
+        note = " [FGAC enabled. It may control access at the identity layer, paths-to-verify]" if fgac_covered else ""
         self._add(status, "DSPM-03", "DATA", name,
-                  f"Crown-jewel {kind} {name} has a resource policy that grants access to "
-                  f"{who}{note} | {name}")
+                  f"{kind} {name} is marked as most sensitive and has a resource policy "
+                  f"that grants access to {who}{note} | {name}")
 
     # ── Slice 1: AWS-resident secrets (posture + reader attack path) ─────────────
     # Emitted in DATA (post-clobber, no stash). Metadata-only: SSM describe_parameters +
@@ -22702,8 +22719,8 @@ class AWSLiveScanner:
                 f"{name if name.startswith('/') else '/' + name}")
             if c["plaintext"] and c["name_secret"]:
                 self._add("FAIL", "SECRET-01", "DATA", name,
-                          f"SSM parameter {name} is a plaintext String holding a "
-                          f"credential-shaped value — use SecureString + a customer CMK | {name}")
+                          f"SSM parameter {name} is a plaintext String that holds a value "
+                          f"shaped like a credential. Use SecureString and a customer CMK | {name}")
                 self._secret_node(g, arn, f"ssm:{name}", roles)
             elif not c["plaintext"]:                 # SecureString → still a secret to graph
                 if c["kms"] == "managed":
@@ -22835,7 +22852,7 @@ class AWSLiveScanner:
         g = self._ensure_graph()
         if g is None or g.node("internet") is None:
             self._add("INFO", "PATHS-01", "CORRELATE", "graph",
-                      "No internet-facing attack surface in the graph; nothing to correlate")
+                      "No internet-facing attack surface in the graph. There is nothing to correlate")
             return
         crown = aws_correlate.crown_nodes(g)                # Phase 7: S3 + DSPM datastores
         self._check_api_key_backends(g, crown)              # APIGW-08: needs the whole graph
@@ -22893,7 +22910,7 @@ class AWSLiveScanner:
         for a in aws_easm.validated_anchors(self.external_surface):
             pz = a["paths"]
             terminal = ("admin takeover" if pz["reaches_admin"]
-                        else "a crown-jewel datastore")
+                        else "a datastore with the most sensitive data")
             tags = []
             if pz["kev"]:
                 tags.append("KEV")
@@ -22902,9 +22919,9 @@ class AWSLiveScanner:
             tagstr = f" [{', '.join(tags)}]" if tags else ""
             self._add("FAIL", "EASM-01", "CORRELATE", a["label"],
                       f"VALIDATED EXTERNAL EXPLOIT PATH: internet-facing "
-                      f"{a['kind']} {a['label']} ({a['exposure']['basis']}) anchors "
-                      f"{pz['count']} config-validated path(s) reaching {terminal} "
-                      f"(top score {pz['max_score']}){tagstr}. Every hop is proven by "
+                      f"{a['kind']} {a['label']} ({a['exposure']['basis']}) is the start of "
+                      f"{pz['count']} config-validated path(s) that reach {terminal} "
+                      f"(top score {pz['max_score']}){tagstr}. Every step is proven by the "
                       f"effective configuration, not assumed. | {a['id']}")
 
         if not paths:
@@ -22919,9 +22936,9 @@ class AWSLiveScanner:
                 self._coverage.not_evaluated["PATHS-01"] = (
                     f"graph inputs not read: {', '.join(blind)}")
                 self._add("INFO", "PATHS-01", "CORRELATE", "all",
-                          f"NOT EVALUATED — no end-to-end attack path was found, but the "
-                          f"graph is missing {', '.join(blind)}, so their absence is not "
-                          f"established")
+                          f"NOT EVALUATED — no end-to-end attack path was found. But the "
+                          f"graph is missing {', '.join(blind)}, so the absence of attack "
+                          f"paths is not established")
                 return
             # The search is bounded (aws_correlate's step budget), and when the budget
             # runs out it returns no paths and says nothing. If the admin terminal is
@@ -22935,10 +22952,10 @@ class AWSLiveScanner:
                     "the attack-path search stopped at its budget before it finished")
                 self._add("INFO", "PATHS-01", "CORRELATE", "all",
                           "NOT EVALUATED — the administrator capability IS reachable from "
-                          "the internet in the graph, but the bounded path search ended "
-                          "without listing a path (a large mesh of roles uses up its "
-                          "budget). The ranked paths and choke points are missing, not "
-                          "absent: see the ATTACK-01 findings")
+                          "the internet in the graph. But the path search has a limit, and "
+                          "it ended without listing a path (a large network of roles uses up "
+                          "that limit). The ranked paths and choke points were not listed, "
+                          "but that does not mean they are absent. See the ATTACK-01 findings")
                 return
             self._add("PASS", "PATHS-01", "CORRELATE", "all",
                       "No end-to-end attack paths (internet -> crown-jewel/admin) found")
@@ -22948,8 +22965,8 @@ class AWSLiveScanner:
         cut_note = getattr(self, "paths_cut_note", "")
         self._add("INFO", "PATHS-01", "CORRELATE", "summary",
                   f"{summ['total']} attack path(s) ranked "
-                  f"({summ['n_critical']} CRITICAL, {summ['n_conditioned']} conditioned); "
-                  f"top score {summ['top_score']}: {summ['top_chain']}"
+                  f"({summ['n_critical']} CRITICAL, {summ['n_conditioned']} conditioned). "
+                  f"Top score {summ['top_score']}: {summ['top_chain']}"
                   + (f". {cut_note}" if cut_note else ""))
 
         # Emit the top choke points that sever at least one CRITICAL/HIGH path.
@@ -22960,10 +22977,10 @@ class AWSLiveScanner:
                 continue
             g.add_node(c.node_id, node_kind(c.node_id) or "Unknown",
                        choke_point=True, paths_severed=c.paths_severed)
-            blocked = (f"; removes EVERY known path to {len(c.targets_fully_blocked)} "
+            blocked = (f". It removes EVERY known path to {len(c.targets_fully_blocked)} "
                        f"target(s)" if c.is_true_choke else "")
             self._add("FAIL", "CHOKEPOINT-01", "CORRELATE", c.label,
-                      f"CHOKE POINT: fixing {c.node_kind or 'node'} {c.label} severs "
+                      f"CHOKE POINT: fixing {c.node_kind or 'node'} {c.label} cuts "
                       f"{c.paths_severed}/{c.total_paths} attack path(s) "
                       f"({len(crit_hi)} CRITICAL/HIGH){blocked}. {c.remediation_hint} "
                       f"| {c.label}")
@@ -23063,16 +23080,17 @@ class AWSLiveScanner:
                     # the operator opted INTO enforcement but the key won't resolve (bad hex /
                     # unreadable .pub path) — reject, never silently downgrade to trust-anything.
                     self._add("WARN", "CWPP-04", "SIDESCAN", "vuln-db",
-                              "--vuln-db-pubkey is set but could not be resolved (need a 64-char "
-                              "hex key or a readable .pub file); feed REJECTED (fail-closed)")
+                              "--vuln-db-pubkey is set but could not be resolved (it must be a "
+                              "64-char hex key or a readable .pub file). The feed was REJECTED "
+                              "(fail-closed)")
                     return None
                 from engine import aws_vulndb
                 sig_path = self.vuln_db_path + ".sig"
                 if not aws_vulndb.verify_detached(raw, sig_path, pub):
                     self._add("WARN", "CWPP-04", "SIDESCAN", "vuln-db",
                               f"--vuln-db signature verification FAILED for {self.vuln_db_path} "
-                              f"(need {os.path.basename(sig_path)} signed by the --vuln-db-pubkey "
-                              "key); feed REJECTED")
+                              f"(it needs {os.path.basename(sig_path)}, signed by the --vuln-db-pubkey "
+                              "key). The feed was REJECTED")
                     return None
             data = json.loads(raw.decode("utf-8"))
             # The record-parsing is INSIDE the try too, so a malformed-but-valid-JSON feed
@@ -23129,8 +23147,8 @@ class AWSLiveScanner:
         if len(out) > self.side_scan_max:
             self._add("INFO", "CWPP-04", "SIDESCAN", "sidescan",
                       f"{len(out)} instance(s) are in scope (target mode: "
-                      f"{self.side_scan_targets}) and --side-scan-max is "
-                      f"{self.side_scan_max}: the other {len(out) - self.side_scan_max} "
+                      f"{self.side_scan_targets}), and --side-scan-max is "
+                      f"{self.side_scan_max}. The other {len(out) - self.side_scan_max} "
                       f"were NOT side-scanned ({', '.join(i for i, _v in out[self.side_scan_max:])})")
             out = out[:self.side_scan_max]
         return out
@@ -23148,7 +23166,7 @@ class AWSLiveScanner:
         if not filters:
             self._add("INFO", "CWPP-04", "SIDESCAN", "sidescan",
                       "NOT EVALUATED — --side-scan-targets tagged needs at least one "
-                      "--side-scan-tag K=V; no instance was selected")
+                      "--side-scan-tag K=V. No instance was selected")
             return []
         out: List[str] = []
         try:
@@ -23191,8 +23209,8 @@ class AWSLiveScanner:
         left in their account: a WARN with its id and the command, every time."""
         for sid in getattr(cm, "leaked", None) or []:
             self._add("WARN", "CWPP-04", "SIDESCAN", sid,
-                      f"the side-scan of {iid} created snapshot {sid} and could NOT delete it; "
-                      f"it is a copy of the instance's disk — delete it now: "
+                      f"The side-scan of {iid} created snapshot {sid} and could NOT delete it. "
+                      f"It is a copy of the instance's disk. Delete it now: "
                       f"aws ec2 delete-snapshot --snapshot-id {sid} | {iid}")
 
     def _sidescan_report_leftovers(self) -> None:
@@ -23211,9 +23229,9 @@ class AWSLiveScanner:
             return
         for sid, tag in left:
             self._add("WARN", "CWPP-04", "SIDESCAN", sid,
-                      f"snapshot {sid} was created by an earlier MonitorCloud side-scan "
-                      f"({aws_sidescan_ebs.OWNER_TAG}={tag}) and never deleted; this scan "
-                      f"does not delete what it did not create — delete it: "
+                      f"Snapshot {sid} was created by an earlier MonitorCloud side-scan "
+                      f"({aws_sidescan_ebs.OWNER_TAG}={tag}) and was never deleted. This scan "
+                      f"does not delete what it did not create. Delete it: "
                       f"aws ec2 delete-snapshot --snapshot-id {sid}")
 
     def _host_benchmark(self, extractor, res):
@@ -23226,7 +23244,7 @@ class AWSLiveScanner:
         except Exception as e:
             return aws_cis_al2_fs.Assessment(
                 False, f"NOT EVALUATED — the host benchmark could not be run against this "
-                       f"snapshot ({type(e).__name__}); nothing about its configuration is "
+                       f"snapshot ({type(e).__name__}). Nothing about its configuration is "
                        f"known")
 
     def _emit_host_benchmark(self, iid: str, a) -> None:
@@ -23266,7 +23284,8 @@ class AWSLiveScanner:
         feed_bundle = self._load_vuln_db()
         if feed_bundle is None and self.vuln_db_path is None:
             self._add("INFO", "CWPP-04", "SIDESCAN", "vuln-db",
-                      "no --vuln-db supplied; inventory + secrets only, CVE match skipped")
+                      "No --vuln-db supplied. Only inventory and secrets are checked. "
+                      "CVE match skipped")
         g = self._ensure_graph()
         targets = self._select_sidescan_targets(g)
         if self._sidescan_extractor_opener is None:
@@ -23312,7 +23331,7 @@ class AWSLiveScanner:
             if stopped is not None:
                 if isinstance(stopped, aws_sidescan_ebs.SideScanDenied):
                     denied.setdefault(stopped.action, []).append(iid)
-                res.notes.insert(0, f"the snapshot read stopped part-way ({stopped}) — the "
+                res.notes.insert(0, f"the snapshot read stopped part-way ({stopped}). The "
                                     f"side-scan of {iid} is PARTIAL")
             for note in getattr(cm, "notes", None) or []:
                 if isinstance(note, str) and note not in res.notes:
@@ -23333,7 +23352,7 @@ class AWSLiveScanner:
                           f"{s.kind} on disk at {s.path}:{s.line} ({s.match_preview}) | {iid}")
             for mal in res.malware:
                 self._add("FAIL", "CWPP-07", "SIDESCAN", iid,
-                          f"malware ({mal.kind}) on disk at {mal.path} — rule {mal.rule} "
+                          f"malware ({mal.kind}) on disk at {mal.path}, found by rule {mal.rule} "
                           f"[sha256 {mal.sha256[:12]}] | {iid}")
             for note in res.notes:
                 self._add("INFO", "CWPP-04", "SIDESCAN", iid, f"{note} | {iid}")
@@ -23380,8 +23399,8 @@ class AWSLiveScanner:
             "per_instance": list(prev.get("per_instance", [])) + per_instance}
         if scanned == 0:
             self._add("INFO", "CWPP-04", "SIDESCAN", "sidescan",
-                      f"selected {len(targets)} instance(s) but none could be read; each "
-                      "one's reason is stated above")
+                      f"Selected {len(targets)} instance(s), but none could be read. The "
+                      "reason for each one is stated above")
 
     # ══════════════════════════════════════════════════════════════════════════
     # ORCHESTRATION
@@ -23535,8 +23554,8 @@ class AWSLiveScanner:
             self._preflight_permissions()
         except Exception as e:
             self._add("INFO", "AISPM-00", "DATA", "coverage",
-                      f"NOT EVALUATED — Permission preflight did not run ({e}); coverage gaps will be "
-                      f"reported only as they are encountered | coverage")
+                      f"NOT EVALUATED — Permission preflight did not run ({e}). Coverage gaps will be "
+                      f"reported only when they are found | coverage")
 
         base_region = self.region
         for section in self.sections:

@@ -635,13 +635,13 @@ def microseg_findings(sgs: Optional[List[dict]],
             span_txt = ", ".join(f"{p}/{lo}-{hi}" for p, lo, hi in wide)
             total = sum(hi - lo + 1 for _, lo, hi in wide)
             sens = _span_hits(set(wide), SENSITIVE_PORTS)
-            sens_txt = ("; includes sensitive " +
+            sens_txt = (". It includes sensitive " +
                         ", ".join(f"{n}({p})" for p, n in sens)) if sens else ""
             findings.append({
                 "id": "SEG-02", "status": "FAIL", "gid": gid, "gname": gname,
                 "resource": res, "attached": attached,
                 "message": (f"Security group {res} opens an overly-wide port range to "
-                            f"0.0.0.0/0 [{span_txt}] ({total} ports){sens_txt} — narrow to "
+                            f"0.0.0.0/0 [{span_txt}] ({total} ports){sens_txt}. Limit it to "
                             f"the specific service ports the workload needs | {node}")})
 
         # SEG-01 — world-open sensitive (non-web) port. Only the ports VPC-01 does NOT
@@ -655,9 +655,10 @@ def microseg_findings(sgs: Optional[List[dict]],
                     "id": "SEG-01", "status": "FAIL", "gid": gid, "gname": gname,
                     "resource": res, "attached": attached,
                     "message": (f"Security group {res} opens sensitive port(s) {svc} to "
-                                f"0.0.0.0/0 — restrict to trusted CIDRs or front the service "
-                                f"with a load balancer (any live internet reachability is "
-                                f"confirmed separately by EXPOSURE-01) | {node}")})
+                                f"0.0.0.0/0. Restrict it to trusted CIDRs, or put a load "
+                                f"balancer in front of the service. EXPOSURE-01 separately "
+                                f"confirms whether the host can really be reached from the "
+                                f"internet | {node}")})
 
         # SEG-05 — chains to a world-open SG: an ingress sg-reference to a group that is
         # itself 0.0.0.0/0-open ⇒ internet → that group's host → here (attached target).
@@ -674,8 +675,9 @@ def microseg_findings(sgs: Optional[List[dict]],
                     "id": "SEG-05", "status": "FAIL", "gid": gid, "gname": gname,
                     "resource": res, "attached": attached, "chain_refs": sorted(chained),
                     "message": (f"Security group {res} allows ingress from group(s) {refs} that "
-                                f"are themselves open to 0.0.0.0/0 — an internet-reachable host in "
-                                f"the referenced group can pivot here (transitive exposure) | {node}")})
+                                f"are themselves open to 0.0.0.0/0. A host in the referenced group "
+                                f"that can be reached from the internet can then move to this "
+                                f"group (transitive exposure) | {node}")})
 
         # SEG-06 — internet-exposed SG that ALSO allows unrestricted egress ⇒ exfil path.
         # Tightly gated (attached + sensitive world-open inbound + egress-all) to stay
@@ -685,9 +687,9 @@ def microseg_findings(sgs: Optional[List[dict]],
                 "id": "SEG-06", "status": "WARN", "gid": gid, "gname": gname,
                 "resource": res, "attached": attached,
                 "message": (f"Security group {res} is internet-exposed on a sensitive port AND "
-                            f"allows unrestricted egress (all protocols to 0.0.0.0/0) — a "
-                            f"compromised host can exfiltrate freely; restrict egress to the "
-                            f"required destinations | {node}")})
+                            f"allows unrestricted egress (all protocols to 0.0.0.0/0). A "
+                            f"compromised host can exfiltrate data with no limit. Restrict "
+                            f"egress to the required destinations | {node}")})
 
         # SEG-03 — redundant / shadowed ingress rule (hygiene, INFO). Conservative:
         # flags a rule only when a SINGLE other rule fully covers it (never a union),
@@ -713,7 +715,7 @@ def microseg_findings(sgs: Optional[List[dict]],
                         "id": "SEG-03", "status": "INFO", "gid": gid, "gname": gname,
                         "resource": res, "attached": attached,
                         "message": (f"Security group {res} has a redundant/shadowed ingress rule "
-                                    f"(rule #{i + 1} is fully covered by a broader rule) — remove "
+                                    f"(rule #{i + 1} is fully covered by a broader rule). Remove "
                                     f"it to simplify the policy | {node}")})
                     break
 
@@ -730,6 +732,6 @@ def microseg_findings(sgs: Optional[List[dict]],
                 "id": "SEG-04", "status": "INFO", "gid": gid, "gname": gname,
                 "resource": f"{gid} ({gname})", "attached": False,
                 "message": (f"Security group {gid} ({gname}) is attached to no ENI and referenced "
-                            f"by no other group — safe-to-delete candidate (verify no launch "
-                            f"template / ASG / cross-region use first) | sg/{gid}")})
+                            f"by no other group. It is a candidate for deletion. First check "
+                            f"that no launch template, ASG or other region uses it | sg/{gid}")})
     return findings

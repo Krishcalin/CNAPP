@@ -127,8 +127,8 @@ def lf_default_permissions(settings: Optional[dict]) -> dict:
         "where": tuple(where),
         "statement": (
             f"Lake Formation default permissions for new {' and '.join(where)} grant "
-            f"IAM_ALLOWED_PRINCIPALS — for anything created with that default Lake "
-            f"Formation does NOT evaluate its own grants, and plain IAM governs the "
+            f"IAM_ALLOWED_PRINCIPALS. For anything created with that default, Lake "
+            f"Formation does NOT evaluate its own grants, and IAM alone controls access to the "
             f"data. The console still shows a configured Lake Formation"
             if where else ""),
     }
@@ -150,10 +150,10 @@ def lf_grants(permissions: Optional[Sequence]) -> dict:
         "resources": tuple(sorted(set(hits))),
         "bypassed": bool(hits),
         "statement": (
-            f"{len(set(hits))} Lake Formation resource(s) carry a grant to "
-            f"IAM_ALLOWED_PRINCIPALS ({', '.join(sorted(set(hits))[:5])}) — for those, "
-            f"Lake Formation permissions are not consulted and IAM alone decides who "
-            f"reads the data"
+            f"{len(set(hits))} Lake Formation resource(s) have a grant to "
+            f"IAM_ALLOWED_PRINCIPALS ({', '.join(sorted(set(hits))[:5])}). For these, "
+            f"Lake Formation permissions are not checked. IAM alone decides who "
+            f"can read the data"
             if hits else ""),
     }
 
@@ -174,13 +174,13 @@ def wsw_portal(portal: Optional[dict]) -> dict:
         "session_logging": bool(session),
         "statement": (
             f"WorkSpaces Web portal {p.get('displayName') or p.get('portalArn')} has no "
-            f"IP access settings — the managed browser can be opened from any network, "
-            f"and its whole purpose is reaching internal applications, so the browser "
-            f"session is the path in"
+            f"IP access settings. The managed browser can be opened from any network. "
+            f"Its whole purpose is to reach internal applications, so the browser "
+            f"session is the way in to them"
             if not ip_rules else ""),
         "logging_statement": (
             f"WorkSpaces Web portal {p.get('displayName') or p.get('portalArn')} has "
-            f"neither user access logging nor a session logger — there is no record of "
+            f"neither user access logging nor a session logger. There is no record of "
             f"who used the managed browser or what they reached through it"
             if not logging and not session else ""),
     }
@@ -199,8 +199,8 @@ def sgw_nfs_share(share: Optional[dict]) -> dict:
         "read_only": s.get("ReadOnly") is True,
         "statement": (
             f"Storage Gateway NFS share {s.get('FileShareId')} allows clients from "
-            f"0.0.0.0/0 — anything that can route to the gateway can mount it, and the "
-            f"share is a window onto the S3 bucket behind it"
+            f"0.0.0.0/0. Anything that has a network route to the gateway can mount it. "
+            f"The share is a window onto the S3 bucket behind it"
             if world else ""),
     }
 
@@ -216,8 +216,8 @@ def sgw_share_encryption(share: Optional[dict]) -> dict:
         "key": s.get("KMSKey") or "",
         "statement": (
             f"Storage Gateway file share {s.get('FileShareId')} does not use a "
-            f"customer-managed key, so objects it writes to S3 are under the service "
-            f"default with no separately-administered key to revoke"
+            f"customer-managed key. So objects it writes to S3 use the service default "
+            f"key. There is no separately managed key that you can revoke"
             if raw is False else ""),
     }
 
@@ -235,10 +235,10 @@ def paycrypt_key(key: Optional[dict]) -> dict:
         "exportable": exportable is True,
         "usage": _d(k.get("KeyAttributes")).get("KeyUsage") or "",
         "statement": (
-            f"Payment Cryptography key {k.get('KeyArn')} is EXPORTABLE — its material "
+            f"Payment Cryptography key {k.get('KeyArn')} is EXPORTABLE. Its key material "
             f"can be taken out of the HSM. Keys in this service exist to protect card "
-            f"data inside a hardware boundary, and an exportable key is that boundary "
-            f"made optional"
+            f"data inside a hardware boundary. An exportable key makes that boundary "
+            f"optional"
             if exportable is True else ""),
     }
 
@@ -278,8 +278,8 @@ def mbc_member(member: Optional[dict]) -> dict:
         "cmk": bool(key),
         "statement": (
             f"Managed Blockchain member {m.get('Name') or m.get('Id')} does not publish "
-            f"certificate-authority logs — the CA is what admits identities to the "
-            f"network, so there is no record of which identities were enrolled or by whom"
+            f"certificate-authority logs. The CA is what admits identities to the "
+            f"network. So there is no record of which identities were enrolled or by whom"
             if enabled is False else ""),
     }
 

@@ -136,10 +136,14 @@ def finding_key(check_id: str, resource: str) -> str:
     return f"{check_id}|{canonicalize_resource(resource)}"
 
 
-#: The fingerprint scheme. A stored fingerprint without this prefix was computed by the
-#: v1 scheme (``sha1(severity||message)``), and is RE-BASELINED on the next scan rather
-#: than compared, because the two schemes hash different text (review R-55).
-FINGERPRINT_VERSION = "v2"
+#: The fingerprint scheme. A stored fingerprint without this prefix was computed by an
+#: older scheme, and is RE-BASELINED on the next scan rather than compared, because the
+#: two hash different text. v1 hashed ``severity||message`` (review R-55). v2 hashed
+#: the same fields as v3, but over the AWS scan messages as they were worded before
+#: they were rewritten in plain English: the new wording would make every open finding
+#: look changed. During a re-baseline, a change in severity or in status (FAIL/WARN) is
+#: still reported as MUTATED, because both are stored beside the fingerprint.
+FINGERPRINT_VERSION = "v3"
 
 #: Volatile quantities in a finding's prose, replaced before the message is hashed:
 #:  * a timestamp (an ISO-8601 date, with or without a time);
@@ -1902,7 +1906,8 @@ class StateStore:
                 fp = _fingerprint(r.severity, r.message, r.status)
                 row = self._be.query_one(
                     "SELECT status, fingerprint, first_seen_epoch, first_seen_iso, "
-                    "first_seen_scan FROM findings WHERE account=? AND finding_key=?",
+                    "first_seen_scan, severity, result_status FROM findings "
+                    "WHERE account=? AND finding_key=?",
                     (account, k))
                 if row is None:
                     self._be.execute(
@@ -1939,9 +1944,15 @@ class StateStore:
                     self._event(account, k, scan_id, ts.epoch, "open", "STILL_OPEN", r.severity)
                     # A fingerprint from an older scheme hashes different text, so it is
                     # re-baselined (overwritten above), never compared: the first scan
-                    # after an upgrade must not report every open finding as drift.
-                    if (_is_current_fingerprint(row["fingerprint"])
-                            and row["fingerprint"] != fp):
+                    # after an upgrade must not report every open finding as drift. The
+                    # severity and status are stored as plain columns, so a change in
+                    # either is still drift on that scan.
+                    if _is_current_fingerprint(row["fingerprint"]):
+                        drift = row["fingerprint"] != fp
+                    else:
+                        drift = ((row["severity"] or r.severity) != r.severity
+                                 or (row["result_status"] or r.status) != r.status)
+                    if drift:
                         mutated.append(k)
                         self._event(account, k, scan_id, ts.epoch, "open", "MUTATED",
                                     r.severity, note="config drift")

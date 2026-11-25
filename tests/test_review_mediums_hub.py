@@ -339,6 +339,22 @@ def test_r55_a_v1_fingerprint_is_rebaselined_not_reported_as_drift():
         "EC2-12|i-1"]
 
 
+@pytest.mark.parametrize("old_scheme", ["v1", "v2"])
+def test_a_rebaseline_still_reports_a_severity_or_status_change(old_scheme):
+    """A fingerprint from an older scheme is not compared, because the message it hashed
+    may be worded differently now. The severity and status are stored beside it, so a
+    change in either is still reported on the re-baselining scan; a reworded message
+    alone is not."""
+    for after, mutated in ((_R("reworded text"), []),
+                           (_R("reworded text", severity="CRITICAL"), ["EC2-12|i-1"]),
+                           (_R("reworded text", status="WARN"), ["EC2-12|i-1"])):
+        st = _state()
+        _fold(st, "s1", 1_700_000_000, _R("SG sg-1 allows 0.0.0.0/0 on port 22"))
+        st._be.execute("UPDATE findings SET fingerprint=?",
+                       ("v2:" + "0" * 40 if old_scheme == "v2" else "0" * 40,))
+        assert _fold(st, "s2", 1_700_086_400, after)["mutated"] == mutated
+
+
 def test_r55_the_normaliser_keeps_identifying_numbers():
     text = ("CVE-2021-44228 on i-0abc in us-east-1d, port 22, 10.0.0.0/8, "
             "account 123456789012, TLS 1.2")

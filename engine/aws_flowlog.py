@@ -58,8 +58,8 @@ def flow_readability(fl: dict) -> dict:
     out = {"attemptable": False, "reason": "", "log_group": lg,
            "has_accept": False, "has_reject": False, "traffic_type": tt}
     if dest != "cloud-watch-logs":
-        out["reason"] = (f"destination '{dest}' is not agentlessly readable "
-                         f"(only CloudWatch-Logs-delivered flow logs are queryable via Insights)")
+        out["reason"] = (f"destination '{dest}' cannot be read without an agent "
+                         f"(only flow logs sent to CloudWatch Logs can be queried with Insights)")
         return out
     if not lg:
         out["reason"] = "flow log has no LogGroupName"

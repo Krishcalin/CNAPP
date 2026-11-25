@@ -135,17 +135,17 @@ def vp_policy_store(store: Optional[dict]) -> dict:
         "unprotected": protection == PROTECTION_DISABLED,
         "statement": (
             f"Verified Permissions policy store {s.get('policyStoreId')} has schema "
-            f"validation OFF. A Cedar policy referencing an entity type that does not "
-            f"exist is then accepted without error — it simply never matches, and a "
-            f"policy that never matches is indistinguishable from one that was never "
-            f"written. This store IS the authorization logic for whatever application "
+            f"validation OFF. A Cedar policy that names an entity type that does not "
+            f"exist is then accepted without an error. That policy never matches. A "
+            f"policy that never matches looks the same as a policy that was never "
+            f"written. This store IS the authorization logic for the application that "
             f"uses it"
             if mode == VALIDATION_OFF else ""),
         "protection_statement": (
             f"Verified Permissions policy store {s.get('policyStoreId')} has deletion "
-            f"protection disabled — the authorization logic for an application can be "
-            f"removed in one call, and what fails afterwards is every authorization "
-            f"decision that depended on it"
+            f"protection disabled. The authorization logic for an application can be "
+            f"removed in one call. After that, every authorization decision that "
+            f"depended on it fails"
             if protection == PROTECTION_DISABLED else ""),
     }
 
@@ -163,11 +163,11 @@ def hsm_cluster(cluster: Optional[dict]) -> dict:
         "retention_days": days,
         "retention_known": bool(retention),
         "statement": (
-            f"CloudHSM cluster {c.get('ClusterId')} has no backup retention policy set, "
-            f"so the retention of its backups is whatever the service default happens to "
-            f"be rather than a decision. Backups are the ONE artefact that leaves an HSM "
-            f"— the entire premise of the service is that key material does not — so how "
-            f"long they exist and who can reach them is the boundary that matters"
+            f"CloudHSM cluster {c.get('ClusterId')} has no backup retention policy set. "
+            f"So its backups are kept for the service default time, not for a time "
+            f"someone chose. Backups are the ONE artefact that leaves an HSM. The whole "
+            f"purpose of the service is that key material does not leave it. So the "
+            f"important limit is how long backups exist and who can reach them"
             if not retention else ""),
     }
 
@@ -181,8 +181,8 @@ def hsm_policy(cluster_or_backup: str, policy) -> dict:
         "statement": (
             f"CloudHSM resource {cluster_or_backup} has a resource policy granting a "
             f"wildcard principal. A CloudHSM backup can be restored into another "
-            f"cluster, so sharing one shares the key material it contains — which is the "
-            f"single thing the service exists to prevent leaving"
+            f"cluster, so sharing one shares the key material it contains. Keeping that "
+            f"key material inside is the one thing the service exists to do"
             if _wildcard_policy(policy) else ""),
     }
 
@@ -197,9 +197,9 @@ def nwm_policy(network_id: str, policy) -> dict:
         "statement": (
             f"Cloud WAN global network {network_id} has a resource policy granting a "
             f"wildcard principal. The core network policy is the segmentation of the "
-            f"whole global network — which segments exist, what may route between them, "
-            f"and where every attachment lands — so reading it is reading the map an "
-            f"attacker would otherwise have to build"
+            f"whole global network. It shows which segments exist, what may route "
+            f"between them, and where every attachment connects. Anyone who reads it "
+            f"gets the network layout that an attacker would otherwise have to find out"
             if _wildcard_policy(policy) else ""),
     }
 
@@ -223,9 +223,9 @@ def grafana_workspace(workspace: Optional[dict],
         "statement": (
             f"Managed Grafana workspace {w.get('name') or w.get('id')} uses "
             f"ORGANIZATION account access, so its role reaches into other accounts in "
-            f"the organization to read data sources. A Grafana workspace is a read path "
-            f"into observability data across the estate, and anyone who can sign in to "
-            f"it inherits that reach"
+            f"the organization to read data sources. A Grafana workspace gives read "
+            f"access to monitoring data across the whole environment. Anyone who can "
+            f"sign in to it gets the same access"
             if access == ORG_ACCESS else ""),
     }
 
@@ -242,10 +242,10 @@ def dsql_cluster(cluster: Optional[dict]) -> dict:
         "encryption": _d(c.get("encryptionDetails")).get("encryptionType") or "",
         "statement": (
             f"Aurora DSQL cluster {c.get('identifier')} has deletion protection "
-            f"disabled. DSQL is a distributed SQL database intended for workloads that "
-            f"cannot be down, and a cluster deleted by an errant script or a compromised "
-            f"credential takes its data with it — deletion protection is the control "
-            f"that turns that from one API call into a deliberate act"
+            f"disabled. DSQL is a distributed SQL database for workloads that must not "
+            f"stop. If a faulty script or a compromised credential deletes the cluster, its "
+            f"data is deleted too. Deletion protection is the control that changes this "
+            f"from one API call into a deliberate act"
             if dp is False else ""),
     }
 
@@ -261,11 +261,11 @@ def fleetwise_encryption(config: Optional[dict]) -> dict:
         "key": c.get("kmsKeyId") or "",
         "status": c.get("encryptionStatus") or "",
         "statement": (
-            "IoT FleetWise uses the default service encryption rather than a "
-            "customer-managed key. FleetWise carries vehicle telemetry — location "
-            "traces, driver behaviour, diagnostic trouble codes — which is personal data "
-            "in every jurisdiction that has an opinion about it, and a location history "
-            "is among the most re-identifiable datasets there is"
+            "IoT FleetWise uses the default service encryption, not a customer-managed "
+            "key. FleetWise carries vehicle telemetry: location traces, driver "
+            "behaviour and diagnostic trouble codes. Every jurisdiction that has a rule "
+            "about this data treats it as personal data. A location history is one of "
+            "the most re-identifiable kinds of data"
             if t == FW_DEFAULT else ""),
     }
 
@@ -279,9 +279,9 @@ def fleetwise_logging(options: Optional[dict]) -> dict:
         "off": log_type == LOG_OFF,
         "statement": (
             "IoT FleetWise log delivery is OFF, so campaign and data-collection errors "
-            "are not recorded. A collection scheme that silently stops working looks "
-            "identical to a fleet with nothing to report, and the gap only becomes "
-            "visible when somebody asks for data that was never gathered"
+            "are not recorded. A collection scheme that stops working without any "
+            "warning looks the same as a fleet with nothing to report. The gap is only "
+            "seen when somebody asks for data that was never collected"
             if log_type == LOG_OFF else ""),
     }
 

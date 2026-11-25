@@ -65,10 +65,10 @@ IDENTITY_EDGE_KINDS = frozenset({
 INTERNET = "internet"
 
 SCOPE_NOTE = (
-    "A segmentation cut is a RECOMMENDATION derived from the paths in this scan, not an "
-    "applied change and not a prediction: it says these paths have no remaining route in "
+    "A segmentation cut is a RECOMMENDATION based on the paths in this scan. It is not an "
+    "applied change and not a prediction. It says that these paths have no remaining route in "
     "this graph once the hop is removed. Paths whose every hop is an identity "
-    "relationship are reported separately, because no network control severs them"
+    "relationship are reported separately, because no network control cuts them"
 )
 
 
@@ -211,8 +211,8 @@ def describe_cut(rec: Optional[dict]) -> str:
     s = (f"Removing {origin} {r.get('dst', '')}{ports}{loc} leaves {n} attack path(s) "
          f"with no remaining route in this graph (severity-weighted {w})")
     if r.get("over_claim"):
-        s += (f"; a further {r['over_claim']} path(s) cross the same hop but reach the "
-              f"same target another way, so they are NOT counted as severed")
+        s += (f". Another {r['over_claim']} path(s) cross the same hop but reach the "
+              f"same target another way. So they are NOT counted as cut")
     return s
 
 
@@ -245,11 +245,11 @@ def _summary_statement(total, seg, ident, best) -> str:
     bits = [f"{seg} of {total} attack path(s) cross at least one network hop and are "
             f"candidates for a segmentation change"]
     if ident:
-        bits.append(f"{ident} reach their target entirely through identity relationships "
-                    f"(role assumption, privilege escalation, data-read grants) and no "
-                    f"network control severs them — they need a permissions change, not "
+        bits.append(f"{ident} reach their target only through identity relationships "
+                    f"(role assumption, privilege escalation, data-read grants). No "
+                    f"network control cuts them. They need a permissions change, not "
                     f"a firewall change")
     if best:
-        bits.append(f"the highest-value single cut leaves {best['severed']} path(s) with "
+        bits.append(f"The highest-value single cut leaves {best['severed']} path(s) with "
                     f"no remaining route")
-    return "; ".join(bits) + f". {SCOPE_NOTE}"
+    return ". ".join(bits) + f". {SCOPE_NOTE}"

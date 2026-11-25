@@ -582,7 +582,7 @@ def _colon_file(text: Optional[str], width: int, notes: List[str],
         out.append(parts)
     if nis:
         notes.append(f"{what} has {nis} NIS compatibility entr{'y' if nis == 1 else 'ies'} "
-                     f"('+'/'-'); the accounts they import are not on this disk and were "
+                     f"('+'/'-'). The accounts they import are not on this disk and were "
                      f"not judged")
     return out
 
@@ -860,9 +860,9 @@ def _algo_judge(weak: Set[str], review: Set[str], what: str):
                           f"depends on the OpenSSH version and was not read")
         rev = sorted(a for a in items if a in review)
         if rev:
-            return None, (f"{what} include {', '.join(rev)}, which is acceptable only on an "
-                          f"OpenSSH build carrying the CVE-2023-48795 (Terrapin) fix — not "
-                          f"established from the disk")
+            return None, (f"{what} include {', '.join(rev)}. This is acceptable only on an "
+                          f"OpenSSH build that has the CVE-2023-48795 (Terrapin) fix. That is "
+                          f"not established from the disk")
         return True, f"{what} are {raw}"
     return judge
 
@@ -974,7 +974,7 @@ def _fam_sshd(rd: Reader, ctx: _Ctx) -> List[Decision]:
         # may have set any keyword before the value we found, so nothing below is known.
         return out + [Decision(r, FS01, WARN, f"not established: sshd includes "
                                               f"{_some(cfg.unreadable)}, which could not be "
-                                              f"read, and any keyword may be set there first")
+                                              f"read. Any keyword may be set there first")
                       for r in _span("5.2", 4, 22)]
     probs = ("; ".join(cfg.problems)) if cfg.problems else ""
 
@@ -987,7 +987,7 @@ def _fam_sshd(rd: Reader, ctx: _Ctx) -> List[Decision]:
     else:
         out.append(Decision("5.2.4", FS01, FAIL,
                             "sshd sets none of AllowUsers, AllowGroups, DenyUsers or "
-                            "DenyGroups, so every local account with a credential may log in "
+                            "DenyGroups. So every local account with a credential may log in "
                             "over SSH" + (f" ({probs})" if probs else ""),
                             _sshd_fix("AllowGroups <SSH_GROUP>")))
     out.append(_sshd_banner(rd, cfg, ctx))
@@ -1009,8 +1009,8 @@ def _sshd_rule(cfg: SshdConfig, rec: str, kw: str, default: Optional[str],
         src = f"{kw} is not set, so sshd uses its documented default '{default}' ({why})"
     else:
         ok = None
-        src = (f"{kw} is not set, so sshd uses OpenSSH's compiled-in default list, which "
-               f"has changed between releases and was not established from the disk")
+        src = (f"{kw} is not set, so sshd uses OpenSSH's compiled-in default list. This "
+               f"list has changed between releases and was not established from the disk")
     match_bad: List[str] = []
     for crit, mv in cfg.specific(kw):
         mok, mwhy = judge(mv[0])
@@ -1022,7 +1022,7 @@ def _sshd_rule(cfg: SshdConfig, rec: str, kw: str, default: Optional[str],
     if match_bad:
         return Decision(rec, FS01, FAIL,
                         f"the global setting passes ({src}) but " + "; ".join(match_bad)
-                        + " — connections matching that block get the weaker value",
+                        + ". Connections matching that block get the weaker value",
                         f"edit the Match block named above to set {fixline}, then "
                         f"sshd -t && systemctl reload sshd")
     if ok is None:
@@ -1049,7 +1049,7 @@ def _sshd_clientalive(cfg: SshdConfig) -> Decision:
                 bad.append(f"{kw} is {v[0][0] if v[0] else ''} under 'Match {crit}' "
                            f"({v[1]})")
     if bad:
-        return Decision("5.2.7", FS01, FAIL, "; ".join(bad) + " — an idle session is never "
+        return Decision("5.2.7", FS01, FAIL, "; ".join(bad) + ". An idle session is never "
                         "closed", _sshd_fix("ClientAliveInterval 15") + " ; "
                         + _sshd_fix("ClientAliveCountMax 3"))
     return Decision("5.2.7", FS01, PASS, f"ClientAliveInterval is {ivs}s and "
@@ -1086,7 +1086,7 @@ def _sshd_banner(rd: Reader, cfg: SshdConfig, ctx: _Ctx) -> Decision:
                                              f"exist, so no banner is shown", fix)
     prob = _banner_problem(text, ctx.os_id)
     if prob:
-        return Decision("5.2.5", FS01, FAIL, f"the SSH banner {path} discloses the platform: "
+        return Decision("5.2.5", FS01, FAIL, f"the SSH banner {path} shows the platform: "
                                              f"{prob}", f"rewrite {path} without OS details")
     return Decision("5.2.5", FS01, PASS, f"sshd shows the banner {path} ({v[1]})")
 
@@ -1133,7 +1133,7 @@ def _sshd_modes(rd: Reader, cfg: SshdConfig, ctx: _Ctx) -> List[Decision]:
     ssh_keys_gid = _group_gid(_accounts(rd, ctx), "ssh_keys")
     for rec, files, kind in (("5.2.2", priv, "private"), ("5.2.3", pub, "public")):
         if not files:
-            out.append(Decision(rec, FS01, NA, f"no SSH host {kind} keys on disk — they are "
+            out.append(Decision(rec, FS01, NA, f"no SSH host {kind} keys on disk. They are "
                                                f"generated at first boot"))
             continue
         bad, unread, nometa = [], [], False
@@ -1168,7 +1168,7 @@ def _sshd_modes(rd: Reader, cfg: SshdConfig, ctx: _Ctx) -> List[Decision]:
                                 + _some(unread)))
         else:
             out.append(Decision(rec, FS01, PASS, f"{len(files)} host {kind} key file(s) "
-                                                 f"are owned by root and not over-permissive"))
+                                                 f"are owned by root and are not too open"))
     return out
 
 
@@ -1349,10 +1349,10 @@ def _fam_sysctl(rd: Reader, ctx: _Ctx) -> List[Decision]:
                                     f"does not read at boot unless /etc/sysctl.d links it"))
                 continue
             out.append(Decision(rec, FS02, FAIL,
-                                f"{key} is not configured on disk: no file systemd-sysctl "
-                                f"reads at boot sets it, and the benchmark requires a durable "
-                                f"setting (the value the running kernel holds is not read by "
-                                f"a snapshot)", _sysctl_fix(key, want)))
+                                f"{key} is not configured on disk. No file that systemd-sysctl "
+                                f"reads at boot sets it, and the benchmark requires a setting "
+                                f"that stays after a reboot (the value the running kernel "
+                                f"holds is not read by a snapshot)", _sysctl_fix(key, want)))
             continue
         val, where = got
         if val.strip() in ok_vals:
@@ -1360,7 +1360,7 @@ def _fam_sysctl(rd: Reader, ctx: _Ctx) -> List[Decision]:
                                                  f"({where}), applied at next boot"))
         else:
             out.append(Decision(rec, FS02, FAIL, f"{key} = {val} configured on disk "
-                                                 f"({where}); the benchmark requires "
+                                                 f"({where}). The benchmark requires "
                                                  f"{' or '.join(ok_vals)}",
                                 _sysctl_fix(key, want)))
     return out
@@ -1459,10 +1459,10 @@ def _fam_modules(rd: Reader, ctx: _Ctx) -> List[Decision]:
         unknown = sorted(v for v, (st, _n, _b) in kernels.items() if st != OK)
         if denied and bl:
             out.append(Decision(rec, FS02, PASS,
-                                f"{mod} is configured on disk not to load: its install "
+                                f"{mod} is configured on disk not to load. Its install "
                                 f"command ({cmd[1]}) is '{cmd[0]}' and {bl} blacklists it "
-                                f"(whether it is loaded right now is runtime state a "
-                                f"snapshot does not show)"))
+                                f"(a snapshot does not show whether it is loaded right "
+                                f"now)"))
             continue
         if builtin:
             out.append(Decision(rec, FS02, WARN,
@@ -1479,8 +1479,8 @@ def _fam_modules(rd: Reader, ctx: _Ctx) -> List[Decision]:
             if not bl:
                 missing.append(f"no 'blacklist {mod}'")
             out.append(Decision(rec, FS02, FAIL,
-                                f"{mod} is a loadable module in kernel {_some(present, 3)} and "
-                                f"the configuration on disk does not stop it loading: "
+                                f"{mod} is a loadable module in kernel {_some(present, 3)}. "
+                                f"The configuration on disk does not stop it from loading: "
                                 + "; ".join(missing), fix))
             continue
         if unknown:
@@ -1830,7 +1830,7 @@ def _pam_family(rd: Reader, ctx: _Ctx) -> List[Decision]:
         if judge(val):
             out.append(Decision(rec, FS04, PASS, src))
         else:
-            out.append(Decision(rec, FS04, FAIL, f"{src}; the benchmark requires {why}",
+            out.append(Decision(rec, FS04, FAIL, f"{src}. The benchmark requires {why}",
                                 f"set {key} on the pam_faillock lines of system-auth and "
                                 f"password-auth (or in /etc/security/faillock.conf)"))
     if off:
@@ -1915,7 +1915,7 @@ def _pam_family(rd: Reader, ctx: _Ctx) -> List[Decision]:
         if ok:
             out.append(Decision(rec, FS04, PASS, stmt))
         else:
-            out.append(Decision(rec, FS04, FAIL, f"{stmt}; the benchmark requires {need}",
+            out.append(Decision(rec, FS04, FAIL, f"{stmt}. The benchmark requires {need}",
                                 pqfix.format(k=key, v=fixval)))
 
     # ── pwhistory ─────────────────────────────────────────────────────────────
@@ -1957,7 +1957,7 @@ def _pam_family(rd: Reader, ctx: _Ctx) -> List[Decision]:
             out.append(Decision("5.4.2.3.2", FS04, FAIL,
                                 (f"remember = {raw} ({where})" if raw is not None else
                                  "remember is not set, so pam_pwhistory keeps its default 10")
-                                + "; the benchmark requires 24 or more", phfix))
+                                + ". The benchmark requires 24 or more", phfix))
         raw, where = ph_value("enforce_for_root")
         if raw is not None:
             out.append(Decision("5.4.2.3.3", FS04, PASS, f"enforce_for_root is set ({where})"))
@@ -2034,14 +2034,14 @@ def _logindefs_family(rd: Reader, ctx: _Ctx) -> List[Decision]:
         if not judge(val):
             problems.append((f"{key} is {raw} ({where})" if raw is not None else
                              f"{key} is not set in /etc/login.defs (shadow-utils' default "
-                             f"{default})") + f"; the benchmark requires {need}")
+                             f"{default})") + f". The benchmark requires {need}")
         if shadow is None:
             problems.append(f"/etc/shadow {acc.why('/etc/shadow')}")
         else:
             bad = [u[0] for u in users if not judge(_int(u[field_ix]))]
             if bad:
-                problems.append(f"{len(bad)} account(s) with a password carry a non-compliant "
-                                f"value in /etc/shadow: {_some(bad)}")
+                problems.append(f"{len(bad)} account(s) with a password have a value in "
+                                f"/etc/shadow that does not comply: {_some(bad)}")
         if problems:
             out.append(Decision(rec, FS04, FAIL, "; ".join(problems),
                                 f"sed -ri 's/^\\s*{key}\\s+.*/{key} {fixval}/' /etc/login.defs "
@@ -2058,7 +2058,7 @@ def _logindefs_family(rd: Reader, ctx: _Ctx) -> List[Decision]:
         out.append(Decision("5.5.1.4", FS04, FAIL,
                             (f"ENCRYPT_METHOD is {raw} ({where})" if raw is not None else
                              "ENCRYPT_METHOD is not set, so shadow-utils falls back to DES or "
-                             "MD5 (MD5_CRYPT_ENAB)") + "; the benchmark requires SHA512 or "
+                             "MD5 (MD5_CRYPT_ENAB)") + ". The benchmark requires SHA512 or "
                                                        "YESCRYPT",
                             "sed -ri 's/^\\s*ENCRYPT_METHOD\\s+.*/ENCRYPT_METHOD SHA512/' "
                             "/etc/login.defs && grep -q '^ENCRYPT_METHOD' /etc/login.defs || "
@@ -2074,7 +2074,7 @@ def _logindefs_family(rd: Reader, ctx: _Ctx) -> List[Decision]:
     if iv is None or not (0 <= iv <= 45):
         problems.append((f"INACTIVE is {inactive[0]} ({inactive[1]})" if inactive else
                          "INACTIVE is not set in /etc/default/useradd (default -1: never)")
-                        + "; the benchmark requires 45 days or less")
+                        + ". The benchmark requires 45 days or less")
     if shadow is not None:
         bad = [u[0] for u in users if not (0 <= (_int(u[6], -1) if u[6] else -1) <= 45)]
         if bad:
@@ -2095,7 +2095,8 @@ def _logindefs_family(rd: Reader, ctx: _Ctx) -> List[Decision]:
         if future:
             out.append(Decision("5.5.1.6", FS04, FAIL,
                                 f"{len(future)} account(s) record a last password change in "
-                                f"the future, which defeats password ageing: {_some(future)}",
+                                f"the future. This stops password ageing from working: "
+                                f"{_some(future)}",
                                 "passwd --expire <USER> (or chage -d $(date +%Y-%m-%d) <USER>) "
                                 "for each account named, then investigate the clock"))
         else:
@@ -2186,7 +2187,7 @@ def _sudo_family(rd: Reader, ctx: _Ctx) -> List[Decision]:
     recs = _span("5.3", 2, 6)
     if sd.get("absent"):
         return [Decision(r, FS04, NA, "sudo is not configured on this host (/etc/sudoers is "
-                                      "absent; AL2-02 reports a missing sudo package)")
+                                      "absent, and AL2-02 reports a missing sudo package)")
                 for r in recs]
     d = sd["defaults"]
     out: List[Decision] = []
@@ -2204,7 +2205,7 @@ def _sudo_family(rd: Reader, ctx: _Ctx) -> List[Decision]:
         if ver is None:
             out.append(Decision("5.3.2", FS04, WARN,
                                 "not established: use_pty is not set, and sudo enables it by "
-                                "default only from 1.9.14 (Amazon Linux 2 ships 1.8); the "
+                                "default only from 1.9.14 (Amazon Linux 2 ships 1.8). The "
                                 "installed sudo version was not read"))
         elif _vercmp(ver, "1.9.14") >= 0:
             out.append(Decision("5.3.2", FS04, PASS, f"use_pty is not set and sudo {ver} "
@@ -2241,8 +2242,8 @@ def _sudo_family(rd: Reader, ctx: _Ctx) -> List[Decision]:
         if val is not None and 0 <= val <= 15:
             out.append(Decision("5.3.6", FS04, PASS, f"timestamp_timeout = {tt[0]} ({tt[1]})"))
         else:
-            out.append(Decision("5.3.6", FS04, FAIL, f"timestamp_timeout = {tt[0]} ({tt[1]}); "
-                                                     f"the benchmark requires 15 minutes or "
+            out.append(Decision("5.3.6", FS04, FAIL, f"timestamp_timeout = {tt[0]} ({tt[1]}). "
+                                                     f"The benchmark requires 15 minutes or "
                                                      f"less, and never -1",
                                 f"set Defaults timestamp_timeout=15 at {tt[1]}, then visudo -c"))
     return out
@@ -2275,7 +2276,8 @@ def _su(rd: Reader, ctx: _Ctx) -> Decision:
     members = [m for m in entry[3].strip().split(",") if m]
     if members:
         return Decision("5.3.7", FS04, FAIL, f"the su group {grp} has members "
-                                             f"({_some(members)}); the benchmark keeps it empty",
+                                             f"({_some(members)}). The benchmark says it must be "
+                                             f"empty",
                         f"gpasswd -M '' {grp}")
     return Decision("5.3.7", FS04, PASS, f"su requires membership of the empty group {grp} "
                                          f"({l.where})")
@@ -2396,7 +2398,7 @@ def _fam_accounts(rd: Reader, ctx: _Ctx) -> List[Decision]:
     pw = acc.passwd
     uid0 = [u[0] for u in pw if u[2].strip() == "0" and u[0] != "root"]
     out.append(Decision("5.5.2.1", FS05, FAIL, f"account(s) other than root have UID 0: "
-                        f"{_some(uid0)} — each is root under another name",
+                        f"{_some(uid0)}. Each one is root under another name",
                         "usermod -u <NEW_UID> <USER> for each account named (or userdel it)")
                if uid0 else Decision("5.5.2.1", FS05, PASS, "root is the only UID 0 account"))
     gid0 = [u[0] for u in pw if u[3].strip() == "0"
@@ -2421,7 +2423,7 @@ def _fam_accounts(rd: Reader, ctx: _Ctx) -> List[Decision]:
         out.append(Decision("5.5.2.4", FS05, WARN, "not established: root has no /etc/shadow "
                                                    "entry"))
     elif sh["root"][1] == "":
-        out.append(Decision("5.5.2.4", FS05, FAIL, "root's password field is empty — root has "
+        out.append(Decision("5.5.2.4", FS05, FAIL, "root's password field is empty. Root has "
                                                    "no password at all",
                             "passwd root (set one), or usermod -L root to lock it"))
     else:
@@ -2575,7 +2577,7 @@ def _homes(rd: Reader, ctx: _Ctx, acc: _Accounts) -> List[Decision]:
                             + _some(unread)))
     else:
         out.append(Decision("7.2.9", FS05, PASS, "interactive users' dot files are owned by "
-                                                 "them and not over-permissive"))
+                                                 "them and are not too open"))
     return out
 
 
@@ -2783,7 +2785,7 @@ def _audit_conf_family(rd: Reader, ctx: _Ctx) -> List[Decision]:
     recs = _span("6.2.2", 2, 4)
     if not conf.get("__present__", ("",))[0]:
         return [Decision(r, FS06, NA, "auditd is not configured on this host "
-                                      "(/etc/audit/auditd.conf is absent; AL2-02 reports a "
+                                      "(/etc/audit/auditd.conf is absent, and AL2-02 reports a "
                                       "missing audit package)") for r in recs]
 
     def val(k: str, default: str) -> Tuple[str, str]:
@@ -2797,7 +2799,7 @@ def _audit_conf_family(rd: Reader, ctx: _Ctx) -> List[Decision]:
     out = []
     v, s = val("max_log_file_action", "rotate")
     out.append(Decision("6.2.2.2", FS06, PASS, s) if v == "keep_logs" else
-               Decision("6.2.2.2", FS06, FAIL, s + " — old audit logs are deleted when the "
+               Decision("6.2.2.2", FS06, FAIL, s + ". Old audit logs are deleted when the "
                                                   "file rotates",
                         sedfix.format(k="max_log_file_action", v="keep_logs")))
     probs, oks = [], []
@@ -2805,8 +2807,8 @@ def _audit_conf_family(rd: Reader, ctx: _Ctx) -> List[Decision]:
     (oks if v in ("halt", "single") else probs).append(s)
     v, s = val("disk_error_action", "suspend")
     (oks if v in ("syslog", "single", "halt") else probs).append(s)
-    out.append(Decision("6.2.2.3", FS06, FAIL, "; ".join(probs) + " — auditing stops silently "
-                        "when the disk fills or fails",
+    out.append(Decision("6.2.2.3", FS06, FAIL, "; ".join(probs) + ". Auditing stops without "
+                        "any warning when the disk fills or fails",
                         sedfix.format(k="disk_full_action", v="halt") + " ; "
                         + sedfix.format(k="disk_error_action", v="halt"))
                if probs else Decision("6.2.2.3", FS06, PASS, "; ".join(oks)))
@@ -2882,7 +2884,7 @@ def _audit_rules_family(rd: Reader, ctx: _Ctx) -> List[Decision]:
     st, rules, source = _audit_rules(rd)
     if st == ABSENT and not conf.get("__present__", ("",))[0]:
         return [Decision(r, FS06, NA, "auditd is not configured on this host (no rules and no "
-                                      "auditd.conf; AL2-02 reports a missing audit package)")
+                                      "auditd.conf, and AL2-02 reports a missing audit package)")
                 for r in recs]
     acc = _accounts(rd, ctx)
     uid_min = acc.uid_min
@@ -2896,8 +2898,8 @@ def _audit_rules_family(rd: Reader, ctx: _Ctx) -> List[Decision]:
         "eperm": lambda r: _auid_min_ok(r, uid_min) and _auid_unset(r) and any(
             op == "=" and v.upper() in ("-EPERM", "-1") for op, v in _field(r, "exit")),
     }
-    claim = (f"in the rules configured on disk ({source}; the rules auditd has loaded are "
-             f"runtime state a snapshot does not show)")
+    claim = (f"in the rules configured on disk ({source}, and a snapshot does not show "
+             f"which rules auditd has loaded)")
     out: List[Decision] = []
     for rec, reqs in _AUDIT_REQS.items():
         missing = []
@@ -2951,8 +2953,8 @@ def _audit_rules_family(rd: Reader, ctx: _Ctx) -> List[Decision]:
     es = [r for r in rules if r.kind == "ctl" and r.opt == "-e"]
     if es and es[-1].value == "2":
         out.append(Decision("6.2.3.21", FS06, PASS, f"the last -e is 2 ({es[-1].where}) "
-                                                    f"{claim}: the configuration is immutable "
-                                                    f"once loaded"))
+                                                    f"{claim}. The configuration cannot be "
+                                                    f"changed once loaded"))
     else:
         out.append(Decision("6.2.3.21", FS06, FAIL,
                             ("the last -e is " + es[-1].value + f" ({es[-1].where})" if es else
@@ -3108,8 +3110,8 @@ def _audit_modes(rd: Reader, ctx: _Ctx) -> List[Decision]:
                            f"and chgrp adm)"), FS06)
         if allowed_bad:
             rows = [r if r.rec != "6.2.4.4" else
-                    Decision("6.2.4.4", FS06, FAIL, f"auditd.conf sets log_group = {log_group}; "
-                                                    f"the benchmark allows only root or adm",
+                    Decision("6.2.4.4", FS06, FAIL, f"auditd.conf sets log_group = {log_group}. "
+                                                    f"The benchmark allows only root or adm",
                              "sed -ri 's/^\\s*log_group\\s*=.*/log_group = adm/' "
                              "/etc/audit/auditd.conf && chgrp adm /var/log/audit/*")
                     for r in rows]
@@ -3141,8 +3143,8 @@ def _aide(rd: Reader, ctx: _Ctx) -> Decision:
     t = rd.need("/etc/aide.conf")
     if t is None:
         return Decision("6.3.3", FS06, NA, "AIDE is not configured on this host "
-                                           "(/etc/aide.conf is absent; AL2-02 reports a missing "
-                                           "aide package)")
+                                           "(/etc/aide.conf is absent, and AL2-02 reports a "
+                                           "missing aide package)")
     groups: Dict[str, str] = {}
     rules: Dict[str, str] = {}
     for raw in t.splitlines():
@@ -3233,7 +3235,7 @@ def _fam_logging(rd: Reader, ctx: _Ctx) -> List[Decision]:
                         "systemctl --now mask systemd-journal-remote.socket "
                         "systemd-journal-remote.service") if en else
                Decision("6.1.1.2", FS07, PASS, "systemd-journal-remote is not enabled on disk "
-                                               "(whether it is running is runtime state)"))
+                                               "(a snapshot does not show whether it is running)"))
     c = jd.get("Compress")
     if c is None or c[0].lower() in ("yes", "true", "1", "on"):
         out.append(Decision("6.1.1.3", FS07, PASS, f"Compress={c[0]} ({c[1]})" if c else
@@ -3265,12 +3267,12 @@ def _fam_logging(rd: Reader, ctx: _Ctx) -> List[Decision]:
                                                                 "so journald is the log and"
     if f is None:
         out.append(Decision("6.1.1.5", FS07, WARN,
-                            f"not established: {method} ForwardToSyslog should be {want}; it is "
+                            f"not established: {method} ForwardToSyslog should be {want}. It is "
                             f"not set, and systemd's default for it has changed between "
                             f"releases"))
     elif f[0].lower() in (("yes", "true", "1", "on") if want == "yes" else
                           ("no", "false", "0", "off")):
-        out.append(Decision("6.1.1.5", FS07, PASS, f"ForwardToSyslog={f[0]} ({f[1]}); {method} "
+        out.append(Decision("6.1.1.5", FS07, PASS, f"ForwardToSyslog={f[0]} ({f[1]}). {method} "
                                                    f"that is the right value"))
     else:
         out.append(Decision("6.1.1.5", FS07, FAIL, f"ForwardToSyslog={f[0]} ({f[1]}), but "
@@ -3279,7 +3281,7 @@ def _fam_logging(rd: Reader, ctx: _Ctx) -> List[Decision]:
     if rs is None:
         for r in ("6.1.2.3", "6.1.2.5", "6.1.2.6"):
             out.append(Decision(r, FS07, NA, "rsyslog is not configured on this host "
-                                             "(/etc/rsyslog.conf is absent); journald is the "
+                                             "(/etc/rsyslog.conf is absent). journald is the "
                                              "log"))
         return out
     alltext = "\n".join(t for _p, t in rs)
@@ -3301,7 +3303,7 @@ def _fam_logging(rd: Reader, ctx: _Ctx) -> List[Decision]:
         re.search(r"^\s*[^\s$#][^\s]*\s+@@?[\[\w]", alltext, re.M)
     out.append(Decision("6.1.2.5", FS07, PASS, "rsyslog forwards logs to a remote host") if fwd
                else Decision("6.1.2.5", FS07, FAIL, "rsyslog forwards nothing off the host, so "
-                                                    "its logs die with it",
+                                                    "its logs are lost with it",
                              "printf '*.* action(type=\"omfwd\" target=\"<LOGHOST>\" "
                              "port=\"514\" protocol=\"tcp\")\\n' > /etc/rsyslog.d/60-cis-fwd.conf "
                              "&& systemctl restart rsyslog"))
@@ -3614,7 +3616,7 @@ def _single_user(rd: Reader) -> Decision:
         else:
             probs.append(f"{unit} does not run sulogin ({path})")
     if probs:
-        return Decision("1.3.1", FS09, FAIL, "; ".join(probs) + " — single-user mode gives a "
+        return Decision("1.3.1", FS09, FAIL, "; ".join(probs) + ". Single-user mode gives a "
                                                                 "root shell with no password",
                         "mkdir -p /etc/systemd/system/rescue.service.d && printf '[Service]\\n"
                         "ExecStart=\\nExecStart=-/bin/sh -c \"/usr/sbin/sulogin; "
@@ -3657,8 +3659,9 @@ def _selinux(rd: Reader, ctx: _Ctx) -> List[Decision]:
                                 cfgfix.format(k="SELINUX", v="enforcing")))
         return out
     tv = typ[0].strip().lower()
-    out.append(Decision("1.4.1.3", FS09, PASS, f"SELINUXTYPE={tv} configured on disk; the "
-                                               f"policy actually loaded is runtime state")
+    out.append(Decision("1.4.1.3", FS09, PASS, f"SELINUXTYPE={tv} configured on disk (a "
+                                               f"snapshot does not show the policy actually "
+                                               f"loaded)")
                if tv in ("targeted", "mls") else
                Decision("1.4.1.3", FS09, FAIL, f"SELINUXTYPE is '{typ[0]}' in "
                                                f"/etc/selinux/config on disk",
@@ -3666,8 +3669,9 @@ def _selinux(rd: Reader, ctx: _Ctx) -> List[Decision]:
     mv = mode[0].strip().lower()
     cmd = (" and a kernel entry boots with " + ", ".join(boot_bad)) if boot_bad else ""
     if mv in ("enforcing", "permissive") and "selinux=0" not in boot_bad:
-        out.append(Decision("1.4.1.4", FS09, PASS, f"SELINUX={mv} configured on disk (the mode "
-                                                   f"in effect now is runtime state)"))
+        out.append(Decision("1.4.1.4", FS09, PASS, f"SELINUX={mv} configured on disk (a "
+                                                   f"snapshot does not show the mode in effect "
+                                                   f"now)"))
     else:
         out.append(Decision("1.4.1.4", FS09, FAIL, f"SELINUX={mode[0] or 'unset'} configured "
                                                    f"on disk{cmd}",
@@ -3734,13 +3738,14 @@ def _banners(rd: Reader, ctx: _Ctx) -> List[Decision]:
             out.append(Decision(rec, FS09, WARN, f"not established: {path} could not be read"))
             continue
         if t is None:
-            out.append(Decision(rec, FS09, PASS, f"{path} does not exist, so it discloses "
-                                                 f"nothing (whether a banner the site requires "
-                                                 f"is shown is a site-policy question)"))
+            out.append(Decision(rec, FS09, PASS, f"{path} does not exist, so it reveals "
+                                                 f"nothing (whether a banner that the site "
+                                                 f"requires is shown is a question of site "
+                                                 f"policy)"))
             continue
         prob = _banner_problem(t, ctx.os_id)
         if prob:
-            out.append(Decision(rec, FS09, FAIL, f"{path} discloses the platform: {prob}",
+            out.append(Decision(rec, FS09, FAIL, f"{path} shows the platform: {prob}",
                                 f"printf '%s\\n' 'Authorized users only. All activity may be "
                                 f"monitored and reported.' > {path}"))
         else:
@@ -3754,8 +3759,8 @@ def _chrony(rd: Reader) -> List[Decision]:
     t = rd.need("/etc/chrony.conf")
     if t is None:
         out.append(Decision("2.1.2", FS09, NA, "chrony is not configured on this host "
-                                               "(/etc/chrony.conf is absent; AL2-02 reports a "
-                                               "missing chrony package)"))
+                                               "(/etc/chrony.conf is absent, and AL2-02 reports "
+                                               "a missing chrony package)"))
     else:
         sources: List[str] = []
         runtime_dirs: List[str] = []
@@ -3817,7 +3822,7 @@ def _chrony(rd: Reader) -> List[Decision]:
                                 "restart chronyd"))
         else:
             out.append(Decision("2.1.3", FS09, PASS, "chronyd is not told to run as root (it "
-                                                     "drops to its packaged user)"))
+                                                     "switches to the user its package sets)"))
     return out
 
 
@@ -3959,18 +3964,18 @@ def assess(ext, *, now_epoch: int, packages=None) -> Assessment:
     rd = Reader(ext)
     os_id, ver, pretty = _os_release(rd)
     if not os_id:
-        return Assessment(False, "NOT assessed against CIS Amazon Linux 2: no os-release on "
-                                 "this volume, so the operating system is unknown")
+        return Assessment(False, "NOT assessed against CIS Amazon Linux 2. There is no "
+                                 "os-release on this volume, so the operating system is unknown")
     if os_id != "amzn" or ver != "2":
         name = pretty or f"{os_id} {ver}".strip()
-        return Assessment(False, f"NOT assessed against CIS Amazon Linux 2: this host runs "
+        return Assessment(False, f"NOT assessed against CIS Amazon Linux 2. This host runs "
                                  f"{name}, and no benchmark for it is mapped yet (Ubuntu and "
-                                 f"RHEL are stated follow-ups, docs/DECISIONS.md D28)")
+                                 f"RHEL are recorded as follow-ups, docs/DECISIONS.md D28)")
     a = evaluate(ext, now_epoch=now_epoch, packages=packages, os_id=os_id)
     c = a.counts()
     a.statement = (f"assessed against CIS Amazon Linux 2 v4.0.0 from the snapshot's filesystem: "
-                   f"{len(a.decisions)} recommendations — {c[FAIL]} fail, {c[PASS]} pass, "
-                   f"{c[WARN]} not established, {c[NA]} not applicable. These are the "
+                   f"{len(a.decisions)} recommendations. {c[FAIL]} fail, {c[PASS]} pass, "
+                   f"{c[WARN]} not established, {c[NA]} not applicable. These results show the "
                    f"configuration ON DISK when the snapshot was taken, not the running state")
     return a
 

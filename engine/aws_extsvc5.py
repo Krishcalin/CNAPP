@@ -105,9 +105,9 @@ def workmail_access_rules(org_id: str, rules: Optional[Sequence]) -> dict:
         "unrestricted": not restrictive,
         "statement": (
             f"WorkMail organization {org_id} has no access control rules that restrict "
-            f"anything — every protocol is reachable by every user from any network. A "
-            f"mailbox is where password resets and MFA enrolment links arrive, so it is "
-            f"a credential store with a login page"
+            f"anything. Every user can reach every protocol from any network. Password "
+            f"resets and MFA enrolment links arrive in a mailbox. So a mailbox is a "
+            f"credential store that has a login page"
             if not restrictive else ""),
     }
 
@@ -123,9 +123,10 @@ def workmail_retention(org_id: str, policy: Optional[dict], readable=True) -> di
         "known": readable,
         "statement": (
             f"WorkMail organization {org_id} has no default retention policy, so mail is "
-            f"kept indefinitely. Retention is a security control as much as a storage "
-            f"one: a mailbox compromised today exposes every message the organization "
-            f"has ever sent, and nothing that was never deleted can be un-exposed"
+            f"kept indefinitely. Retention is a security control, not only a storage "
+            f"control. If a mailbox is compromised today, every message the organization "
+            f"has ever sent is exposed. Mail that was never deleted cannot be made "
+            f"private again after it is exposed"
             if readable and not (p.get("Id") or folders) else ""),
     }
 
@@ -138,10 +139,11 @@ def workmail_device_rules(org_id: str, rules: Optional[Sequence]) -> dict:
         "count": len(rs),
         "unrestricted": not rs,
         "statement": (
-            f"WorkMail organization {org_id} has no mobile device access rules — any "
-            f"device that can authenticate may sync an entire mailbox to local storage, "
-            f"including personal phones outside any device-management programme. The "
-            f"copy on the device outlives the session"
+            f"WorkMail organization {org_id} has no mobile device access rules. Any "
+            f"device that can authenticate may copy a whole mailbox to local storage. "
+            f"This includes personal phones that are not in any device-management "
+            f"programme. The copy on the device outlives the session: it stays after "
+            f"the session ends"
             if not rs else ""),
     }
 
@@ -156,10 +158,10 @@ def sitewise_encryption(config: Optional[dict]) -> dict:
         "cmk": t == SITEWISE_KMS,
         "key": c.get("kmsKeyArn") or "",
         "statement": (
-            "IoT SiteWise uses the default service encryption rather than a "
-            "customer-managed key. SiteWise holds industrial telemetry from physical "
-            "plant — asset hierarchies, sensor histories and process values — which is "
-            "both operationally sensitive and, in a regulated plant, evidentiary"
+            "IoT SiteWise uses the default service encryption, not a customer-managed "
+            "key. SiteWise holds industrial telemetry from physical plant: asset "
+            "hierarchies, sensor histories and process values. This data is sensitive "
+            "for operations. In a regulated plant it is also evidence"
             if t == SITEWISE_DEFAULT else ""),
     }
 
@@ -174,9 +176,9 @@ def sitewise_logging(options: Optional[dict]) -> dict:
         "off": level == LOG_OFF,
         "statement": (
             "IoT SiteWise logging is set to OFF, so there is no record of gateway "
-            "activity, ingestion failures or configuration changes. On an industrial "
-            "estate the first sign that telemetry has been tampered with is usually an "
-            "ingestion anomaly, and with logging off there is nowhere for that to appear"
+            "activity, ingestion failures or configuration changes. In an industrial "
+            "environment, the first sign that someone changed the telemetry is usually "
+            "an ingestion anomaly. With logging off, that sign has no place to appear"
             if level == LOG_OFF else ""),
     }
 
@@ -192,9 +194,9 @@ def imi_encryption(config: Optional[dict]) -> dict:
         "key": c.get("kmsKeyArn") or "",
         "status": c.get("configurationStatus") or "",
         "statement": (
-            "IoT Managed Integrations uses the default service encryption rather than a "
-            "customer-managed key. This is the value the service ships with, so an "
-            "account reaches it by not choosing — and what it holds is the credential "
+            "IoT Managed Integrations uses the default service encryption, not a "
+            "customer-managed key. This is the value the service starts with, so an "
+            "account has it when nobody chooses a key. The service holds the credential "
             "and connection material for third-party device clouds"
             if t == IMI_DEFAULT else ""),
     }
@@ -214,10 +216,10 @@ def mailmanager_policy(name: str, policy: Optional[dict]) -> dict:
         "statements": len(statements),
         "statement": (
             f"SES Mail Manager traffic policy {name or p.get('TrafficPolicyName')} has "
-            f"DefaultAction=ALLOW — mail matching none of its {len(statements)} "
-            f"statement(s) is DELIVERED rather than rejected. The policy therefore "
-            f"blocks only what it was explicitly told about, which is the opposite of "
-            f"how a mail filter is usually assumed to work"
+            f"DefaultAction=ALLOW. Mail that matches none of its {len(statements)} "
+            f"statement(s) is DELIVERED rather than rejected. So the policy blocks only "
+            f"the mail it was explicitly told about. Most people expect a mail filter to "
+            f"work the opposite way"
             if default == ALLOW else ""),
     }
 
@@ -236,10 +238,10 @@ def codeguru_policy(group: str, policy) -> dict:
         "public": bool(wide),
         "statement": (
             f"CodeGuru Profiler group {group} has a resource policy granting a wildcard "
-            f"principal. A profile is a set of stack traces captured from production, so "
-            f"reading one reveals internal class and method names, the frameworks in "
-            f"use, and which code paths carry load — a map of the application that no "
-            f"amount of endpoint hardening hides"
+            f"principal. A profile is a set of stack traces taken from production. "
+            f"Reading one shows internal class and method names, the frameworks in use, "
+            f"and which code paths carry load. This shows how the application is built. "
+            f"Securing its endpoints does not hide this"
             if wide else ""),
     }
 

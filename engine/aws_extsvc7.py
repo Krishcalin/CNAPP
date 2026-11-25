@@ -123,8 +123,8 @@ def stack_policy(stack_name: str, body) -> dict:
         "statement": (
             f"CloudFormation stack {stack_name} has no stack policy, so any principal "
             f"able to call UpdateStack can replace or delete any resource the stack "
-            f"owns. A stack is the definition of its infrastructure, and without a "
-            f"policy an update is not bounded by what it is allowed to touch"
+            f"owns. A stack defines its infrastructure. Without a policy, nothing limits "
+            f"which resources an update may change"
             if not has else ""),
     }
 
@@ -142,11 +142,11 @@ def stack_service_role(stack: Optional[dict]) -> dict:
         "iam_capable": any("IAM" in c for c in caps),
         "statement": (
             f"CloudFormation stack {s.get('StackName')} has no service role, so its "
-            f"operations run with the permissions of whoever calls them rather than a "
-            f"scoped role"
-            + (" — and the stack is acknowledged for IAM capabilities "
-               f"({', '.join(c for c in caps if 'IAM' in c)}), so a template change can "
-               f"create identities with whatever the caller could have created"
+            f"operations run with the permissions of whoever calls them, not with a "
+            f"limited role"
+            + (". The stack is also acknowledged for IAM capabilities "
+               f"({', '.join(c for c in caps if 'IAM' in c)}). So a template change can "
+               f"create identities with anything the caller could have created"
                if any("IAM" in c for c in caps) else "")
             if not role else ""),
     }
@@ -165,9 +165,9 @@ def fms_policy(policy: Optional[dict]) -> dict:
         "remediates": remediate is True,
         "statement": (
             f"Firewall Manager policy {p.get('PolicyName') or p.get('PolicyId')} has "
-            f"remediation disabled — it evaluates accounts across the organization and "
-            f"reports what does not comply, and then changes nothing. The protection it "
-            f"describes is not in force anywhere it was not already"
+            f"remediation disabled. It checks accounts across the organization and "
+            f"reports what does not comply, but it changes nothing. The protection it "
+            f"describes is in force only where it was already in place"
             if remediate is False else ""),
     }
 
@@ -183,8 +183,8 @@ def fms_notification(channel: Optional[dict], readable=True) -> dict:
         "statement": (
             "Firewall Manager has no notification channel configured, so nothing is sent "
             "when a policy finds a non-compliant account or when Firewall Manager itself "
-            "cannot act. Its whole value is noticing across accounts you are not looking "
-            "at, which requires somebody being told"
+            "cannot act. Its whole value is to notice problems in accounts that you are "
+            "not looking at. That needs somebody being told"
             if readable and not topic else ""),
     }
 
@@ -206,10 +206,10 @@ def ecr_public_policy(repository: str, policy) -> dict:
         "public_write": bool(writers),
         "statement": (
             f"ECR Public repository {repository} has a policy granting WRITE to a "
-            f"wildcard principal. Everything in a public registry is readable by design, "
-            f"so readability is never the finding — this is: anyone can push an image "
-            f"under your organization's name, and consumers pulling it have no way to "
-            f"tell it apart from one you built"
+            f"wildcard principal. Everything in a public registry can be read by design, "
+            f"so read access is not the finding. The finding is this: anyone can push an "
+            f"image under your organization's name. People who pull it cannot tell it "
+            f"apart from an image you built"
             if writers else ""),
     }
 
@@ -229,10 +229,10 @@ def mpa_approval_team(team: Optional[dict]) -> dict:
         "approvers": approvers,
         "statement": (
             f"Multi-Party Approval team {t.get('Name')} requires only ONE approval. The "
-            f"service exists so that a consequential action needs more than one person, "
-            f"and a team of one approver is a single point of approval with extra steps "
-            f"— it still produces the audit trail and the sense that a control is in "
-            f"place, while any single compromised or mistaken approver is sufficient"
+            f"service exists so that an important action needs more than one person. A "
+            f"team that needs one approval is a single point of approval with extra steps. "
+            f"It still creates the audit trail and makes it look like a control is in "
+            f"place. But one compromised or mistaken approver is enough"
             if minimum == 1 else ""),
     }
 
@@ -287,11 +287,11 @@ def wickr_retention(network_id: str, settings) -> dict:
         "statement": (
             f"Wickr network {network_id} has data retention ENABLED, so message content "
             f"is captured to a retention bot. This is reported as CONTEXT rather than a "
-            f"defect because it cuts both ways: retention is frequently a regulatory "
-            f"requirement, and it is also the one configuration that takes an "
-            f"end-to-end encrypted messenger and puts plaintext somewhere else. Whether "
-            f"it should be on is a policy question; whether everyone using the network "
-            f"knows it is on is the part worth checking"
+            f"defect because it has two sides. Retention is often a regulatory "
+            f"requirement. It is also the one setting that takes plaintext out of an "
+            f"end-to-end encrypted messenger and stores it somewhere else. Whether it "
+            f"should be on is a policy question. The part worth checking is whether "
+            f"everyone who uses the network knows that it is on"
             if on else ""),
     }
 
@@ -305,8 +305,9 @@ def mediapackage_policy(resource: str, policy) -> dict:
         "public": _wildcard_policy(policy),
         "statement": (
             f"MediaPackage channel {resource} has a policy granting a wildcard "
-            f"principal. A channel policy governs who may INGEST, so a wildcard means "
-            f"anyone can push content into a live stream that goes out under your name"
+            f"principal. A channel policy controls who may INGEST. So a wildcard means "
+            f"anyone can push content into a live stream that is published under your "
+            f"name"
             if _wildcard_policy(policy) else ""),
     }
 

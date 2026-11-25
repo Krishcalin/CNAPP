@@ -499,7 +499,7 @@ FLOORS = {
     "test_review_2026_11_22_gcp.py": 10,
     "test_review_followups.py": 26,
     "test_review_lows_hub.py": 15,
-    "test_review_mediums_hub.py": 25,
+    "test_review_mediums_hub.py": 26,
     "test_riskscore.py": 59,
     "test_rpmdb_bdb.py": 26,
     "test_runtime_rules.py": 17,

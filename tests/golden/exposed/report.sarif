@@ -1703,7 +1703,7 @@
           "ruleIndex": 0,
           "level": "note",
           "message": {
-            "text": "The account's primary contact record is missing FullName, AddressLine1, City, PostalCode, CountryCode, PhoneNumber. AWS uses it to reach an owner about suspected compromise, service disruption and account recovery, and an incomplete record fails exactly when it is needed. Note that only completeness is checked here \u2014 whether the details are still CURRENT is not readable from any API [resource: primary-contact]"
+            "text": "The account's primary contact record is missing FullName, AddressLine1, City, PostalCode, CountryCode, PhoneNumber. AWS uses it to contact an owner about suspected compromise, service disruption and account recovery. An incomplete record fails at the time it is needed. Note that only completeness is checked here. Whether the details are still CURRENT is not readable from any API [resource: primary-contact]"
           },
           "locations": [
             {
@@ -1746,7 +1746,7 @@
           "ruleIndex": 1,
           "level": "warning",
           "message": {
-            "text": "No SECURITY alternate contact is registered on this account. It is the address AWS uses to report abuse originating from the account, exposed credentials it has detected, and security bulletins that need action. Without it those notices go to the root email \u2014 typically an individual's mailbox, and often one nobody is monitoring [resource: security-contact]"
+            "text": "No SECURITY alternate contact is registered on this account. It is the address AWS uses to report abuse that comes from the account, exposed credentials it has detected, and security bulletins that need action. Without it, those notices go to the root email. That is typically one person's mailbox, and often nobody is monitoring it [resource: security-contact]"
           },
           "locations": [
             {
@@ -1789,7 +1789,7 @@
           "ruleIndex": 2,
           "level": "warning",
           "message": {
-            "text": "The 'can only trusted identities reach my resources and use my networks?' perimeter has no RCP/VPCEndpointPolicy policy carrying aws:principalorgid \u2014 No RCP/VPCEndpointPolicy policy read carries any of the condition keys AWS names for 'can only trusted identities reach my resources and use my networks?' (aws:principalorgid). RCPs apply to resources in the organization and are evaluated in addition to resource-based policies, not instead of them; a VPC endpoint policy only evaluates on same-Region calls; a cross-Region request does not traverse the endpoint, so an endpoint policy alone is not a Region-wide claim | only-trusted-identities [resource: only-trusted-identities]"
+            "text": "The 'can only trusted identities reach my resources and use my networks?' perimeter has no RCP/VPCEndpointPolicy policy with aws:principalorgid. No RCP/VPCEndpointPolicy policy that was read has any of the condition keys that AWS names for 'can only trusted identities reach my resources and use my networks?' (aws:principalorgid). RCPs apply to resources in the organization. AWS checks them in addition to resource-based policies, not instead of them. A VPC endpoint policy is checked only on calls in the same Region. A cross-Region request does not go through the endpoint. So an endpoint policy alone does not cover the whole Region | only-trusted-identities [resource: only-trusted-identities]"
           },
           "locations": [
             {
@@ -1831,7 +1831,7 @@
           "ruleIndex": 3,
           "level": "warning",
           "message": {
-            "text": "The 'can my principals and networks reach only trusted resources?' perimeter has no SCP/VPCEndpointPolicy policy carrying aws:resourceorgid \u2014 No SCP/VPCEndpointPolicy policy read carries any of the condition keys AWS names for 'can my principals and networks reach only trusted resources?' (aws:resourceorgid). SCPs do not apply to the management account, to service-linked roles, or to AWS service principals \u2014 a perimeter resting on SCPs has those holes by design; a VPC endpoint policy only evaluates on same-Region calls; a cross-Region request does not traverse the endpoint, so an endpoint policy alone is not a Region-wide claim | only-trusted-resources [resource: only-trusted-resources]"
+            "text": "The 'can my principals and networks reach only trusted resources?' perimeter has no SCP/VPCEndpointPolicy policy with aws:resourceorgid. No SCP/VPCEndpointPolicy policy that was read has any of the condition keys that AWS names for 'can my principals and networks reach only trusted resources?' (aws:resourceorgid). SCPs do not apply to the management account, to service-linked roles, or to AWS service principals. A perimeter that depends on SCPs has these gaps by design. A VPC endpoint policy is checked only on calls in the same Region. A cross-Region request does not go through the endpoint. So an endpoint policy alone does not cover the whole Region | only-trusted-resources [resource: only-trusted-resources]"
           },
           "locations": [
             {
@@ -1873,7 +1873,7 @@
           "ruleIndex": 4,
           "level": "warning",
           "message": {
-            "text": "The 'can requests reach my resources only from expected networks?' perimeter has no SCP/RCP policy carrying aws:sourceip or aws:sourcevpc \u2014 No SCP/RCP policy read carries any of the condition keys AWS names for 'can requests reach my resources only from expected networks?' (aws:sourceip, aws:sourcevpc). SCPs do not apply to the management account, to service-linked roles, or to AWS service principals \u2014 a perimeter resting on SCPs has those holes by design; RCPs apply to resources in the organization and are evaluated in addition to resource-based policies, not instead of them | only-expected-networks [resource: only-expected-networks]"
+            "text": "The 'can requests reach my resources only from expected networks?' perimeter has no SCP/RCP policy with aws:sourceip or aws:sourcevpc. No SCP/RCP policy that was read has any of the condition keys that AWS names for 'can requests reach my resources only from expected networks?' (aws:sourceip, aws:sourcevpc). SCPs do not apply to the management account, to service-linked roles, or to AWS service principals. A perimeter that depends on SCPs has these gaps by design. RCPs apply to resources in the organization. AWS checks them in addition to resource-based policies, not instead of them | only-expected-networks [resource: only-expected-networks]"
           },
           "locations": [
             {
@@ -1915,7 +1915,7 @@
           "ruleIndex": 5,
           "level": "error",
           "message": {
-            "text": "Root MFA is NOT enabled \u2014 CRITICAL [resource: root]"
+            "text": "Root MFA is NOT enabled. This is CRITICAL [resource: root]"
           },
           "locations": [
             {
@@ -1958,7 +1958,7 @@
           "ruleIndex": 6,
           "level": "note",
           "message": {
-            "text": "IAM-04 NOT EVALUATED \u2014 credential report unavailable: console-user MFA could not be evaluated (retry the scan) [resource: all-users]"
+            "text": "IAM-04 NOT EVALUATED \u2014 the credential report is not available, so console-user MFA could not be evaluated (run the scan again) [resource: all-users]"
           },
           "locations": [
             {
@@ -2044,7 +2044,7 @@
           "ruleIndex": 8,
           "level": "note",
           "message": {
-            "text": "IAM-07 NOT EVALUATED \u2014 credential report unavailable: the IAM-07/08 root and unused-credential audit could not be evaluated (retry the scan) [resource: root]"
+            "text": "IAM-07 NOT EVALUATED \u2014 the credential report is not available, so the IAM-07/08 check of root use and unused credentials could not be evaluated (run the scan again) [resource: root]"
           },
           "locations": [
             {
@@ -2128,7 +2128,7 @@
           "ruleIndex": 10,
           "level": "note",
           "message": {
-            "text": "No role, user or group has the AWSSupportAccess policy, so raising a support case requires an administrator. During an incident that is precisely the wrong constraint: the people triaging are the people who most need a case open, and granting them administrator to get one is how an incident becomes two [resource: AWSSupportAccess]"
+            "text": "No role, user or group has the AWSSupportAccess policy. So only an administrator can raise a support case. During an incident this is a problem. The people handling the incident are the people who most need to open a case. Giving them administrator access to open one turns one incident into two [resource: AWSSupportAccess]"
           },
           "locations": [
             {
@@ -2171,7 +2171,7 @@
           "ruleIndex": 11,
           "level": "note",
           "message": {
-            "text": "IAM-14 NOT EVALUATED \u2014 credential report unavailable: whether human sign-in is federated could not be evaluated (retry the scan) [resource: console-users]"
+            "text": "IAM-14 NOT EVALUATED \u2014 the credential report is not available, so whether human sign-in is federated could not be evaluated (run the scan again) [resource: console-users]"
           },
           "locations": [
             {
@@ -2470,7 +2470,7 @@
           "ruleIndex": 17,
           "level": "warning",
           "message": {
-            "text": "Versioning not enabled \u2014 no rollback from object overwrite/ransomware | golden-public-data [resource: golden-public-data]"
+            "text": "Versioning not enabled. Objects cannot be restored after an overwrite or ransomware | golden-public-data [resource: golden-public-data]"
           },
           "locations": [
             {
@@ -2512,7 +2512,7 @@
           "ruleIndex": 18,
           "level": "note",
           "message": {
-            "text": "Bucket golden-public-data has no MFA Delete, and cannot have it: versioning is not enabled, and MFA Delete is a versioning property. Without versioning a delete is final, so the control this recommendation asks for has no foundation to sit on \u2014 enable versioning first [resource: golden-public-data]"
+            "text": "Bucket golden-public-data has no MFA Delete, and cannot have it. Versioning is not enabled, and MFA Delete is a versioning property. Without versioning, a delete is final, and the control this recommendation asks for cannot be set. To fix this, enable versioning first [resource: golden-public-data]"
           },
           "locations": [
             {
@@ -2727,7 +2727,7 @@
           "ruleIndex": 22,
           "level": "note",
           "message": {
-            "text": "VPC vpc-1 has a path to the internet and no VPC endpoints, so every call its workloads make to S3, DynamoDB, KMS, Secrets Manager or any other AWS service leaves through the gateway and traverses the public network to reach an AWS endpoint. An interface or gateway endpoint keeps that traffic on the AWS network and \u2014 the part that is a security control rather than a routing one \u2014 lets an endpoint policy restrict which resources can be reached at all [resource: vpc-1]"
+            "text": "VPC vpc-1 has a path to the internet and no VPC endpoints. So every call its workloads make to S3, DynamoDB, KMS, Secrets Manager or any other AWS service leaves through the gateway. It crosses the public network to reach an AWS endpoint. An interface or gateway endpoint keeps that traffic on the AWS network. It also lets an endpoint policy restrict which resources can be reached at all. That second part is a security control, not only a routing one [resource: vpc-1]"
           },
           "locations": [
             {
@@ -2941,7 +2941,7 @@
           "ruleIndex": 27,
           "level": "error",
           "message": {
-            "text": "No multi-region CloudTrail delivering to CloudWatch Logs \u2014 CIS \u00a75 metric-filter alarms cannot exist [resource: cloudwatch]"
+            "text": "No multi-region CloudTrail trail delivers to CloudWatch Logs. So the CIS \u00a75 metric-filter alarms cannot exist [resource: cloudwatch]"
           },
           "locations": [
             {
@@ -3027,7 +3027,7 @@
           "ruleIndex": 29,
           "level": "error",
           "message": {
-            "text": "SSRF-to-credential exposure: public IP 52.0.0.1 + IMDSv1 (HttpTokens=optional) + attached IAM role \u2014 an SSRF on this host can read its role credentials | i-1 (web) [resource: i-1]"
+            "text": "SSRF can expose credentials: public IP 52.0.0.1, IMDSv1 (HttpTokens=optional) and an attached IAM role. An SSRF on this host can read its role credentials | i-1 (web) [resource: i-1]"
           },
           "locations": [
             {
@@ -3070,7 +3070,7 @@
           "ruleIndex": 30,
           "level": "note",
           "message": {
-            "text": "Public IP 52.0.0.1 on i-1 (web) \u2014 verify if intentional [resource: i-1]"
+            "text": "Public IP 52.0.0.1 on i-1 (web). Check that this is intended [resource: i-1]"
           },
           "locations": [
             {
@@ -3112,7 +3112,7 @@
           "ruleIndex": 31,
           "level": "error",
           "message": {
-            "text": "Running EC2 not SSM-managed \u2014 cannot be patch-audited or centrally patched | i-1 [resource: i-1]"
+            "text": "Running EC2 instance is not managed by SSM. Its patches cannot be checked, and it cannot be patched centrally | i-1 [resource: i-1]"
           },
           "locations": [
             {
@@ -3154,7 +3154,7 @@
           "ruleIndex": 32,
           "level": "note",
           "message": {
-            "text": "Instance i-1 (web) has been running for 228 days, past the 180-day mark. A host that is never replaced accumulates every change ever made to it by hand, and is rebuilt from a current image only if somebody remembers to | i-1 [resource: i-1]"
+            "text": "Instance i-1 (web) has been running for 228 days. This is more than the 180-day limit. A host that is never replaced keeps every change ever made to it by hand. It is rebuilt from a current image only if somebody remembers to do it | i-1 [resource: i-1]"
           },
           "locations": [
             {
@@ -3197,7 +3197,7 @@
           "ruleIndex": 33,
           "level": "note",
           "message": {
-            "text": "Instance i-1 (web) has detailed monitoring disabled \u2014 metrics are published every 5 minutes rather than every minute. Alarms built on 5-minute averages cannot see a short burst at all | i-1 [resource: i-1]"
+            "text": "Instance i-1 (web) has detailed monitoring disabled. Metrics are published every 5 minutes, not every minute. Alarms that use 5-minute averages cannot see a short burst of activity at all | i-1 [resource: i-1]"
           },
           "locations": [
             {
@@ -3240,7 +3240,7 @@
           "ruleIndex": 34,
           "level": "warning",
           "message": {
-            "text": "Instance i-1 (web) is attached to default security group sg-open. The default group is whatever every unconfigured resource lands in, so a rule opened for one workload is inherited by all of them and its intent is recorded nowhere | i-1 [resource: i-1]"
+            "text": "Instance i-1 (web) is attached to default security group sg-open. Every resource that has no group chosen for it is put in the default group. So a rule opened for one workload also applies to all of them, and the reason for the rule is not recorded anywhere | i-1 [resource: i-1]"
           },
           "locations": [
             {
@@ -3283,7 +3283,7 @@
           "ruleIndex": 35,
           "level": "note",
           "message": {
-            "text": "The organisation has no tag policy. Tag policies are the only mechanism that makes tagging enforceable rather than aspirational, and every downstream control that selects resources by tag \u2014 cost allocation, backup selection, environment-scoped SCPs \u2014 silently under-selects when tags drift [resource: organizations]"
+            "text": "The organisation has no tag policy. Only a tag policy can make tagging a rule that is enforced, not only a goal. Every control that selects resources by tag (cost allocation, backup selection, environment-scoped SCPs) misses some resources without any warning when tags change or go missing [resource: organizations]"
           },
           "locations": [
             {
@@ -3326,7 +3326,7 @@
           "ruleIndex": 36,
           "level": "warning",
           "message": {
-            "text": "ECR registry has no image-signing configuration \u2014 images are unsigned (no cryptographic provenance / supply-chain integrity) [resource: registry]"
+            "text": "ECR registry has no image-signing configuration. Images are not signed, so there is no cryptographic proof of where an image came from or that it was not changed [resource: registry]"
           },
           "locations": [
             {
@@ -3453,7 +3453,7 @@
           "ruleIndex": 38,
           "level": "note",
           "message": {
-            "text": "No Route 53 health checks \u2014 failover routing may not function [resource: health-checks]"
+            "text": "No Route 53 health checks. Failover routing may not work. [resource: health-checks]"
           },
           "locations": [
             {
@@ -3495,7 +3495,7 @@
           "ruleIndex": 39,
           "level": "note",
           "message": {
-            "text": "No Route 53 Resolver DNS Firewall associations \u2014 DNS exfiltration protection absent [resource: dns-firewall]"
+            "text": "No Route 53 Resolver DNS Firewall associations. There is no DNS Firewall protection against data being sent out through DNS. [resource: dns-firewall]"
           },
           "locations": [
             {
@@ -3537,7 +3537,7 @@
           "ruleIndex": 39,
           "level": "warning",
           "message": {
-            "text": "Route 53 Resolver query logging NOT configured \u2014 DNS activity blind spot [resource: resolver-logging]"
+            "text": "Route 53 Resolver query logging NOT configured. DNS activity is not recorded, so you cannot see it. [resource: resolver-logging]"
           },
           "locations": [
             {
@@ -3579,7 +3579,7 @@
           "ruleIndex": 40,
           "level": "error",
           "message": {
-            "text": "Model invocation logging NOT configured \u2014 no audit trail for LLM calls [resource: bedrock]"
+            "text": "Model invocation logging NOT configured. There is no audit record of LLM calls. [resource: bedrock]"
           },
           "locations": [
             {
@@ -3621,7 +3621,7 @@
           "ruleIndex": 41,
           "level": "error",
           "message": {
-            "text": "No Bedrock Guardrails \u2014 prompt injection, PII, and content risks unmitigated [resource: bedrock]"
+            "text": "No Bedrock Guardrails. Prompt injection, PII and content risks are not reduced. [resource: bedrock]"
           },
           "locations": [
             {
@@ -3663,7 +3663,7 @@
           "ruleIndex": 42,
           "level": "note",
           "message": {
-            "text": "No Bedrock VPC endpoints \u2014 traffic uses public internet; consider PrivateLink for data isolation [resource: bedrock]"
+            "text": "No Bedrock VPC endpoints. Traffic uses the public internet. Consider PrivateLink to isolate the data. [resource: bedrock]"
           },
           "locations": [
             {
@@ -3789,7 +3789,7 @@
           "ruleIndex": 44,
           "level": "warning",
           "message": {
-            "text": "user alice is granted DynamoDB item-level actions (*) on EVERY table in the account with no dynamodb:LeadingKeys or dynamodb:Attributes condition narrowing it. Anything that assumes this identity can read and write every row of every table, including tables created after the grant was written [resource: alice]"
+            "text": "user alice is granted DynamoDB item-level actions (*) on EVERY table in the account. No dynamodb:LeadingKeys or dynamodb:Attributes condition limits it. Anything that assumes this identity can read and write every row of every table. This includes tables created after the grant was written [resource: alice]"
           },
           "locations": [
             {
@@ -3875,7 +3875,7 @@
           "ruleIndex": 46,
           "level": "error",
           "message": {
-            "text": "Full administrative access \u2014 Principal is allowed Action '*' on all resources (effective administrator) [scope: account-wide] | user alice [resource: user:alice]"
+            "text": "Full administrative access: Principal is allowed Action '*' on all resources (effective administrator) [scope: account-wide] | user alice [resource: user:alice]"
           },
           "locations": [
             {
@@ -3918,7 +3918,7 @@
           "ruleIndex": 47,
           "level": "error",
           "message": {
-            "text": "Attach an administrator policy \u2014 Can attach AdministratorAccess to a user/group/role it controls [scope: account-wide] | role app-role [resource: role:app-role]"
+            "text": "Attach an administrator policy: Can attach AdministratorAccess to a user/group/role it controls [scope: account-wide] | role app-role [resource: role:app-role]"
           },
           "locations": [
             {
@@ -3960,7 +3960,7 @@
           "ruleIndex": 48,
           "level": "error",
           "message": {
-            "text": "Internet-reachable sensitive port(s) SSH(tcp/22) over ipv4 [tcp/22] (public IP: auto) | i-1 [resource: i-1]"
+            "text": "Sensitive port(s) SSH(tcp/22) can be reached from the internet over ipv4 [tcp/22] (public IP: auto) | i-1 [resource: i-1]"
           },
           "locations": [
             {
@@ -4002,7 +4002,7 @@
           "ruleIndex": 49,
           "level": "note",
           "message": {
-            "text": "Security group sg-open (open-ssh) is internet-exposed on a sensitive port AND allows unrestricted egress (all protocols to 0.0.0.0/0) \u2014 a compromised host can exfiltrate freely; restrict egress to the required destinations | sg/sg-open [resource: sg-open (open-ssh)]"
+            "text": "Security group sg-open (open-ssh) is internet-exposed on a sensitive port AND allows unrestricted egress (all protocols to 0.0.0.0/0). A compromised host can exfiltrate data with no limit. Restrict egress to the required destinations | sg/sg-open [resource: sg-open (open-ssh)]"
           },
           "locations": [
             {
@@ -4044,7 +4044,7 @@
           "ruleIndex": 50,
           "level": "error",
           "message": {
-            "text": "ATTACK PATH: Internet -> exposed EC2 i-1 -> instance-profile role app-role -> privilege escalation to admin. An attacker reaching this host inherits a role that can become account administrator. | i-1 [resource: i-1]"
+            "text": "ATTACK PATH: Internet -> exposed EC2 i-1 -> instance-profile role app-role -> privilege escalation to admin. An attacker who reaches this host gets a role that can become account administrator. | i-1 [resource: i-1]"
           },
           "locations": [
             {
@@ -4086,7 +4086,7 @@
           "ruleIndex": 51,
           "level": "note",
           "message": {
-            "text": "1 VPC(s) have no Bedrock interface endpoint (vpc-1) \u2014 any Bedrock traffic from them leaves via NAT or an internet gateway, where no VPC endpoint policy can bound which models are reachable. Not applicable if the VPC does not use Bedrock | vpc [resource: vpc]"
+            "text": "1 VPC(s) have no Bedrock interface endpoint (vpc-1). Any Bedrock traffic from them leaves through NAT or an internet gateway, where no VPC endpoint policy can bound which models are reachable. Not applicable if the VPC does not use Bedrock | vpc [resource: vpc]"
           },
           "locations": [
             {
@@ -4128,7 +4128,7 @@
           "ruleIndex": 52,
           "level": "warning",
           "message": {
-            "text": "user alice is granted Timestream data actions (*) across every database and table with no condition narrowing them. Timestream holds operational and monitoring time series, which is exactly the data an intruder reads to learn what is watched and how often [resource: alice]"
+            "text": "user alice is granted Timestream data actions (*) across every database and table. No condition limits them. Timestream holds operational and monitoring time series. An intruder reads exactly this data to learn what is watched and how often [resource: alice]"
           },
           "locations": [
             {
@@ -4171,7 +4171,7 @@
           "ruleIndex": 53,
           "level": "warning",
           "message": {
-            "text": "Firewall Manager has no notification channel configured, so nothing is sent when a policy finds a non-compliant account or when Firewall Manager itself cannot act. Its whole value is noticing across accounts you are not looking at, which requires somebody being told | notifications [resource: notifications]"
+            "text": "Firewall Manager has no notification channel configured, so nothing is sent when a policy finds a non-compliant account or when Firewall Manager itself cannot act. Its whole value is to notice problems in accounts that you are not looking at. That needs somebody being told | notifications [resource: notifications]"
           },
           "locations": [
             {
@@ -4213,7 +4213,7 @@
           "ruleIndex": 54,
           "level": "note",
           "message": {
-            "text": "No owner, team, contact or maintainer tag. An unowned machine identity is the one nobody revokes when the system it served is decommissioned. [classified machine, confidence configured] | arn:aws:iam::123456789012:role/app-role [resource: app-role]"
+            "text": "No owner, team, contact or maintainer tag. Nobody revokes a machine identity that has no owner when the system it served is taken out of service. [classified machine, confidence configured] | arn:aws:iam::123456789012:role/app-role [resource: app-role]"
           },
           "locations": [
             {
@@ -4255,7 +4255,7 @@
           "ruleIndex": 55,
           "level": "error",
           "message": {
-            "text": "VALIDATED EXTERNAL EXPLOIT PATH: internet-facing NetworkInterface eni-1 (4-gate-reachable) anchors 1 config-validated path(s) reaching admin takeover (top score 80). Every hop is proven by effective configuration, not assumed. | eni-1 [resource: eni-1]"
+            "text": "VALIDATED EXTERNAL EXPLOIT PATH: internet-facing NetworkInterface eni-1 (4-gate-reachable) is the start of 1 config-validated path(s) that reach admin takeover (top score 80). Every step is proven by the effective configuration, not assumed. | eni-1 [resource: eni-1]"
           },
           "locations": [
             {
@@ -4297,7 +4297,7 @@
           "ruleIndex": 56,
           "level": "error",
           "message": {
-            "text": "CHOKE POINT: fixing NetworkInterface eni-1 severs 1/1 attack path(s) (1 CRITICAL/HIGH); removes EVERY known path to 1 target(s). Revoke the public ingress feeding this interface (aws ec2 revoke-security-group-ingress ...). | eni-1 [resource: eni-1]"
+            "text": "CHOKE POINT: fixing NetworkInterface eni-1 cuts 1/1 attack path(s) (1 CRITICAL/HIGH). It removes EVERY known path to 1 target(s). Revoke the public ingress feeding this interface (aws ec2 revoke-security-group-ingress ...). | eni-1 [resource: eni-1]"
           },
           "locations": [
             {
@@ -4339,7 +4339,7 @@
           "ruleIndex": 56,
           "level": "error",
           "message": {
-            "text": "CHOKE POINT: fixing IAMRole app-role severs 1/1 attack path(s) (1 CRITICAL/HIGH); removes EVERY known path to 1 target(s). Scope this role to least privilege / apply a permissions boundary (aws iam put-role-permissions-boundary ...). | app-role [resource: app-role]"
+            "text": "CHOKE POINT: fixing IAMRole app-role cuts 1/1 attack path(s) (1 CRITICAL/HIGH). It removes EVERY known path to 1 target(s). Scope this role to least privilege / apply a permissions boundary (aws iam put-role-permissions-boundary ...). | app-role [resource: app-role]"
           },
           "locations": [
             {
@@ -4381,7 +4381,7 @@
           "ruleIndex": 56,
           "level": "error",
           "message": {
-            "text": "CHOKE POINT: fixing InstanceProfile app severs 1/1 attack path(s) (1 CRITICAL/HIGH); removes EVERY known path to 1 target(s). Detach or re-scope this instance profile so the workload no longer inherits the privileged role. | app [resource: app]"
+            "text": "CHOKE POINT: fixing InstanceProfile app cuts 1/1 attack path(s) (1 CRITICAL/HIGH). It removes EVERY known path to 1 target(s). Detach or re-scope this instance profile so the workload no longer inherits the privileged role. | app [resource: app]"
           },
           "locations": [
             {

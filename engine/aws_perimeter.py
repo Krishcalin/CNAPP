@@ -116,11 +116,11 @@ PERIMETER_MODEL: Dict[str, Dict] = {
 #: Limits AWS's own model imposes. Emitted with the findings rather than assumed known.
 SCOPE_NOTES = {
     SCP: ("SCPs do not apply to the management account, to service-linked roles, or to "
-          "AWS service principals — a perimeter resting on SCPs has those holes by design"),
-    VPCE: ("a VPC endpoint policy only evaluates on same-Region calls; a cross-Region "
-           "request does not traverse the endpoint, so an endpoint policy alone is not a "
-           "Region-wide claim"),
-    RCP: ("RCPs apply to resources in the organization and are evaluated in addition to "
+          "AWS service principals. A perimeter that depends on SCPs has these gaps by design"),
+    VPCE: ("A VPC endpoint policy is checked only on calls in the same Region. A cross-Region "
+           "request does not go through the endpoint. So an endpoint policy alone does not "
+           "cover the whole Region"),
+    RCP: ("RCPs apply to resources in the organization. AWS checks them in addition to "
           "resource-based policies, not instead of them"),
 }
 
@@ -283,24 +283,24 @@ def _keylist(pairs) -> str:
 def _statement(objective, spec, verdict, evidence, granular, unreadable, readable) -> str:
     types = "/".join(spec["policy_types"])
     if verdict == UNREADABLE:
-        return (f"The {objective} perimeter was NOT assessed: none of the policy types "
-                f"AWS names for it ({types}) could be read. Not assessed is not clean")
+        return (f"The {objective} perimeter was NOT assessed. None of the policy types "
+                f"that AWS names for it ({types}) could be read. Not assessed is not clean")
     if verdict == MET:
-        s = (f"A policy requiring {_keylist(evidence)} is attached, which is how AWS "
-             f"describes implementing '{spec['question']}'")
+        s = (f"A policy that requires {_keylist(evidence)} is attached. This is how AWS "
+             f"says to implement '{spec['question']}'")
         if unreadable:
-            s += (f"; the {'/'.join(unreadable)} layer could not be read, so this is a "
+            s += (f". The {'/'.join(unreadable)} layer could not be read. So this is a "
                   f"partial VIEW of a control that is present, not a partial control")
     elif verdict == PARTIAL:
-        s = (f"A narrower control is attached ({_keylist(granular)}) rather than the "
-             f"primary key AWS names ({', '.join(sorted(spec['primary']))}); it bounds "
-             f"the same objective more tightly but only for what it names")
+        s = (f"A narrower control is attached ({_keylist(granular)}), not the "
+             f"primary key that AWS names ({', '.join(sorted(spec['primary']))}). It limits "
+             f"the same objective more tightly, but only for what it names")
     else:
-        s = (f"No {types} policy read carries any of the condition keys AWS names for "
-             f"'{spec['question']}' ({', '.join(sorted(spec['primary']))})")
+        s = (f"No {types} policy that was read has any of the condition keys that AWS names "
+             f"for '{spec['question']}' ({', '.join(sorted(spec['primary']))})")
     notes = [SCOPE_NOTES[p] for p in spec["policy_types"] if p in SCOPE_NOTES
              and (p in readable or verdict == UNMET)]
-    return s + (". " + "; ".join(notes) if notes else "")
+    return s + (". " + ". ".join(notes) if notes else "")
 
 
 def assess_estate(layers: Optional[Mapping] = None) -> dict:
@@ -332,22 +332,22 @@ def assess_estate(layers: Optional[Mapping] = None) -> dict:
 
 def _estate_statement(met, partial, unmet, unread, total) -> str:
     if unread == total:
-        return ("None of AWS's three data-perimeter objectives could be assessed: for "
-                "each, at least one of the policy types AWS names for it could not be "
-                "read. Not assessed is not clean")
+        return ("None of AWS's three data-perimeter objectives could be assessed. For "
+                "each one, at least one of the policy types that AWS names for it could "
+                "not be read. Not assessed is not clean")
     bits = [f"{met} of {total} AWS data-perimeter objectives have a policy of the type "
-            f"AWS names for them carrying the primary condition key"]
+            f"that AWS names for them, with the primary condition key"]
     if partial:
         bits.append(f"{partial} have partial coverage")
     if unmet:
         bits.append(f"{unmet} have none")
     if unread:
-        bits.append(f"{unread} could not be assessed and are reported as unknown rather "
-                    f"than as absent")
-    return ("; ".join(bits) + ". This reads the PRESENCE and SHAPE of the policies, not "
-            "their effect: establishing that a perimeter holds requires evaluating "
-            "authorization for every principal, resource and path, which no "
-            "configuration read can do")
+        bits.append(f"{unread} could not be assessed and are reported as unknown, not "
+                    f"as absent")
+    return (". ".join(bits) + ". This reads the PRESENCE and SHAPE of the policies, not "
+            "their effect. To show that a perimeter holds, you must evaluate "
+            "authorization for every principal, resource and path. No "
+            "configuration read can do that")
 
 
 def describe_objective(posture: Optional[dict]) -> str:
@@ -359,6 +359,6 @@ def describe_objective(posture: Optional[dict]) -> str:
     if not spec:
         return ""
     return (f"The '{spec.get('question')}' perimeter has no "
-            f"{'/'.join(spec.get('policy_types', ()))} policy carrying "
-            f"{' or '.join(sorted(spec.get('primary', ())))} — "
+            f"{'/'.join(spec.get('policy_types', ()))} policy with "
+            f"{' or '.join(sorted(spec.get('primary', ())))}. "
             f"{p.get('statement', '')}")

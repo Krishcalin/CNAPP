@@ -81,8 +81,8 @@ PICKLE_SUFFIXES: Tuple[str, ...] = (
 MAX_SCAN_BYTES = 8 * 1024 * 1024
 
 CONTENTS_NOT_READ = (
-    "MonitorCloud reads the artifact's OPCODE STREAM and never unpickles it: what the model "
-    "weights contain is not a question this scan asks"
+    "MonitorCloud reads the artifact's OPCODE STREAM and never unpickles it. This scan "
+    "does not check what the model weights contain"
 )
 
 #: What each sniffed kind says about execution, for ``artifact_format``.
@@ -153,7 +153,7 @@ def artifact_format(uri: Optional[str], head: Optional[bytes] = None) -> dict:
         elif ".onnx" in name:
             fmt, executes, why = "onnx", False, "named as ONNX"
         elif any(name.endswith(s) for s in PICKLE_SUFFIXES):
-            fmt, executes, why = "pickle-suffixed", True, "a pickle-bearing suffix"
+            fmt, executes, why = "pickle-suffixed", True, "a file suffix used for pickle files"
     return {"format": fmt, "executes": executes, "why": why,
             "safe_format": fmt in SAFE_FORMATS}
 
@@ -244,11 +244,11 @@ def describe_source(source: Optional[dict], write_scope: str = "") -> str:
     uri = s.get("uri") or "an S3 location"
     bits = []
     if write_scope:
-        bits.append(f"its bucket is writable by a {write_scope.replace('_', ' ')} "
-                    f"principal, so whoever writes it executes code on the next deploy")
+        bits.append(f"Its bucket can be written by a {write_scope.replace('_', ' ')} "
+                    f"principal. So whoever writes it executes code on the next deploy")
     if not s.get("pinned"):
-        bits.append("the reference carries no ETag, so what loads is whatever sits at "
+        bits.append("The reference has no ETag. So what loads is whatever sits at "
                     "that URI at deploy time")
     if not bits:
         return ""
-    return f"Model artifact {uri} ({s.get('channel')}): " + "; and ".join(bits)
+    return f"Model artifact {uri} ({s.get('channel')}). " + ". ".join(bits)
