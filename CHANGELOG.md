@@ -45,6 +45,67 @@ What changes for a user:
 - **API errors.** Some error details are worded differently. A client that matches
   on the text of an error, rather than on its status code, may need to change.
 
+### Decided — no active testing (D20) and no DNS lookups (D34); Kubernetes reader widened (D35)
+
+The owner decided three open questions on 2026-11-25. Each is recorded in
+`docs/DECISIONS.md`, and `tests/test_decisions.py` keeps it true.
+
+- **D20: no.** D4 stands, and it now covers DAST as well as AI red teaming. MonitorCloud
+  runs no ZAP, Nuclei or red-team probe from the hub or the runner. Results the customer
+  runs with their own tools are still ingested.
+- **D34: no.** The outward view and the takeover checks send no DNS query for a customer's
+  names and make no existence probe. They judge only what the clouds' APIs return.
+- **D35: yes.** The Kubernetes reader role gains `get` and `list` on Services and Ingresses
+  (below).
+
+### Added — takeover-prone DNS records on Azure and Google Cloud (AZ-DNS-01, GCP-NET-44)
+
+Two new HIGH checks, the Azure and Google Cloud twins of AWS's R53-06. With no DNS lookup
+(D34), a record FAILs only on facts the scan read: it is in a public zone, it points at a
+name anyone may claim once it is free, and nothing in the scope holds that name.
+
+- **AZ-DNS-01:** a CNAME to `<app>.azurewebsites.net` (apps and deployment slots) or
+  `<account>.blob.core.windows.net` that no app, slot or storage account in the scope
+  holds. These are the host forms Microsoft's subdomain-takeover guidance lists. A gap in
+  the DNS zones, apps, slots or storage accounts leaves it NOT EVALUATED.
+- **GCP-NET-44:** a CNAME to `<bucket>.storage.googleapis.com` for a bucket no project in
+  the scope holds. Google says a deleted bucket's name can be reused by anyone, and a name
+  with a dot needs domain verification, so only dotless names are judged and
+  `c.storage.googleapis.com` is not.
+- Each FAIL says the name may also be held outside the scanned scope, and to scan that
+  scope if so.
+- New check IDs for Azure and Google Cloud only. The AWS published figures are unchanged.
+
+### Added — Kubernetes Services and Ingresses in the outward view
+
+- `deploy/kubernetes/overwatch-reader.yaml` grants `get` and `list` on `services` and
+  `ingresses`, and nothing more. **Re-apply the file on every connected cluster.** Until
+  then the connection shows as degraded, scans still run, and the two lists are named gaps.
+- A cluster's scan now holds its load balancers' public addresses and host names
+  (`status.loadBalancer.ingress[].ip` and `.hostname`, from Kubernetes' OpenAPI model). A
+  public DNS record another scan read that points at one of them is counted as scanned.
+- The API inventory's statement about Kubernetes changed, because it said Ingresses are
+  not listed: it now says they are listed only for their load balancers, not their routes.
+  The statement is part of the AWS output, so the AWS golden files were regenerated for
+  that one sentence and nothing else.
+
+### Added — Oracle Cloud, first slice
+
+- A new provider plugin, `providers/oracle_plugin.py`, registered in the hub. It reads the
+  OCI Identity API with an API key: compartments (`inspect compartments`), users
+  (`inspect users`) and each active user's API keys (`read users`). The permissions are the
+  ones Oracle's IAM policy reference gives each operation.
+- Two checks: **OCI-IAM-01** (HIGH), a user who can sign in to the Console with a password
+  has no MFA; **OCI-IAM-02** (MEDIUM), an active API key is older than 90 days. Field
+  names come from the `oci` SDK models.
+- The official `oci` SDK is added (`oci==2.192.0`), confined to
+  `providers/oracle_client.py` as D15 requires. The client calls only the Identity host of
+  the connection's realm and region, from `engine/cnapp_endpoints` (NETWORK.md now lists it
+  as called).
+- Only a tenancy is scanned, and only API-key connections. OCI Search is not read: its
+  results depend on per-type grants, so it is never a whole inventory under the read
+  grammar. Onboarding: `deploy/oracle/README.md`.
+
 ### Added — more host names in the outward view (attack surface feature 6)
 
 - Azure: App Service deployment slots are read (Resource Graph, type

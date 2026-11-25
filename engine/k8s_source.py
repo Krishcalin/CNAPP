@@ -80,6 +80,13 @@ RESOURCES: Dict[str, Resource] = {r.name: r for r in (
              "/apis/admissionregistration.k8s.io/v1/validatingwebhookconfigurations",
              "validatingwebhookconfigurations.admissionregistration.k8s.io",
              "admission coverage (K8S-ADM-01, K8S-PSA-01)"),
+    # Attack surface (engine/cnapp_outward): the load balancers a cluster's Services and
+    # Ingresses are reached through, status.loadBalancer.ingress[].ip / .hostname in
+    # Kubernetes' OpenAPI model. Paths: "list or watch objects of kind Service / Ingress".
+    Resource("services", "/api/v1/services", "services",
+             "the attack surface: the addresses and host names of LoadBalancer Services"),
+    Resource("ingresses", "/apis/networking.k8s.io/v1/ingresses", "ingresses.networking.k8s.io",
+             "the attack surface: the addresses and host names of Ingress load balancers"),
 )}
 
 

@@ -169,12 +169,14 @@
     "enumerated": [
       "clusterrolebindings",
       "clusterroles",
+      "ingresses",
       "namespaces",
       "networkpolicies",
       "pods",
       "rolebindings",
       "roles",
       "serviceaccounts",
+      "services",
       "validatingwebhookconfigurations"
     ],
     "not_enumerable": {}

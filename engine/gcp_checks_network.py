@@ -16,6 +16,7 @@ from __future__ import annotations
 from typing import Tuple
 
 from engine import gcp_common as G
+from engine import gcp_dns
 from engine.gcp_inventory import AssetRecord
 
 SECTION = "GCP-NETWORK"
@@ -808,6 +809,23 @@ _D = [
               "Enable logging on the deny rule and review what it blocks before enforcing in "
               "production."),
              "networks", "list VPC networks"),
+    G.define("GCP-NET-44", SECTION, "HIGH", G.DNS,
+             "gcloud dns record-sets delete <NAME> --zone=<ZONE> --type=CNAME",
+             "A record in a public Cloud DNS zone points at a Cloud Storage host, "
+             "<bucket>.storage.googleapis.com, for a bucket no project in this scope holds. "
+             "Bucket names are one namespace shared by every Cloud Storage user, and Google "
+             "says that after a bucket is deleted anyone can reuse its name. A name without "
+             "a dot needs no domain verification. So if no one holds the bucket, anyone can "
+             "create it and serve their own content, scripts or phishing pages on the "
+             "organization's name. If the bucket is in a project outside this scope, the "
+             "content on the name is controlled from outside what is scanned.",
+             "Someone else can serve content on the organization's domain name.",
+             ("If the record is no longer used, delete it: gcloud dns record-sets delete "
+              "<NAME> --zone=<ZONE> --type=CNAME.",
+              "If it is used, make sure a project you control holds the bucket, and scan "
+              "that project.",
+              "Re-scan and confirm GCP-NET-44 passes."),
+             "dns_record_sets", "list each Cloud DNS zone's record sets"),
 ]
 DEFS = {d.id: d for d in _D}
 
@@ -1389,6 +1407,46 @@ def _egress_deny_project(project: str, inv, snap):
     return rows
 
 
+def _bucket_takeover_project(project: str, inv, snap):
+    """GCP-NET-44: each public zone's CNAME records that point at a claimable Cloud
+    Storage host, judged against every bucket the scope listed (a record may point at
+    another project's bucket). A zone with no record set listed is not established."""
+    held = gcp_dns.bucket_names(snap)
+    by_zone = gcp_dns.records_by_zone(inv)
+    rows = []
+    for z in inv.get("dns_zones", []):
+        if not gcp_dns.is_public_zone(z):
+            continue
+        zname = gcp_dns.zone_name(z)
+        recs = by_zone.get(gcp_dns.zone_key(z))
+        if not recs:
+            rows.append(("WARN", z.id, f"not established: Cloud Asset Inventory listed no "
+                                       f"record set for the zone | {zname}"))
+            continue
+        judged = 0
+        for r in recs:
+            if str(G.prop(r, "type") or "").upper() != "CNAME":
+                continue
+            fqdn = str(G.prop(r, "name") or "").strip().rstrip(".").lower()
+            for t in gcp_dns.targets(r):
+                bucket = gcp_dns.claimable_bucket(t)
+                if not bucket:
+                    continue
+                judged += 1
+                if bucket in held:
+                    rows.append(("PASS", r.id, f"points at bucket {bucket}, which a project "
+                                               f"in this scope holds | {fqdn}"))
+                else:
+                    rows.append(("FAIL", r.id, f"points at Cloud Storage bucket {bucket}, "
+                                               f"which no project in this scope holds. If no "
+                                               f"one holds the name, anyone can create the "
+                                               f"bucket and serve content on this name | {fqdn}"))
+        if not judged:
+            rows.append(("PASS", z.id, f"no record points at a claimable Cloud Storage "
+                                       f"bucket host | {zname}"))
+    return rows
+
+
 CHECKS = {
     "GCP-NET-01": ("networks", _is_default_network),
     "GCP-NET-02": ("networks", _network_mode),
@@ -1435,6 +1493,7 @@ PROJECT_CHECKS = {
     "GCP-NET-12": (("networks", "dns_policies"), _dns_logging_project),
     "GCP-NET-32": (("forwarding_rules", "url_maps"), _http_front_end_project),
     "GCP-NET-43": (("networks", "firewalls"), _egress_deny_project),
+    "GCP-NET-44": (("dns_zones", "dns_record_sets", "buckets"), _bucket_takeover_project),
 }
 
 

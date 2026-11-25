@@ -99,10 +99,14 @@ LIMITS = ("AWS Route 53, Azure DNS and Google Cloud DNS public zones are read. C
           "read for their host names.",
           "A Google Cloud scan's address list holds the external addresses of its reserved "
           "addresses, VM instances, forwarding rules, Cloud SQL instances and GKE cluster "
-          "endpoints.")
+          "endpoints.",
+          "A Kubernetes cluster's scan holds the addresses and host names of its "
+          "LoadBalancer Services' and Ingresses' load balancers. A cluster has no DNS "
+          "zones of its own.")
 #: Why a host name another cloud's scan holds counts as scanned, by provider.
 _HELD_BY = {"azure": "a scanned app or storage account holds it",
-            "gcp": "a scanned Cloud Run service, function, API gateway or App Engine app holds it"}
+            "gcp": "a scanned Cloud Run service, function, API gateway or App Engine app holds it",
+            "kubernetes": "a scanned cluster's LoadBalancer Service or Ingress holds it"}
 #: Said when the view was given the held-address history (feature 6).
 RELEASED_LIMITS = (
     "A released address is known only from the scans MonitorCloud has kept a record of. "
@@ -393,7 +397,10 @@ def view(payloads: Mapping[str, Mapping], onboarded: Iterable[str],
         p = payloads[acct]
         inv = p.get("dns_inventory")
         who = "Scope" if "held_public" in p else "Account"
-        if not isinstance(inv, Mapping):
+        if not isinstance(inv, Mapping) and \
+                (p.get("held_public") or {}).get("provider") == "kubernetes":
+            pass                            # a cluster holds targets; it has no zones
+        elif not isinstance(inv, Mapping):
             gaps.append(f"Scope {acct}: its latest scan read no DNS records (the scan is "
                         f"older than this view, or its DNS zones were not read)."
                         if who == "Scope" else

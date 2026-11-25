@@ -55,13 +55,15 @@ ISSUES = ("unauthenticated", "api_key_only", "no_throttling", "no_waf", "weak_tl
 _GENERIC_REASON = "{prop} was not in the configuration this source reads"
 
 #: Kubernetes Ingress and Gateway API objects are API front doors too, and no scan reads
-#: them: the cluster reader lists exactly ``engine/k8s_source.RESOURCES`` (the
-#: ``overwatch-reader`` ClusterRole grants nothing else). Every inventory that could hold
-#: a cluster says so rather than showing an empty list.
+#: their routes: the cluster reader lists Ingresses only for their load balancers'
+#: addresses and host names (the attack surface), and gateways and HTTP routes not at all
+#: (``engine/k8s_source.RESOURCES``). Every inventory that could hold a cluster says so
+#: rather than showing an empty list.
 KUBERNETES_NOT_READ = {
     "surface": "Kubernetes Ingress and Gateway API objects",
-    "why": ("the cluster reader does not list ingresses, gateways or HTTP routes "
-            "(engine/k8s_source.RESOURCES); reading them is a new grant on the "
+    "why": ("the cluster scan lists Ingresses only for the addresses and host names of "
+            "their load balancers (the attack surface), not their routes, and does not "
+            "list gateways or HTTP routes; reading routes is a new grant on the "
             "overwatch-reader ClusterRole"),
 }
 

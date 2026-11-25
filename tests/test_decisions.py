@@ -431,3 +431,53 @@ def test_d29_no_shared_scm_app_is_published_or_assumed():
     doc = _src(DECISIONS)
     head = re.search(r"^## D29 .*$", doc, re.M).group(0)
     assert "—" in head and "TAKEN" in head and "NO" in head and "OPEN" not in head
+
+
+# ── D20: no active testing; D34: no DNS lookups of the customer's names ──────────────
+def test_d20_no_active_testing_tool_is_shipped():
+    """The owner kept D4 (2026-11-25): no DAST or red-team tool runs from the hub or the
+    runner. Results the customer runs are still ingested."""
+    for f in _app_modules():
+        for node in ast.walk(ast.parse(_src(f), f)):
+            if isinstance(node, ast.Import):
+                names = [a.name for a in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                names = [node.module or ""]
+            else:
+                continue
+            assert not [n for n in names if n.split(".")[0] in ("zapv2", "zap")], f
+    for f in glob.glob(str(ROOT / "deploy" / "**" / "*"), recursive=True):
+        if os.path.isfile(f) and f.endswith((".yaml", ".yml", ".json", ".tf", "Dockerfile")):
+            text = _src(f).lower()
+            assert "zaproxy" not in text and "projectdiscovery/nuclei" not in text, f
+
+
+_OUTWARD = ("engine/cnapp_outward.py", "engine/azure_dns.py", "engine/gcp_dns.py",
+            "engine/k8s_checks.py")
+
+
+def test_d34_the_outward_modules_send_no_dns_query():
+    """The owner decided (2026-11-25): the outward view is record-only. No module that
+    reads DNS records resolves a name, and nothing in the app imports a DNS resolver."""
+    for rel in _OUTWARD:
+        src = _src(ROOT / rel)
+        tree = ast.parse(src, rel)
+        imported = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import)
+                    for a in n.names}
+        imported |= {(n.module or "").split(".")[0] for n in ast.walk(tree)
+                     if isinstance(n, ast.ImportFrom)}
+        assert not imported & {"socket", "dns"}, rel
+        assert "getaddrinfo" not in src and "gethostbyname" not in src, rel
+    for f in _app_modules():
+        for node in ast.walk(ast.parse(_src(f), f)):
+            if isinstance(node, ast.Import):
+                assert not [a for a in node.names if a.name.split(".")[0] == "dns"], f
+            elif isinstance(node, ast.ImportFrom):
+                assert (node.module or "").split(".")[0] != "dns", f
+
+
+def test_d20_d34_d35_are_on_record():
+    doc = _src(DECISIONS)
+    for d, word in (("D20", "NO"), ("D34", "NO"), ("D35", "TAKEN")):
+        head = re.search(rf"^## {d} .*$", doc, re.M).group(0)
+        assert "—" in head and word in head.split("—")[-1], head

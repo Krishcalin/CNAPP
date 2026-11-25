@@ -188,6 +188,22 @@ def netpol(name: str, namespace: str, *, deny_all=False) -> dict:
     return {"metadata": {"name": name, "namespace": namespace}, "spec": spec}
 
 
+def service(name: str, namespace: str = "app", *, lb_ip: Optional[str] = None,
+            lb_host: Optional[str] = None, kind: str = "LoadBalancer") -> dict:
+    """A Service; a LoadBalancer one reports its load balancer under status."""
+    points = [{k: v for k, v in (("ip", lb_ip), ("hostname", lb_host)) if v}]
+    return {"metadata": {"name": name, "namespace": namespace}, "spec": {"type": kind},
+            "status": {"loadBalancer": {"ingress": points if any(points) else []}}}
+
+
+def ingress(name: str, namespace: str = "app", *, hosts=(), lb_ip: Optional[str] = None,
+            lb_host: Optional[str] = None) -> dict:
+    points = [{k: v for k, v in (("ip", lb_ip), ("hostname", lb_host)) if v}]
+    return {"metadata": {"name": name, "namespace": namespace},
+            "spec": {"rules": [{"host": h} for h in hosts]},
+            "status": {"loadBalancer": {"ingress": points if any(points) else []}}}
+
+
 def webhook_config(name: str, *, failure="Fail", resources=("pods",), selector=None) -> dict:
     w = {"name": f"{name}.example.invalid", "failurePolicy": failure,
          "rules": [{"apiGroups": [""], "apiVersions": ["v1"], "operations": ["CREATE"],
@@ -355,4 +371,9 @@ def exposed_cluster() -> Dict[str, List[dict]]:
         "rolebindings": [rb("deployer", "app", "deployer", user("erin"))],
         "networkpolicies": [netpol("web-only", "web"), netpol("deny", "locked", deny_all=True)],
         "validatingwebhookconfigurations": [webhook_config("open-policy", failure="Ignore")],
+        # the attack surface: one load balancer by address, one by host name
+        "services": [service("web", "web", lb_ip="34.120.10.20"),
+                     service("internal", "app", kind="ClusterIP")],
+        "ingresses": [ingress("shop", "web", hosts=("shop.example.com",),
+                              lb_host="a1b2c3-123456.us-east-1.elb.amazonaws.com")],
     })

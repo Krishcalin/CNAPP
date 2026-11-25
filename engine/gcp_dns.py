@@ -40,7 +40,7 @@ from __future__ import annotations
 
 import ipaddress
 import re
-from typing import Dict, Iterable, List, Mapping, Optional
+from typing import Dict, Iterable, List, Mapping, Optional, Set
 from urllib.parse import urlparse
 
 from engine import gcp_common as G
@@ -56,6 +56,10 @@ _RRSET = re.compile(r"^//dns\.googleapis\.com/projects/([^/]+)/(?:locations/[^/]
 #: The families the address list is read from. All must list whole for it to be whole.
 ADDRESS_FAMILIES = ("addresses", "instances", "forwarding_rules", "sql_instances",
                     "gke_clusters")
+#: A virtual-hosted Cloud Storage host whose bucket name has no dot. Google: "Names
+#: containing dots require verification" of the domain, and "After you delete a bucket,
+#: anyone can reuse its name for a new bucket", so only a dotless name is claimable.
+_CLAIMABLE_BUCKET = re.compile(r"^([a-z0-9][a-z0-9_\-]*)\.storage\.googleapis\.com$")
 _APP = "appengine.googleapis.com/Application"
 _FUNCTION_V2 = "cloudfunctions.googleapis.com/Function"
 
@@ -99,6 +103,38 @@ def _targets(r: AssetRecord) -> List[str]:
     return list(dict.fromkeys(out))
 
 
+def claimable_bucket(target) -> Optional[str]:
+    """The bucket a target names when anyone could create it (a dotless name on the
+    virtual-hosted Cloud Storage host), or None."""
+    host = str(target or "").strip().rstrip(".").lower()
+    if host == "c.storage.googleapis.com":     # Google's CNAME endpoint, not a bucket
+        return None
+    m = _CLAIMABLE_BUCKET.match(host)
+    return m.group(1) if m else None
+
+
+def records_by_zone(inv: Mapping[str, List[AssetRecord]]) -> Dict[tuple, List[AssetRecord]]:
+    """(project number, zone number) -> the record sets Cloud Asset Inventory listed."""
+    by_zone: Dict[tuple, List[AssetRecord]] = {}
+    for r in inv.get(RECORDS, []):
+        m = _RRSET.match(r.id)
+        if m:
+            by_zone.setdefault((r.project or m.group(1), m.group(2)), []).append(r)
+    return by_zone
+
+
+def bucket_names(snap: Snapshot) -> Set[str]:
+    """Every bucket name the scope listed, from the raw rows (a project check sees only
+    its own project's records, and a record may point at another project's bucket)."""
+    out = set()
+    for row in snap.rows.get("buckets", []):
+        data = (row.get("resource") or {}).get("data") or {}
+        name = str(data.get("name") or "").strip().lower()
+        if name:
+            out.add(name)
+    return out
+
+
 def _record(r: AssetRecord, zone: str) -> Optional[dict]:
     rtype = str(G.prop(r, "type") or "").upper()
     if rtype not in _KEPT:
@@ -124,11 +160,7 @@ def inventory(snap: Snapshot, inv: Optional[Mapping[str, List[AssetRecord]]] = N
         zones_read = []
     else:
         zones_read = zones
-    by_zone: Dict[tuple, List[AssetRecord]] = {}
-    for r in inv.get(RECORDS, []):
-        m = _RRSET.match(r.id)
-        if m:
-            by_zone.setdefault((r.project or m.group(1), m.group(2)), []).append(r)
+    by_zone = records_by_zone(inv)
     records: List[dict] = []
     for z in zones_read:
         rows = by_zone.get(_zone_key(z))
@@ -184,6 +216,10 @@ def _hosts_of(inv: Mapping[str, List[AssetRecord]]) -> Iterable[str]:
     for r in inv.get("appengine", []):
         if r.asset_type == _APP:
             yield str(G.prop(r, "defaultHostname") or "")
+
+
+#: Public names for engine/gcp_checks_network (GCP-NET-44).
+zone_key, zone_name, targets = _zone_key, _zone_name, _targets
 
 
 def held_public(snap: Snapshot, inv: Optional[Mapping[str, List[AssetRecord]]] = None) -> dict:

@@ -299,6 +299,16 @@ def dns_zone(name: str, *, visibility: str = "public", dnssec: Optional[str] = "
                  data, location="global")
 
 
+def rrset(zone: str, name: str, rtype: str, rrdatas: Sequence[str]) -> dict:
+    """A Cloud DNS record set as Cloud Asset Inventory names it: under the zone's number
+    (the fixture zones use their name as their number)."""
+    return asset("dns.googleapis.com/ResourceRecordSet",
+                 f"//dns.googleapis.com/projects/{PROJECT}/locations/global/managedZones/{zone}"
+                 f"/rrsets/{name}./{rtype}",
+                 {"kind": "dns#resourceRecordSet", "name": f"{name}.", "type": rtype,
+                  "ttl": 300, "rrdatas": list(rrdatas)}, location="global")
+
+
 def dns_policy(name: str, *, logging: bool = True, networks: Sequence[str] = ("prod",)) -> dict:
     return asset("dns.googleapis.com/Policy", f"//dns.googleapis.com/projects/{PROJECT_ID}/policies/{name}",
                  {"name": name, "enableLogging": logging,
@@ -786,6 +796,9 @@ def _hardened_core() -> Dict[str, List[dict]]:
         "networks": [network("prod")],
         "subnetworks": [subnetwork("prod")],
         "dns_zones": [dns_zone("acme")],
+        # GCP-NET-44: a public record at a bucket the scope holds
+        "dns_record_sets": [rrset("acme", "assets.acme.example.com", "CNAME",
+                                  ["acme-data.storage.googleapis.com."])],
         "dns_policies": [dns_policy("logging", networks=("prod",))],
         "ssl_policies": [ssl_policy("modern")],
         "target_https_proxies": [https_proxy("web")],
@@ -915,6 +928,9 @@ def exposed_estate() -> Dict[str, List[dict]]:
     e["networks"] += [network("default", auto=True)]
     e["subnetworks"].append(subnetwork("legacy", flow_logs=False, pga=False))
     e["dns_zones"].append(dns_zone("old", dnssec="off", algorithms=("rsasha1", "rsasha1")))
+    # GCP-NET-44: a public record at a bucket no project in the scope holds
+    e["dns_record_sets"].append(rrset("old", "files.old.example.com", "CNAME",
+                                      ["acme-orphaned-assets.storage.googleapis.com."]))
     e["ssl_policies"].append(ssl_policy("legacy", min_tls="TLS_1_0", profile="COMPATIBLE"))
     e["target_https_proxies"].append(https_proxy("legacy-web", policy=None))
     e["backend_services"].append(backend_service("legacy-be", armor=None))

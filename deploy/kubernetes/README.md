@@ -11,14 +11,19 @@ account. It needs no agent, never reads a Secret, and never reaches a node.
 
    | API group | Resources |
    |---|---|
-   | core | namespaces, pods, serviceaccounts |
-   | `networking.k8s.io` | networkpolicies |
+   | core | namespaces, pods, serviceaccounts, services |
+   | `networking.k8s.io` | networkpolicies, ingresses |
    | `rbac.authorization.k8s.io` | clusterroles, clusterrolebindings, roles, rolebindings |
    | `admissionregistration.k8s.io` | validatingwebhookconfigurations |
 
    Never Secrets, because listing them returns their values. Never `nodes/proxy`, because
    it reaches the kubelet. `tests/test_k8s_iac.py` fails if the role and the reads are
    different.
+
+   Services and Ingresses are read only for their load balancers' addresses and host
+   names, so the attack surface can match a public DNS record to the cluster (D35). A
+   role applied before they were added lacks them: apply the file again. Until then the
+   connection shows as degraded, scans still run, and the two lists are named gaps.
 
 2. **Create a token.**
 

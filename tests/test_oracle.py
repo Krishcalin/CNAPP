@@ -1,0 +1,176 @@
+"""Oracle Cloud (OCI), first slice: the Identity reads, OCI-IAM-01 and OCI-IAM-02, the
+plugin, and the client factory (no network: ``tests/conftest.py`` refuses it).
+
+Held here:
+
+* each read names the permission Oracle's IAM policy reference gives its operation
+  (ListCompartments COMPARTMENT_INSPECT, ListUsers USER_INSPECT, ListApiKeys USER_READ);
+* OCI-IAM-01: a console-password user without MFA FAILs; MFA on, or no console password,
+  PASSes; a federated user is INFO; an unstated field is a WARN, never a PASS;
+* OCI-IAM-02: an active key older than 90 days FAILs; a younger one PASSes; an inactive
+  key is not judged; no creation time, or no scan time, is a WARN;
+* a refused or failed read leaves its checks NOT EVALUATED and names the permission; one
+  user's failed key read is that user's WARN and a partial read;
+* only a tenancy is scanned; the plugin is registered, probes and scans through the hub's
+  serializer; an unsupported auth method is refused;
+* the client builds the Identity endpoint from engine/cnapp_endpoints, validates the API
+  key's config before any request, and maps OCI's refusals (401, 403, 404
+  NotAuthorizedOrNotFound) to a denial, 429 to throttled, the rest to unavailable.
+"""
+from __future__ import annotations
+
+import os
+import sys
+
+import pytest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+sys.path.insert(0, HERE)
+
+import _fake_oracle as F                                                  # noqa: E402
+from engine import aws_checkdef as D                                      # noqa: E402
+from engine import oracle_checks as C                                     # noqa: E402
+from engine import oracle_inventory as I                                  # noqa: E402
+from engine.cnapp_collect import ReadDenied, ReadThrottled, ReadUnavailable  # noqa: E402
+from engine.cnapp_provider import ScanRequest                             # noqa: E402
+
+
+def _scan(**fake):
+    snap = I.collect(F.FakeIdentity(**fake), F.SCOPE, clock=lambda: F.COLLECTED_AT)
+    return C.evaluate(snap)
+
+
+def _rows(scan, cid):
+    return {r.message.rsplit(" | ", 1)[-1]: r.status for r in scan.results if r.check_id == cid}
+
+
+# ── the reads ──────────────────────────────────────────────────────────────────────
+def test_each_read_names_oracles_documented_permission():
+    assert {n: (r.operation, r.permission) for n, r in I.READS.items()} == {
+        "compartments": ("ListCompartments", "inspect compartments"),
+        "users": ("ListUsers", "inspect users"),
+        "api_keys": ("ListApiKeys", "read users")}
+    assert set(C.DEFS) == set(D.for_provider("oracle"))
+    assert all(d.id.startswith("OCI-") and d.remediation.startswith("oci ")
+               for d in C.DEFS.values())
+
+
+def test_only_a_tenancy_is_scanned():
+    assert I.tenancy_of(F.SCOPE) == F.TENANCY
+    with pytest.raises(ValueError, match="tenancy"):
+        I.tenancy_of("oracle.compartment.ocid1.compartment.oc1..prod")
+
+
+# ── the checks ─────────────────────────────────────────────────────────────────────
+def test_mfa_for_console_users():
+    rows = _rows(_scan(), "OCI-IAM-01")
+    assert rows == {"alice": "FAIL", "bob": "PASS", "svc-ci": "PASS", "fed": "INFO",
+                    "unknown": "WARN"}                 # "gone" is inactive: not judged
+
+
+def test_api_key_age():
+    scan = _scan()
+    by = [(r.status, r.message) for r in scan.results if r.check_id == "OCI-IAM-02"]
+    assert sorted(st for st, _m in by) == ["FAIL", "PASS", "WARN"]
+    assert any(st == "FAIL" and "214 days old" in m for st, m in by)
+    snap = I.collect(F.FakeIdentity(), F.SCOPE, clock=lambda: 0)
+    assert {r.status for r in C.evaluate(snap).results if r.check_id == "OCI-IAM-02"} == {"WARN"}
+
+
+def test_a_refused_user_list_is_not_evaluated_and_names_the_permission():
+    scan = _scan(deny=["users"])
+    for cid in ("OCI-IAM-01", "OCI-IAM-02"):
+        (r,) = [r for r in scan.results if r.check_id == cid]
+        assert r.status == "INFO" and r.message.startswith("NOT EVALUATED")
+    assert "inspect users" in scan._coverage.not_enumerable.values()
+    assert not scan._coverage.complete
+
+
+def test_refused_keys_cost_only_the_key_check():
+    scan = _scan(deny=["api_keys"])
+    assert scan.snapshot.denied["api_keys"] == "read users"
+    (r,) = [r for r in scan.results if r.check_id == "OCI-IAM-02"]
+    assert r.status == "INFO" and "NOT EVALUATED" in r.message
+    assert _rows(scan, "OCI-IAM-01")["alice"] == "FAIL"
+
+
+def test_one_users_failed_key_read_is_that_users_warn():
+    scan = _scan(fail_keys_for=["ocid1.user.oc1..bob"])
+    assert "1 of" in scan.snapshot.partial["api_keys"]
+    assert any(r.status == "WARN" and r.message.endswith("| bob") and "not established" in r.message
+               for r in scan.results if r.check_id == "OCI-IAM-02")
+
+
+# ── the plugin ─────────────────────────────────────────────────────────────────────
+def _conn(**over):
+    return {"provider": "oracle", "environment": "oc1", "root_scope_uid": F.SCOPE,
+            "auth_method": "api_key", "credential_ref": "secretsmanager://oci/key",
+            "trust_binding": {"user_ocid": "ocid1.user.oc1..scanner",
+                              "fingerprint": ":".join(["ab"] * 16), "region": "us-ashburn-1"},
+            **over}
+
+
+def test_the_plugin_is_registered_and_scans_through_the_hub_serializer():
+    from hub import cnapp_service
+    from hub.cnapp_service import serialize_scanner
+    from providers import oracle_plugin as P
+    assert cnapp_service.provider_registry().for_scope(F.SCOPE) is P.PROVIDER
+    session = P.open_session(_conn(), lambda ref: "", identity=F.FakeIdentity())
+    out = serialize_scanner(P.PROVIDER.scan(session, ScanRequest(scope_uid=F.SCOPE)))
+    assert out["account"] == F.SCOPE and out["summary"]["FAIL"] >= 2
+    assert {e["check_id"] for e in out["finding_catalog"]} == {"OCI-IAM-01", "OCI-IAM-02"}
+    assert P.PROVIDER.probe(session)["healthy"] is True
+    denied = P.open_session(_conn(), lambda ref: "", identity=F.FakeIdentity(deny=["compartments"]))
+    assert P.PROVIDER.probe(denied)["healthy"] is False
+
+
+def test_an_unsupported_auth_method_is_refused_and_classified():
+    from providers import oracle_plugin as P
+    with pytest.raises(P.OracleConnectionError, match="not supported yet"):
+        P.open_session(_conn(auth_method="instance_principal"), lambda ref: "")
+    assert P.PROVIDER.classify_error(ReadDenied("inspect users", "x")) == "unauthorized"
+    assert P.PROVIDER.classify_error(ReadUnavailable("x")) == "transient"
+
+
+# ── the client factory, offline ────────────────────────────────────────────────────
+def _pem():
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    return key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                             serialization.NoEncryption()).decode()
+
+
+def test_the_client_validates_the_key_and_pins_the_endpoint():
+    pytest.importorskip("oci")
+    from providers import oracle_client as OC
+    trust = _conn()["trust_binding"]
+    cfg = OC.config(F.TENANCY, trust, _pem())
+    src = OC.IdentitySource(cfg, "oc1")
+    # the SDK appends its API version path to the host it was given
+    assert src._client.base_client.endpoint.startswith(
+        "https://identity.us-ashburn-1.oci.oraclecloud.com/")
+    for bad in ({**trust, "fingerprint": "nope"}, {**trust, "region": "evil.com/x"},
+                {**trust, "user_ocid": "alice"}):
+        with pytest.raises(OC.OracleClientError):
+            OC.config(F.TENANCY, bad, _pem())
+    with pytest.raises(OC.OracleClientError):
+        OC.config(F.TENANCY, trust, "not a key")
+
+
+def test_oci_refusals_map_to_a_denial():
+    oci = pytest.importorskip("oci")
+    from providers import oracle_client as OC
+
+    def raising(status, code):
+        def fn():
+            raise oci.exceptions.ServiceError(status, code, {}, "scripted")
+        return fn
+    with pytest.raises(ReadDenied) as e:
+        OC._call("users", raising(404, "NotAuthorizedOrNotFound"))
+    assert e.value.action == "inspect users"
+    with pytest.raises(ReadThrottled):
+        OC._call("users", raising(429, "TooManyRequests"))
+    with pytest.raises(ReadUnavailable):
+        OC._call("users", raising(500, "InternalServerError"))

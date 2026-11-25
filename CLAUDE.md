@@ -80,4 +80,5 @@ npm ci && npm test && npm run lint && npm run build   # console, inside node:22-
 | Google Cloud (how to add a check, graph, reads, onboarding) | `docs/claude/multicloud-gcp.md` |
 | Kubernetes (connector, checks, KIEM, adapters) | `docs/claude/multicloud-kubernetes.md` |
 | The cross-cloud stitcher and its console screen | `docs/claude/multicloud-crosscloud.md` |
+| Oracle Cloud (first slice: Identity reads, two checks, the API-key client) | `docs/claude/multicloud-oracle.md` |
 | What the test suite covers | `docs/claude/tests.md` |

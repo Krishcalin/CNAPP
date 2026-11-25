@@ -315,3 +315,9 @@ Moved out of `CLAUDE.md`. `CLAUDE.md` holds the rules every task needs.
     the service account's node, `BASIS_GKE` in the stitcher. The join is an EQUALITY of
     issuers. Never add the pod-audience condition to a GKE edge. Never expand a
     `principalSet` of the pool, because it is a boundary.
+  - **Takeover-prone records (2026-11-25):** `GCP-NET-44` (HIGH), a project check in
+    `gcp_checks_network` over `dns_zones`, `dns_record_sets` and `buckets`. A public CNAME
+    to `<bucket>.storage.googleapis.com` with a dotless bucket no project in the scope holds
+    FAILs. Google: a deleted bucket's name can be reused by anyone, and a dotted name needs
+    domain verification, so dotted names and `c.storage.googleapis.com` are not judged. No
+    DNS lookup (D34). 374 GCP checks.

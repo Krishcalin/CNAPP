@@ -387,6 +387,9 @@ not a generic block list.
 
 ### D20 · Active testing: DAST and AI red teaming?
 
+**Decided (the owner, 2026-11-25): No. D4 stands.** See `docs/DECISIONS.md` D20. What
+follows below is the recommendation as it was written.
+
 **Reopens:** D4 ("No, and out of scope").
 
 **Recommendation: yes, but only customer-operated, against targets the customer

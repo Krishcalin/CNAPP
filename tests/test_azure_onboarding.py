@@ -463,10 +463,10 @@ def test_a_provider_without_a_probe_cannot_be_validated():
     svc.scopes._be.execute(
         "INSERT INTO cloud_connections(connection_id, workspace_id, provider, environment,"
         " root_scope_uid, auth_method, created_at, updated_at) VALUES"
-        " ('conn-0000000000ff','ws-a','oracle','oc1','oracle.tenancy.ocid1.tenancy.oc1..aaaa',"
-        "'instance_principal',1,1)")
+        " ('conn-0000000000ff','ws-a','alibaba','international','ali.account.1234567890123456',"
+        "'oidc_role',1,1)")
     r = client("ws-a").post("/connections/conn-0000000000ff/validate")
-    assert r.status_code == 400 and "no oracle provider plugin" in r.json()["detail"]
+    assert r.status_code == 400 and "no alibaba provider plugin" in r.json()["detail"]
 
 
 def test_the_probe_reads_only_the_subscription_list():

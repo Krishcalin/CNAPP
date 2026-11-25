@@ -165,10 +165,11 @@ def test_every_check_finds_its_fail_and_pass_in_the_exposed_estate():
 
 
 def test_the_declarations_are_azure_checks_and_never_reach_an_aws_projection():
-    from engine import azure_ai, azure_cis, azure_entra, azure_graph, azure_public_data
+    from engine import azure_ai, azure_cis, azure_dns, azure_entra, azure_graph, azure_public_data
     assert set(C.DEFS) == set(C.CHECKS)
     assert set(C.DEFS) | set(azure_entra.DEFS) | set(azure_graph.DEFS) | \
-        set(azure_public_data.DEFS) | set(azure_cis.DEFS) | set(azure_ai.DEFS) == \
+        set(azure_public_data.DEFS) | set(azure_cis.DEFS) | set(azure_ai.DEFS) | \
+        set(azure_dns.DEFS) == \
         set(D.for_provider("azure"))
     assert all(d.provider == "azure" and d.id.startswith("AZ-") for d in C.DEFS.values())
     assert not set(C.DEFS) & set(D.for_provider("aws"))
@@ -186,7 +187,7 @@ def test_the_hub_serializer_projects_an_azure_scan():
     # AZ-VM-01 and AZ-RBAC-04 are tenant-wide: no directory here, so no row.
     assert {r["check_id"] for r in out["results"]} == set(C.CHECKS) | {
         "AZ-PATH-01", "AZ-PATH-02", "AZ-PATH-04", "AZ-PATH-07", "AZ-PATH-08", "AZ-STG-06",
-        "AZ-WI-01", "AZ-AI-13", "AZ-AI-14"} | set(azure_ai.CHECKS) |         (set(azure_cis.CHECKS) - {"AZ-VM-01", "AZ-RBAC-04"})
-    cat = {e["check_id"]: e for e in out["finding_catalog"]}
+        "AZ-WI-01", "AZ-AI-13", "AZ-AI-14"} | set(azure_ai.CHECKS) |         (set(azure_cis.CHECKS) - {"AZ-VM-01", "AZ-RBAC-04"}) | {"AZ-DNS-01"}
+    cat ={e["check_id"]: e for e in out["finding_catalog"]}
     assert len(cat["AZ-STG-04"]["risk"]) >= 200 and cat["AZ-STG-04"]["affected"]
     assert out["posture_coverage"], "the grade is qualified by what was not evaluated"

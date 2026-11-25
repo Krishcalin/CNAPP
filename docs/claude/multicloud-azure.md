@@ -94,3 +94,9 @@ Moved out of `CLAUDE.md`. `CLAUDE.md` holds the rules every task needs.
     - **Settings Resource Graph does not index are read through `engine/azure_arm.READS`.** It is the allowlist `providers/azure_client.ArmReadSource` enforces. To add one: declare the read (suffix, an api-version read from azure-rest-api-specs, the `.../read` action), script it in `tests/_fake_azure.FakeArm`, and name it in the check's `needs`. A read that never ran is a gap, never an empty answer.
     - The User Access Administrator id was wrong (`...4fb4-a5c3-7773c4a72abd`) in the access graph and two fixtures. It is Microsoft's `18d7d88d-d35e-4fb5-a5c3-7773c20a72d9` now.
     - An adversarial review's 9 defects and 6 smaller ones are fixed and pinned at the end of `tests/test_azure_cis.py`. NSG rules are judged per address family. An alert narrowed by any other condition does not count.
+  - **Takeover-prone records (2026-11-25):** `AZ-DNS-01` (HIGH) in `engine/azure_dns.py`,
+    run by `azure_checks.evaluate` beside the CIS and AI checks. A public CNAME to
+    `<app>.azurewebsites.net` (apps and deployment slots) or `<account>.blob.core.windows.net`
+    that no resource in the scope holds FAILs, the host forms Microsoft's subdomain-takeover
+    page lists. Needs `dns_zones`, `webapp`, `webapp_slots` and `storage` read whole; no DNS
+    lookup (D34).
