@@ -6,6 +6,45 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased — AccuKnox parity
 
+### Changed — plain English in the product and its documents
+
+The text a person reads is now written in short, plain sentences with no idioms,
+so that a reader with limited English can follow it. Facts, numbers, commands,
+names and IDs are unchanged, and every statement that something was not read or
+not evaluated is as strong as before. Each piece was reworded and then compared
+with the original by a second reader.
+
+- **Console:** on-screen text in 110 source files. Some labels changed, for example
+  "Blast path" is now "Path graph" and "Sever this path" is now "Cut this path".
+- **AWS check write-ups:** the risk, impact, steps and one-line remediation of the
+  606 AWS checks. The short titles in SARIF and Security Hub (ASFF) exports come
+  from the risk text, so they changed too.
+- **Hub and other clouds:** the write-ups of the Azure, Google Cloud and Kubernetes
+  checks; API error details; notes and coverage explanations in hub responses;
+  command-line messages.
+- **AWS scan messages:** the per-resource finding messages of the AWS scanner. The
+  "NOT EVALUATED" and "UNDETERMINED" markers, the ` | <resource>` ending, counts and
+  ages keep their form, because code reads them.
+- **Documents:** `README.md`, `NETWORK.md`, `docs/DECISIONS.md`, `docs/claude/*`, the
+  operator documents and the deploy, CI and marketplace guides. History documents
+  (this changelog's earlier entries, `docs/reviews/*`, finished plans) are unchanged.
+
+What changes for a user:
+
+- **Finding fingerprints, scheme v3.** A finding's fingerprint hashes its message, so
+  the new wording would have made every open finding look changed. The first scan of
+  each account after the upgrade takes the new text as its starting point instead of
+  comparing. A change in severity or status is still reported on that scan. A change
+  that shows only in the message text (a port or principal that changed while severity
+  and status stayed the same) is not reported on that one scan; it is reported again
+  from the next scan.
+- **Export ids.** In SARIF and Security Hub, findings that share a check and a
+  resource carry a digest of the message in their id, so those ids change once.
+- **Stored text.** Text the hub stored before the change keeps its old wording, for
+  example the name of a connector rule created earlier or the error of a failed job.
+- **API errors.** Some error details are worded differently. A client that matches
+  on the text of an error, rather than on its status code, may need to change.
+
 ### Added — a DNS record that points at a released address (attack surface feature 6, AWS)
 
 A public A or AAAA record can outlive the address it points at. When the account
