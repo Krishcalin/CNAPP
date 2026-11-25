@@ -11,20 +11,20 @@ gives an Azure scan the same two things, from data the Azure scan reads:
   Dns Zone, api-version 2018-05-01). Resource Graph's ``dnsresources`` table is not used:
   Microsoft's own pages disagree about whether it holds public zones.
 * ``held_public``: the public IP addresses the scan read (and whether that list is whole),
-  the host names of its App Service apps and storage accounts, and its public IP ids, for
-  alias records.
+  the host names of its App Service apps, their deployment slots and its storage accounts,
+  and its public IP ids, for alias records.
 
 Field names, from Microsoft's REST reference (DNS 2018-05-01): a zone's
 ``properties.zoneType`` (Public or Private, default Public); a record set's
 ``properties.fqdn``, ``ARecords[].ipv4Address``, ``AAAARecords[].ipv6Address``,
-``CNAMERecord.cname`` and ``targetResource.id``. An app's ``defaultHostName``,
-``hostNames`` and ``enabledHostNames``; a storage account's ``primaryEndpoints`` (full
+``CNAMERecord.cname`` and ``targetResource.id``. An app's and a deployment slot's
+``defaultHostName``, ``hostNames`` and ``enabledHostNames``; a storage account's ``primaryEndpoints`` (full
 URLs); a public IP's ``ipAddress`` (already read by ``engine/azure_graph``).
 
 NEVER A FALSE CLEAN. A zone whose record sets were not read is a gap that names it. The
 address list is whole only when the public IP query read without a gap. A host name no
-scan holds is NOT called "not held": deployment slots and other Azure services are not
-read for their host names, so ``cnapp_outward`` reports it as not established.
+scan holds is NOT called "not held": other Azure services are not read for their host
+names, so ``cnapp_outward`` reports it as not established.
 
 Pure: no SDK, no I/O.
 """
@@ -140,7 +140,7 @@ def held_public(snap: Snapshot, inv: Optional[Mapping[str, List[ResourceRecord]]
         if ip.is_global:
             addresses.add(str(ip))
     hosts: Dict[str, None] = {}
-    for r in inv.get("webapp", []):
+    for r in inv.get("webapp", []) + inv.get("webapp_slots", []):
         p = r.properties or {}
         for h in [p.get("defaultHostName")] + list(p.get("hostNames") or []) \
                 + list(p.get("enabledHostNames") or []):

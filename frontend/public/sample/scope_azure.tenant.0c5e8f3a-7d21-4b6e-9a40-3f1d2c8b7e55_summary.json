@@ -1079,7 +1079,8 @@
       "vnet",
       "vpn_gateway",
       "waf_policy",
-      "webapp"
+      "webapp",
+      "webapp_slots"
     ],
     "not_enumerable": {}
   },
