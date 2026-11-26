@@ -8,6 +8,9 @@
 * ``OCI-OBJ-01``: an Object Storage bucket allows public reads.
 * ``OCI-MON-01``: Cloud Guard is not enabled for the tenancy (its configuration's
   ``status`` is ENABLED or DISABLED in the SDK's model).
+* ``OCI-PATH-01``: an internet-reachable instance is in a dynamic group that can
+  administer the tenancy, decided over the access graph (``engine/oracle_graph``), which
+  also ranks the scan's attack paths and choke points.
 
 The scan also holds what the outward view joins (``engine/cnapp_outward``): its public IP
 addresses (``held_public``) and the A, AAAA and CNAME records of its public DNS zones
@@ -40,7 +43,7 @@ from datetime import datetime, timezone
 from typing import Callable, Dict, List, Mapping, Optional, Tuple
 
 from engine import aws_checkdef as D
-from engine import aws_perm_ledger, cnapp_finding
+from engine import aws_perm_ledger, cnapp_finding, oracle_graph
 from engine.oracle_inventory import READS, Snapshot
 
 SECTION = "OCI-IAM"
@@ -160,6 +163,8 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
         provider="oracle"),
 )}
 D.register(*DEFS.values())
+#: OCI-PATH-01 is registered by engine/oracle_graph, which defines it.
+DEFS.update(oracle_graph.DEFS)
 
 #: check -> the reads it needs, in order.
 NEEDS: Dict[str, Tuple[str, ...]] = {"OCI-IAM-01": ("users",),
@@ -167,7 +172,8 @@ NEEDS: Dict[str, Tuple[str, ...]] = {"OCI-IAM-01": ("users",),
                                      "OCI-NET-01": ("regions", "security_lists"),
                                      "OCI-NET-02": ("regions", "security_lists"),
                                      "OCI-OBJ-01": ("regions", "buckets", "bucket_details"),
-                                     "OCI-MON-01": ("regions", "cloud_guard")}
+                                     "OCI-MON-01": ("regions", "cloud_guard"),
+                                     "OCI-PATH-01": oracle_graph.PATH_INPUTS}
 
 _SEV_ORDER = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
 
@@ -200,7 +206,8 @@ def _result(status: str, cid: str, resource: str, message: str) -> OracleResult:
 @dataclass
 class OracleScan:
     """A run Oracle Cloud scan, in the shape ``hub/cnapp_service.serialize_scanner`` reads.
-    ``account`` is the scope uid. No graph and no attack paths in this slice."""
+    ``account`` is the scope uid; ``graph``, ``attack_paths`` and ``choke_points`` are
+    ``engine/oracle_graph``'s."""
     account: str
     region: str
     results: List[OracleResult]
@@ -209,10 +216,12 @@ class OracleScan:
     graph: object = None
     attack_paths: Tuple = ()
     choke_points: Tuple = ()
+    graph_caveats: Tuple[str, ...] = ()
 
     @property
     def caveats(self) -> List[str]:
-        return list(self.snapshot.caveats) if self.snapshot is not None else []
+        base = list(self.snapshot.caveats) if self.snapshot is not None else []
+        return base + list(self.graph_caveats)
 
     @property
     def dns_inventory(self) -> Optional[dict]:
@@ -474,11 +483,13 @@ def held_public(snap: Snapshot) -> dict:
 def evaluate(snap: Snapshot, *, environment: str = "oc1") -> OracleScan:
     """Every check over ``snap``. A check whose reads have a gap is NOT EVALUATED, and the
     coverage ledger names the refused permission where there is one."""
+    analysis = oracle_graph.analyze(snap)
+    checks = {**CHECKS, "OCI-PATH-01": lambda s: analysis.rows}
     cov = aws_perm_ledger.CoverageManifest(
         enumerated=sorted(r for r in snap.rows if r not in snap.gaps),
         not_enumerable={r: snap.denied.get(r, why) for r, why in sorted(snap.gaps.items())})
     results: List[OracleResult] = []
-    for cid, check in CHECKS.items():
+    for cid, check in checks.items():
         gap = next((r for r in NEEDS[cid] if r in snap.gaps), None)
         if gap:
             if gap in snap.denied:
@@ -498,4 +509,6 @@ def evaluate(snap: Snapshot, *, environment: str = "oc1") -> OracleScan:
             continue
         results += [_result(st, cid, res, msg) for st, res, msg in rows]
     return OracleScan(account=snap.scope_uid, region=environment, results=results,
-                      _coverage=cov, snapshot=snap)
+                      _coverage=cov, snapshot=snap, graph=analysis.graph,
+                      attack_paths=tuple(analysis.paths), choke_points=tuple(analysis.chokes),
+                      graph_caveats=tuple(analysis.caveats))

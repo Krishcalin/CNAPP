@@ -73,6 +73,12 @@ const META: Record<string, NodeMeta> = {
   // AI-SPM on GCP: the AI resources whose service account the graph follows.
   VertexAiEndpoint: { icon: BrainCircuit, label: 'Vertex AI endpoint', tone: 'var(--info)' },
   VertexWorkbenchInstance: { icon: Notebook, label: 'Workbench instance', tone: 'var(--info)' },
+  // Oracle Cloud (slice 4: the access graph, engine/oracle_graph.py)
+  OracleInstance: { icon: Server, label: 'Oracle Cloud instance', tone: 'var(--info)' },
+  OracleVnic: { icon: Waypoints, label: 'Oracle Cloud VNIC', tone: 'var(--ink2)' },
+  OracleDynamicGroup: { icon: Fingerprint, label: 'Dynamic group', tone: 'var(--accent)' },
+  OracleGroup: { icon: Users, label: 'Oracle Cloud group', tone: 'var(--accent)' },
+  OracleUser: { icon: UserCheck, label: 'Oracle Cloud user', tone: 'var(--accent)' },
   // Azure (Phase 1, Azure slice 5)
   AzureVM: { icon: Server, label: 'Azure VM', tone: 'var(--info)' },
   AzureNetworkInterface: { icon: Waypoints, label: 'Azure network interface', tone: 'var(--ink2)' },

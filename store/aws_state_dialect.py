@@ -504,6 +504,12 @@ POSTGRES_DDL: List[str] = [
        created_by TEXT NOT NULL DEFAULT '',
        created_at BIGINT NOT NULL,
        UNIQUE(workspace_id, cidr))""",
+    # v52: a non-AWS scope's scan cadence. Twin of aws_state.SCOPE_SCHEDULES_DDL.
+    """CREATE TABLE IF NOT EXISTS scope_schedules(
+       scope_uid TEXT PRIMARY KEY,
+       scan_schedule TEXT NOT NULL,
+       updated_by TEXT NOT NULL DEFAULT '',
+       updated_at BIGINT NOT NULL)""",
     # ── external-vuln ingest plane — sqlite twins in aws_state._DDL ───────────────
     """CREATE TABLE IF NOT EXISTS ingest_docs(
        doc_id TEXT PRIMARY KEY, account TEXT NOT NULL,
@@ -1368,6 +1374,13 @@ def sqlite_needs_trusted_ranges(conn) -> bool:
     """True when the v51 trusted-range table is absent (attack surface feature 8)."""
     return conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table' AND name='trusted_ranges'"
+    ).fetchone() is None
+
+
+def sqlite_needs_scope_schedules(conn) -> bool:
+    """True when the v52 scope-schedule table is absent (scheduled non-AWS scans)."""
+    return conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='scope_schedules'"
     ).fetchone() is None
 
 

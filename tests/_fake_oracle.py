@@ -36,6 +36,75 @@ REGION = "us-ashburn-1"
 AD = "Uocm:US-ASHBURN-AD-1"
 HELD_IP = "129.146.10.10"
 ZONE_ID = "ocid1.dns-zone.oc1..acme"
+WEB = "ocid1.instance.oc1..web"
+DB = "ocid1.instance.oc1..db"
+WEB_DG = "ocid1.dynamicgroup.oc1..web"
+ADMINS = "ocid1.group.oc1..admins"
+PUBLIC_SUBNET = "ocid1.subnet.oc1..public"
+PRIVATE_SUBNET = "ocid1.subnet.oc1..private"
+
+
+def instance(name: str, *, tags=None, state: str = "RUNNING") -> dict:
+    return {"id": f"ocid1.instance.oc1..{name}", "display_name": name, "compartment_id": PROD,
+            "region": REGION, "lifecycle_state": state, "defined_tags": tags or {}}
+
+
+def dynamic_group(name: str, rule_text: str) -> dict:
+    return {"id": f"ocid1.dynamicgroup.oc1..{name}", "name": name, "compartment_id": TENANCY,
+            "matching_rule": rule_text, "lifecycle_state": "ACTIVE"}
+
+
+def policy(name: str, compartment: str, *statements) -> dict:
+    return {"id": f"ocid1.policy.oc1..{name}", "name": name, "compartment_id": compartment,
+            "lifecycle_state": "ACTIVE", "statements": list(statements)}
+
+
+def access() -> Dict[str, object]:
+    """The access graph's reads: a web instance the internet reaches through an open
+    security list, in a dynamic group a root policy lets manage the tenancy; a database
+    instance with no public IP in the same group; an Administrators group with bob in it."""
+    return {
+        "instances": {(REGION, PROD): [instance("web", tags={"Ops": {"Role": "web"}}),
+                                       instance("db", tags={"Ops": {"Role": "db"}}),
+                                       instance("old", state="TERMINATED")]},
+        "subnets": {(REGION, PROD): [
+            {"id": PUBLIC_SUBNET, "display_name": "public", "compartment_id": PROD,
+             "security_list_ids": ["ocid1.securitylist.oc1..open-ssh"],
+             "prohibit_internet_ingress": False, "lifecycle_state": "AVAILABLE"},
+            {"id": PRIVATE_SUBNET, "display_name": "private", "compartment_id": PROD,
+             "security_list_ids": ["ocid1.securitylist.oc1..narrow"],
+             "prohibit_internet_ingress": True, "lifecycle_state": "AVAILABLE"}]},
+        "vnic_attachments": {(REGION, PROD): [
+            {"id": "ocid1.vnicattachment.oc1..w", "instance_id": WEB,
+             "vnic_id": "ocid1.vnic.oc1..web", "lifecycle_state": "ATTACHED"},
+            {"id": "ocid1.vnicattachment.oc1..d", "instance_id": DB,
+             "vnic_id": "ocid1.vnic.oc1..db", "lifecycle_state": "ATTACHED"}]},
+        "vnics": {"ocid1.vnic.oc1..web": {"id": "ocid1.vnic.oc1..web", "display_name": "web",
+                                          "subnet_id": PUBLIC_SUBNET, "public_ip": HELD_IP,
+                                          "private_ip": "10.0.0.10", "nsg_ids": []},
+                  "ocid1.vnic.oc1..db": {"id": "ocid1.vnic.oc1..db", "display_name": "db",
+                                         "subnet_id": PRIVATE_SUBNET, "public_ip": None,
+                                         "private_ip": "10.0.1.10", "nsg_ids": []}},
+        "dynamic_groups": [
+            dynamic_group("web", f"ANY {{instance.compartment.id = '{PROD}'}}"),
+            dynamic_group("functions", "ALL {resource.type = 'fnfunc'}")],
+        "groups": [{"id": ADMINS, "name": "Administrators", "compartment_id": TENANCY,
+                    "lifecycle_state": "ACTIVE"},
+                   {"id": "ocid1.group.oc1..readers", "name": "Readers",
+                    "compartment_id": TENANCY, "lifecycle_state": "ACTIVE"}],
+        "memberships": {ADMINS: [{"id": "ocid1.groupmembership.oc1..m1", "group_id": ADMINS,
+                                  "user_id": "ocid1.user.oc1..bob",
+                                  "lifecycle_state": "ACTIVE"}]},
+        "policies": {
+            TENANCY: [policy("root", TENANCY,
+                             "Allow group Administrators to manage all-resources in tenancy",
+                             "allow dynamic-group web to manage all-resources in tenancy",
+                             "Allow group Readers to read all-resources in tenancy",
+                             "Endorse group Readers to read objects in tenancy Partner")],
+            PROD: [policy("prod", PROD,
+                          "Allow dynamic-group functions to manage all-resources in "
+                          "compartment prod")]},
+    }
 
 
 def rule(source: str, protocol: str = "6", ports=None, source_type: str = "CIDR_BLOCK") -> dict:
@@ -110,6 +179,7 @@ def estate() -> Dict[str, object]:
                                                state="INACTIVE")],                         # skipped
             "ocid1.user.oc1..bob": [api_key("bob", None, n=4)],                             # WARN
         },
+        **access(),
     }
 
 
@@ -189,3 +259,35 @@ class FakeIdentity:
     def get_zone_records(self, region: str, zone_id: str) -> List[dict]:
         self._gate("dns_records")
         return list((self.data.get("zone_records") or {}).get(zone_id, []))
+
+    def list_policies(self, compartment: str) -> List[dict]:
+        self._gate("policies")
+        return list((self.data.get("policies") or {}).get(compartment, []))
+
+    def list_dynamic_groups(self, tenancy: str) -> List[dict]:
+        self._gate("dynamic_groups")
+        return list(self.data.get("dynamic_groups", []))
+
+    def list_groups(self, tenancy: str) -> List[dict]:
+        self._gate("groups")
+        return list(self.data.get("groups", []))
+
+    def list_user_group_memberships(self, tenancy: str, group_id: str) -> List[dict]:
+        self._gate("group_memberships")
+        return list((self.data.get("memberships") or {}).get(group_id, []))
+
+    def list_instances(self, region: str, compartment: str) -> List[dict]:
+        self._gate("instances")
+        return list((self.data.get("instances") or {}).get((region, compartment), []))
+
+    def list_subnets(self, region: str, compartment: str) -> List[dict]:
+        self._gate("subnets")
+        return list((self.data.get("subnets") or {}).get((region, compartment), []))
+
+    def list_vnic_attachments(self, region: str, compartment: str) -> List[dict]:
+        self._gate("vnic_attachments")
+        return list((self.data.get("vnic_attachments") or {}).get((region, compartment), []))
+
+    def get_vnic(self, region: str, vnic_id: str) -> dict:
+        self._gate("vnics")
+        return dict((self.data.get("vnics") or {})[vnic_id])

@@ -61,8 +61,21 @@ def test_each_read_names_oracles_documented_permission():
         "public_ips_regional": ("ListPublicIps", "read public-ips"),
         "public_ips_ad": ("ListPublicIps", "inspect private-ips"),
         "dns_zones": ("ListZones", "inspect dns-zones"),
-        "dns_records": ("GetZoneRecords", "read dns-records")}
+        "dns_records": ("GetZoneRecords", "read dns-records"),
+        "policies": ("ListPolicies", "inspect policies"),
+        "dynamic_groups": ("ListDynamicGroups", "inspect dynamic-groups"),
+        "groups": ("ListGroups", "inspect groups"),
+        "group_memberships": ("ListUserGroupMemberships", "inspect groups"),
+        "instances": ("ListInstances", "read instances"),
+        "subnets": ("ListSubnets", "inspect subnets"),
+        "vnic_attachments": ("ListVnicAttachments", "inspect vnic-attachments"),
+        "vnics": ("GetVnic", "inspect vnics")}
     assert I.READS["dns_records"].grants == ("read dns-records", "read dns-zones")
+    # Oracle's API table: ListUserGroupMemberships needs GROUP_INSPECT and USER_INSPECT;
+    # its verb table: ListVnicAttachments "also need inspect instances"
+    assert I.READS["group_memberships"].grants == ("inspect groups", "inspect users")
+    assert I.READS["vnic_attachments"].grants == ("inspect vnic-attachments",
+                                                  "inspect instances")
     assert set(C.DEFS) == set(D.for_provider("oracle"))
     assert all(d.id.startswith("OCI-") and d.remediation.startswith("oci ")
                for d in C.DEFS.values())
@@ -199,6 +212,140 @@ def test_the_probe_names_every_refused_grant_in_the_words_the_console_parses():
                              "policy in deploy/oracle/README.md")
     ok = P.PROVIDER.probe(P.open_session(_conn(), lambda ref: "", identity=F.FakeIdentity()))
     assert ok["healthy"] is True and "were not probed" in ok["detail"]
+
+
+# ── slice 4: the access graph and OCI-PATH-01 ────────────────────────────────────
+from engine import oracle_graph as G                                      # noqa: E402
+
+
+@pytest.mark.parametrize("text, subjects, admin", [
+    ("Allow group Administrators to manage all-resources in tenancy",
+     (("group", "Administrators"),), True),
+    ("allow dynamic-group web, batch to manage policies in tenancy",
+     (("dynamic-group", "web"), ("dynamic-group", "batch")), True),
+    ("Allow group id ocid1.group.oc1..aaaa to manage all-resources in tenancy",
+     (("group-id", "ocid1.group.oc1..aaaa"),), True),
+    ("Allow any-user to manage all-resources in tenancy", (("any-user", ""),), True),
+    ("Allow group Ops to manage all-resources in compartment Prod:App",
+     (("group", "Ops"),), False),
+    ("Allow group Ops to use all-resources in tenancy", (("group", "Ops"),), False),
+    ("Allow group Ops to read policies in tenancy", (("group", "Ops"),), False),
+])
+def test_policy_statements_in_oracles_documented_grammar(text, subjects, admin):
+    st = G.parse_statement(text)
+    assert st is not None and st.subjects == subjects and G.is_admin_grant(st) is admin
+
+
+def test_a_statement_this_scan_cannot_read_is_never_taken_as_no_grant():
+    assert G.parse_statement("Allow group 'Default'/'Admins' to manage all-resources in tenancy") is None
+    assert G.parse_statement("Allow group Ops to {USER_INSPECT} in tenancy") is None
+    assert G.is_cross_tenancy("Endorse group Ops to read objects in tenancy Partner")
+    st = G.parse_statement("Allow group A to manage all-resources in tenancy where "
+                           "request.user.id = 'ocid1.user.oc1..x'")
+    assert st.conditioned is True
+
+
+@pytest.mark.parametrize("rule_text, expected", [
+    (f"ANY {{instance.compartment.id = '{F.PROD}'}}", True),
+    (f"instance.id = '{F.WEB}'", True),
+    (f"instance.id != '{F.WEB}'", False),
+    ("ALL {tag.Ops.Role.value = 'web', instance.compartment.id = 'ocid1.compartment.oc1..x'}", False),
+    ("ALL {tag.Ops.Role.value = 'WEB'}", True),                   # condition matching ignores case
+    ("ANY {tag.Ops.Role.value}", True),
+    ("ALL {resource.type = 'fnfunc'}", None),                     # not decidable for an instance
+    ("ANY {resource.type = 'fnfunc', instance.id = 'ocid1.instance.oc1..zz'}", None),
+    (f"ANY {{resource.type = 'fnfunc', instance.id = '{F.WEB}'}}", True),
+    ("ANY {ALL {instance.id = 'x'}}", None),
+])
+def test_dynamic_group_rules(rule_text, expected):
+    web = F.instance("web", tags={"Ops": {"Role": "web"}})
+    assert G.rule_matches(rule_text, web) is expected
+
+
+def test_an_exposed_instance_whose_dynamic_group_can_administer_the_tenancy_fails():
+    rows = [r for r in _scan().results if r.check_id == "OCI-PATH-01"]
+    assert [(r.status, r.resource) for r in rows] == [("FAIL", F.WEB)]
+    assert "route table is not read" in rows[0].message and "manage all-resources" in rows[0].message
+
+
+def test_the_scan_ranks_its_attack_paths_over_the_graph():
+    from hub.cnapp_service import serialize_scanner
+    scan = _scan()
+    g = scan.graph
+    assert {n["kind"] for n in g.nodes()} >= {"OracleInstance", "OracleVnic",
+                                              "OracleDynamicGroup", "OracleGroup",
+                                              "OracleUser", "AdminCapability"}
+    (path,) = scan.attack_paths
+    assert path.entry == "internet" and path.terminal == G.admin_id(F.SCOPE)
+    assert list(path.nodes) == ["internet", "ocid1.vnic.oc1..web", F.WEB, F.WEB_DG,
+                                G.admin_id(F.SCOPE)]
+    assert path.conditioned is True, "the route table is not read"
+    out = serialize_scanner(scan)
+    assert out["attack_paths"] and out["graph_full"]["nodes"]
+    # bob is in Administrators, which may manage all-resources: drawn, not an internet path
+    assert any(e["kind"] == "CAN_PRIVESC_TO" and e["src"] == F.ADMINS for e in g.edges())
+
+
+def test_a_private_instance_is_not_a_path_and_an_unread_nsg_is_not_closed():
+    data = F.estate()
+    data["vnics"]["ocid1.vnic.oc1..web"] = {**data["vnics"]["ocid1.vnic.oc1..web"],
+                                            "subnet_id": F.PRIVATE_SUBNET}
+    assert {r.status for r in _scan(data=data).results if r.check_id == "OCI-PATH-01"} == {"PASS"}
+    data = F.estate()
+    data["subnets"][(F.REGION, F.PROD)][0]["security_list_ids"] = [
+        "ocid1.securitylist.oc1..gateway"]                         # admits nothing from 0/0
+    data["vnics"]["ocid1.vnic.oc1..web"]["nsg_ids"] = ["ocid1.networksecuritygroup.oc1..n"]
+    (row,) = [r for r in _scan(data=data).results if r.check_id == "OCI-PATH-01"]
+    assert row.status == "WARN" and "network security groups" in row.message
+
+
+def test_a_root_statement_it_cannot_read_leaves_no_route_not_established():
+    data = F.estate()
+    data["policies"][F.TENANCY] = [F.policy("root", F.TENANCY,
+                                            "Allow group 'Default'/'Ops' to manage all-resources in tenancy")]
+    rows = [r for r in _scan(data=data).results if r.check_id == "OCI-PATH-01"]
+    assert [r.status for r in rows] == ["WARN"] and "not in a form this scan reads" in rows[0].message
+
+
+def test_a_compartment_policy_cannot_make_an_administrator():
+    data = F.estate()
+    data["policies"] = {F.PROD: [F.policy("p", F.PROD,
+                                          "Allow dynamic-group web to manage all-resources in tenancy")]}
+    assert {r.status for r in _scan(data=data).results if r.check_id == "OCI-PATH-01"} == {"PASS"}
+
+
+@pytest.mark.parametrize("read", ["instances", "vnics", "subnets", "dynamic_groups", "policies"])
+def test_a_refused_path_input_leaves_the_path_not_evaluated_and_unranked(read):
+    scan = _scan(deny=[read])
+    (row,) = [r for r in scan.results if r.check_id == "OCI-PATH-01"]
+    assert row.status == "INFO" and row.message.startswith("NOT EVALUATED")
+    assert scan.attack_paths == () and any("not ranked" in c for c in scan.caveats)
+
+
+def test_memberships_are_read_one_group_at_a_time():
+    fake = F.FakeIdentity()
+    I.collect(fake, F.SCOPE, clock=lambda: F.COLLECTED_AT)
+    assert fake.calls.count("group_memberships") == len(F.estate()["groups"])
+
+
+def test_the_client_drops_instance_metadata_before_anything_is_kept(monkeypatch):
+    # `read instances` returns user-specified metadata (SSH keys, cloud-init user data):
+    # the client hands back an instance without it.
+    oci = pytest.importorskip("oci")
+    from providers import oracle_client as OC
+    src = OC.IdentitySource(OC.config(F.TENANCY, _conn()["trust_binding"], _pem()), "oc1")
+    model = oci.core.models.Instance(id=F.WEB, display_name="web", compartment_id=F.PROD,
+                                     metadata={"user_data": "c2VjcmV0", "ssh_authorized_keys": "k"},
+                                     extended_metadata={"x": "y"}, lifecycle_state="RUNNING")
+
+    class Page:
+        data = [model]
+    monkeypatch.setattr(src, "_in", lambda kind, service, region: type(
+        "Compute", (), {"list_instances": staticmethod(lambda *a, **k: None)})())
+    monkeypatch.setattr(oci.pagination, "list_call_get_all_results", lambda fn, *a, **k: Page)
+    (row,) = src.list_instances(F.REGION, F.PROD)
+    assert row["id"] == F.WEB and "metadata" not in row and "extended_metadata" not in row
+    assert "c2VjcmV0" not in repr(row)
 
 
 # ── the plugin ─────────────────────────────────────────────────────────────────────

@@ -161,6 +161,22 @@ def _oracle_tenancy_belongs_to_the_workspace_that_connected_it(a, b):
     assert cid not in b.get("/connections").text and "NOT-A-REAL-KEY" not in r.text
 
 
+def _scope_schedule_is_the_owners(scope_uids):
+    """PUT /scopes/{scope_uid}/schedule: another tenant gets a 404 for every scope the
+    owner holds and changes nothing; the owner's cadence is what a read returns."""
+    def proof(a, b):
+        for uid in scope_uids:
+            p = f"/scopes/{uid}/schedule"
+            before = a.get(p).json()["scan_schedule"]
+            r = b.put(p, json={"schedule": "hourly"})
+            assert r.status_code == 404, f"PUT {p}: another tenant got {r.status_code}"
+            assert a.get(p).json()["scan_schedule"] == before, f"PUT {p}: changed by a 404"
+            assert a.put(p, json={"schedule": "daily"}).status_code == 200, \
+                f"PUT {p}: the owner was refused"
+            assert a.get(p).json()["scan_schedule"] == "daily"
+    return proof
+
+
 def _fill(path, values):
     names = re.findall(r"{(\w+)}", path)
     unknown = [n for n in names if n not in values]
@@ -233,7 +249,9 @@ def test_every_v2_route_is_isolated_between_tenants(estate):
               ("POST", "/connections/gcp"):
                   _gcp_scope_belongs_to_the_workspace_that_connected_it,
               ("POST", "/connections/oracle"):
-                  _oracle_tenancy_belongs_to_the_workspace_that_connected_it}
+                  _oracle_tenancy_belongs_to_the_workspace_that_connected_it,
+              ("PUT", "/scopes/{scope_uid}/schedule"):
+                  _scope_schedule_is_the_owners(owned["scope_uid"])}
     workflow_proof = _workflow_objects_are_bound_to_their_workspace(client.workflow_ids)
     for route in (("POST", "/workflow/rules"), ("PUT", "/workflow/rules/{rule_id}"),
                   ("DELETE", "/workflow/rules/{rule_id}"), ("POST", "/workflow/statuses"),

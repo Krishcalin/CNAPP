@@ -76,3 +76,32 @@
   - **Not read:** network security group rules need `use network-security-groups`, above
     the read grammar (D36, open); Vault keys answer on per-vault hosts the endpoint
     registry cannot pin.
+- **Fourth slice (2026-11-26).** The access graph and `OCI-PATH-01`.
+  - **Reads:** `policies` (ListPolicies in the tenancy and each compartment, `inspect
+    policies`, which "includes the contents of the policies themselves");
+    `dynamic_groups` (`inspect dynamic-groups`); `groups` (`inspect groups`) and
+    `group_memberships` (ListUserGroupMemberships one group at a time, because the SDK
+    says a user or group filter is required; `inspect groups` and `inspect users`);
+    `instances` (ListInstances, INSTANCE_READ, `read instances`); `subnets` (`inspect
+    subnets`); `vnic_attachments` (`inspect vnic-attachments` and `inspect instances`)
+    and `vnics` (GetVnic per attached VNIC, `inspect vnics`). Compute answers on the
+    `iaas.` host, so no new host. The client drops an instance's `metadata` and
+    `extended_metadata` (SSH keys, cloud-init user data) before anything is kept.
+  - **Graph** (`engine/oracle_graph.py`): internet -EXPOSED_TO-> `OracleVnic`
+    -ATTACHED_TO-> `OracleInstance` -HAS_ROLE-> `OracleDynamicGroup` -CAN_PRIVESC_TO->
+    `AdminCapability`; `OracleUser` -HAS_ROLE-> `OracleGroup` -CAN_PRIVESC_TO-> admin.
+    Exposure is a public IP plus a security list rule from 0.0.0.0/0 or ::/0, conditioned
+    because the route table is not read; NSG-only VNICs are undetermined (D36). Dynamic
+    group rules: `any|all {...}` over `instance.id`, `instance.compartment.id` and
+    `tag.<ns>.<key>.value`; anything else is undetermined. Administration is a
+    root-compartment `manage all-resources|policies in tenancy`; a `where` clause
+    conditions the hop; `any-group`/`any-user` cover every identity. The grammar is
+    Oracle's Policy Syntax page; an unreadable root statement makes "no route" NOT
+    ESTABLISHED.
+  - **Check:** `OCI-PATH-01` (CRITICAL). Ranked paths and choke points come from
+    `cnapp_estate`/`cnapp_correlate` with the Oracle vocabulary. A gap in any path input
+    leaves the check NOT EVALUATED and the paths unranked, with a caveat.
+  - **Policy:** 21 statements now (`deploy/oracle/README.md`, the console's snippet).
+  - **Not yet:** the roadmap's other Oracle paths (#2-#6: parent-compartment grants,
+    PARs, OKE, `use groups`, Functions); route tables; a vulnerability source for
+    instances (the KEV step of path #1); the sandbox does not plant `OCI-PATH-01`.

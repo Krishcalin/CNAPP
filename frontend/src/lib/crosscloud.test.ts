@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import {
-  basisLabel, coverageNotes, coverageStatements, groupReach, hops, laneOf, lanesOf, nodeName,
+  basisLabel, computedLine, coverageNotes, coverageStatements, groupReach, hops, laneOf, lanesOf, nodeName,
   type CrossCloudView, type XcGroup, type XcNode, type XcPath,
 } from './crosscloud'
 
@@ -139,5 +139,13 @@ describe('the sample fixture', () => {
       ...v.choke_points.map((c) => c.node_id),
     ]
     for (const id of ids) expect(v.nodes?.[id], id).toBeTruthy()
+  })
+})
+
+describe('computedLine', () => {
+  it("says how old the materialised view is, or that the hub did not say", () => {
+    expect(computedLine({ computed_at: 1000 }, 1000 + 2 * 3600)).toBe('Computed 2 h ago from the stored scans; it changes when a scan does.')
+    expect(computedLine({ computed_at: 1000 }, 1030)).toMatch(/^Computed just now/)
+    expect(computedLine({}, 1000)).toBe('The hub did not say when this view was computed.')
   })
 })

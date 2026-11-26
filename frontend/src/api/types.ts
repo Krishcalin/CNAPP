@@ -22,6 +22,20 @@ export interface AttackPath {
   driving_findings: string[]
   rationale: string
   account?: string
+  /** On the org's every-cloud list (GET /org/scope-paths): the path's cloud and scope. */
+  provider?: string
+  scope_uid?: string
+}
+
+/** GET /org/scope-paths: every non-AWS scope's ranked paths, under a declared cap. */
+export interface OrgScopePaths {
+  attack_paths: AttackPath[]
+  attack_paths_total: number
+  attack_paths_truncated: boolean
+  scopes_scanned: number
+  /** scopes whose own scan says its ranked path list is cut */
+  scopes_partial: number
+  critical_attack_paths: number
 }
 
 // ── the proof of a path (GET /accounts/{id}/paths/proof) ─────────────────────

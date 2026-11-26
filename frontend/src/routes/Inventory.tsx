@@ -8,7 +8,9 @@ import { useScope } from '../state/scope'
 import { useFetch } from '../lib/useFetch'
 import { api } from '../api/client'
 import { loadGraph, unreadNote } from '../lib/orgdata'
-import { isAwsScope, scopeCaption } from '../lib/scopes'
+import { isAwsScope, scopeCaption, type Provider } from '../lib/scopes'
+import { CloudFacetBar } from '../components/CloudFacetBar'
+import { byProvider } from '../lib/cloudFacet'
 import { NotScanned } from '../components/NotScanned'
 import { Card, Loader, ErrorNote, Empty, SevDot, Chip, StackBar } from '../components/ui'
 import { nodeMeta, shortLabel } from '../lib/nodes'
@@ -177,7 +179,7 @@ export function Inventory() {
   const aws = isOrg || isAwsScope(scope)
   const { data, loading, error } = useFetch(
     () => (aws
-      ? Promise.all([loadGraph(scope), isOrg ? api.orgFindings() : api.findings(scope)])
+      ? Promise.all([loadGraph(scope, isOrg ? 'all' : 'aws'), isOrg ? api.orgFindings('all') : api.findings(scope)])
         .then(([g, f]) => ({ g, f: f as FindingCatalogEntry[], scanned: true, unread: g.unread }))
       // any other scope (console v1): its own graph and catalog, and whether a scan has
       // reached it at all -- an unscanned scope is not an empty inventory
@@ -193,9 +195,12 @@ export function Inventory() {
   const [kindFilter, setKindFilter] = useState<string | null>(null)
   const [openKeys, setOpenKeys] = useState<Set<string>>(new Set())
   const [drawer, setDrawer] = useState<Res | null>(null)
+  // every cloud's resources at org scope; the provider filter narrows the whole screen
+  const [cloud, setCloud] = useState<Provider | null>(null)
+  const rollups = useFetch(() => (isOrg ? api.clouds().then((c) => c.providers) : Promise.resolve(null)), [scope])
 
   // build all resources (+ per-resource findings), independent of filters
-  const all = useMemo<Res[]>(() => {
+  const allRes = useMemo<Res[]>(() => {
     if (!data) return []
     const byName = new Map<string, FindingCatalogEntry[]>()
     for (const e of data.f) for (const r of e.affected) {
@@ -230,6 +235,8 @@ export function Inventory() {
   if (error) return <ErrorNote msg={error} />
   if (!data) return null
   if (!data.scanned) return <div className="p-6 md:p-8 max-w-[1440px] mx-auto"><NotScanned uid={scope} what="resources" /></div>
+  // the provider filter first: every count below describes the chosen cloud
+  const all = isOrg ? byProvider(allRes, cloud) : allRes
 
   // filtered set (search + severity + crown + with-findings + active kind)
   const ql = q.trim().toLowerCase()
@@ -306,6 +313,10 @@ export function Inventory() {
       </div>
       <p className="text-ink2 text-sm mb-4">{scopeCaption(scope)} · {all.length} resources · {kinds.size} types · {crownCount} crown jewels · {flagged} with findings</p>
 
+      {isOrg && (
+        <CloudFacetBar rows={allRes} rollups={rollups.data} rollupsFailed={!!rollups.error}
+          value={cloud} onChange={setCloud} noun="resources" />
+      )}
       {unreadNote(data.unread) && (
         <Card className="p-3 mb-4 text-sm text-ink2"><b style={{ color: 'var(--high)' }}>This is not the whole estate.</b> {unreadNote(data.unread)}</Card>
       )}

@@ -12,8 +12,10 @@ client, so the SDK never reaches the engine, the hub or the store.
   the SDK resolves no region of its own.
 * **Reads only.** ListCompartments, ListUsers, ListApiKeys, ListRegionSubscriptions,
   ListSecurityLists, GetNamespace, ListBuckets, GetBucket, Cloud Guard's GetConfiguration,
-  ListAvailabilityDomains, ListPublicIps, ListZones and GetZoneRecords, each list paged to
-  the end. The DNS (``dns.``) and Cloud Guard (``cloudguard-cp-api.``) hosts are registered
+  ListAvailabilityDomains, ListPublicIps, ListZones and GetZoneRecords; and for the access
+  graph ListPolicies, ListDynamicGroups, ListGroups, ListUserGroupMemberships,
+  ListInstances, ListSubnets, ListVnicAttachments and GetVnic (Compute answers on the same
+  ``iaas.`` host as Networking). Each list is paged to the end. The DNS (``dns.``) and Cloud Guard (``cloudguard-cp-api.``) hosts are registered
   beside the others. A
   refusal is ``ReadDenied``: OCI answers a missing grant with 401, 403, or 404
   ``NotAuthorizedOrNotFound``. 429 is ``ReadThrottled``; anything else ``ReadUnavailable``.
@@ -30,6 +32,10 @@ from engine.oracle_inventory import FINGERPRINT as _FINGERPRINT
 from engine.oracle_inventory import OCID as _OCID
 from engine.oracle_inventory import READS
 from engine.oracle_inventory import REGION as _REGION
+
+
+#: Instance fields that may carry secrets (SSH keys, user data) and are never kept.
+_INSTANCE_DROPPED = ("metadata", "extended_metadata")
 
 
 class OracleClientError(ValueError):
@@ -174,3 +180,44 @@ class IdentitySource:
     def get_zone_records(self, region: str, zone_id: str) -> List[dict]:
         dns = self._in(oci.dns.DnsClient, "dns", region)
         return _call("dns_records", lambda: _zone_record_items(dns, zone_id))
+
+    def list_policies(self, compartment: str) -> List[dict]:
+        return _call("policies", lambda: oci.pagination.list_call_get_all_results(
+            self._client.list_policies, compartment).data)
+
+    def list_dynamic_groups(self, tenancy: str) -> List[dict]:
+        return _call("dynamic_groups", lambda: oci.pagination.list_call_get_all_results(
+            self._client.list_dynamic_groups, tenancy).data)
+
+    def list_groups(self, tenancy: str) -> List[dict]:
+        return _call("groups", lambda: oci.pagination.list_call_get_all_results(
+            self._client.list_groups, tenancy).data)
+
+    def list_user_group_memberships(self, tenancy: str, group_id: str) -> List[dict]:
+        # the operation needs a user or a group to filter by: one group at a time
+        return _call("group_memberships", lambda: oci.pagination.list_call_get_all_results(
+            self._client.list_user_group_memberships, tenancy, group_id=group_id).data)
+
+    def list_instances(self, region: str, compartment: str) -> List[dict]:
+        # `read instances` returns "user-specified metadata": an instance's metadata and
+        # extended metadata can hold SSH keys and cloud-init user data. The graph needs
+        # neither, so both are dropped here and never stored.
+        compute = self._in(oci.core.ComputeClient, "iaas", region)
+        rows = _call("instances", lambda: oci.pagination.list_call_get_all_results(
+            compute.list_instances, compartment).data)
+        return [{k: v for k, v in r.items() if k not in _INSTANCE_DROPPED} for r in rows]
+
+    def list_subnets(self, region: str, compartment: str) -> List[dict]:
+        net = self._in(oci.core.VirtualNetworkClient, "iaas", region)
+        return _call("subnets", lambda: oci.pagination.list_call_get_all_results(
+            net.list_subnets, compartment).data)
+
+    def list_vnic_attachments(self, region: str, compartment: str) -> List[dict]:
+        compute = self._in(oci.core.ComputeClient, "iaas", region)
+        return _call("vnic_attachments", lambda: oci.pagination.list_call_get_all_results(
+            compute.list_vnic_attachments, compartment).data)
+
+    def get_vnic(self, region: str, vnic_id: str) -> dict:
+        net = self._in(oci.core.VirtualNetworkClient, "iaas", region)
+        (vnic,) = _call("vnics", lambda: [net.get_vnic(vnic_id).data])
+        return vnic

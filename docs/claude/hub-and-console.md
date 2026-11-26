@@ -275,6 +275,26 @@ connectors.
   - next-due is derived. There is no `next_scan_due` column.
   - `scheduler_tick` = enqueue-due + drain. A cron / `POST /scans/schedule-tick` drives
     it. It is deterministic under the injected clock.
+  - **Non-AWS scopes (schema v52).** `scope_schedules(scope_uid, scan_schedule, ...)`,
+    created on any open that finds it missing; `scopes` is not altered. The grammar is
+    the account cadence's. `ScopeStore.scans_due` = in scope, connection `active` and
+    not `unauthorized`, nothing queued or running, last scan QUEUED an interval ago (so
+    a failing scope retries once per interval). `schedule_due_scope_scans` skips a
+    provider with no plugin. The tick returns `enqueued_scopes`. `GET`/`PUT
+    /scopes/{uid}/schedule` (auditor/admin, `scope_gate`); for an AWS account the route
+    reads and writes `accounts.scan_schedule`. The read says `held` when the scheduler
+    will not queue the scope, and why. The console's control is the strip under each
+    connection on Cloud Connections (`lib/scopeSchedule.ts`).
+- **Every cloud at org scope.** `GET /org/findings?clouds=all[&provider=]` adds each
+  non-AWS scope's catalog with `provider` and `scope_uid` (the default stays AWS, which the
+  MITRE, projects and report roll-ups read). `GET /org/scope-paths` serves every non-AWS
+  scope's ranked paths under a declared cap. Both skip a scope whose ancestor's scan is
+  stored (`_summed_scope_payloads`). Findings, Attack Paths and Cloud Assets show a cloud
+  filter (`components/CloudFacetBar.tsx`, `lib/cloudFacet.ts`) whose chips say how much of
+  each cloud a scan covers. `GET /scopes/{uid}/graph/blast-radius` walks any scope's graph
+  over its provider's vocabulary; Graph Explorer lists every scope.
+- **Scheduled reports:** a disabled connector is `skipped`, not `failed`, and gives the
+  window back so enabling it in the same window still sends.
 - **Lifecycle wiring** (`PlatformService.record_lifecycle`, called by the worker) —
   - It adds each completed scan's results to a shared `aws_state.StateStore`
     (`record_scan → classify_and_diff → record_posture`), the same as the CLI `--state`

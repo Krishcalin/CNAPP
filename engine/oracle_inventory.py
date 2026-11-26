@@ -26,6 +26,24 @@ the operation:
   dns-zones``), then ``dns_records``: GetZoneRecords for each (``read dns-records`` and
   ``read dns-zones``, both required).
 
+The access graph (``engine/oracle_graph``) adds, each with the grant Oracle's IAM and Core
+Services policy references give it:
+
+* ``policies``: ListPolicies in the tenancy and each compartment (``inspect policies``;
+  "the operation to list policies includes the contents of the policies themselves");
+* ``dynamic_groups``: ListDynamicGroups at the tenancy (``inspect dynamic-groups``), with
+  each group's ``matching_rule``;
+* ``groups``: ListGroups at the tenancy (``inspect groups``), then ``group_memberships``:
+  ListUserGroupMemberships for each group (GROUP_INSPECT and USER_INSPECT: ``inspect
+  groups`` and ``inspect users``; the operation needs a user or a group to filter by);
+* ``instances``: ListInstances in each region and compartment (INSTANCE_READ: ``read
+  instances``), with each instance's ``compartment_id`` and ``defined_tags``;
+* ``subnets``: ListSubnets (SUBNET_READ: ``inspect subnets``), with each subnet's
+  ``security_list_ids`` and ``prohibit_internet_ingress``;
+* ``vnic_attachments``: ListVnicAttachments (``inspect vnic-attachments``, "also need
+  ``inspect instances``"), then ``vnics``: GetVnic for each attached VNIC (VNIC_READ:
+  ``inspect vnics``), with its ``public_ip``, ``subnet_id`` and ``nsg_ids``.
+
 Not read, and why: the audit retention setting (Oracle's Audit policy reference names its
 permission, AUDIT_CONFIGURATION, but no verb and resource type that grant it); the rules of
 network security groups (ListNetworkSecurityGroupSecurityRules needs ``use
@@ -129,6 +147,16 @@ READS: Dict[str, Read] = {r.name: r for r in (
     Read("dns_zones", "ListZones", "inspect dns-zones", "public DNS zones"),
     Read("dns_records", "GetZoneRecords", "read dns-records", "DNS records",
          also=("read dns-zones",)),
+    Read("policies", "ListPolicies", "inspect policies", "IAM policies"),
+    Read("dynamic_groups", "ListDynamicGroups", "inspect dynamic-groups", "dynamic groups"),
+    Read("groups", "ListGroups", "inspect groups", "groups"),
+    Read("group_memberships", "ListUserGroupMemberships", "inspect groups",
+         "group memberships", also=("inspect users",)),
+    Read("instances", "ListInstances", "read instances", "compute instances"),
+    Read("subnets", "ListSubnets", "inspect subnets", "subnets"),
+    Read("vnic_attachments", "ListVnicAttachments", "inspect vnic-attachments",
+         "VNIC attachments", also=("inspect instances",)),
+    Read("vnics", "GetVnic", "inspect vnics", "VNICs"),
 )}
 
 
@@ -163,6 +191,22 @@ class IdentitySource(Protocol):
     def list_zones(self, region: str, compartment: str) -> List[dict]: ...
 
     def get_zone_records(self, region: str, zone_id: str) -> List[dict]: ...
+
+    def list_policies(self, compartment: str) -> List[dict]: ...
+
+    def list_dynamic_groups(self, tenancy: str) -> List[dict]: ...
+
+    def list_groups(self, tenancy: str) -> List[dict]: ...
+
+    def list_user_group_memberships(self, tenancy: str, group_id: str) -> List[dict]: ...
+
+    def list_instances(self, region: str, compartment: str) -> List[dict]: ...
+
+    def list_subnets(self, region: str, compartment: str) -> List[dict]: ...
+
+    def list_vnic_attachments(self, region: str, compartment: str) -> List[dict]: ...
+
+    def get_vnic(self, region: str, vnic_id: str) -> dict: ...
 
 
 def tenancy_of(scope_uid: str) -> str:
@@ -267,7 +311,7 @@ def _regional(source: IdentitySource, snap: Snapshot) -> None:
                       if str(r.get("status") or "").upper() == "READY" and r.get("region_name")})
     compartments = [snap.tenancy]
     if "compartments" in snap.gaps:
-        for name in ("security_lists", "buckets"):
+        for name in ("security_lists", "buckets", "instances", "subnets", "vnic_attachments"):
             snap.partial[name] = ("the compartments were not listed, so only the root "
                                   "compartment was read")
     else:
@@ -282,6 +326,7 @@ def _regional(source: IdentitySource, snap: Snapshot) -> None:
     _per_target(snap, "security_lists", [
         (f"{r}/{c}", (lambda r=r, c=c: list(source.list_security_lists(r, c))))
         for r, c in pairs])
+    _compute(source, snap, pairs)
     namespace = ""
     if regions:
         try:
@@ -310,7 +355,58 @@ def _regional(source: IdentitySource, snap: Snapshot) -> None:
 #: The reads that run per region; none runs when the regions are not known.
 _REGIONAL = ("security_lists", "buckets", "bucket_details", "cloud_guard",
              "availability_domains", "public_ips_regional", "public_ips_ad", "dns_zones",
-             "dns_records")
+             "dns_records", "instances", "subnets", "vnic_attachments", "vnics")
+
+
+def _compute(source: IdentitySource, snap: Snapshot, pairs: List[Tuple[str, str]]) -> None:
+    """The instances, their subnets, and the VNICs that attach one to the other."""
+    for name, call in (("instances", source.list_instances),
+                       ("subnets", source.list_subnets),
+                       ("vnic_attachments", source.list_vnic_attachments)):
+        _per_target(snap, name, [
+            (f"{r}/{c}", (lambda r=r, c=c, call=call: list(call(r, c)))) for r, c in pairs])
+    if "vnic_attachments" in snap.gaps:
+        snap.rows["vnics"] = []
+        snap.gaps["vnics"] = "the VNIC attachments were not listed"
+        return
+    attached = sorted({(str(row["target"]).split("/", 1)[0], str(a.get("vnic_id")))
+                       for row in snap.rows["vnic_attachments"] for a in row.get("items") or ()
+                       if a.get("vnic_id")
+                       and str(a.get("lifecycle_state") or "").upper() == "ATTACHED"})
+    _per_target(snap, "vnics", [
+        (f"{r}/{v}", (lambda r=r, v=v: source.get_vnic(r, v))) for r, v in attached],
+        key="item")
+
+
+def _access(source: IdentitySource, snap: Snapshot) -> None:
+    """Who may do what: the groups and who is in them, the dynamic groups and their
+    matching rules, and the policies of the tenancy and every compartment."""
+    for name, call in (("dynamic_groups", source.list_dynamic_groups),
+                       ("groups", source.list_groups)):
+        try:
+            snap.rows[name] = list(call(snap.tenancy))
+        except (ReadDenied, ReadThrottled, ReadUnavailable) as e:
+            snap.rows[name] = []
+            snap.gaps[name] = _outcome(snap, name, e)
+        snap.calls += 1
+    if "groups" in snap.gaps:
+        snap.rows["group_memberships"] = []
+        snap.gaps["group_memberships"] = "the groups were not listed"
+    else:
+        _per_target(snap, "group_memberships", [
+            (str(g["id"]), (lambda gid=str(g["id"]): list(
+                source.list_user_group_memberships(snap.tenancy, gid))))
+            for g in snap.rows["groups"] if g.get("id")])
+    compartments = [snap.tenancy]
+    if "compartments" in snap.gaps:
+        snap.partial["policies"] = ("the compartments were not listed, so only the root "
+                                    "compartment's policies were read")
+    else:
+        compartments += sorted(str(c["id"]) for c in snap.rows["compartments"]
+                               if str(c.get("lifecycle_state") or "").upper() == "ACTIVE"
+                               and c.get("id"))
+    _per_target(snap, "policies", [
+        (c, (lambda c=c: list(source.list_policies(c)))) for c in compartments])
 
 
 def _surface(source: IdentitySource, snap: Snapshot, regions: List[str],
@@ -377,6 +473,7 @@ def collect(source: IdentitySource, scope_uid: str, *,
         snap.caveats.append(f"covers the tenancy and the {len(snap.rows['compartments'])} "
                             f"compartment(s) under it that this identity can list")
     _identity_keys(source, snap)
+    _access(source, snap)
     _regional(source, snap)
     return snap
 

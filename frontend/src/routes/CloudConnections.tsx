@@ -1,22 +1,29 @@
 import { useState } from 'react'
-import { Network, Plus, RefreshCw, Loader2, TriangleAlert, ChevronDown, ChevronRight, Cloud } from 'lucide-react'
+import { Network, Plus, RefreshCw, Loader2, TriangleAlert, ChevronDown, ChevronRight, Cloud, Play } from 'lucide-react'
 import { Card, Chip, Loader, ErrorNote, Empty } from '../components/ui'
 import { AzureConnectWizard, GrantReader, Problem, WorkspacePicker } from '../components/AzureOnboarding'
 import { GcpConnectWizard } from '../components/GcpOnboarding'
 import { OracleConnectWizard } from '../components/OracleOnboarding'
-import { LIVE, errorText, listConnections, validateConnection, type Connection } from '../api/connections'
+import { KubernetesConnectWizard } from '../components/KubernetesOnboarding'
+import {
+  LIVE, errorText, getScopeSchedule, listConnections, scanScope, setScopeSchedule, validateConnection,
+  type Connection,
+} from '../api/connections'
 import { useFetch } from '../lib/useFetch'
 import { useWorkspaceChoice } from '../lib/useWorkspace'
 import { TONE_STYLE, connectionTone, type AzureCloud } from '../lib/azureOnboarding'
 import { relTime } from '../lib/format'
 import { PROVIDER_LABEL, type Provider } from '../lib/scopes'
 import { ORACLE_POLICY_FILE, READER_FILE, missingClusterReads, missingOracleGrants } from '../lib/clusterReader'
+import { cadenceOptions, scheduleLine, type ScopeSchedule } from '../lib/scopeSchedule'
 
 /**
  * Cloud connections: the second tab of Cloud Accounts (routes/CloudAccounts.tsx), for every
  * cloud other than AWS, which keeps its own onboarding on the first tab.
- * Azure tenants are connected here by admin consent, and Google
- * Cloud through a read-only service account (keyless where the hub can be).
+ * Azure tenants are connected here by admin consent, Google Cloud through a read-only
+ * service account (keyless where the hub can be), Oracle Cloud with an API key and a
+ * Kubernetes cluster with a reader-role token. Each row's root scope takes a scan cadence
+ * and a scan on demand (schema v52).
  *
  * Validation is the hub's: it opens a session, checks the token was issued for the
  * connection's own tenant, and lists what it can see. This screen shows what the
@@ -27,6 +34,61 @@ const CREDENTIAL_TONE: Record<string, { label: string; fg: string; bg: string }>
   keyless: { label: 'keyless', fg: 'var(--low)', bg: 'var(--lowbg)' },
   asymmetric: { label: 'certificate', fg: 'var(--ink2)', bg: 'var(--panel2)' },
   shared_secret: { label: 'shared secret', fg: 'var(--med)', bg: 'var(--medbg)' },
+}
+
+/**
+ * The connection's root scope: its cadence, a scan on demand, and when it was last and
+ * will next be scanned. When the scheduler will not queue it the hub says why, and that
+ * reason is shown (lib/scopeSchedule).
+ */
+function ScanStrip({ c, workspace }: { c: Connection; workspace: string }) {
+  const [state, setState] = useState<ScopeSchedule | null>(null)
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const uid = c.root_scope_uid
+  const { data, error } = useFetch<ScopeSchedule>(
+    () => getScopeSchedule(workspace, uid), [workspace, uid, c.status, c.health])
+  const s = state && state.scope_uid === uid ? state : data
+  const now = Math.floor(Date.now() / 1000)
+
+  const cadence = async (value: string) => {
+    setBusy(true); setNote(null)
+    try {
+      setState(await setScopeSchedule(workspace, uid, value))
+      setNote({ ok: true, text: `Scan cadence set to ${value === 'off' ? 'manual' : value}.` })
+    } catch (e) {
+      setNote({ ok: false, text: `The cadence was not changed: ${errorText(e)}` })
+    } finally { setBusy(false) }
+  }
+  const scan = async () => {
+    setBusy(true); setNote(null)
+    try {
+      const job = await scanScope(workspace, uid)
+      setNote({ ok: true, text: `Scan ${job.status}: the worker runs it on its next pass (${job.job_id}).` })
+    } catch (e) {
+      setNote({ ok: false, text: `The scan was not queued: ${errorText(e)}` })
+    } finally { setBusy(false) }
+  }
+
+  return (
+    <div className="mx-4 mb-3 flex flex-col gap-1.5">
+      <div className="flex items-center gap-3 text-xs text-ink3">
+        <span className="min-w-0 flex-1">
+          {s ? scheduleLine(s, now) : error ? `The schedule could not be read: ${error}` : 'Reading the schedule...'}
+        </span>
+        <select value={s?.scan_schedule ?? 'off'} disabled={busy || !s} title="Scan cadence"
+          onChange={(e) => cadence(e.target.value)}
+          className="h-7 rounded-md border border-line bg-panel px-1.5 text-[12px] font-semibold text-ink2 disabled:opacity-40">
+          {cadenceOptions(s?.scan_schedule ?? 'off').map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </select>
+        <button onClick={scan} disabled={busy || c.status === 'disabled'} title="Scan now"
+          className="h-7 inline-flex items-center gap-1 rounded-md border border-line px-2 text-[12px] font-semibold text-ink2 hover:text-ink hover:bg-panel2 disabled:opacity-40">
+          {busy ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} />} Scan now
+        </button>
+      </div>
+      {note && <div className="text-xs" style={{ color: note.ok ? 'var(--low)' : 'var(--crit)' }}>{note.text}</div>}
+    </div>
+  )
 }
 
 function Row({ c, workspace, onChanged }: { c: Connection; workspace: string; onChanged: (c: Connection) => void }) {
@@ -95,6 +157,7 @@ function Row({ c, workspace, onChanged }: { c: Connection; workspace: string; on
         </div>
       )}
       {err && <div className="px-4 pb-3"><Problem>{err}</Problem></div>}
+      <ScanStrip c={c} workspace={workspace} />
       {azureRoot && tone.tone !== 'ok' && (
         <div className="px-4 pb-3">
           <button onClick={() => setOpen((o) => !o)} className="inline-flex items-center gap-1 text-xs font-semibold text-accent">
@@ -131,6 +194,7 @@ export function CloudConnections() {
   const [wizard, setWizard] = useState(false)
   const [gcp, setGcp] = useState(false)
   const [oracle, setOracle] = useState(false)
+  const [k8s, setK8s] = useState(false)
   const [added, setAdded] = useState<Connection[]>([])
   const [changed, setChanged] = useState<Record<string, Connection>>({})
   const { data, loading, error } = useFetch<Connection[]>(
@@ -145,10 +209,10 @@ export function CloudConnections() {
     <div>
       <div className="flex items-center justify-between gap-4 mb-5 flex-wrap">
         <p className="text-ink2 text-sm">
-          {LIVE && !loading && !error && ready ? `${rows.length} connection${rows.length === 1 ? '' : 's'} in ${workspace} · ` : ''}Azure tenants, Google Cloud and Oracle Cloud · read-only
+          {LIVE && !loading && !error && ready ? `${rows.length} connection${rows.length === 1 ? '' : 's'} in ${workspace} · ` : ''}Azure tenants, Google Cloud, Oracle Cloud and Kubernetes · read-only
         </p>
         {LIVE && (
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 flex-wrap">
             <WorkspacePicker options={options} value={workspace} onChange={setWorkspace} />
             <button onClick={() => setWizard(true)} disabled={!ready}
               className="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white ow-grad shadow-sm hover:opacity-90 disabled:opacity-50">
@@ -162,12 +226,16 @@ export function CloudConnections() {
               className="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-ink border border-line bg-panel hover:bg-panel2 disabled:opacity-50">
               <Plus size={16} /> Connect Oracle Cloud
             </button>
+            <button onClick={() => setK8s(true)} disabled={!ready}
+              className="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-ink border border-line bg-panel hover:bg-panel2 disabled:opacity-50">
+              <Plus size={16} /> Connect Kubernetes
+            </button>
           </div>
         )}
       </div>
 
       {!LIVE ? <SampleMode /> : loading || !ready ? <Loader /> : error ? <ErrorNote msg={error} /> : rows.length === 0 ? (
-        <Card><Empty icon={<Cloud size={28} />}>No cloud connections in <span className="font-mono">{workspace}</span> yet. Connect an Azure tenant, Google Cloud or Oracle Cloud to add one.</Empty></Card>
+        <Card><Empty icon={<Cloud size={28} />}>No cloud connections in <span className="font-mono">{workspace}</span> yet. Connect an Azure tenant, Google Cloud, Oracle Cloud or a Kubernetes cluster to add one.</Empty></Card>
       ) : (
         <div className="flex flex-col gap-2">
           {rows.map((c) => (
@@ -184,6 +252,14 @@ export function CloudConnections() {
       {gcp && (
         <GcpConnectWizard workspace={workspace} options={options} onWorkspace={setWorkspace}
           onClose={() => setGcp(false)}
+          onConnected={(c) => {
+            setAdded((a) => [...a.filter((x) => x.connection_id !== c.connection_id), c])
+            setChanged((m) => ({ ...m, [c.connection_id]: c }))
+          }} />
+      )}
+      {k8s && (
+        <KubernetesConnectWizard workspace={workspace} options={options} onWorkspace={setWorkspace}
+          onClose={() => setK8s(false)}
           onConnected={(c) => {
             setAdded((a) => [...a.filter((x) => x.connection_id !== c.connection_id), c])
             setChanged((m) => ({ ...m, [c.connection_id]: c }))

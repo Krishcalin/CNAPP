@@ -9,14 +9,19 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const graph = vi.fn()
 const listAccounts = vi.fn()
-vi.mock('../api/client', () => ({ api: { graph: (id: string) => graph(id), listAccounts: () => listAccounts() } }))
+const listScopes = vi.fn()
+const scopeGraph = vi.fn()
+vi.mock('../api/client', () => ({ api: {
+  graph: (id: string) => graph(id), listAccounts: () => listAccounts(),
+  listScopes: () => listScopes(), scopeGraph: (uid: string) => scopeGraph(uid),
+} }))
 
 import { loadGraph, unreadNote } from './orgdata'
 
 const acct = (id: string, status = 'active') => ({ account_id: id, onboarding_status: status })
 const G = (id: string) => ({ nodes: [{ id: `n-${id}`, kind: 'S3Bucket' }], edges: [] })
 
-beforeEach(() => { graph.mockReset(); listAccounts.mockReset() })
+beforeEach(() => { graph.mockReset(); listAccounts.mockReset(); listScopes.mockReset(); scopeGraph.mockReset() })
 
 describe('loadGraph in the organization', () => {
   it('names an account whose graph failed, and keeps the rest', async () => {
@@ -50,5 +55,31 @@ describe('loadGraph for one account', () => {
   it('still rejects when the read fails: one account has nothing to fall back on', async () => {
     graph.mockRejectedValue(new Error('403 no'))
     await expect(loadGraph('111')).rejects.toThrow('403 no')
+  })
+})
+
+describe('loadGraph across every cloud', () => {
+  const MG = 'azure.mg.prod'
+  const SUB = 'azure.sub.0b1f6471-1bf0-4dda-aec3-111122223333'
+  const K8S = 'k8s.cluster.abc'
+  const scope = (uid: string, parent: string | null = null) => ({ scope_uid: uid, provider: uid.startsWith('k8s') ? 'kubernetes' : 'azure', parent_uid: parent })
+
+  it('adds each scanned scope, skips one its scanned ancestor covers, and names the unscanned', async () => {
+    listAccounts.mockResolvedValue([acct('111')])
+    graph.mockImplementation((id: string) => Promise.resolve(G(id)))
+    listScopes.mockResolvedValue([scope('111'), scope(MG), scope(SUB, MG), scope(K8S)].map((s, i) => (i === 0 ? { ...s, provider: 'aws' } : s)))
+    scopeGraph.mockImplementation((uid: string) => Promise.resolve(
+      uid === K8S ? { scope_uid: uid, scanned: false, graph: null } : { scope_uid: uid, scanned: true, graph: G(uid) }))
+    const g = await loadGraph('org', 'all')
+    expect(g.nodes.map((n) => (n as { account?: string }).account)).toEqual(['111', MG])
+    expect(g.unread).toEqual([{ account: K8S, error: 'no scan has reached it' }])
+    expect(unreadNote(g.unread)).toContain('or scope')
+  })
+
+  it('the default stays the AWS accounts: Identity and the Overview read AWS shapes', async () => {
+    listAccounts.mockResolvedValue([acct('111')])
+    graph.mockImplementation((id: string) => Promise.resolve(G(id)))
+    await loadGraph('org')
+    expect(listScopes).not.toHaveBeenCalled()
   })
 })

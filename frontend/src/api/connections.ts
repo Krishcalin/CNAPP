@@ -18,6 +18,8 @@ import { safePath } from '../lib/urlpath'
 import type { AzureCloud } from '../lib/azureOnboarding'
 import type { GcpConnectBody } from '../lib/gcpOnboarding'
 import type { OracleConnectBody } from '../lib/oracleOnboarding'
+import type { K8sConnectBody } from '../lib/k8sOnboarding'
+import type { ScopeSchedule } from '../lib/scopeSchedule'
 
 const API_BASE = (import.meta.env.VITE_API_BASE as string) ?? '/api'
 export const LIVE = DATA_MODE === 'live'
@@ -119,4 +121,29 @@ export const connectOracle = (workspace: string, body: OracleConnectBody) =>
 export const validateConnection = (workspace: string, connectionId: string) =>
   call<Validation>(workspace, safePath`/connections/${connectionId}/validate`, {
     method: 'POST',
+  })
+
+/** Connect a Kubernetes cluster with a reader-role token. The hub reaches the cluster
+ *  once to read its kube-system UID and keeps the token behind a secret reference. */
+export const connectKubernetes = (workspace: string, body: K8sConnectBody) =>
+  call<Connection>(workspace, '/connections/kubernetes', { method: 'POST', body: JSON.stringify(body) })
+
+export interface ScopeScan {
+  job_id: string
+  scope_uid: string
+  status: string
+  requested_by: string | null
+  queued_at: number
+}
+
+/** Queue a scan of a scope; asking while one is queued or running returns that one. */
+export const scanScope = (workspace: string, scopeUid: string) =>
+  call<ScopeScan>(workspace, safePath`/scopes/${scopeUid}/scans`, { method: 'POST' })
+
+export const getScopeSchedule = (workspace: string, scopeUid: string) =>
+  call<ScopeSchedule>(workspace, safePath`/scopes/${scopeUid}/schedule`)
+
+export const setScopeSchedule = (workspace: string, scopeUid: string, schedule: string) =>
+  call<ScopeSchedule>(workspace, safePath`/scopes/${scopeUid}/schedule`, {
+    method: 'PUT', body: JSON.stringify({ schedule }),
   })

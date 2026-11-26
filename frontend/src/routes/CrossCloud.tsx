@@ -7,7 +7,7 @@ import { useFetch } from '../lib/useFetch'
 import { cap, ofTotal } from '../lib/cap'
 import { nodeMeta, prettyRel } from '../lib/nodes'
 import {
-  LANE_LABEL, LANE_TONE, basisLabel, coverageNotes, coverageStatements, groupReach, hops, laneOf, lanesOf, nodeName,
+  LANE_LABEL, LANE_TONE, basisLabel, computedLine, coverageNotes, coverageStatements, groupReach, hops, laneOf, lanesOf, nodeName,
   type CrossCloudView, type Lane, type XcNode,
 } from '../lib/crosscloud'
 
@@ -314,6 +314,7 @@ export function CrossCloud() {
         <p className="text-ink2 text-sm mt-1">
           What one cloud lets another cloud do. This screen covers the whole workspace, whatever scope is selected.
         </p>
+        {v && <p className="text-xs text-ink3 mt-1">{computedLine(v, Math.floor(Date.now() / 1000))}</p>}
       </div>
       {loading ? <Loader /> : error ? <ErrorNote msg={error} /> : !v ? null : v.note ? (
         <Card><Empty icon={<Waypoints size={28} />}>{v.note.charAt(0).toUpperCase() + v.note.slice(1)}.</Empty></Card>

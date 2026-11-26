@@ -47,8 +47,10 @@ function RowItem({ r, dir }: { r: BlastRow; dir: 'to' | 'from' }) {
   )
 }
 
+/** `account` is any scope uid: an AWS account's radius is the account route's, another
+ *  cloud's is walked over its own stored graph (GET /scopes/{uid}/graph/blast-radius). */
 export function BlastRadius({ account, node, onClose }: { account: string; node: string; onClose: () => void }) {
-  const { data, loading, error } = useFetch(() => api.blastRadius(account, node), [account, node])
+  const { data, loading, error } = useFetch(() => api.scopeBlastRadius(account, node), [account, node])
 
   const nodes: Node[] = []
   const edges: Edge[] = []
@@ -84,7 +86,8 @@ export function BlastRadius({ account, node, onClose }: { account: string; node:
         <div className="p-6 flex flex-col gap-5">
           {loading && <Loader label="Tracing reachability…" />}
           {error && <ErrorNote msg={error} />}
-          {data && !data.exists && <Empty icon={<Radar size={26} />}>This node isn’t in the current scan graph.</Empty>}
+          {data && data.scanned === false && <Empty icon={<Radar size={26} />}>No scan has reached this scope yet, so there is no graph to trace. Nothing here is clean; there is no data until a scan completes.</Empty>}
+          {data && data.scanned !== false && !data.exists && <Empty icon={<Radar size={26} />}>This node isn’t in the current scan graph.</Empty>}
 
           {data?.exists && (
             <>

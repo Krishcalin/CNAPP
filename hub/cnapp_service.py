@@ -45,6 +45,7 @@ from engine import aws_ingest
 from engine import aws_cdr
 from engine import aws_cdr_incident
 from engine import cnapp_api_inventory
+from engine import cnapp_correlate
 from engine import cnapp_openapi
 from engine import cnapp_ref
 from engine import cnapp_netlog
@@ -1732,6 +1733,104 @@ class PlatformService(AspmService):
         return self.scopes.enqueue_scan(scope_uid, self.job_id_gen(),
                                         requested_by=requested_by, now=self.clock())
 
+    def _schedulable_scope(self, scope_uid: str, workspace_id: Optional[str],
+                           is_superadmin: bool) -> bool:
+        """KeyError when the caller cannot see the scope; True when it is an AWS account,
+        whose cadence lives on ``accounts.scan_schedule`` (one store, not two)."""
+        if not self.scope_in_scope(scope_uid, workspace_id=workspace_id,
+                                   is_superadmin=is_superadmin) \
+                or self.get_scope(scope_uid) is None:
+            raise KeyError(scope_uid)
+        if cnapp_ref.provider_of_scope(scope_uid) == "aws":
+            return True
+        if self.scopes is None:
+            raise ValueError("multi-cloud connections are not enabled on this deployment")
+        return False
+
+    def _aws_schedule_state(self, account_id: str) -> dict:
+        """An AWS account's cadence in the scope schedule's shape, read from the account
+        row the scheduler itself reads (``AccountRegistry.scans_due``)."""
+        from hub.cnapp_validate import scan_interval
+        a = self.registry.get_account(account_id) or {}
+        cadence = a.get("scan_schedule") or "off"
+        try:
+            interval = scan_interval(cadence)
+        except ValueError:
+            interval, cadence = None, "off"
+        last = a.get("last_scan_at")
+        held = None
+        if interval is None:
+            held = "scanned on demand only: no cadence is set"
+        elif a.get("onboarding_status") != "active":
+            held = (f"the account is {a.get('onboarding_status') or 'not onboarded'}, so "
+                    "scheduled scans wait until it is active")
+        elif a.get("health") == "unauthorized":
+            held = ("the account's role was refused, so scheduled scans wait until it is "
+                    "validated again")
+        now = int(self.clock())
+        next_due = None
+        if held is None:
+            next_due = now if last is None else max(now, int(last) + interval)
+        return {"scope_uid": account_id, "scan_schedule": cadence, "last_queued_at": None,
+                "last_scan_at": last, "next_due_at": next_due, "held": held}
+
+    def scope_scan_schedule(self, scope_uid: str, *, workspace_id: Optional[str] = None,
+                            is_superadmin: bool = False) -> dict:
+        """A scope's cadence, when it is next due, and why it is held if the scheduler
+        will not queue it (``ScopeStore.schedule_state``; an AWS account's from its
+        account row)."""
+        if self._schedulable_scope(scope_uid, workspace_id, is_superadmin):
+            return self._aws_schedule_state(scope_uid)
+        out = self.scopes.schedule_state(scope_uid, self.clock())
+        try:
+            provider_registry().for_scope(scope_uid)
+        except cnapp_provider.UnknownProvider as e:
+            out = {**out, "next_due_at": None, "held": str(e)}
+        return out
+
+    def set_scope_scan_schedule(self, scope_uid: str, schedule: Optional[str], *,
+                                updated_by: str = "", workspace_id: Optional[str] = None,
+                                is_superadmin: bool = False) -> dict:
+        """Set a scope's cadence. An AWS account's goes to its account row through
+        ``set_scan_schedule``, as PUT /accounts/{id}/schedule does. A provider with no
+        plugin is refused: its scope could never be scanned, so a cadence on it would
+        only read as watched."""
+        from hub.cnapp_scopes import ScopeError
+        if self._schedulable_scope(scope_uid, workspace_id, is_superadmin):
+            self.set_scan_schedule(scope_uid, schedule)
+            return self._aws_schedule_state(scope_uid)
+        if (schedule or "off") != "off":
+            try:
+                provider_registry().for_scope(scope_uid)
+            except cnapp_provider.UnknownProvider as e:
+                raise ValueError(str(e)) from None
+        try:
+            self.scopes.set_scan_schedule(scope_uid, schedule, updated_by=updated_by,
+                                          now=self.clock())
+        except ScopeError as e:
+            raise ValueError(str(e)) from None
+        return self.scopes.schedule_state(scope_uid, self.clock())
+
+    def schedule_due_scope_scans(self, *, workspace_id: Optional[str] = None) -> List[str]:
+        """Queue a scan of every non-AWS scope whose cadence is due; return the new job
+        ids. A scope whose provider has no plugin is never queued (it would never run),
+        and one another tick queued first is not reported here (``enqueue_scan`` returns
+        the outstanding scan, whose id was not minted by this call)."""
+        if self.scopes is None:
+            return []
+        now = self.clock()
+        job_ids: List[str] = []
+        for uid in self.scopes.scans_due(now, workspace_id=self._scoped_ws(workspace_id)):
+            try:
+                provider_registry().for_scope(uid)
+            except cnapp_provider.UnknownProvider:
+                continue
+            jid = self.job_id_gen()
+            job = self.scopes.enqueue_scan(uid, jid, requested_by="scheduler", now=now)
+            if job and job["job_id"] == jid:
+                job_ids.append(jid)
+        return job_ids
+
     def list_scope_scans(self, scope_uid: str) -> List[dict]:
         return self.scopes.list_scans(scope_uid) if self.scopes is not None else []
 
@@ -2340,6 +2439,34 @@ class PlatformService(AspmService):
         gd = self.get_graph(account_id)
         if gd is None:
             return None
+        return self._blast_radius(gd, node, max_hops, aws_correlate.E_PATH)
+
+    def scope_blast_radius(self, scope_uid: str, node: Optional[str], *,
+                           max_hops: int = 8) -> dict:
+        """Blast radius for a node of ANY scope's graph, under the scope head. An AWS
+        account's answer is ``get_blast_radius``'s. Another cloud's graph is read from its
+        stored scan and walked over its own provider's attack edges
+        (``cnapp_correlate.vocabulary``); its crown jewels and admin capabilities are the
+        same node marks every provider's graph uses. A scope no scan has reached answers
+        ``scanned: false``, never an empty radius."""
+        provider = cnapp_ref.provider_of_scope(scope_uid)
+        if provider == "aws":
+            gd = self.get_graph(scope_uid)
+        else:
+            gd = (self.results.get_latest(scope_uid) or {}).get("graph_full")
+        head = {**self.scope_fields(scope_uid), "scanned": gd is not None}
+        if gd is None:
+            return head
+        if not node:
+            return {**head, "node": None, "exists": False,
+                    "detail": "name a node of this scope's graph with ?node="}
+        edges = (aws_correlate.E_PATH if provider == "aws"
+                 else cnapp_correlate.vocabulary((provider,)).path_edges)
+        return {**head, **self._blast_radius(gd, node, max_hops, edges)}
+
+    def _blast_radius(self, gd: dict, node: str, max_hops: int, edges) -> dict:
+        """Forward and reverse reachability from ``node`` over ``edges``, the crown jewels
+        and admin capabilities it reaches, and what reaches it."""
         hops = max(1, min(int(max_hops or 8), 12))
         g = aws_graph.SecurityGraph.from_dict(gd)
 
@@ -2358,7 +2485,7 @@ class PlatformService(AspmService):
                     "reaches": [], "reached_by": [], "internet_reachable": False,
                     "max_hops": hops, "counts": {"crowns": 0, "admins": 0, "sources": 0}}
 
-        E = aws_correlate.E_PATH
+        E = edges
         fwd = g.reachable(node, E, max_hops=hops)
         rev = g.reverse_reachable(node, E, max_hops=hops)
         crowns = aws_correlate.crown_nodes(g)
@@ -2668,13 +2795,64 @@ class PlatformService(AspmService):
         ov.update(org_grade_qualification(ov, unscanned))
         return ov
 
+    def _summed_scope_payloads(self, workspace_id: Optional[str],
+                               visible=None) -> List[Tuple[str, str, dict]]:
+        """(uid, provider, payload) for every non-AWS scope the caller sees whose scan is
+        stored, less those whose ancestor's scan is also stored: that scan read them too,
+        so theirs is not counted a second time (``clouds``' rule)."""
+        if self.scopes is None:
+            return []
+        scoped = {}
+        for s in self._ws_scopes(workspace_id, visible):
+            p = self.results.get_latest(s["scope_uid"])
+            if p:
+                scoped[s["scope_uid"]] = (s["provider"], p)
+        return [(uid, prov, p) for uid, (prov, p) in sorted(scoped.items())
+                if not any(a in scoped for a in self.scopes.ancestors(uid)[1:])]
+
+    def _scope_catalog_rows(self, workspace_id: Optional[str], visible=None) -> List[dict]:
+        """Every non-AWS scope's stored finding catalog, each entry naming its provider and
+        scope (``_summed_scope_payloads``). The overlays are AWS shapes and are not applied
+        (``scope_catalog``)."""
+        return [{**e, "account": uid, "provider": prov, "scope_uid": uid}
+                for uid, prov, p in self._summed_scope_payloads(workspace_id, visible)
+                for e in p.get("finding_catalog", [])]
+
+    def org_scope_paths(self, *, workspace_id: Optional[str] = None, visible=None,
+                        limit: int = 50) -> dict:
+        """Every non-AWS scope's ranked attack paths, each naming its provider and scope
+        (``account`` too, which is how the console opens a path's graph), highest score
+        first, under a declared cap. ``scopes_partial`` counts the scopes whose own scan
+        says its path list is cut: with any, the list is not the whole picture.
+        ``critical_attack_paths`` is counted before the cap."""
+        rows: List[dict] = []
+        scanned = partial = 0
+        for uid, prov, p in self._summed_scope_payloads(workspace_id, visible):
+            scanned += 1
+            partial += int(paths_partial(p))
+            rows.extend({**ap, "account": uid, "provider": prov, "scope_uid": uid}
+                        for ap in p.get("attack_paths", []))
+        rows.sort(key=lambda ap: (-float(ap.get("score") or 0), str(ap.get("scope_uid")),
+                                  str(ap.get("entry")), str(ap.get("terminal"))))
+        return {**capped(rows, limit, "attack_paths"), "scopes_scanned": scanned,
+                "scopes_partial": partial,
+                "critical_attack_paths": sum(1 for ap in rows
+                                             if ap.get("severity") == "CRITICAL")}
+
     def org_findings(self, *, workspace_id: Optional[str] = None, visible=None,
-                     include_controls: bool = True) -> List[dict]:
+                     include_controls: bool = True, clouds: str = "aws") -> List[dict]:
         """Flat, severity-ranked finding_catalog across all active accounts, each entry tagged
         with its account — the org-wide Findings queue. Control WARN overlays are included by
         default (the Findings queue shows them); ``include_controls=False`` returns ONLY real
         scan findings so the Projects business-impact roll-up is not inflated by display-only
-        controls (and so it matches the SAMPLE Projects path, which reads raw findings)."""
+        controls (and so it matches the SAMPLE Projects path, which reads raw findings).
+
+        ``clouds="all"`` adds every non-AWS scope's catalog (``_scope_catalog_rows``) and
+        tags every row with ``provider`` and ``scope_uid``, for the console's queue and its
+        provider filter. The default stays the AWS estate: the roll-ups that read this
+        (MITRE, projects, reports) judge AWS shapes."""
+        if clouds not in ("aws", "all"):
+            raise ValueError("clouds must be aws or all")
         order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3, "": 4}
         out: List[dict] = []
         for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
@@ -2682,12 +2860,20 @@ class PlatformService(AspmService):
             for e in p.get("finding_catalog", []):
                 tagged = dict(e)
                 tagged["account"] = a["account_id"]
+                if clouds == "all":
+                    tagged.update(provider="aws", scope_uid=a["account_id"])
                 out.append(tagged)
             if include_controls:
                 out.extend(self._controls_for_account(a["account_id"]))   # display-only WARN overlay
                 out.extend(self._edr_coverage_findings(a["account_id"]))   # EDR-01 coverage gap (WARN)
                 out.extend(self._dspm_coverage_findings(a["account_id"]))  # DSPM-GAP classification (WARN)
                 out.extend(self._policies_for_account(a["account_id"]))    # POLICY-xx policy-as-code (WARN)
+        if clouds == "all":
+            # the overlays above are the AWS account's too
+            out = [e if e.get("provider") else {**e, "provider": "aws",
+                                                "scope_uid": e.get("account")} for e in out]
+            if self.scopes is not None:
+                out.extend(self._scope_catalog_rows(workspace_id, visible))
         out.sort(key=lambda e: (order.get(e.get("severity", ""), 4), e.get("check_id", "")))
         return out
 
@@ -7683,16 +7869,23 @@ class PlatformService(AspmService):
         return self.report_schedules.get(schedule_id).view()
 
     def _deliver_schedule(self, sched, *, event_id: str) -> dict:
-        """Render and send one schedule's report; return the outcome (not yet recorded)."""
+        """Render and send one schedule's report; return the outcome (not yet recorded).
+        A disabled connector is a skip, not a failure: nothing went wrong, the operator
+        turned delivery off. It carries ``retry`` so the caller gives the window back and
+        enabling the connector later in the same window still sends that window's report."""
+        conn = self._require_connectors().get_connector(sched.connector_id)
+        if conn is None:
+            return {"status": "failed", "detail": "the connector no longer exists"}
+        if not conn.enabled:
+            return {"status": "skipped", "retry": True,
+                    "detail": "the connector is disabled, so nothing was sent; enable it to "
+                              "resume delivery"}
         report = self.build_report(sched.template, sched.fmt, account_id=sched.account_id,
                                    workspace_id=sched.workspace_id)
         if report is None:
             return {"status": "skipped",
                     "detail": "the account has no stored scan, so nothing was sent instead "
                               "of an empty report"}
-        conn = self._require_connectors().get_connector(sched.connector_id)
-        if conn is None:
-            return {"status": "failed", "detail": "the connector no longer exists"}
         res = cc.deliver_report(
             conn, report, secret_reader=self.secret_reader, smtp_send=self.smtp_send,
             now_epoch=self.clock(), event_id=event_id,
@@ -7710,6 +7903,7 @@ class PlatformService(AspmService):
             return None
         now = self.clock()
         out = self._deliver_schedule(sched, event_id="ow_rpt_%s_now%d" % (sched.schedule_id, now))
+        out.pop("retry", None)
         self.report_schedules.record(sched.schedule_id, status=out["status"],
                                      detail=out["detail"], now_epoch=now)
         return {"schedule_id": schedule_id, **out}
@@ -7732,8 +7926,8 @@ class PlatformService(AspmService):
                     sched, event_id="ow_rpt_%s_%s" % (sched.schedule_id, window))
             except Exception as e:                    # noqa: BLE001 - recorded, retried
                 out = {"status": "failed", "detail": "%s: %s" % (type(e).__name__, e)}
-            if out["status"] == "failed":
-                self.report_schedules.record(sched.schedule_id, status="failed",
+            if out.pop("retry", False) or out["status"] == "failed":
+                self.report_schedules.record(sched.schedule_id, status=out["status"],
                                              detail=out["detail"], now_epoch=now,
                                              release_window_to=previous)
             else:

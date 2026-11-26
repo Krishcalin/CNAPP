@@ -146,6 +146,21 @@ def test_an_account_with_no_scan_is_skipped_with_its_reason(hub):
     assert row.last_status == "skipped" and "no stored scan" in row.last_detail
 
 
+def test_a_disabled_connector_is_skipped_not_failed_and_sends_once_enabled(hub):
+    cid = hub.email_connector(enabled=False)
+    s = hub.schedule(cid)
+    out = hub.svc.run_report_schedules()
+    assert out == {"sent": 0, "failed": 0, "skipped": 1, "due": 1} and hub.sent == []
+    row = hub.svc.report_schedules.get(s["schedule_id"])
+    assert row.last_status == "skipped" and "connector is disabled" in row.last_detail
+    assert row.last_window is None, "the window was given back"
+    hub.svc.set_connector_enabled(cid, True)
+    hub.now += 3600                                                 # same day, same window
+    assert hub.svc.run_report_schedules()["sent"] == 1 and len(hub.sent) == 1
+    now = hub.svc.send_report_now(s["schedule_id"], workspace_id="ws-a")
+    assert now["status"] == "sent" and "retry" not in now
+
+
 def test_a_disabled_schedule_sends_nothing(hub):
     s = hub.schedule(hub.email_connector())
     hub.svc.set_report_schedule_enabled(s["schedule_id"], False, workspace_id="ws-a")

@@ -45,6 +45,34 @@ What changes for a user:
 - **API errors.** Some error details are worded differently. A client that matches
   on the text of an error, rather than on its status code, may need to change.
 
+### Added — scheduled scans for every cloud, every cloud at org scope, Oracle attack paths
+
+- **Scheduled scans for Azure, Google Cloud, Kubernetes and Oracle.** Each connection's
+  scope takes a cadence (manual, hourly, daily, weekly) on Cloud Connections, beside a
+  Scan now button. The worker queues the due scopes on its tick. A scope the scheduler will
+  not scan says why (a connection not yet validated, disabled or refused). Schema v52 adds
+  the `scope_schedules` table.
+- **Every cloud in the organization's lists.** Findings, Attack Paths and Cloud Assets now
+  hold every connected cloud's results, with a cloud filter. A chip for a cloud with
+  unscanned scopes says how many, so an empty cloud is never read as a clean one. A scope
+  under a scanned parent is not counted twice.
+- **Blast radius and Graph Explorer for any cloud.** A node of an Azure, Google Cloud,
+  Kubernetes or Oracle graph opens its blast radius, and the Explorer lists every scope.
+- **Connect a Kubernetes cluster from the console.** API server, CA and reader token.
+- **The cross-cloud view says when it was computed.**
+- **`OCI-PATH-01` (CRITICAL):** an internet-reachable Oracle Cloud instance is in a dynamic
+  group that a root policy lets manage all-resources or policies in the tenancy. The scan
+  now draws the tenancy's access graph and ranks its attack paths. It reads policies,
+  dynamic groups, groups and members, instances, subnets and VNICs: **add the eight new
+  statements** in `deploy/oracle/README.md` (21 in all) to every connected tenancy. An
+  instance's metadata (SSH keys, user data) is dropped as it arrives and never stored.
+
+### Fixed — scheduled reports through a disabled connector
+
+- A report schedule whose connector is disabled was recorded as **failed** and retried
+  every hour. It is now **skipped**, with the reason, and is sent in the same window once
+  the connector is enabled.
+
 ### Added — Oracle Cloud third slice: Cloud Guard, the outward view, named missing grants
 
 - **`OCI-MON-01` (MEDIUM):** Cloud Guard is not enabled for the tenancy. Read with

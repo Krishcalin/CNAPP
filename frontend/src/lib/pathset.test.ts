@@ -4,9 +4,9 @@
  * an account that has 47, and a finding that drove only path eleven shown as on no path.
  */
 import { describe, it, expect } from 'vitest'
-import { fullList, serverCapped, rankedOf, rankedCount, partialPathsNote, loadPathView, loadPaths, type PathSources } from './pathset'
+import { fullList, serverCapped, rankedOf, rankedCount, partialPathsNote, loadPathView, loadPaths, mergeOrgPaths, type PathSources } from './pathset'
 import { pathLinks } from './deeplink'
-import type { AccountSummary, AttackPath, ChokePoint, OrgOverview, ScopePaths } from '../api/types'
+import type { AccountSummary, AttackPath, ChokePoint, OrgOverview, OrgScopePaths, ScopePaths } from '../api/types'
 
 const ACCT = '111111111111'
 
@@ -37,6 +37,39 @@ const src: PathSources = {
   accountPaths: async () => ALL,
   scopePaths: async (uid) => ({ scope_uid: uid, provider: 'azure', scanned: true, attack_paths: ALL, choke_points: CHOKES } as ScopePaths),
 }
+
+describe('the org list across every cloud', () => {
+  const AZ = 'azure.sub.x'
+  const other = (over: Partial<OrgScopePaths> = {}): OrgScopePaths => ({
+    attack_paths: [{ ...mkPath(0), score: 100.5, provider: 'azure', scope_uid: AZ, account: AZ }],
+    attack_paths_total: 1, attack_paths_truncated: false, scopes_scanned: 1, scopes_partial: 0,
+    critical_attack_paths: 1, ...over,
+  })
+
+  it('ranks every cloud by score and counts both halves', async () => {
+    const v = await loadPathView('org', { ...src, orgScopePaths: async () => other() })
+    expect(v.paths.items[0].provider).toBe('azure')            // 100.5 outranks AWS's best, 100
+    expect(v.paths.items[1].provider).toBe('aws')
+    expect(v.paths.total).toBe(48)
+    expect(v.critical).toBe(13)
+    expect(v.paths.complete).toBe(false)                      // the AWS half is still the top ten
+  })
+
+  it('an org with only another cloud scanned is scanned', async () => {
+    const v = await loadPathView('org', { ...src,
+      orgOverview: async () => ({ ...overview, accounts_scanned: 0, top_attack_paths: [], top_attack_paths_total: 0 }),
+      orgScopePaths: async () => other() })
+    expect(v.scanned).toBe(true)
+    expect(v.paths.complete).toBe(true)
+  })
+
+  it('a scope whose own scan cut its list makes the merged list partial, and says why', async () => {
+    const whole = fullList<AttackPath>([])
+    expect(mergeOrgPaths(whole, other({ scopes_partial: 1 })).complete).toBe(false)
+    const v = await loadPathView('org', { ...src, orgScopePaths: async () => other({ scopes_partial: 2 }) })
+    expect(v.caveats[0]).toMatch(/2 scopes' own scan cut/)
+  })
+})
 
 describe('R-38: a capped path list is never presented as complete', () => {
   it('an AWS account reads every ranked path, not the summary top ten', async () => {
