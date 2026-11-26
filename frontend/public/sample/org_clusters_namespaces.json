@@ -1,0 +1,54 @@
+{
+  "namespaces": [
+    {
+      "name": "app",
+      "system": false,
+      "pods": 4,
+      "workloads": 4,
+      "findings": {
+        "CRITICAL": 0,
+        "HIGH": 0,
+        "MEDIUM": 4,
+        "LOW": 8
+      },
+      "failing": 12,
+      "listed": false,
+      "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+      "cluster": "demo-cluster (demo)"
+    },
+    {
+      "name": "default",
+      "system": false,
+      "pods": 0,
+      "workloads": 0,
+      "findings": {
+        "CRITICAL": 0,
+        "HIGH": 0,
+        "MEDIUM": 0,
+        "LOW": 0
+      },
+      "failing": 0,
+      "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+      "cluster": "demo-cluster (demo)"
+    },
+    {
+      "name": "kube-system",
+      "system": true,
+      "pods": 2,
+      "workloads": 2,
+      "findings": {
+        "CRITICAL": 0,
+        "HIGH": 0,
+        "MEDIUM": 0,
+        "LOW": 0
+      },
+      "failing": 0,
+      "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+      "cluster": "demo-cluster (demo)"
+    }
+  ],
+  "namespaces_total": 3,
+  "namespaces_truncated": false,
+  "not_inventoried": [],
+  "cut_by_scan": []
+}

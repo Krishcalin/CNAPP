@@ -87,6 +87,11 @@ RESOURCES: Dict[str, Resource] = {r.name: r for r in (
              "the attack surface: the addresses and host names of LoadBalancer Services"),
     Resource("ingresses", "/apis/networking.k8s.io/v1/ingresses", "ingresses.networking.k8s.io",
              "the attack surface: the addresses and host names of Ingress load balancers"),
+    # D37 (the owner, 2026-11-26): the Clusters screen's node count, readiness and kubelet
+    # versions (engine/k8s_inventory). Only those are kept; no check reads a node.
+    Resource("nodes", "/api/v1/nodes", "nodes",
+             "the cluster inventory: how many nodes, which are Ready, and their kubelet "
+             "versions"),
 )}
 
 

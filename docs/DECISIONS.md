@@ -1387,3 +1387,30 @@ asking customers for it widens what the scanner's group may do.
 **Meanwhile.** Network security group rules are not read. An SSH or RDP port opened only by a
 network security group is not seen; `deploy/oracle/README.md` says so, and the scan's reads
 (`engine/oracle_inventory.READS`) do not include it.
+
+---
+
+## D37 · Widen the Kubernetes reader to nodes? — **TAKEN: YES, GET AND LIST ONLY, FOR THE CLUSTER INVENTORY**
+
+**The ask.** The Clusters screen shows each cluster's nodes beside its namespaces and
+workloads. The cluster reader did not list nodes, so the count could only be shown as not
+read.
+
+**What was decided (the owner, 2026-11-26).** Yes: "start building 1,2,3,4 and 5", where 5
+was "a `nodes` read, for node counts and kubelet or node identity", offered as an owner
+decision. `deploy/kubernetes/overwatch-reader.yaml` grants `get` and `list` on `nodes`
+(core), and nothing more: not `nodes/proxy`, which reaches the kubelet.
+
+**What follows.**
+  * A scan lists nodes and keeps only the count, how many report `Ready` as True, False or
+    Unknown, how many are `spec.unschedulable`, and their `status.nodeInfo.kubeletVersion`
+    values (`engine/k8s_inventory.py`). No check reads a node.
+  * A cluster whose role was applied before this change shows "degraded" with "apply
+    overwatch-reader.yaml" until it is re-applied. Its scans still run, and the node count
+    is shown as not read, never as zero.
+  * Node identity (`spec.providerID`, the kubelet's cloud identity) is still not drawn in
+    the graph: its per-distribution shapes are not verified from an official source.
+  * The EKS path inside the AWS scanner names its own reads, so it is unchanged.
+
+**What enforces it.** `tests/test_k8s_plugin.py` (the role grants exactly the reads a
+scan makes, and only reads) and `tests/test_clusters_fleet.py`.

@@ -362,6 +362,10 @@ class SqliteBackend(Backend):
         if aws_state_dialect.sqlite_needs_scope_schedules(self.raw):
             self.raw.executescript(aws_state.SCOPE_SCHEDULES_DDL)
             self.raw.commit()
+        # v53: an operator's labels on any scope. Additive, keyed on the table.
+        if aws_state_dialect.sqlite_needs_scope_tags(self.raw):
+            self.raw.executescript(aws_state.SCOPE_TAGS_DDL)
+            self.raw.commit()
         # v40 (parity plan P6.2): ingested OpenAPI specs. Additive, keyed on the table.
         if aws_state_dialect.sqlite_needs_api_specs(self.raw):
             self.raw.executescript(aws_state.API_SPECS_DDL)

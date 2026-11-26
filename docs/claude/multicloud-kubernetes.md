@@ -41,3 +41,24 @@ Moved out of `CLAUDE.md`. `CLAUDE.md` holds the rules every task needs. The EKS 
   `k8s_checks.DISTRO_ONLY`. On another distribution it is one "not applicable" INFO and
   no coverage gap. The reader role must grant `RESOURCES` plus `ADAPTER_RESOURCES`
   exactly, and still never `nodes` or `secrets`. Three new checks, `K8S-OCP-01..03`.
+- **The cluster fleet (2026-11-26).** The Clusters screen and the nodes read (D37).
+  - **Reads:** `nodes` joins `k8s_source.RESOURCES` (`list nodes`, granted in
+    `deploy/kubernetes/overwatch-reader.yaml`); `nodes/proxy`, `/log`, `/stats` and
+    `/metrics` stay forbidden (`tests/test_k8s_plugin.py`, which allows `nodes` only while
+    D37 is TAKEN). The EKS path names its own reads and is unchanged.
+  - **Inventory** (`engine/k8s_inventory.py`, stored as `cluster_inventory` with the scan):
+    namespaces and workloads (a pod's controlling owner; a ReplicaSet named
+    `<name>-<pod-template-hash>` is shown as Deployment `<name>`, marked `inferred_from`,
+    per Kubernetes' documented naming), each with the FAIL results that name it by
+    `k8s:{uid}:{ns}:{Kind}:{name}`; nodes as counts only (Ready True/False/Unknown,
+    `spec.unschedulable`, `status.nodeInfo.kubeletVersion`). An unread list is None in
+    `counts` with its reason in `gaps`.
+  - **Hub:** `GET /org/clusters?window_hours=24|168|720` (stale after twice the cadence,
+    or seven days when manual; alerts are `cdr_detections` last seen in the window;
+    policies are the scan's KubeArmor proposals, audit mode, `applied: 0`; admission
+    decisions are not joined: they are kept under the webhook's own label),
+    `GET /org/clusters/namespaces` and `/workloads` (with `not_inventoried`).
+  - **Console:** `routes/Clusters.tsx` (`lib/clusters.ts`): three tabs, a label filter,
+    scan and cadence for selected clusters with each outcome listed.
+  - **Not yet:** node identity in the graph (`spec.providerID` shapes are not verified);
+    admission decisions per connected cluster.

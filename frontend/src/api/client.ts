@@ -26,6 +26,7 @@ import { deriveCrosswalk, edgeSources } from '../lib/crosswalk'
 import type { CrossCloudView } from '../lib/crosscloud'
 import { partitionOfRegion } from '../lib/awsPartition'
 import { computeBlastRadius, cmpId } from '../lib/blast'
+import type { OrgClusters, OrgNamespaces, OrgWorkloads } from '../lib/clusters'
 import { computeExternalSurface, surfaceCounts, surfaceCoverage, rankAssets, MODEL_LIMITS } from '../lib/easm'
 import { computeImageAssurance, DEFAULT_POLICY as IMAGE_GATE_DEFAULT } from '../lib/imageassurance'
 import { computeThreatIntel } from '../lib/threatintel'
@@ -1210,6 +1211,13 @@ export const api = {
   scopePaths: (uid: string) => scopeView<ScopePaths>(uid, 'paths', { attack_paths: [], choke_points: [] }),
   /** Every non-AWS scope's ranked paths for the org list (GET /org/scope-paths). Sample
    *  mode mirrors cnapp_service.org_scope_paths over the scope fixtures. */
+  /** The Clusters screen (GET /org/clusters). Sample mode serves the fixture the hub
+   *  produced (scripts/gen_scope_samples.py), for its 24-hour window only. */
+  orgClusters: (windowHours = 24) => get<OrgClusters>(MODE === 'live'
+    ? `${API_BASE}/org/clusters?window_hours=${encodeURIComponent(String(windowHours))}`
+    : `${SAMPLE_DIR}org_clusters.json`),
+  orgClusterNamespaces: () => get<OrgNamespaces>(endpoint('/org/clusters/namespaces', 'org_clusters_namespaces.json')),
+  orgClusterWorkloads: () => get<OrgWorkloads>(endpoint('/org/clusters/workloads', 'org_clusters_workloads.json')),
   orgScopePaths: async (): Promise<OrgScopePaths> => {
     if (!SAMPLE) return get<OrgScopePaths>(`${API_BASE}/org/scope-paths`)
     const scopes = (await api.listScopes().catch(() => [] as ScopeRow[])).filter((s) => s.provider !== 'aws')

@@ -160,7 +160,7 @@ export function scopeCaption(scope: string): string {
  */
 export const SCOPE_AWARE_ROUTES: ReadonlySet<string> = new Set([
   '/', '/findings', '/attack-paths', '/inventory', '/code-fixes', '/apis', '/cross-cloud',
-  '/attack-surface', '/explorer',
+  '/attack-surface', '/explorer', '/clusters',
   '/accounts', '/connections', '/onboarding/azure', '/settings', '/roles', '/security',
 ])
 

@@ -82,6 +82,9 @@ export const NAV_GROUPS: NavGroup[] = [
       // handful of paths, the other as the whole browsable graph behind them.
       { to: '/explorer', label: 'Graph Explorer', icon: Share2 },
       { to: '/inventory', label: 'Inventory', icon: Boxes },
+      // Every Kubernetes cluster at once: freshness, namespaces, workloads, nodes, findings,
+      // runtime alerts and labels (the cluster fleet; the whole workspace, whatever scope).
+      { to: '/clusters', label: 'Clusters', icon: Container },
       // Every cloud's API front doors from configuration (P6.1) and the OpenAPI specs
       // bound to them (P6.2), beside the inventory they are a slice of.
       { to: '/apis', label: 'APIs', icon: Plug },

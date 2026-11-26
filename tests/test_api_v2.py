@@ -177,6 +177,21 @@ def _scope_schedule_is_the_owners(scope_uids):
     return proof
 
 
+def _scope_tags_are_the_owners(scope_uids):
+    """PUT /scopes/{scope_uid}/tags: another tenant gets a 404 for every scope the owner
+    holds and changes nothing; the owner's labels are what a read returns."""
+    def proof(a, b):
+        for uid in scope_uids:
+            p = f"/scopes/{uid}/tags"
+            before = a.get(p).json()["tags"]
+            r = b.put(p, json={"tags": ["stolen"]})
+            assert r.status_code == 404, f"PUT {p}: another tenant got {r.status_code}"
+            assert a.get(p).json()["tags"] == before, f"PUT {p}: changed by a 404"
+            assert a.put(p, json={"tags": ["env=prod"]}).status_code == 200
+            assert a.get(p).json()["tags"] == ["env=prod"]
+    return proof
+
+
 def _fill(path, values):
     names = re.findall(r"{(\w+)}", path)
     unknown = [n for n in names if n not in values]
@@ -251,7 +266,9 @@ def test_every_v2_route_is_isolated_between_tenants(estate):
               ("POST", "/connections/oracle"):
                   _oracle_tenancy_belongs_to_the_workspace_that_connected_it,
               ("PUT", "/scopes/{scope_uid}/schedule"):
-                  _scope_schedule_is_the_owners(owned["scope_uid"])}
+                  _scope_schedule_is_the_owners(owned["scope_uid"]),
+              ("PUT", "/scopes/{scope_uid}/tags"):
+                  _scope_tags_are_the_owners(owned["scope_uid"])}
     workflow_proof = _workflow_objects_are_bound_to_their_workspace(client.workflow_ids)
     for route in (("POST", "/workflow/rules"), ("PUT", "/workflow/rules/{rule_id}"),
                   ("DELETE", "/workflow/rules/{rule_id}"), ("POST", "/workflow/statuses"),

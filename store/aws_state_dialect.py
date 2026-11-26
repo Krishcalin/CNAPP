@@ -510,6 +510,13 @@ POSTGRES_DDL: List[str] = [
        scan_schedule TEXT NOT NULL,
        updated_by TEXT NOT NULL DEFAULT '',
        updated_at BIGINT NOT NULL)""",
+    # v53: an operator's labels on any scope. Twin of aws_state.SCOPE_TAGS_DDL.
+    """CREATE TABLE IF NOT EXISTS scope_tags(
+       scope_uid TEXT NOT NULL,
+       tag TEXT NOT NULL,
+       created_by TEXT NOT NULL DEFAULT '',
+       created_at BIGINT NOT NULL,
+       PRIMARY KEY(scope_uid, tag))""",
     # ── external-vuln ingest plane — sqlite twins in aws_state._DDL ───────────────
     """CREATE TABLE IF NOT EXISTS ingest_docs(
        doc_id TEXT PRIMARY KEY, account TEXT NOT NULL,
@@ -1374,6 +1381,13 @@ def sqlite_needs_trusted_ranges(conn) -> bool:
     """True when the v51 trusted-range table is absent (attack surface feature 8)."""
     return conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table' AND name='trusted_ranges'"
+    ).fetchone() is None
+
+
+def sqlite_needs_scope_tags(conn) -> bool:
+    """True when the v53 scope-tag table is absent (labels on any scope)."""
+    return conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='scope_tags'"
     ).fetchone() is None
 
 

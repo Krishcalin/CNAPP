@@ -83,7 +83,8 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 # v50 (attack surface feature 6): held_addresses (HELD_ADDRESSES_DDL), likewise.
 # v51 (attack surface feature 8, second part): trusted_ranges (TRUSTED_RANGES_DDL), likewise.
 # v52 (scheduled scans for non-AWS scopes): scope_schedules (SCOPE_SCHEDULES_DDL), likewise.
-SCHEMA_VERSION = 52
+# v53 (labels on any scope): scope_tags (SCOPE_TAGS_DDL), likewise.
+SCHEMA_VERSION = 53
 KEY_VERSION = 1
 
 #: Every connector type the hub can route findings to, and the ONE place the list lives.
@@ -1417,6 +1418,18 @@ CREATE TABLE IF NOT EXISTS scope_schedules(
   updated_at INTEGER NOT NULL);
 """
 _DDL += SCOPE_SCHEDULES_DDL
+#: v53 (hub/cnapp_scopes.py): an operator's labels on any scope, an AWS account included
+#: (keyed by the scope uid, so no foreign key), for filtering and grouping. A label
+#: describes the scope; it never changes what a scan reads or how a finding is judged.
+SCOPE_TAGS_DDL = """
+CREATE TABLE IF NOT EXISTS scope_tags(
+  scope_uid TEXT NOT NULL,
+  tag TEXT NOT NULL,
+  created_by TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY(scope_uid, tag));
+"""
+_DDL += SCOPE_TAGS_DDL
 #: v39 (AccuKnox parity P0.4, hub/cnapp_visibility.py): visibility groups inside a
 #: workspace. Groups control what a member SEES; their role still controls what they DO.
 #: Kept as its own script, like SSO_DDL, so ``cnapp_backend.migrate`` creates it on any
@@ -2982,6 +2995,15 @@ class StateStore:
             "UPDATE cdr_detections SET archived=1, incident=0, last_seen_epoch=? "
             "WHERE account=? AND detection_id=?", (int(epoch), account, detection_id))
         return True
+
+    def count_cdr_detections(self, account: str, *, since: int) -> Dict[str, int]:
+        """How many of the scope's open detections were last seen at or after ``since``,
+        and how many of those are incidents (the Clusters screen's alert window)."""
+        r = self._be.query_one(
+            "SELECT COUNT(*) AS n, COALESCE(SUM(incident), 0) AS i FROM cdr_detections "
+            "WHERE account=? AND archived=0 AND last_seen_epoch>=?", (account, int(since)))
+        r = dict(r) if r else {}
+        return {"detections": int(r.get("n") or 0), "incidents": int(r.get("i") or 0)}
 
     def list_cdr_detections(self, account: str, *, incidents_only: bool = False,
                             source: Optional[str] = None, limit: int = 2000) -> List[Dict]:

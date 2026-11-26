@@ -742,6 +742,7 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
 - **Sample mode.** `scripts/gen_scope_samples.py` scans the GA gate's synthetic estate (seed 7) and the fake cluster through the hub's real scope-scan path, as the demo seeder does, and writes the scope views and the cloud roll-up as fixtures; `--check` fails when they drift, and `tests/test_console_scopes.py` runs it. SAMPLE == LIVE by construction.
 - **Done since (2026-11-26):** a provider filter on the org Findings, Attack Paths and Cloud Assets lists (every cloud's rows reach them); the cross-cloud view's `computed_at` on screen; a Kubernetes connect form and a scan button with a cadence on Cloud Connections; blast radius and the Graph Explorer for a non-AWS node.
 - **Not yet:** the rest of the AWS-only screens under a non-AWS scope, which `ScopeGate` names; WQL saved questions on a non-AWS graph (the query route reads AWS account graphs).
+- **Done since (2026-11-26):** the Clusters screen (fleet, namespaces, workloads), labels on any scope (schema v53) and the nodes read (D37); `docs/claude/multicloud-kubernetes.md`.
 
 **Progress: compliance, first half** (branch `feat/phase1-compliance-nist`). The NIST universe widened from 39 controls to 42: IA-8, AC-20 and CA-3 (decision #8).
 

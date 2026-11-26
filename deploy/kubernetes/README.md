@@ -11,7 +11,7 @@ account. It needs no agent, never reads a Secret, and never reaches a node.
 
    | API group | Resources |
    |---|---|
-   | core | namespaces, pods, serviceaccounts, services |
+   | core | namespaces, pods, serviceaccounts, services, nodes |
    | `networking.k8s.io` | networkpolicies, ingresses |
    | `rbac.authorization.k8s.io` | clusterroles, clusterrolebindings, roles, rolebindings |
    | `admissionregistration.k8s.io` | validatingwebhookconfigurations |
@@ -24,6 +24,11 @@ account. It needs no agent, never reads a Secret, and never reaches a node.
    names, so the attack surface can match a public DNS record to the cluster (D35). A
    role applied before they were added lacks them: apply the file again. Until then the
    connection shows as degraded, scans still run, and the two lists are named gaps.
+
+   Nodes are read for the Clusters screen only (D37): the count, how many are Ready or
+   cordoned, and their kubelet versions. Nothing else of a node is kept, and no check reads
+   one. A role applied before this lacks `nodes`: apply the file again. Until then the node
+   count is shown as not read.
 
 2. **Create a token.**
 
