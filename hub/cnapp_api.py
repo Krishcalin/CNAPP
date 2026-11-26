@@ -1418,6 +1418,15 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
             service._scoped_ws(scope.workspace_id), provider=provider,
             environment=environment), key="root_scope_uid")
 
+    @app.get("/connections/{connection_id}/history")
+    def connection_history(connection_id: str, scope: Scope = Depends(require("auditor"))):
+        # every status and health change of the connection, newest first (schema v54)
+        conn = _scope_store().get_connection(service._scoped_ws(scope.workspace_id),
+                                             connection_id)
+        if conn is None or not visible(scope, conn.get("root_scope_uid")):
+            raise HTTPException(status_code=404, detail="connection not found")
+        return service.connection_history(connection_id, workspace_id=scope.workspace_id)
+
     @app.get("/connections/{connection_id}")
     def get_connection(connection_id: str, scope: Scope = Depends(require("auditor"))):
         out = _scope_store().get_connection(service._scoped_ws(scope.workspace_id),
@@ -1547,6 +1556,15 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
                 workspace_id=scope.workspace_id, is_superadmin=scope.principal.is_superadmin)
         except KeyError:
             raise HTTPException(status_code=404, detail="scope not found")
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+    @app.get("/scopes/{scope_uid}/cluster", dependencies=[Depends(scope_gate("auditor"))])
+    def scope_cluster(scope_uid: str, window_hours: int = 24):
+        # one cluster's detail page, from one stored scan (as_of); another kind of scope
+        # answers applies: false
+        try:
+            return service.cluster_detail(scope_uid, window_hours=window_hours)
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
 

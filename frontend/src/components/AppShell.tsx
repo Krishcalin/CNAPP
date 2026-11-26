@@ -8,7 +8,7 @@ import { VisibilityBanner } from './VisibilityBanner'
 import { useScope } from '../state/scope'
 import { useWorkspace } from '../state/workspaceContext'
 import { ALL_WORKSPACES } from '../lib/workspace'
-import { providerOf, scopeKindLabel, SCOPE_AWARE_ROUTES } from '../lib/scopes'
+import { isScopeAware, providerOf, scopeKindLabel } from '../lib/scopes'
 
 /**
  * Under a non-AWS scope, a screen that still reads the AWS account routes shows this
@@ -20,7 +20,7 @@ function ScopeGate({ children }: { children: ReactNode }) {
   const { scope, setScope } = useScope()
   const { pathname } = useLocation()
   const provider = providerOf(scope)
-  if (!provider || provider === 'aws' || SCOPE_AWARE_ROUTES.has(pathname)) return <>{children}</>
+  if (!provider || provider === 'aws' || isScopeAware(pathname)) return <>{children}</>
   return (
     <div className="p-6 md:p-8 max-w-[1440px] mx-auto">
       <Card className="p-6">

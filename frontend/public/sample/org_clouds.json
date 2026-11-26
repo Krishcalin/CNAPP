@@ -136,8 +136,8 @@
       "scanned": 1,
       "covered": 1,
       "summary": {
-        "PASS": 29,
-        "FAIL": 14,
+        "PASS": 30,
+        "FAIL": 38,
         "WARN": 2,
         "INFO": 11
       },
@@ -145,14 +145,14 @@
         "CRITICAL": 0,
         "HIGH": 0,
         "MEDIUM": 2,
-        "LOW": 5
+        "LOW": 11
       },
       "attack_paths": 0,
       "critical_attack_paths": 0,
       "coverage_incomplete": 0,
       "nested_scans_not_summed": 0,
       "attack_paths_partial_scopes": 0,
-      "posture_score": 85.5,
+      "posture_score": 73.5,
       "crown_jewels_at_risk": 0,
       "scopes_by_posture": [
         {
@@ -163,8 +163,8 @@
           "status": "active",
           "scanned": true,
           "covered": true,
-          "posture_score": 85.5,
-          "posture_grade": "B",
+          "posture_score": 73.5,
+          "posture_grade": "C",
           "critical_paths": 0
         }
       ],

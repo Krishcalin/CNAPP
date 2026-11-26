@@ -164,6 +164,14 @@ export const SCOPE_AWARE_ROUTES: ReadonlySet<string> = new Set([
   '/accounts', '/connections', '/onboarding/azure', '/settings', '/roles', '/security',
 ])
 
+/** Paths under which every page is scope-aware: a cluster's detail page reads the cluster
+ *  it names, whatever scope is selected. */
+export const SCOPE_AWARE_PREFIXES: readonly string[] = ['/clusters/']
+
+export function isScopeAware(pathname: string): boolean {
+  return SCOPE_AWARE_ROUTES.has(pathname) || SCOPE_AWARE_PREFIXES.some((p) => pathname.startsWith(p))
+}
+
 /** The tone of a scope's status (an account's onboarding status, a connection's status). */
 export function statusTone(status: string | null | undefined): { fg: string; label: string } {
   switch (status) {

@@ -301,7 +301,13 @@ connectors.
   `[A-Za-z0-9._:/=-]`, at most 20 per scope (`cnapp_scopes.ScopeTags`). AWS accounts take
   them too. Labels never change what a scan reads or how a finding is judged.
 - **The Clusters screen.** `GET /org/clusters`, `/org/clusters/namespaces` and
-  `/org/clusters/workloads` (`docs/claude/multicloud-kubernetes.md`).
+  `/org/clusters/workloads`, and a cluster's detail page, `GET /scopes/{uid}/cluster`
+  (`docs/claude/multicloud-kubernetes.md`).
+- **Connection history (schema v54).** `connection_events(connection_id, at, status_from,
+  status_to, health_from, health_to, detail)`. `ScopeStore.create_connection` writes the
+  first record and `set_connection_health` (the only writer of a connection's state)
+  writes one whenever status or health changes, and none when nothing did. `GET
+  /connections/{id}/history` (auditor, the workspace check, in the route walk).
 - **Lifecycle wiring** (`PlatformService.record_lifecycle`, called by the worker) —
   - It adds each completed scan's results to a shared `aws_state.StateStore`
     (`record_scan → classify_and_diff → record_posture`), the same as the CLI `--state`

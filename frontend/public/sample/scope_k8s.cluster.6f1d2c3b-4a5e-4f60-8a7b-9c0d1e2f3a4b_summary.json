@@ -8,11 +8,11 @@
   "scanned": true,
   "account": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
   "region": "generic",
-  "posture_score": 85.5,
-  "posture_grade": "B",
+  "posture_score": 73.5,
+  "posture_grade": "C",
   "summary": {
-    "PASS": 29,
-    "FAIL": 14,
+    "PASS": 30,
+    "FAIL": 38,
     "WARN": 2,
     "INFO": 11
   },
@@ -20,7 +20,7 @@
     "CRITICAL": 0,
     "HIGH": 0,
     "MEDIUM": 2,
-    "LOW": 5
+    "LOW": 11
   },
   "compliance_scorecard": {
     "CIS-K8S": {
@@ -184,17 +184,17 @@
   },
   "permission_ledger": null,
   "posture_coverage": {
-    "posture_score": 85.5,
-    "posture_grade": "B",
+    "posture_score": 73.5,
+    "posture_grade": "C",
     "posture_grade_provisional": false,
     "posture_grade_withheld": false,
-    "checks_evaluated": 40,
+    "checks_evaluated": 47,
     "checks_not_evaluated": 0,
     "coverage_pct": 100.0,
     "unassessed_penalty": 0.0,
     "unassessed_penalty_is_lower_bound": false,
     "unassessed_unknown_severity": 0,
-    "worst_case_score": 85.5,
+    "worst_case_score": 73.5,
     "caveat": ""
   },
   "capabilities": [

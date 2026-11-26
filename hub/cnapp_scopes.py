@@ -283,7 +283,29 @@ class ScopeStore:
             self._be.execute(
                 "INSERT INTO workspace_scopes(scope_uid, workspace_id, created_at) "
                 "VALUES(?,?,?)", (rec["root_scope_uid"], workspace_id, ts))
+            self._event(conn_id, ts, None, "pending", None, "unknown", "connection created")
         return self.get_connection(workspace_id, conn_id)
+
+    # ── history (v54) ───────────────────────────────────────────────────────
+    def _event(self, connection_id, at, status_from, status_to, health_from, health_to,
+               detail) -> None:
+        self._be.execute(
+            "INSERT INTO connection_events(connection_id, at, status_from, status_to, "
+            "health_from, health_to, detail) VALUES(?,?,?,?,?,?,?)",
+            (connection_id, int(at), status_from, status_to, health_from, health_to,
+             (detail or "")[:500] or None))
+
+    def history(self, connection_id: str, limit: int = 200) -> List[dict]:
+        """The connection's status and health changes, newest first."""
+        return [dict(r) for r in self._be.query_all(
+            "SELECT at, status_from, status_to, health_from, health_to, detail "
+            "FROM connection_events WHERE connection_id = ? ORDER BY at DESC, id DESC "
+            "LIMIT ?", (connection_id, int(limit)))]
+
+    def history_total(self, connection_id: str) -> int:
+        r = self._be.query_one("SELECT COUNT(*) AS n FROM connection_events WHERE "
+                               "connection_id = ?", (connection_id,))
+        return int(dict(r)["n"]) if r else 0
 
     def credential_ref_used_elsewhere(self, workspace_id: str, ref: str) -> bool:
         """Does a connection of ANOTHER workspace already use this secret? A secret one
@@ -421,8 +443,20 @@ class ScopeStore:
         if status is not None:
             sets.append("status = ?")
             args.append(status)
-        self._be.execute("UPDATE cloud_connections SET %s WHERE connection_id = ?"
-                         % ", ".join(sets), (*args, connection_id))
+        with self._be.transaction():
+            before = self._be.query_one(
+                "SELECT status, health FROM cloud_connections WHERE connection_id = ?",
+                (connection_id,))
+            self._be.execute("UPDATE cloud_connections SET %s WHERE connection_id = ?"
+                             % ", ".join(sets), (*args, connection_id))
+            if before is not None:
+                b = dict(before)
+                to_status = status if status is not None else b["status"]
+                # a record only when something changed: a healthy scan every hour is
+                # not history, an unreachable cluster is
+                if (to_status, health) != (b["status"], b["health"]):
+                    self._event(connection_id, ts, b["status"], to_status, b["health"],
+                                health, detail)
 
     # ── scan jobs for a scope (v28) ──────────────────────────────────────────
     def enqueue_scan(self, scope_uid: str, job_id: str, *, requested_by: str = "",
