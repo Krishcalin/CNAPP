@@ -1,8 +1,8 @@
 # Connecting an Oracle Cloud (OCI) tenancy to MonitorCloud
 
 MonitorCloud reads an Oracle Cloud tenancy with an API key: the Identity API in the home
-region, and the Networking and Object Storage APIs in every subscribed region. It runs five
-checks:
+region, and the Networking, Compute and Object Storage APIs in every subscribed region. It
+runs seven checks:
 
 | Check | Severity | What it finds |
 |---|---|---|
@@ -12,15 +12,29 @@ checks:
 | `OCI-NET-02` | HIGH | A security list admits the whole internet to TCP 3389 (RDP) |
 | `OCI-OBJ-01` | HIGH | An Object Storage bucket allows public reads |
 | `OCI-MON-01` | MEDIUM | Cloud Guard is not enabled for the tenancy |
+| `OCI-PATH-01` | CRITICAL | An instance the internet can reach is in a dynamic group that can administer the tenancy |
 
 It also reads the tenancy's public IP addresses and the records of its public DNS zones, so
 the attack surface's outward view covers Oracle Cloud as it covers the other clouds.
+
+It draws the tenancy's access graph: which instances the internet reaches (a public IP on a
+VNIC whose subnet's security lists admit 0.0.0.0/0), which dynamic groups each instance is
+in (their matching rules), and which groups and dynamic groups a root-compartment policy
+lets `manage all-resources` or `manage policies` in tenancy. `OCI-PATH-01` is decided on
+that graph, and its attack paths and choke points are ranked like the other clouds'. The
+route table is not read, so an exposed hop is marked as carrying a condition.
+
+`read instances` lets the key read an instance's metadata, which can hold SSH keys and
+cloud-init user data. MonitorCloud drops `metadata` and `extended_metadata` as each list
+arrives and never stores them.
 
 Not read, and why:
 
 - **Network security group rules.** Listing them needs `use network-security-groups`, a
   verb above read. MonitorCloud asks for `inspect` and `read` only, so this waits for an
-  owner decision. Until then a port opened only by a network security group is not seen.
+  owner decision. Until then a port opened only by a network security group is not seen,
+  and an instance whose security lists admit nothing but which has network security groups
+  is reported by `OCI-PATH-01` as not established, never as closed.
 - **The audit retention setting.** Oracle's Audit policy reference names its permission
   but no grant for it, so it is left out rather than guessed.
 - **Vault keys.** Each vault answers on its own management host, which the hub's list of
@@ -46,9 +60,19 @@ The permissions are the ones Oracle's IAM policy reference gives each operation.
 | Ephemeral public IPs, per availability domain and compartment | `ListPublicIps` | `PRIVATE_IP_READ` | `inspect private-ips` |
 | Public DNS zones, per compartment | `ListZones` | `DNS_ZONE_INSPECT` | `inspect dns-zones` |
 | Each public zone's records | `GetZoneRecords` | `DNS_ZONE_READ` and `DNS_RECORD_READ` | `read dns-zones` and `read dns-records` |
+| Policies, in the tenancy and each compartment | `ListPolicies` | `POLICY_READ` | `inspect policies` |
+| Dynamic groups and their matching rules | `ListDynamicGroups` | `DYNAMIC_GROUP_INSPECT` | `inspect dynamic-groups` |
+| Groups | `ListGroups` | `GROUP_INSPECT` | `inspect groups` |
+| Each group's members | `ListUserGroupMemberships` | `GROUP_INSPECT` and `USER_INSPECT` | `inspect groups` and `inspect users` |
+| Instances, per region and compartment | `ListInstances` | `INSTANCE_READ` | `read instances` |
+| Subnets, per region and compartment | `ListSubnets` | `SUBNET_READ` | `inspect subnets` |
+| VNIC attachments, per region and compartment | `ListVnicAttachments` | `VNIC_ATTACHMENT_READ` and `INSTANCE_INSPECT` | `inspect vnic-attachments` and `inspect instances` |
+| Each attached VNIC | `GetVnic` | `VNIC_READ` | `inspect vnics` |
 
 The Object Storage namespace is read with `GetNamespace`, which needs no permission.
-`read buckets` returns a bucket's settings, never its objects.
+`read buckets` returns a bucket's settings, never its objects. Oracle says the operation to
+list policies "includes the contents of the policies themselves", so `inspect policies`
+reads the statements.
 
 Every read is a list. MonitorCloud never creates, changes or deletes anything in the tenancy.
 
@@ -71,7 +95,18 @@ Every read is a list. MonitorCloud never creates, changes or deletes anything in
    Allow group monitorcloud-readers to inspect dns-zones in tenancy
    Allow group monitorcloud-readers to read dns-zones in tenancy
    Allow group monitorcloud-readers to read dns-records in tenancy
+   Allow group monitorcloud-readers to inspect policies in tenancy
+   Allow group monitorcloud-readers to inspect dynamic-groups in tenancy
+   Allow group monitorcloud-readers to inspect groups in tenancy
+   Allow group monitorcloud-readers to read instances in tenancy
+   Allow group monitorcloud-readers to inspect instances in tenancy
+   Allow group monitorcloud-readers to inspect subnets in tenancy
+   Allow group monitorcloud-readers to inspect vnic-attachments in tenancy
+   Allow group monitorcloud-readers to inspect vnics in tenancy
    ```
+
+   A tenancy connected before the access graph needs the last eight statements added. Until
+   then the new reads are reported as refused and `OCI-PATH-01` as not evaluated.
 
    If the group is not in the Default identity domain, write it as
    `<domain name>/monitorcloud-readers`. Oracle: the subject "is prefixed by the name of
@@ -96,8 +131,8 @@ Every read is a list. MonitorCloud never creates, changes or deletes anything in
    Then validate the connection: the hub lists the compartments the key can see.
 
    The hub calls the Identity host of the connection's realm and home region,
-   `identity.<region>.oci.<realm domain>`, and in each subscribed region the Networking
-   (`iaas.<region>.<realm domain>`) and Object Storage (`objectstorage.<region>.<realm
+   `identity.<region>.oci.<realm domain>`, and in each subscribed region the Networking and
+   Compute (both `iaas.<region>.<realm domain>`) and Object Storage (`objectstorage.<region>.<realm
    domain>`) hosts (NETWORK.md). An API key signs each request, so
    no token host is reached.
 

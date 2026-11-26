@@ -196,6 +196,7 @@ const DISPLAY_ONLY: Record<string, string> = {
 
 /** `file: fragment` -> where the cut is stated to the reader, next to the list. */
 const DECLARED: Record<string, string> = {
+  'api/client.ts: rows.slice(0, 50)': 'the sample mirror of GET /org/scope-paths: attack_paths_total and attack_paths_truncated travel with the cut list, as the hub sends them, and the org Attack Paths caption says "top N of M" (lib/pathset.mergeOrgPaths).',
   'routes/AttackSurface.tsx: notable.slice(0, OI_ROWS)': 'a "Show N more" button under the outside-in results opens every row the hub sent; when the hub cut the list, "The list is cut at N of M" says so.',
   'routes/AttackSurface.tsx: rows.slice(0, OUTSIDE_ROWS)': 'a "Show N more" button under each group of records opens every row the hub sent; when the hub cut the list, "The list is cut at N of M" says so.',
   'routes/AttackSurface.tsx: rows.slice(0, SHOWN)': 'a "Show N more" button under the not-read list opens every row the hub sent; when the hub itself cut the list, "The list is cut at N of M" says so.',

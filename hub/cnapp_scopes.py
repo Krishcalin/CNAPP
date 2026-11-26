@@ -441,6 +441,120 @@ class ScopeStore:
             (status, int(now), int(findings_count or 0), (error or "")[:500] or None, job_id))
         return self.get_scan(job_id)
 
+    # ── scheduled scans (v52) ───────────────────────────────────────────────
+    def set_scan_schedule(self, scope_uid: str, schedule: Optional[str], *,
+                          updated_by: str = "", now: Optional[int] = None) -> str:
+        """Set a scope's cadence (off | hourly | daily | weekly | interval:<seconds>), the
+        grammar of an AWS account's. A bad value is refused, never stored: a malformed
+        cadence would otherwise read as scheduled and never scan. ``off`` removes the row,
+        so a scope with no row and one switched off read the same."""
+        from hub.cnapp_validate import scan_interval
+        if self.get_scope(scope_uid) is None:
+            raise ScopeError(f"scope {scope_uid} does not exist")
+        value = schedule or "off"
+        try:
+            scan_interval(value)
+        except ValueError as e:
+            raise ScopeError(str(e)) from None
+        ts = self._now() if now is None else int(now)
+        with self._be.transaction():
+            self._be.execute("DELETE FROM scope_schedules WHERE scope_uid = ?", (scope_uid,))
+            if value != "off":
+                self._be.execute(
+                    "INSERT INTO scope_schedules(scope_uid, scan_schedule, updated_by, "
+                    "updated_at) VALUES(?,?,?,?)", (scope_uid, value, updated_by or "", ts))
+        return value
+
+    def scan_schedule(self, scope_uid: str) -> str:
+        r = self._be.query_one("SELECT scan_schedule FROM scope_schedules WHERE scope_uid = ?",
+                               (scope_uid,))
+        return dict(r)["scan_schedule"] if r else "off"
+
+    def schedule_state(self, scope_uid: str, now: int) -> Optional[dict]:
+        """Where a scope's schedule stands: its cadence, when it is next due, and, when
+        the scheduler will not queue it, why. ``held`` is a sentence for the console,
+        never a bare flag, because a schedule that silently does nothing reads as a
+        scope that is being watched."""
+        from hub.cnapp_validate import scan_interval
+        scope = self.get_scope(scope_uid)
+        if scope is None:
+            return None
+        cadence = self.scan_schedule(scope_uid)
+        conn = self._be.query_one(
+            "SELECT status, health FROM cloud_connections WHERE connection_id = ?",
+            (scope["connection_id"],))
+        conn = dict(conn) if conn else {}
+        last = self._be.query_one(
+            "SELECT MAX(queued_at) AS at FROM scope_jobs WHERE scope_uid = ?", (scope_uid,))
+        last_at = dict(last)["at"] if last else None
+        done = self._be.query_one(
+            "SELECT MAX(finished_at) AS at FROM scope_jobs WHERE scope_uid = ? AND "
+            "status = 'done'", (scope_uid,))
+        outstanding = self._be.query_one(
+            "SELECT job_id FROM scope_jobs WHERE scope_uid = ? AND status IN "
+            "('queued','running') LIMIT 1", (scope_uid,))
+        interval = scan_interval(cadence) if cadence != "off" else None
+        held = None
+        if interval is None:
+            held = "scanned on demand only: no cadence is set"
+        elif scope["lifecycle"] != "in_scope":
+            held = (f"the scope is {scope['lifecycle']}, so it is not scanned on a "
+                    "schedule")
+        elif conn.get("status") != "active":
+            held = {"pending": "the connection has not been validated yet, so scheduled "
+                               "scans wait until it is",
+                    "denied": "the connection was denied: the credential reached a "
+                              "different tenant, so scheduled scans are stopped",
+                    "disabled": "the connection is disabled, so scheduled scans are "
+                                "stopped"}.get(conn.get("status"),
+                                               "the connection is not active")
+        elif conn.get("health") == "unauthorized":
+            held = ("the connection's credential was refused, so scheduled scans wait "
+                    "until it is validated again")
+        elif outstanding:
+            held = "a scan is already queued or running"
+        next_due = None
+        if interval is not None and held is None:
+            next_due = int(now) if last_at is None else max(int(now), int(last_at) + interval)
+        return {"scope_uid": scope_uid, "scan_schedule": cadence,
+                "last_queued_at": last_at,
+                "last_scan_at": dict(done)["at"] if done else None,
+                "next_due_at": next_due, "held": held}
+
+    def scans_due(self, now: int, *, workspace_id: Optional[str] = None) -> List[str]:
+        """Scopes whose cadence has elapsed since their last scan was QUEUED: in scope,
+        on an active connection whose credential was not refused, with nothing queued or
+        running. Measured from the last queueing, not the last success, so a scope whose
+        scans fail is tried once per interval, never every tick. The NOT EXISTS only
+        filters; the v32 index is what refuses a second outstanding scan (R-31)."""
+        from hub.cnapp_validate import scan_interval
+        rows = self._be.query_all(
+            "SELECT ss.scope_uid, ss.scan_schedule, "
+            "  (SELECT MAX(j.queued_at) FROM scope_jobs j WHERE j.scope_uid = ss.scope_uid)"
+            "  AS last_at "
+            "FROM scope_schedules ss "
+            "JOIN scopes s ON s.scope_uid = ss.scope_uid "
+            "JOIN cloud_connections c ON c.connection_id = s.connection_id "
+            "WHERE s.lifecycle = 'in_scope' AND c.status = 'active' "
+            "  AND c.health != 'unauthorized' "
+            "  AND NOT EXISTS (SELECT 1 FROM scope_jobs j WHERE j.scope_uid = ss.scope_uid "
+            "                  AND j.status IN ('queued','running')) "
+            "ORDER BY ss.scope_uid")
+        out = []
+        for r in rows:
+            r = dict(r)
+            try:
+                iv = scan_interval(r["scan_schedule"])
+            except ValueError:
+                continue                              # never stored, but never a scan
+            if iv is None:
+                continue
+            if workspace_id is not None and self.workspace_of_scope(r["scope_uid"]) != workspace_id:
+                continue
+            if r["last_at"] is None or int(r["last_at"]) + iv <= int(now):
+                out.append(r["scope_uid"])
+        return out
+
     # ── rows ────────────────────────────────────────────────────────────────
     @staticmethod
     def _conn_row(r: dict) -> dict:

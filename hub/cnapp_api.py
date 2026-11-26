@@ -940,9 +940,21 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
             workspace_id=scope.workspace_id, visible=scope.visibility))
 
     @app.get("/org/findings")
-    def org_findings(scope: Scope = Depends(require("auditor"))):
-        return declared(scope, service.org_findings(
-            workspace_id=scope.workspace_id, visible=scope.visibility))
+    def org_findings(clouds: str = "aws", provider: Optional[str] = None,
+                     scope: Scope = Depends(require("auditor"))):
+        # clouds=all adds every non-AWS scope's catalog, each row naming its provider;
+        # provider= narrows that to one cloud. A provider filter on the AWS-only default
+        # would read as "this cloud has no findings", so it needs clouds=all.
+        _checked_filter(provider)
+        if clouds not in ("aws", "all"):
+            raise HTTPException(status_code=400, detail="clouds must be aws or all")
+        if provider is not None and clouds != "all":
+            raise HTTPException(status_code=400, detail="provider= needs clouds=all")
+        rows = service.org_findings(workspace_id=scope.workspace_id, visible=scope.visibility,
+                                    clouds=clouds)
+        if provider is not None:
+            rows = [r for r in rows if r.get("provider") == provider]
+        return declared(scope, rows)
 
     @app.get("/org/attack-paths")
     def org_attack_paths(scope: Scope = Depends(require("auditor"))):
@@ -1455,6 +1467,21 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
     def scope_graph(scope_uid: str):
         return service.scope_graph(scope_uid)
 
+    @app.get("/scopes/{scope_uid}/graph/blast-radius",
+             dependencies=[Depends(scope_gate("auditor"))])
+    def scope_blast_radius(scope_uid: str, node: Optional[str] = None,
+                           max_hops: int = Query(8, ge=1, le=12)):
+        # any scope's twin of /accounts/{id}/graph/blast-radius: the node is resolved
+        # against THIS scope's stored graph; a scope no scan reached says scanned: false
+        return service.scope_blast_radius(scope_uid, node, max_hops=max_hops)
+
+    @app.get("/org/scope-paths")
+    def org_scope_paths(scope: Scope = Depends(require("auditor"))):
+        # every non-AWS scope's ranked attack paths, each naming its provider and scope,
+        # for the org Attack Paths list beside the AWS estate's (/org/overview)
+        return declared(scope, service.org_scope_paths(
+            workspace_id=scope.workspace_id, visible=scope.visibility))
+
     @app.get("/scopes/{scope_uid}/code-remediations",
              dependencies=[Depends(scope_gate("auditor"))])
     def scope_code_remediations(scope_uid: str):
@@ -1485,6 +1512,32 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
     @app.get("/scopes/{scope_uid}/scans", dependencies=[Depends(scope_gate("auditor"))])
     def scope_scans(scope_uid: str):
         return service.list_scope_scans(scope_uid)
+
+    # Scheduled scans for a non-AWS scope (schema v52), the twin of
+    # PUT /accounts/{account_id}/schedule. The read says when the scope is next due and,
+    # when the scheduler will not queue it, why.
+    @app.get("/scopes/{scope_uid}/schedule")
+    def scope_schedule(scope_uid: str, scope: Scope = Depends(scope_gate("auditor"))):
+        try:
+            return service.scope_scan_schedule(
+                scope_uid, workspace_id=scope.workspace_id,
+                is_superadmin=scope.principal.is_superadmin)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="scope not found")
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+    @app.put("/scopes/{scope_uid}/schedule")
+    def set_scope_schedule(scope_uid: str, body: ScheduleReq,
+                           scope: Scope = Depends(scope_gate("admin"))):
+        try:
+            return service.set_scope_scan_schedule(
+                scope_uid, body.schedule, updated_by=scope.principal.subject,
+                workspace_id=scope.workspace_id, is_superadmin=scope.principal.is_superadmin)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="scope not found")
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
 
     # ── detections on a non-AWS scope (Security Command Center for GCP; engine/gcp_cdr) ──
     # The scope twins of the /accounts/{id}/detections routes: the same service methods,

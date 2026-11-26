@@ -68,6 +68,8 @@ KNOWN_KINDS = frozenset({
     # SAST ingest (CodeQL/Semgrep): a source-code weakness bound to the resource the
     # code deploys to. An annotation like Vulnerability/ThreatFinding, never a path hop.
     "CodeWeakness",
+    # Oracle Cloud slice 4: the access graph engine/oracle_graph.py draws.
+    "OracleInstance", "OracleVnic", "OracleDynamicGroup", "OracleGroup", "OracleUser",
     # Azure (Phase 1, Azure slice 5): the access graph engine/azure_graph.py draws.
     "AzureVM", "AzureNetworkInterface", "AzureManagedIdentity",
     # Azure paths #2 and #4: crown data reached through a control-plane capability.

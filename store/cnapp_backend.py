@@ -358,6 +358,10 @@ class SqliteBackend(Backend):
         if aws_state_dialect.sqlite_needs_trusted_ranges(self.raw):
             self.raw.executescript(aws_state.TRUSTED_RANGES_DDL)
             self.raw.commit()
+        # v52: a non-AWS scope's scan cadence. Additive, keyed on the table.
+        if aws_state_dialect.sqlite_needs_scope_schedules(self.raw):
+            self.raw.executescript(aws_state.SCOPE_SCHEDULES_DDL)
+            self.raw.commit()
         # v40 (parity plan P6.2): ingested OpenAPI specs. Additive, keyed on the table.
         if aws_state_dialect.sqlite_needs_api_specs(self.raw):
             self.raw.executescript(aws_state.API_SPECS_DDL)

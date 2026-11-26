@@ -20,11 +20,18 @@ export interface LoadedGraph {
 /** The sentence a screen shows for `unread`; null when every account was read. */
 export function unreadNote(unread: LoadedGraph['unread']): string | null {
   if (unread.length === 0) return null
-  return `Not shown: ${unread.length} account${unread.length === 1 ? '' : 's'} whose graph could not be read `
+  return `Not shown: ${unread.length} account${unread.length === 1 ? '' : 's'} or scope${unread.length === 1 ? '' : 's'} whose graph could not be read `
     + `(${unread.map((u) => `${u.account}: ${u.error}`).join('; ')}). What is below is the rest, not the whole organization.`
 }
 
-export async function loadGraph(scope: string): Promise<LoadedGraph> {
+/**
+ * `clouds: 'all'` (org scope only) adds every other cloud's scopes, each tagged with its
+ * scope uid. A scope under a scanned ancestor was read by that scan and is not added again;
+ * one no scan has reached is listed in `unread`, so the screen says it is missing rather
+ * than showing a smaller estate as the whole. The default stays the AWS accounts: Identity
+ * and the Overview read AWS shapes.
+ */
+export async function loadGraph(scope: string, clouds: 'aws' | 'all' = 'aws'): Promise<LoadedGraph> {
   const tag = (g: GraphFull, acct: string) => ({
     nodes: g.nodes.map((n) => ({ ...n, account: acct })),
     edges: g.edges.map((e) => ({ ...e, account: acct })),
@@ -45,5 +52,24 @@ export async function loadGraph(scope: string): Promise<LoadedGraph> {
       return { nodes: [] as GNode[], edges: [] as GEdge[] }
     }
   }))
+  if (clouds === 'all') {
+    const scopes = (await api.listScopes().catch(() => [])).filter((s) => s.provider !== 'aws')
+    const views = await Promise.all(scopes.map(async (s) => {
+      try { return { uid: s.scope_uid, view: await api.scopeGraph(s.scope_uid), error: null as string | null } }
+      catch (e) { return { uid: s.scope_uid, view: null, error: (e as Error)?.message ?? String(e) } }
+    }))
+    const scanned = new Set(views.filter((v) => v.view?.scanned && v.view.graph).map((v) => v.uid))
+    const parent = new Map(scopes.map((s) => [s.scope_uid, s.parent_uid]))
+    const under = (uid: string) => {
+      for (let p = parent.get(uid); p; p = parent.get(p)) if (scanned.has(p)) return true
+      return false
+    }
+    for (const v of views) {
+      if (under(v.uid)) continue                     // its ancestor's scan stands for it
+      if (v.error) unread.push({ account: v.uid, error: v.error })
+      else if (!scanned.has(v.uid)) unread.push({ account: v.uid, error: 'no scan has reached it' })
+      else parts.push(tag(v.view!.graph!, v.uid))
+    }
+  }
   return { nodes: parts.flatMap((p) => p.nodes), edges: parts.flatMap((p) => p.edges), unread }
 }

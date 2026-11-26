@@ -13,7 +13,7 @@
  * account's choke points) say "top N of M" with the hub's own total. A capped list is
  * never presented as complete, and an undeclared total is never guessed.
  */
-import type { AccountSummary, AttackPath, ChokePoint, OrgOverview, ScopePaths } from '../api/types'
+import type { AccountSummary, AttackPath, ChokePoint, OrgOverview, OrgScopePaths, ScopePaths } from '../api/types'
 import { isAwsScope } from './scopes'
 
 /** A ranked list as the console holds it. */
@@ -88,6 +88,29 @@ export interface PathSources {
   accountSummary: (id: string) => Promise<AccountSummary>
   accountPaths: (id: string) => Promise<AttackPath[]>
   scopePaths: (uid: string) => Promise<ScopePaths>
+  /** org only: every other cloud's ranked paths (GET /org/scope-paths). Without it the
+   *  org view is the AWS estate's alone, as it was. */
+  orgScopePaths?: () => Promise<OrgScopePaths>
+}
+
+/**
+ * The org's AWS top list and every other cloud's ranked paths as one list, highest score
+ * first. It is complete only when both halves are and no scope's own scan cut its list;
+ * the total is the sum of the two declared totals.
+ */
+export function mergeOrgPaths(aws: Ranked<AttackPath>, other: OrgScopePaths): Ranked<AttackPath> {
+  const items = [...aws.items.map((p) => ({ ...p, provider: p.provider ?? 'aws' })), ...other.attack_paths]
+    .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
+  const rest = serverCapped(other.attack_paths, other.attack_paths_total)
+  const complete = aws.complete && rest.complete && other.scopes_partial === 0
+  return { items, total: aws.total == null ? null : aws.total + other.attack_paths_total, complete }
+}
+
+/** What the merged list's other-cloud half could not cover, in plain words. */
+export function scopePathCaveats(other: OrgScopePaths): string[] {
+  return other.scopes_partial > 0
+    ? [`${other.scopes_partial} scope${other.scopes_partial === 1 ? "'s" : "s'"} own scan cut its ranked path list, so the paths of the other clouds are not the whole picture.`]
+    : []
 }
 
 const nCritical = (ps: AttackPath[]) => ps.filter((p) => p.severity === 'CRITICAL').length
@@ -102,14 +125,15 @@ const nCritical = (ps: AttackPath[]) => ps.filter((p) => p.severity === 'CRITICA
  */
 export async function loadPathView(scope: string, src: PathSources): Promise<PathView> {
   if (scope === 'org') {
-    const o = await src.orgOverview()
+    const [o, other] = await Promise.all([src.orgOverview(), src.orgScopePaths?.() ?? Promise.resolve(null)])
+    const aws = serverCapped(o.top_attack_paths, o.top_attack_paths_total)
     return {
-      // an organisation with no scanned account has nothing ranked, not nothing to rank
-      scanned: o.accounts_scanned > 0,
-      paths: serverCapped(o.top_attack_paths, o.top_attack_paths_total),
+      // an organisation with no scanned account or scope has nothing ranked, not nothing to rank
+      scanned: o.accounts_scanned > 0 || (other?.scopes_scanned ?? 0) > 0,
+      paths: other ? mergeOrgPaths(aws, other) : aws,
       chokes: serverCapped(o.top_choke_points, o.top_choke_points_total),
-      critical: o.critical_attack_paths,
-      caveats: [],
+      critical: o.critical_attack_paths + (other?.critical_attack_paths ?? 0),
+      caveats: other ? scopePathCaveats(other) : [],
       // An organization with some accounts unscanned is not the whole organization: the
       // screens said "nothing toxic" over it (review 2026-11-22 follow-up, SC-1).
       unscanned: { accounts: o.accounts_without_scan ?? [],
@@ -148,8 +172,9 @@ function scopeList<T>(items: readonly T[] | null | undefined, caveats: readonly 
 /** Only the paths: what the Findings on-path markers need. Same sources, same completeness. */
 export async function loadPaths(scope: string, src: PathSources): Promise<Ranked<AttackPath>> {
   if (scope === 'org') {
-    const o = await src.orgOverview()
-    return serverCapped(o.top_attack_paths, o.top_attack_paths_total)
+    const [o, other] = await Promise.all([src.orgOverview(), src.orgScopePaths?.() ?? Promise.resolve(null)])
+    const aws = serverCapped(o.top_attack_paths, o.top_attack_paths_total)
+    return other ? mergeOrgPaths(aws, other) : aws
   }
   if (isAwsScope(scope)) return fullList(await src.accountPaths(scope))
   const p = await src.scopePaths(scope)

@@ -18,6 +18,9 @@ import type { AttackPath, ChokePoint, GraphFull, FindingCatalogEntry, OrgAttackP
 import { isAwsScope, scopeCaption } from '../lib/scopes'
 import { NotScanned } from '../components/NotScanned'
 import { loadPathView, rankedOf, type PathView } from '../lib/pathset'
+import { CloudFacetBar } from '../components/CloudFacetBar'
+import { byProvider } from '../lib/cloudFacet'
+import type { Provider } from '../lib/scopes'
 
 // ── filter pill ───────────────────────────────────────────────────────────────
 function Toggle({ active, onClick, children, tone }: { active: boolean; onClick: () => void; children: ReactNode; tone?: string }) {
@@ -240,8 +243,12 @@ export function AttackPaths() {
   const { data, loading, error } = useFetch<PathView>(
     () => loadPathView(scope, {
       orgOverview: api.orgOverview, accountSummary: api.accountSummary,
-      accountPaths: api.paths, scopePaths: api.scopePaths,
+      accountPaths: api.paths, scopePaths: api.scopePaths, orgScopePaths: api.orgScopePaths,
     }), [scope])
+  // The org list holds every cloud's paths; the provider filter narrows it, and each chip
+  // says how much of its cloud a scan covers (lib/cloudFacet).
+  const [cloud, setCloud] = useState<Provider | null>(null)
+  const rollups = useFetch(() => (isOrg ? api.clouds().then((c) => c.providers) : Promise.resolve(null)), [scope])
   // Cross-account paths are an org-only picture (a path that spans accounts). Fetched
   // separately so the account-scoped view is unaffected. A failure is stated beside the
   // worklist: rendering nothing would read as "no path spans two accounts".
@@ -259,7 +266,7 @@ export function AttackPaths() {
   // the blast-radius drill is a transient interaction (a node click), so it lives in local
   // state rather than the URL — {account, node} identifies the graph node to explode.
   // Blast radius is an account route (/accounts/{id}/graph/blast-radius); a node of any
-  // other scope has none yet, so its click does nothing rather than ask for a 404.
+  // any scope's graph answers it (/scopes/{uid}/graph/blast-radius).
   const [blast, setBlast] = useState<{ account: string; node: string } | null>(null)
 
   if (loading) return <Loader />
@@ -270,7 +277,7 @@ export function AttackPaths() {
       <div className="p-6 md:p-8 max-w-[1440px] mx-auto">
         {isOrg
           // nothing ranked because nothing was looked at: never "clean across the org"
-          ? <Card><Empty icon={<Waypoints size={28} />}>No account has a completed scan yet, so there are no attack paths to rank. Nothing here is clean; there is no data until a scan completes.</Empty></Card>
+          ? <Card><Empty icon={<Waypoints size={28} />}>No account or cloud scope has a completed scan yet, so there are no attack paths to rank. Nothing here is clean; there is no data until a scan completes.</Empty></Card>
           : <NotScanned uid={scope} what="attack paths" />}
       </div>
     )
@@ -287,7 +294,7 @@ export function AttackPaths() {
   const open = matchPath(paths, openId, xacct.data?.paths ?? [])
 
   const toggleSev = (s: string) => setSev((cur) => { const n = new Set(cur); if (n.has(s)) n.delete(s); else n.add(s); return n })
-  const filtered = paths.filter((p) => {
+  const filtered = byProvider(paths, isOrg ? cloud : null).filter((p) => {
     if (sev.size && !sev.has(p.severity)) return false
     if (kevOnly && !p.kev) return false
     if (threatOnly && !p.active_threat) return false
@@ -310,13 +317,18 @@ export function AttackPaths() {
         </p>
         {!data.paths.complete && data.caveats.length === 0 && (
           <p className="text-xs text-ink3 mt-1">
-            The hub serves only the highest-ranked paths here{isOrg ? '; open an account to see every path ranked in it' : ''}.
+            The hub serves only the highest-ranked paths here{isOrg ? '; open an account or scope to see every path ranked in it' : ''}.
           </p>
         )}
         {data.caveats.map((c, i) => (
           <p key={i} className="text-xs mt-1" style={{ color: 'var(--med)' }}>Incomplete: {c}</p>
         ))}
       </div>
+
+      {isOrg && (
+        <CloudFacetBar rows={paths} rollups={rollups.data} rollupsFailed={!!rollups.error}
+          value={cloud} onChange={setCloud} noun="attack paths" />
+      )}
 
       {/* filters */}
       <div className="flex items-center gap-2 flex-wrap mb-5">
@@ -406,7 +418,7 @@ export function AttackPaths() {
           onFocusNode={
             // resolve the account for the per-account blast-radius query: an org path
             // carries its own account; in account scope it's the current scope.
-            (() => { const acct = open.account ?? (isOrg ? null : scope); return acct && isAwsScope(acct) ? (node: string) => setBlast({ account: acct, node }) : undefined })()
+            (() => { const acct = open.account ?? (isOrg ? null : scope); return acct ? (node: string) => setBlast({ account: acct, node }) : undefined })()
           }
         />
       )}
@@ -417,7 +429,7 @@ export function AttackPaths() {
           onClose={() => setCanvas(null)}
           onFocusNode={(() => {
             const acct = canvas.account ?? (isOrg ? null : scope)
-            return acct && isAwsScope(acct) ? (node: string) => setBlast({ account: acct, node }) : undefined
+            return acct ? (node: string) => setBlast({ account: acct, node }) : undefined
           })()}
         />
       )}

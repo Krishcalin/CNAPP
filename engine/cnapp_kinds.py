@@ -120,6 +120,21 @@ KINDS: Dict[str, KindInfo] = dict([
     _k("AzureApplicationGateway", "azure", "Front", remediation=(
         "Take the listener off the public frontend, or route it away from the workload's "
         "backend pool (az network application-gateway rule update ...).")),
+    # oracle (Oracle Cloud slice 4: the access graph, engine/oracle_graph.py)
+    _k("OracleInstance", "oracle", "Compute", remediation=(
+        "Remove the instance's public IP or the security list rule that admits the "
+        "internet, or take it out of the privileged dynamic group "
+        "(oci network security-list update ... / oci iam dynamic-group update ...).")),
+    _k("OracleVnic", "oracle", "NIC", remediation=(
+        "Remove the VNIC's public IP, or the 0.0.0.0/0 rule of its subnet's security list "
+        "(oci network security-list update ...).")),
+    _k("OracleDynamicGroup", "oracle", "Identity", remediation=(
+        "Narrow the policy statement that lets this dynamic group manage the tenancy, or "
+        "its matching rule (oci iam policy update ... / oci iam dynamic-group update ...).")),
+    _k("OracleGroup", "oracle", "Identity", remediation=(
+        "Narrow the policy statement that lets this group manage the tenancy "
+        "(oci iam policy update ...).")),
+    _k("OracleUser", "oracle", "Identity"),
     _k("AzureManagedIdentity", "azure", "Identity", remediation=(
         "Remove this managed identity's privileged role assignment, or scope it to what "
         "the workload manages (az role assignment delete ...).")),

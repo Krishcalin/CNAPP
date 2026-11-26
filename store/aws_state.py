@@ -82,7 +82,8 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 # v49 (attack surface feature 9): kev_exposure_events (KEV_EXPOSURE_DDL), likewise.
 # v50 (attack surface feature 6): held_addresses (HELD_ADDRESSES_DDL), likewise.
 # v51 (attack surface feature 8, second part): trusted_ranges (TRUSTED_RANGES_DDL), likewise.
-SCHEMA_VERSION = 51
+# v52 (scheduled scans for non-AWS scopes): scope_schedules (SCOPE_SCHEDULES_DDL), likewise.
+SCHEMA_VERSION = 52
 KEY_VERSION = 1
 
 #: Every connector type the hub can route findings to, and the ONE place the list lives.
@@ -1404,6 +1405,18 @@ CREATE TABLE IF NOT EXISTS trusted_ranges(
   UNIQUE(workspace_id, cidr));
 """
 _DDL += TRUSTED_RANGES_DDL
+#: v52 (hub/cnapp_scopes.py): a non-AWS scope's scan cadence, the twin of
+#: ``accounts.scan_schedule``. Its own table rather than a column, so ``scopes`` is not
+#: altered; a scope with no row is scanned on demand only. No foreign key, like
+#: held_addresses: the row is keyed by the scope uid the scope store validates.
+SCOPE_SCHEDULES_DDL = """
+CREATE TABLE IF NOT EXISTS scope_schedules(
+  scope_uid TEXT PRIMARY KEY,
+  scan_schedule TEXT NOT NULL,
+  updated_by TEXT NOT NULL DEFAULT '',
+  updated_at INTEGER NOT NULL);
+"""
+_DDL += SCOPE_SCHEDULES_DDL
 #: v39 (AccuKnox parity P0.4, hub/cnapp_visibility.py): visibility groups inside a
 #: workspace. Groups control what a member SEES; their role still controls what they DO.
 #: Kept as its own script, like SSO_DDL, so ``cnapp_backend.migrate`` creates it on any

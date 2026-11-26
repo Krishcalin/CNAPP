@@ -19,6 +19,7 @@ import { nodeMeta, shortLabel, prettyRel, nodeKindOf } from '../lib/nodes'
 import { layout, kindsPresent, type LayoutNode } from '../lib/explorer'
 import { composeQuery } from '../lib/querybuilder'
 import type { GraphFull, GNode } from '../api/types'
+import { isAwsScope, scopeLabel } from '../lib/scopes'
 
 // ── canvas node ──────────────────────────────────────────────────────────────
 interface EData {
@@ -200,17 +201,29 @@ function Canvas({
 function ExplorerInner() {
   const { scope } = useScope()
   const [params, setParams] = useSearchParams()
-  const init = useFetch(() => activeAccountIds(), [])
+  // Every graph the workspace holds: its active AWS accounts and every other cloud's
+  // scopes. `account` is the scope uid shown (an AWS account id is one).
+  const init = useFetch(async () => {
+    const [accts, scopes] = await Promise.all([activeAccountIds(), api.listScopes().catch(() => [])])
+    const others = scopes.filter((s) => s.provider !== 'aws')
+    return { ids: [...accts, ...others.map((s) => s.scope_uid)],
+             labels: new Map(others.map((s) => [s.scope_uid, `${scopeLabel(s, s.scope_uid)} (${s.provider})`])) }
+  }, [])
   const [account, setAccount] = useState('')
 
   useEffect(() => {
-    const accts = init.data ?? []
-    if (!accts.length) return
-    setAccount((cur) => cur || (scope !== 'org' && accts.includes(scope) ? scope : accts[0]))
+    const ids = init.data?.ids ?? []
+    if (!ids.length) return
+    setAccount((cur) => cur || (scope !== 'org' && ids.includes(scope) ? scope : ids[0]))
   }, [init.data, scope])
 
-  const graphQ = useFetch<GraphFull | null>(
-    () => (account ? api.graph(account) : Promise.resolve(null)), [account])
+  const aws = isAwsScope(account)
+  // an AWS account's graph, or any other scope's stored one; a scope no scan has reached
+  // answers null with scanned: false and is said to be unscanned, never "no graph"
+  const graphQ = useFetch<{ graph: GraphFull | null; scanned: boolean } | null>(
+    () => (!account ? Promise.resolve(null)
+      : aws ? api.graph(account).then((graph) => ({ graph, scanned: true }))
+        : api.scopeGraph(account).then((g) => ({ graph: g.graph, scanned: g.scanned }))), [account])
 
   // filter + focus state (focus/selection live in the URL so a view is shareable)
   const [kindFilter, setKindFilter] = useState<Set<string>>(new Set())
@@ -227,7 +240,7 @@ function ExplorerInner() {
   // reset transient state when the account changes
   useEffect(() => { setKindFilter(new Set()); setWqlIds(null); setWqlLabel(null); setFocusOnly(false) }, [account])
 
-  const graph = graphQ.data ?? null
+  const graph = graphQ.data?.graph ?? null
   const kinds = useMemo(() => (graph ? kindsPresent(graph) : []), [graph])
 
   const lay = useMemo(() => {
@@ -275,7 +288,7 @@ function ExplorerInner() {
     setKindFilter((prev) => { const n = new Set(prev); if (n.has(k)) n.delete(k); else n.add(k); return n })
 
   const runQuick = async (label: string, predKey: string) => {
-    if (!account) return
+    if (!account || !aws) return
     if (wqlLabel === label) { setWqlIds(null); setWqlLabel(null); return }
     try {
       const r = await api.graphQuery(account, composeQuery('', [predKey], 'and'))
@@ -291,7 +304,8 @@ function ExplorerInner() {
 
   if (init.loading) return <Loader />
   if (init.error) return <ErrorNote msg={init.error} />
-  const accts = init.data ?? []
+  const accts = init.data?.ids ?? []
+  const labelOf = (id: string) => init.data?.labels.get(id) ?? id
 
   const QUICK = [
     { label: 'Crown jewels', key: 'crown_jewel' },
@@ -312,23 +326,26 @@ function ExplorerInner() {
           </h1>
           <p className="text-ink2 text-sm mt-1">
             Browse the security graph of the whole estate. Filter by resource kind or by a saved question. Click a node to
-            inspect it. Focus a node to show only that node and its neighbours. This view is read-only and shows one account.
+            inspect it. Focus a node to show only that node and its neighbours. This view is read-only and shows one account
+            or cloud scope.
           </p>
         </div>
         {accts.length > 1 && (
           <select value={account} onChange={(e) => setAccount(e.target.value)}
             className="rounded-lg border border-line bg-panel2 px-3 py-2 text-sm text-ink">
-            {accts.map((a) => <option key={a} value={a}>{a}</option>)}
+            {accts.map((a) => <option key={a} value={a}>{labelOf(a)}</option>)}
           </select>
         )}
       </div>
 
       {accts.length === 0 ? (
-        <Card><Empty icon={<Waypoints size={26} />}>No scanned accounts yet. Onboard and scan an account to explore its graph.</Empty></Card>
+        <Card><Empty icon={<Waypoints size={26} />}>No accounts or cloud scopes yet. Onboard an account or connect a cloud, then scan it to explore its graph.</Empty></Card>
       ) : graphQ.loading ? (
         <Loader label="Loading estate graph…" />
       ) : graphQ.error ? (
         <ErrorNote msg={graphQ.error} />
+      ) : graphQ.data && !graphQ.data.scanned ? (
+        <Card><Empty icon={<Waypoints size={26} />}>No scan has reached this scope yet, so it has no graph. Nothing here is clean; scan it from Cloud Connections.</Empty></Card>
       ) : !graph || !graph.nodes?.length ? (
         <Card><Empty icon={<Waypoints size={26} />}>This account has no graph yet. Run a scan to build one.</Empty></Card>
       ) : (
@@ -340,12 +357,17 @@ function ExplorerInner() {
                 <Filter size={14} className="text-ink3" />
                 <span className="text-xs font-bold uppercase tracking-wide text-ink3">Saved questions</span>
               </div>
+              {!aws && (
+                <p className="text-xs text-ink3 mb-2">
+                  Saved questions run on the hub's graph query, which reads AWS account graphs only. Filter this scope's graph by resource kind instead.
+                </p>
+              )}
               <div className="flex flex-wrap gap-1.5">
                 {QUICK.map((q) => {
                   const on = wqlLabel === q.label
                   return (
-                    <button key={q.key} onClick={() => runQuick(q.label, q.key)}
-                      className="rounded-full px-2 py-1 text-[12px] font-semibold border transition-colors"
+                    <button key={q.key} onClick={() => runQuick(q.label, q.key)} disabled={!aws}
+                      className="rounded-full px-2 py-1 text-[12px] font-semibold border transition-colors disabled:opacity-40"
                       style={on
                         ? { color: 'var(--accent)', borderColor: 'var(--accent)', background: 'color-mix(in srgb, var(--accent) 12%, transparent)' }
                         : { color: 'var(--ink2)', borderColor: 'var(--line)', background: 'transparent' }}>

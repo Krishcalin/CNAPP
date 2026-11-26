@@ -97,6 +97,9 @@ class OracleProvider:
         attempt("compartments", lambda: ident.list_compartments(tenancy))
         attempt("users", lambda: ident.list_users(tenancy))
         attempt("regions", lambda: ident.list_region_subscriptions(tenancy))
+        attempt("policies", lambda: ident.list_policies(tenancy))
+        attempt("dynamic_groups", lambda: ident.list_dynamic_groups(tenancy))
+        attempt("groups", lambda: ident.list_groups(tenancy))
         users = [u for u in seen.get("users") or () if u.get("id")]
         if users:
             attempt("api_keys", lambda: ident.list_api_keys(users[0]["id"]))
@@ -114,12 +117,15 @@ class OracleProvider:
                 attempt("public_ips_ad", lambda: ident.list_public_ips(
                     home, "AVAILABILITY_DOMAIN", tenancy, ads[0]))
             attempt("dns_zones", lambda: ident.list_zones(home, tenancy))
+            attempt("instances", lambda: ident.list_instances(home, tenancy))
+            attempt("subnets", lambda: ident.list_subnets(home, tenancy))
+            attempt("vnic_attachments", lambda: ident.list_vnic_attachments(home, tenancy))
             try:
                 ns = ident.get_namespace(home)
                 attempt("buckets", lambda: ident.list_buckets(home, ns, tenancy))
             except (ReadDenied, ReadThrottled, ReadUnavailable) as e:
                 failed.append(f"the Object Storage namespace ({e})")
-            not_probed = ["read buckets", "read dns-records", "read dns-zones"]
+            not_probed = ["read buckets", "read dns-records", "read dns-zones", "inspect vnics"]
         compartments = len(seen.get("compartments") or [])
         if missing:
             return {"healthy": False, "compartments": compartments,
@@ -128,7 +134,7 @@ class OracleProvider:
         if failed:
             return {"healthy": False, "compartments": compartments,
                     "detail": f"these reads failed: {', '.join(failed)}"}
-        tail = (f"; {', '.join(not_probed)} need a bucket or zone to try and were not probed"
+        tail = (f"; {', '.join(not_probed)} need a bucket, zone or VNIC to try and were not probed"
                 if not_probed else "")
         return {"healthy": True, "compartments": compartments,
                 "detail": f"{compartments} compartment(s) visible; every read probed is "

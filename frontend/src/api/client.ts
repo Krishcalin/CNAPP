@@ -18,10 +18,10 @@ import type {
   SensorFleet, RemediationLedger, Remediation, BreakGlass, AdmissionLedger,
   AidrView, OrgAidr, CustomFramework, CustomFrameworkCompliance,
   CorrelationRule, CorrelatedCases,
-  ScopeRow, ScopeSummary, ScopeCatalog, ScopePaths, ScopeGraph, Clouds,
+  ScopeRow, ScopeSummary, ScopeCatalog, ScopePaths, ScopeGraph, Clouds, OrgScopePaths,
   AspmView,
 } from './types'
-import { providerOf } from '../lib/scopes'
+import { isAwsScope, providerOf } from '../lib/scopes'
 import { deriveCrosswalk, edgeSources } from '../lib/crosswalk'
 import type { CrossCloudView } from '../lib/crosscloud'
 import { partitionOfRegion } from '../lib/awsPartition'
@@ -1208,6 +1208,36 @@ export const api = {
   scopeSummary: (uid: string) => scopeView<ScopeSummary>(uid, 'summary', {}),
   scopeCatalog: (uid: string) => scopeView<ScopeCatalog>(uid, 'catalog', { findings: [] }),
   scopePaths: (uid: string) => scopeView<ScopePaths>(uid, 'paths', { attack_paths: [], choke_points: [] }),
+  /** Every non-AWS scope's ranked paths for the org list (GET /org/scope-paths). Sample
+   *  mode mirrors cnapp_service.org_scope_paths over the scope fixtures. */
+  orgScopePaths: async (): Promise<OrgScopePaths> => {
+    if (!SAMPLE) return get<OrgScopePaths>(`${API_BASE}/org/scope-paths`)
+    const scopes = (await api.listScopes().catch(() => [] as ScopeRow[])).filter((s) => s.provider !== 'aws')
+    const views = await Promise.all(scopes.map((s) => api.scopePaths(s.scope_uid)))
+    const scanned = new Set(views.filter((v) => v.scanned).map((v) => v.scope_uid))
+    const parent = new Map(scopes.map((s) => [s.scope_uid, s.parent_uid]))
+    const nested = (uid: string) => {
+      for (let p = parent.get(uid); p; p = parent.get(p)) if (scanned.has(p)) return true
+      return false
+    }
+    const kept = views.filter((v) => v.scanned && !nested(v.scope_uid))
+    const rows = kept.flatMap((v) => v.attack_paths.map((p) => ({ ...p, account: v.scope_uid, provider: v.provider, scope_uid: v.scope_uid })))
+      .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
+    const partial = kept.filter((v) => (v.caveats ?? []).some((c) => /ranked attack paths/.test(c) && /partial/.test(c))).length
+    return { attack_paths: rows.slice(0, 50), attack_paths_total: rows.length, attack_paths_truncated: rows.length > 50,
+      scopes_scanned: kept.length, scopes_partial: partial,
+      critical_attack_paths: rows.filter((p) => p.severity === 'CRITICAL').length }
+  },
+  /** Blast radius of a node in ANY scope's graph (GET /scopes/{uid}/graph/blast-radius).
+   *  An AWS account's is the account route's; sample mode walks the scope's graph fixture. */
+  scopeBlastRadius: async (uid: string, node: string, maxHops = 8): Promise<BlastRadius & { scanned?: boolean }> => {
+    if (isAwsScope(uid)) return api.blastRadius(uid, node, maxHops)
+    if (!SAMPLE)
+      return get<BlastRadius & { scanned?: boolean }>(API_BASE + safePath`/scopes/${uid}/graph/blast-radius` + `?node=${encodeURIComponent(node)}&max_hops=${maxHops}`)
+    const g = (await api.scopeGraph(uid)).graph
+    if (!g) return { scanned: false } as BlastRadius & { scanned?: boolean }
+    return { ...computeBlastRadius(g, node, maxHops), scanned: true }
+  },
   scopeGraph: (uid: string) => scopeView<ScopeGraph>(uid, 'graph', { graph: null }),
   accountSummary: (id: string) =>
     get<AccountSummary>(endpoint(safePath`/accounts/${id}/summary`, safePath`account_${id}_summary.json`)),
@@ -1303,15 +1333,35 @@ export const api = {
       sampleControlFindings(id), sampleEdrFindings(id), samplePolicyFindings(id)])
     return [...base, ...ctrl, ...edr, ...pol]
   },
-  orgFindings: async (): Promise<FindingCatalogEntry[]> => {
-    if (!SAMPLE) return get<FindingCatalogEntry[]>(`${API_BASE}/org/findings`)
+  /** The org-wide queue. `clouds: 'all'` adds every other cloud's scopes, each row naming
+   *  its provider and scope (GET /org/findings?clouds=all); the default is the AWS estate. */
+  orgFindings: async (clouds: 'aws' | 'all' = 'aws'): Promise<FindingCatalogEntry[]> => {
+    if (!SAMPLE) return get<FindingCatalogEntry[]>(clouds === 'all' ? `${API_BASE}/org/findings?clouds=all` : `${API_BASE}/org/findings`)
     const base = await get<FindingCatalogEntry[]>('/sample/org_findings.json')
     const overlays = (await Promise.all(SAMPLE_ACCOUNTS.flatMap((a) =>
       [sampleControlFindings(a), sampleEdrFindings(a), samplePolicyFindings(a)]))).flat()
+    let rows = [...base, ...overlays]
+    if (clouds === 'all') {
+      // mirror cnapp_service._scope_catalog_rows: a scope whose ancestor's scan is also
+      // held was read by that scan, so its own catalog is not added again
+      const scopes = (await api.listScopes().catch(() => [] as ScopeRow[])).filter((s) => s.provider !== 'aws')
+      const cats = await Promise.all(scopes.map((s) => api.scopeCatalog(s.scope_uid)))
+      const scanned = new Set(cats.filter((c) => c.scanned).map((c) => c.scope_uid))
+      const parent = new Map(scopes.map((s) => [s.scope_uid, s.parent_uid]))
+      const nested = (uid: string) => {
+        for (let p = parent.get(uid); p; p = parent.get(p)) if (scanned.has(p)) return true
+        return false
+      }
+      rows = [
+        ...rows.map((e) => ({ ...e, provider: e.provider ?? 'aws', scope_uid: e.scope_uid ?? e.account })),
+        ...cats.filter((c) => c.scanned && !nested(c.scope_uid)).flatMap((c) =>
+          c.findings.map((e) => ({ ...e, account: c.scope_uid, provider: c.provider ?? undefined, scope_uid: c.scope_uid }))),
+      ]
+    }
     // mirror cnapp_service.org_findings: sort the merged (findings + control + EDR overlays) list
     // by (severity, check_id) so a HIGH overlay ranks with the HIGH findings, not at the bottom.
     const ORD: Record<string, number> = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3, '': 4 }
-    return [...base, ...overlays].sort((a, b) =>
+    return rows.sort((a, b) =>
       ((ORD[a.severity] ?? 4) - (ORD[b.severity] ?? 4)) || cmpId(a.check_id, b.check_id))
   },
 

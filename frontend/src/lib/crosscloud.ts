@@ -94,6 +94,16 @@ export interface CrossCloudView {
   computed_at?: number
 }
 
+/** When the hub computed the view, from the stored scans: the screen is a materialised
+ *  join, so its age is part of what it says. A hub that sent no time is said to have. */
+export function computedLine(v: Pick<CrossCloudView, 'computed_at'>, now: number): string {
+  if (typeof v.computed_at !== 'number') return 'The hub did not say when this view was computed.'
+  const d = Math.max(0, now - v.computed_at)
+  const ago = d < 90 ? 'just now' : d < 3600 ? `${Math.round(d / 60)} min ago`
+    : d < 86400 ? `${Math.round(d / 3600)} h ago` : `${Math.round(d / 86400)} d ago`
+  return `Computed ${ago} from the stored scans; it changes when a scan does.`
+}
+
 /** A lane on the screen: a cloud, a shared issuer, or the internet. */
 export type Lane = Provider | 'federation' | 'shared' | 'unknown'
 

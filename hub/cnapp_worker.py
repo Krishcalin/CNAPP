@@ -911,14 +911,21 @@ def scheduler_tick(svc, *, spec: ScanSpec = None, limit: int = 100,
     reaped_estates = svc.estate_store.reap(svc.clock())
     revalidated = _guarded(lambda: revalidate_denied(svc)) if enqueue else None
     enqueued = svc.schedule_due_scans() if enqueue else []
+    # Non-AWS scopes with a cadence (schema v52), queued beside the accounts and drained
+    # by the same pass.
+    # A failure here must not cost the tick its scans; _guarded returns it as a dict.
+    scoped = _guarded(svc.schedule_due_scope_scans) if enqueue else []
+    enqueued_scopes = scoped if isinstance(scoped, list) else []
     ledger = Refusals()
     ran = drain_once(svc, spec=spec, limit=limit, refusals=ledger)
     # After the scans: recompute the estates they changed, under a lease each, so the
     # estate pages find them warm (hub/cnapp_estate).
     estates = svc.run_estate_jobs(lease=_lease)
     return {"reaped": reaped, "reaped_estates": reaped_estates, "enqueued": enqueued,
-            "ran": ran, "estates": estates, "revalidated": revalidated,
-            "refusals": ledger.settled}
+            "enqueued_scopes": enqueued_scopes,
+            "scope_schedule_error": scoped.get("error") if isinstance(scoped, dict) else None,
+            "ran": ran, "estates": estates,
+            "revalidated": revalidated, "refusals": ledger.settled}
 
 
 def sync_tickets(svc, *, log=None) -> Optional[dict]:
@@ -1148,10 +1155,12 @@ def run_forever(svc, *, spec: ScanSpec = None, interval: int = 300,
         n += 1
         try:
             out = scheduler_tick(svc, spec=spec, limit=limit, enqueue=not drain_only)
-            totals["enqueued"] += len(out["enqueued"])
+            scopes_queued = len(out.get("enqueued_scopes") or [])
+            totals["enqueued"] += len(out["enqueued"]) + scopes_queued
             totals["ran"] += len(out["ran"])
-            log("tick %d: enqueued %d, ran %d"
-                % (n, len(out["enqueued"]), len(out["ran"])))
+            log("tick %d: enqueued %d, ran %d%s"
+                % (n, len(out["enqueued"]), len(out["ran"]),
+                   ", %d scope scan(s) scheduled" % scopes_queued if scopes_queued else ""))
             if (out.get("refusals") or {}).get("hub_fault"):
                 log("tick %d: AWS refused the hub for every account it tried; presumed "
                     "the hub's own fault, no account denied (see hub_health)" % n)

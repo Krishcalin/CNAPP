@@ -26,6 +26,9 @@ import {
   byCategory, categoryOf, findOpen, findingKey, sevCounts, sourceOf, NO_FINDINGS_TEXT, SEV_ORDER, type Source,
 } from '../lib/findingsView'
 import type { PathsState } from '../lib/findingCard'
+import { CloudFacetBar } from '../components/CloudFacetBar'
+import { byProvider } from '../lib/cloudFacet'
+import type { Provider } from '../lib/scopes'
 
 const TABS: { key: Source; label: string }[] = [
   { key: 'all', label: 'All' },
@@ -146,7 +149,7 @@ export function Findings() {
   // A non-AWS scope's catalog arrives with `scanned` (console v1): a scope no scan has
   // reached is shown as one, never as a scope with no findings.
   const catalog = useFetch<{ rows: FindingCatalogEntry[]; scanned: boolean }>(
-    () => (isOrg ? api.orgFindings().then((rows) => ({ rows, scanned: true }))
+    () => (isOrg ? api.orgFindings('all').then((rows) => ({ rows, scanned: true }))
       : aws ? api.findings(scope).then((rows) => ({ rows, scanned: true }))
       : api.scopeCatalog(scope).then((c) => ({ rows: c.findings, scanned: c.scanned }))), [scope])
   const { loading, error } = catalog
@@ -161,10 +164,14 @@ export function Findings() {
   const paths = useFetch<{ links: Record<string, PathLink>; set: Ranked<AttackPath> }>(
     () => loadPaths(scope, {
       orgOverview: api.orgOverview, accountSummary: api.accountSummary,
-      accountPaths: api.paths, scopePaths: api.scopePaths,
+      accountPaths: api.paths, scopePaths: api.scopePaths, orgScopePaths: api.orgScopePaths,
     }).then((set) => ({ links: pathLinks(set.items), set })), [scope])
 
   const [tab, setTab] = useState<Source>('all')
+  // The organization's queue holds every cloud's findings; the provider filter narrows it
+  // before every other filter, and each chip says how much of its cloud a scan covers.
+  const [cloud, setCloud] = useState<Provider | null>(null)
+  const rollups = useFetch(() => (isOrg ? api.clouds().then((c) => c.providers) : Promise.resolve(null)), [scope])
   // Seed the search from ?q= so the global command palette can jump straight here with a
   // query (a check id, section, or resource) already applied.
   const [q, setQ] = useState(() => {
@@ -193,7 +200,8 @@ export function Findings() {
   if (!catalog.data.scanned) {
     return <div className="p-6 md:p-8 max-w-[1440px] mx-auto"><NotScanned uid={scope} what="findings" /></div>
   }
-  const data = withWaivers(catalog.data.rows, waivers)
+  const allRows = catalog.data.rows
+  const data = withWaivers(byProvider(allRows, isOrg ? cloud : null), waivers)
 
   // resolve from the FULL catalog, not the filtered rows, so a deep link opens a
   // finding even when the active tab/severity/on-path filters would hide it.
@@ -280,6 +288,11 @@ export function Findings() {
       </div>
       <p className="text-ink2 text-sm mb-4">{scopeCaption(scope)} · {sz.visible.length} of {data.length} findings · {byCategory(data).length} categories
         {sz.snoozedTotal > 0 && <> · {sz.snoozedTotal} snoozed{showSnoozed ? ' (shown)' : ' (hidden here, still counted)'}</>}</p>
+
+      {isOrg && (
+        <CloudFacetBar rows={allRows} rollups={rollups.data} rollupsFailed={!!rollups.error}
+          value={cloud} onChange={setCloud} noun="findings" />
+      )}
 
       {/* source sub-tabs */}
       <div data-tour="findings-tabs" className="flex items-center gap-1 border-b border-line mb-4 overflow-x-auto">

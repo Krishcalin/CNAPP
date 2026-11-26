@@ -574,7 +574,8 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
 - **Found on the way:**
   - A test opened an Azure session with a real credential and reached Entra ID for a token. So the suite now refuses every lookup and connection outside loopback (`tests/conftest.py`, through the egress replay); a test that ever needs the network has to be marked `allow_network`.
   - The demo purge did not cover `scope_jobs`, and its coverage test only looked one level down from accounts and workspaces. Both now reach the v27 scope tables.
-- **Not yet:** a scan schedule for scopes (scans are on demand).
+- **Done since (2026-11-26):** a scan schedule for scopes (schema v52,
+  `scope_schedules`; `docs/claude/hub-and-console.md`).
 
 **Progress: Azure slice 4** (branch `feat/phase1-azure-4`, built on slice 2). Entra ID, read through Microsoft Graph.
 
@@ -739,7 +740,8 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
 - **Posture by cloud** (`GET /org/clouds`, `PlatformService.clouds`): per provider in the caller's workspace, the scopes, how many a scan covers (a scope under a scanned root is covered without a payload of its own), the fold of their summaries, severities and paths, and the mean posture over the stored scans. None where nobody scanned: an unscanned cloud has no posture, not a perfect one; `aggregate_overview`'s 100.0 for an empty estate is the AWS org view's own and is not repeated. Scopes are listed worst posture first, under a declared cap (`capped`).
 - **The console.** `frontend/src/lib/scopes.ts` is `cnapp_ref`'s scope-uid grammar (the prefix table, the kinds, the labels), held to it by `tests/test_console_scopes.py`. The scope switcher lists every cloud's scopes, grouped by provider, each root followed by its descendants, with the connection's status. Overview, Findings, Attack Paths and Inventory read a non-AWS scope through the scope views and render `NotScanned` in place of their data when the hub says `scanned: false`. Under a non-AWS scope every other screen shows a notice (`AppShell.ScopeGate`, over the explicit allowlist `SCOPE_AWARE_ROUTES`) instead of a request that would 404 and read as "no data". The org Overview gains a posture-by-cloud panel once a second cloud is connected; an AWS-only estate's Overview, the AWS strings, fixtures and routes are byte-identical.
 - **Sample mode.** `scripts/gen_scope_samples.py` scans the GA gate's synthetic estate (seed 7) and the fake cluster through the hub's real scope-scan path, as the demo seeder does, and writes the scope views and the cloud roll-up as fixtures; `--check` fails when they drift, and `tests/test_console_scopes.py` runs it. SAMPLE == LIVE by construction.
-- **Not yet:** a provider facet on the org-scope lists (Findings, Attack Paths and Inventory union the AWS accounts there); the cross-cloud view's `coverage` and `computed_at` on screen; a Kubernetes connect form and a scan button on Cloud Connections; blast radius and the Graph Explorer for a non-AWS node; and the rest of the AWS-only screens under a non-AWS scope, which `ScopeGate` names.
+- **Done since (2026-11-26):** a provider filter on the org Findings, Attack Paths and Cloud Assets lists (every cloud's rows reach them); the cross-cloud view's `computed_at` on screen; a Kubernetes connect form and a scan button with a cadence on Cloud Connections; blast radius and the Graph Explorer for a non-AWS node.
+- **Not yet:** the rest of the AWS-only screens under a non-AWS scope, which `ScopeGate` names; WQL saved questions on a non-AWS graph (the query route reads AWS account graphs).
 
 **Progress: compliance, first half** (branch `feat/phase1-compliance-nist`). The NIST universe widened from 39 controls to 42: IA-8, AC-20 and CA-3 (decision #8).
 

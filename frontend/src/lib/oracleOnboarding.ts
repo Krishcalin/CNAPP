@@ -69,6 +69,8 @@ export function oraclePolicySnippet(group = 'monitorcloud-readers'): string {
     'inspect compartments', 'inspect users', 'read users', 'inspect tenancies',
     'inspect security-lists', 'inspect buckets', 'read buckets', 'inspect cloud-guard-config',
     'read public-ips', 'inspect private-ips', 'inspect dns-zones', 'read dns-zones',
-    'read dns-records',
+    'read dns-records', 'inspect policies', 'inspect dynamic-groups', 'inspect groups',
+    'read instances', 'inspect instances', 'inspect subnets', 'inspect vnic-attachments',
+    'inspect vnics',
   ].map((grant) => `Allow group ${group} to ${grant} in tenancy`).join('\n')
 }

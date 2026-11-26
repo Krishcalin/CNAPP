@@ -129,8 +129,9 @@ class ReportScheduleStore:
 
     def record(self, schedule_id: str, *, status: str, detail: str, now_epoch: int,
                release_window_to: Optional[str] = "__keep__") -> None:
-        """Record an outcome. A FAILED send gives the window back (``release_window_to`` =
-        the window before the claim) so the next tick retries; everything else keeps it."""
+        """Record an outcome. A FAILED send, or one skipped because its connector is
+        disabled, gives the window back (``release_window_to`` = the window before the
+        claim) so the next tick retries; everything else keeps it."""
         if status not in STATUSES:
             raise ValueError(f"bad status {status!r}")
         sent = int(now_epoch) if status == "sent" else None
