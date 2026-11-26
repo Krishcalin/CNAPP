@@ -54,6 +54,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from engine.aws_live_scanner import CHECK_SEVERITY                  # noqa: E402
 from test_live_scanner import make_scanner                          # noqa: E402
 from test_unproven_checks_tranche5 import _ids, _renders            # noqa: E402
+import _source_cache as SC                                                # noqa: E402
 
 OWN = "123456789012"
 OTHER = "999988887777"
@@ -221,8 +222,7 @@ def test_a_non_denial_failure_still_warns_and_names_the_action():
 # The tripwires
 # ══════════════════════════════════════════════════════════════════════════════
 def _scanner_source():
-    return io.open(os.path.join(ROOT, "engine", "aws_live_scanner.py"),
-                   encoding="utf-8").read()
+    return SC.text(os.path.join(ROOT, "engine", "aws_live_scanner.py"))
 
 
 def _except_linenos(tree):
@@ -248,7 +248,7 @@ def test_no_check_above_low_can_only_fail_when_the_read_fails():
     """THE STRUCTURAL RATCHET. A check whose only FAIL sits in an except handler cannot
     render its declared severity for the condition it describes — only for the call
     breaking. Ten checks were in that state; the remaining one is justified above."""
-    tree = ast.parse(_scanner_source())
+    tree = SC.tree(os.path.join(ROOT, "engine", "aws_live_scanner.py"))
     in_except = _except_linenos(tree)
     sites = {}
     for n in ast.walk(tree):
@@ -307,7 +307,7 @@ def _exception_text_failures():
     sits inside, in either shape. Returns (path, lineno, check_id) triples."""
     hits = []
     for path in sorted(glob.glob(os.path.join(ROOT, "engine", "*.py"))):
-        tree = ast.parse(io.open(path, encoding="utf-8").read())
+        tree = SC.tree(path)
         enclosing = {}
         for fn in ast.walk(tree):
             if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -370,7 +370,7 @@ def test_the_loop_variable_false_positive_stays_excluded():
 def test_reporting_an_exception_as_a_finding_can_only_decrease():
     count = 0
     for path in sorted(glob.glob(os.path.join(ROOT, "engine", "*.py"))):
-        for n in ast.walk(ast.parse(io.open(path, encoding="utf-8").read())):
+        for n in ast.walk(SC.tree(path)):
             if not (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
                     and n.func.attr == "_add" and len(n.args) >= 5):
                 continue
@@ -392,7 +392,7 @@ def test_the_ceiling_is_not_stale():
     """A bound left far from the real number stops being a ratchet."""
     count = 0
     for path in sorted(glob.glob(os.path.join(ROOT, "engine", "*.py"))):
-        for n in ast.walk(ast.parse(io.open(path, encoding="utf-8").read())):
+        for n in ast.walk(SC.tree(path)):
             if (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
                     and n.func.attr == "_add" and len(n.args) >= 5
                     and isinstance(n.args[0], ast.Constant)

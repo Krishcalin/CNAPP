@@ -35,6 +35,7 @@ import _workflow_estate as E                                               # noq
 from engine import aws_live_scanner as als                                  # noqa: E402
 from hub import cnapp_service, cnapp_workflow, cnapp_workflow_store         # noqa: E402
 from store import aws_state_dialect                                         # noqa: E402
+import _source_cache as SC                                                # noqa: E402
 
 A, DAY = E.A, E.DAY
 WORKFLOW_TABLES = set(aws_state_dialect.WORKFLOW_TABLES)
@@ -290,8 +291,7 @@ def test_no_other_module_queries_the_workflow_tables():
             scanned += 1
             if rel in allowed:
                 continue
-            with open(os.path.join(top, name), encoding="utf-8") as fh:
-                tree = ast.parse(fh.read())
+            tree = SC.tree(os.path.join(top, name))
             for s in _strings(tree):
                 hit = {t.lower() for t in _SQL_TABLE.findall(s)} & WORKFLOW_TABLES
                 if hit:

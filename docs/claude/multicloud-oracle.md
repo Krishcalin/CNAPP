@@ -56,3 +56,23 @@
     `READS`.
   - **Live validation:** `scripts/validate_live.py --provider oracle` (explicit API key) and
     `--oci-replay`; the sandbox is `deploy/sandboxes/oracle`.
+- **Third slice (2026-11-25).** Cloud Guard, the outward view, the grant-naming probe.
+  - **Reads:** `cloud_guard` (GetCloudGuard, `inspect cloud-guard-config`, home region);
+    `availability_domains` (`inspect compartments`); `public_ips_regional` (ListPublicIps
+    scope REGION, `read public-ips`) and `public_ips_ad` (scope AVAILABILITY_DOMAIN,
+    `inspect private-ips`, which ephemeral IPs need); `dns_zones` (ListZones scope GLOBAL,
+    `inspect dns-zones`) and `dns_records` (GetZoneRecords, `read dns-records` and `read
+    dns-zones`: a `Read` names extra grants in `also`, and `grants` is all of them).
+  - **Check:** `OCI-MON-01` (MEDIUM), Cloud Guard's status is DISABLED.
+  - **Outward view:** `OracleScan.held_public` (the public IPs; whole only when every
+    address read had no gap and nothing partial) and `OracleScan.dns_inventory` (the public
+    zones' A, AAAA and CNAME records). The hub reads Oracle scopes in `outside_estate` and
+    records their address history.
+  - **Probe:** each read is tried once in the home region and root compartment; a refusal
+    adds the read's grants to "the key cannot <grants>; apply the policy in
+    deploy/oracle/README.md", which `frontend/src/lib/clusterReader.missingOracleGrants`
+    parses for the console's notice. Reads that need an object first (`read buckets`,
+    `read dns-records`, `read dns-zones`) are named as not probed.
+  - **Not read:** network security group rules need `use network-security-groups`, above
+    the read grammar (D36, open); Vault keys answer on per-vault hosts the endpoint
+    registry cannot pin.

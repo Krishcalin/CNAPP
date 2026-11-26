@@ -11,10 +11,21 @@ checks:
 | `OCI-NET-01` | HIGH | A security list admits the whole internet to TCP 22 (SSH) |
 | `OCI-NET-02` | HIGH | A security list admits the whole internet to TCP 3389 (RDP) |
 | `OCI-OBJ-01` | HIGH | An Object Storage bucket allows public reads |
+| `OCI-MON-01` | MEDIUM | Cloud Guard is not enabled for the tenancy |
 
-It does not read network security groups, OCI Search or the audit retention setting yet.
-Oracle's Audit policy reference names no grant for the retention setting, so it is left out
-rather than guessed.
+It also reads the tenancy's public IP addresses and the records of its public DNS zones, so
+the attack surface's outward view covers Oracle Cloud as it covers the other clouds.
+
+Not read, and why:
+
+- **Network security group rules.** Listing them needs `use network-security-groups`, a
+  verb above read. MonitorCloud asks for `inspect` and `read` only, so this waits for an
+  owner decision. Until then a port opened only by a network security group is not seen.
+- **The audit retention setting.** Oracle's Audit policy reference names its permission
+  but no grant for it, so it is left out rather than guessed.
+- **Vault keys.** Each vault answers on its own management host, which the hub's list of
+  allowed hosts cannot name in advance.
+- **OCI Search.**
 
 ## What it reads, and the grant each read needs
 
@@ -29,6 +40,12 @@ The permissions are the ones Oracle's IAM policy reference gives each operation.
 | Security lists, per region and compartment | `ListSecurityLists` | `SECURITY_LIST_READ` | `inspect security-lists` |
 | Buckets, per region and compartment | `ListBuckets` | `BUCKET_INSPECT` | `inspect buckets` |
 | Each bucket's settings | `GetBucket` | `BUCKET_READ` | `read buckets` |
+| Cloud Guard's configuration | `GetCloudGuard` | `CG_CONFIG_INSPECT` | `inspect cloud-guard-config` |
+| Availability domains, per region | `ListAvailabilityDomains` | `COMPARTMENT_INSPECT` | `inspect compartments` |
+| Reserved public IPs, per region and compartment | `ListPublicIps` | `PUBLIC_IP_READ` | `read public-ips` |
+| Ephemeral public IPs, per availability domain and compartment | `ListPublicIps` | `PRIVATE_IP_READ` | `inspect private-ips` |
+| Public DNS zones, per compartment | `ListZones` | `DNS_ZONE_INSPECT` | `inspect dns-zones` |
+| Each public zone's records | `GetZoneRecords` | `DNS_ZONE_READ` and `DNS_RECORD_READ` | `read dns-zones` and `read dns-records` |
 
 The Object Storage namespace is read with `GetNamespace`, which needs no permission.
 `read buckets` returns a bucket's settings, never its objects.
@@ -48,6 +65,12 @@ Every read is a list. MonitorCloud never creates, changes or deletes anything in
    Allow group monitorcloud-readers to inspect security-lists in tenancy
    Allow group monitorcloud-readers to inspect buckets in tenancy
    Allow group monitorcloud-readers to read buckets in tenancy
+   Allow group monitorcloud-readers to inspect cloud-guard-config in tenancy
+   Allow group monitorcloud-readers to read public-ips in tenancy
+   Allow group monitorcloud-readers to inspect private-ips in tenancy
+   Allow group monitorcloud-readers to inspect dns-zones in tenancy
+   Allow group monitorcloud-readers to read dns-zones in tenancy
+   Allow group monitorcloud-readers to read dns-records in tenancy
    ```
 
    If the group is not in the Default identity domain, write it as

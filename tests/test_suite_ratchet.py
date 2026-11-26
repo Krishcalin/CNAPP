@@ -410,7 +410,7 @@ FLOORS = {
     "test_nitro_wiring.py": 16,
     "test_offline_gate.py": 31,
     "test_openapi_spec.py": 33,
-    "test_oracle.py": 19,
+    "test_oracle.py": 24,
     "test_outside_estate.py": 12,
     "test_outside_in.py": 14,
     "test_outward_host_names.py": 6,

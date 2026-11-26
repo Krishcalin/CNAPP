@@ -6,6 +6,12 @@
 * ``OCI-NET-01`` / ``OCI-NET-02``: a security list admits the whole internet to TCP 22
   (SSH) / 3389 (RDP).
 * ``OCI-OBJ-01``: an Object Storage bucket allows public reads.
+* ``OCI-MON-01``: Cloud Guard is not enabled for the tenancy (its configuration's
+  ``status`` is ENABLED or DISABLED in the SDK's model).
+
+The scan also holds what the outward view joins (``engine/cnapp_outward``): its public IP
+addresses (``held_public``) and the A, AAAA and CNAME records of its public DNS zones
+(``dns_inventory``), as the Azure and Google Cloud scans do.
 
 A security rule is read as the SDK documents it: ``source`` with ``source_type``
 CIDR_BLOCK (the default) is a range; ``protocol`` is ``all`` or a protocol number (TCP is
@@ -28,6 +34,7 @@ Pure: no SDK, no I/O.
 """
 from __future__ import annotations
 
+import ipaddress
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Callable, Dict, List, Mapping, Optional, Tuple
@@ -43,6 +50,7 @@ _MFA = {"PCI-DSS": "8.3.1", "HIPAA": "164.312(d)", "SOC2": "CC6.1", "NIST": "IA-
 _ROTATION = {"PCI-DSS": "8.3.9", "HIPAA": "164.308(a)(5)", "SOC2": "CC6.1", "NIST": "IA-5"}
 _NETWORK = {"PCI-DSS": "1.3.1", "HIPAA": "164.312(e)(1)", "SOC2": "CC6.6", "NIST": "SC-7"}
 _PUBLIC_DATA = {"PCI-DSS": "1.3.1", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.1", "NIST": "AC-3"}
+_MONITOR = {"PCI-DSS": "10.6", "HIPAA": "164.312(b)", "SOC2": "CC7.2", "NIST": "SI-4"}
 #: The whole internet, as a security rule's source.
 _ANYWHERE = ("0.0.0.0/0", "::/0")
 #: check -> (port, service)
@@ -133,6 +141,23 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
                      _perm("bucket_details", "read each bucket's public access setting; "
                                              "without it no bucket is judged")),
         provider="oracle"),
+    D.CheckDef(
+        id="OCI-MON-01", section="OCI-MONITORING", severity="MEDIUM", compliance=_MONITOR,
+        remediation="oci cloud-guard configuration update --compartment-id <TENANCY_OCID> "
+                    "--reporting-region <REGION> --status ENABLED",
+        risk="Cloud Guard is not enabled for the tenancy. Cloud Guard is Oracle's own "
+             "detector for risky configuration and activity (a bucket made public, a policy "
+             "widened, a sign-in from an unusual place). With it off, nothing in the tenancy "
+             "raises those problems as they happen; they are found only when someone looks.",
+        impact="Risky changes and activity in the tenancy are not detected as they happen.",
+        steps=("Enable Cloud Guard in the Console (Identity & Security > Cloud Guard), or "
+               "with oci cloud-guard configuration update --status ENABLED.",
+               "Choose a reporting region and attach the Oracle-managed detector recipes to "
+               "a target that covers the root compartment.",
+               "Re-scan and confirm OCI-MON-01 passes."),
+        permissions=(_perm("cloud_guard", "read whether Cloud Guard is enabled; without it "
+                                          "the check cannot say either way"),),
+        provider="oracle"),
 )}
 D.register(*DEFS.values())
 
@@ -141,7 +166,8 @@ NEEDS: Dict[str, Tuple[str, ...]] = {"OCI-IAM-01": ("users",),
                                      "OCI-IAM-02": ("users", "api_keys"),
                                      "OCI-NET-01": ("regions", "security_lists"),
                                      "OCI-NET-02": ("regions", "security_lists"),
-                                     "OCI-OBJ-01": ("regions", "buckets", "bucket_details")}
+                                     "OCI-OBJ-01": ("regions", "buckets", "bucket_details"),
+                                     "OCI-MON-01": ("regions", "cloud_guard")}
 
 _SEV_ORDER = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
 
@@ -187,6 +213,16 @@ class OracleScan:
     @property
     def caveats(self) -> List[str]:
         return list(self.snapshot.caveats) if self.snapshot is not None else []
+
+    @property
+    def dns_inventory(self) -> Optional[dict]:
+        """The public DNS records the scan read, for the outward view."""
+        return dns_inventory(self.snapshot) if self.snapshot is not None else None
+
+    @property
+    def held_public(self) -> Optional[dict]:
+        """The public IP addresses the scan holds, and whether that list is whole."""
+        return held_public(self.snapshot) if self.snapshot is not None else None
 
     def _build_finding_catalog(self) -> List[dict]:
         seen: Dict[str, dict] = {}
@@ -350,10 +386,89 @@ def _check_public_buckets(snap: Snapshot) -> List[Tuple[str, str, str]]:
     return rows
 
 
+def _check_cloud_guard(snap: Snapshot) -> List[Tuple[str, str, str]]:
+    rows = _target_gaps(snap, "cloud_guard")
+    for row in snap.rows.get("cloud_guard", []):
+        cfg = row.get("item")
+        if not isinstance(cfg, Mapping):
+            continue
+        status = str(cfg.get("status") or "").upper()
+        where = f"reporting region {cfg.get('reporting_region') or 'not set'}"
+        if status == "ENABLED":
+            rows.append(("PASS", snap.tenancy, f"Cloud Guard is enabled | {where}"))
+        elif status == "DISABLED":
+            rows.append(("FAIL", snap.tenancy, f"Cloud Guard is not enabled | {where}"))
+        else:
+            rows.append(("WARN", snap.tenancy, f"not established: the configuration states "
+                                               f"no known status ({status or 'none'}) | {where}"))
+    return rows
+
+
 CHECKS: Dict[str, Callable[[Snapshot], List[Tuple[str, str, str]]]] = {
     "OCI-IAM-01": _check_mfa, "OCI-IAM-02": _check_key_age,
     "OCI-NET-01": _check_port("OCI-NET-01"), "OCI-NET-02": _check_port("OCI-NET-02"),
-    "OCI-OBJ-01": _check_public_buckets}
+    "OCI-OBJ-01": _check_public_buckets, "OCI-MON-01": _check_cloud_guard}
+
+
+# ── what the outward view joins (engine/cnapp_outward) ──────────────────────────────
+_KEPT = ("A", "AAAA", "CNAME")
+#: The most records stored per scan; past it the inventory says it was cut.
+RECORD_CAP = 5000
+_ADDRESS_READS = ("availability_domains", "public_ips_regional", "public_ips_ad")
+
+
+def dns_inventory(snap: Snapshot) -> dict:
+    """The A, AAAA and CNAME records of the tenancy's public (GLOBAL) DNS zones, in the
+    shape of an AWS scan's Route 53 inventory. A record's ``domain``, ``rtype`` and
+    ``rdata`` are the SDK's Record fields."""
+    if "dns_zones" in snap.gaps:
+        return {"read": False, "zones": [], "records": [], "records_total": 0,
+                "records_truncated": False,
+                "gaps": [f"the DNS zones were not listed ({snap.gaps['dns_zones']})"]}
+    zones = sorted({str(z.get("name")).rstrip(".").lower()
+                    for row in snap.rows.get("dns_zones", []) for z in row.get("items") or ()
+                    if z.get("name") and str(z.get("scope") or "GLOBAL").upper() == "GLOBAL"})
+    gaps = [f"zone {row['target']}: {row['gap']}"
+            for row in snap.rows.get("dns_zones", []) + snap.rows.get("dns_records", [])
+            if "gap" in row]
+    if "dns_records" in snap.gaps:
+        gaps.append(f"the records of no zone were read ({snap.gaps['dns_records']})")
+    by_name: Dict[Tuple[str, str], dict] = {}
+    for row in snap.rows.get("dns_records", []):
+        zone = str(row["target"]).rstrip(".").lower()
+        for rec in row.get("items") or ():
+            rtype = str(rec.get("rtype") or "").upper()
+            target = str(rec.get("rdata") or "").strip()
+            if rtype not in _KEPT or not target:
+                continue
+            name = str(rec.get("domain") or "").rstrip(".").lower()
+            entry = by_name.setdefault((name, rtype), {"zone": zone, "name": name,
+                                                       "type": rtype, "targets": []})
+            entry["targets"].append(target)
+    records = [by_name[k] for k in sorted(by_name)]
+    return {"read": True, "zones": zones, "records": records[:RECORD_CAP],
+            "records_total": len(records), "records_truncated": len(records) > RECORD_CAP,
+            "gaps": gaps}
+
+
+def held_public(snap: Snapshot) -> dict:
+    """The tenancy's public IP addresses (reserved and ephemeral), and whether that list
+    is whole: every availability domain and both public IP reads, with no gap."""
+    gaps = [f"the {READS[r].noun} were not listed ({snap.gaps[r]})"
+            for r in _ADDRESS_READS if r in snap.gaps]
+    gaps += [f"{READS[r].noun}: {snap.partial[r]}" for r in _ADDRESS_READS if r in snap.partial]
+    addresses = set()
+    for r in ("public_ips_regional", "public_ips_ad"):
+        for row in snap.rows.get(r, []):
+            for ip in row.get("items") or ():
+                try:
+                    a = ipaddress.ip_address(str(ip.get("ip_address") or "").strip())
+                except ValueError:
+                    continue
+                if a.is_global:
+                    addresses.add(str(a))
+    return {"provider": "oracle", "read": not gaps, "gaps": gaps,
+            "addresses": sorted(addresses), "hosts": [], "ids": []}
 
 
 def evaluate(snap: Snapshot, *, environment: str = "oc1") -> OracleScan:

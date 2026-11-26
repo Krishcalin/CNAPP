@@ -31,6 +31,7 @@ import pytest
 
 from _layout import module_path
 from engine import cnapp_signals
+import _source_cache as SC                                                # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -56,13 +57,13 @@ def _app_modules():
 
 @functools.lru_cache(maxsize=None)
 def _src(path):
-    return open(path, encoding="utf-8").read()
+    return SC.text(path)
 
 @functools.lru_cache(maxsize=None)
 def _tree(path):
     """Each source file parsed once per run and shared by every test here: the tests only
     walk the tree, and re-parsing the whole repository per test was most of their time."""
-    return ast.parse(_src(path), str(path))
+    return SC.tree(path)
 
 
 # ── A. no telemetry / analytics / crash-reporter SDKs ─────────────────────────

@@ -23,3 +23,17 @@ export function missingClusterReads(c: ConnectionHealth): string[] | null {
   if (!m) return []
   return m[1].split(', ').map((s) => s.replace(/^list /, '').trim()).filter(Boolean)
 }
+
+/** The guide an Oracle Cloud connection's probe points to (providers/oracle_plugin.py,
+ *  OracleProvider.probe; tests/test_oracle.py pins the wording). */
+export const ORACLE_POLICY_FILE = 'deploy/oracle/README.md'
+
+/** The grants an Oracle Cloud tenancy's policy is missing ("inspect dns-zones", ...), when
+ *  the hub's probe named them; null for anything else. */
+export function missingOracleGrants(c: ConnectionHealth): string[] | null {
+  const detail = c.health_detail ?? ''
+  if (c.provider !== 'oracle' || !detail.includes(ORACLE_POLICY_FILE)) return null
+  const m = detail.match(/the key cannot (.+?); apply /)
+  if (!m) return []
+  return m[1].split(', ').map((s) => s.trim()).filter((s) => /^(inspect|read) [a-z-]+$/.test(s))
+}

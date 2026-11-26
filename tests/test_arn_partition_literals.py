@@ -22,6 +22,7 @@ from __future__ import annotations
 import ast
 import glob
 import os
+import _source_cache as SC                                                # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ENGINE = os.path.join(os.path.dirname(HERE), "engine")
@@ -64,8 +65,7 @@ def _docstring_ids(tree: ast.AST) -> set:
 def literal_counts() -> dict:
     counts = {}
     for path in sorted(glob.glob(os.path.join(ENGINE, "*.py"))):
-        with open(path, encoding="utf-8") as fh:
-            tree = ast.parse(fh.read(), filename=path)
+        tree = SC.tree(path)
         docs = _docstring_ids(tree)
         n = sum(node.value.count(NEEDLE) for node in ast.walk(tree)
                 if isinstance(node, ast.Constant) and isinstance(node.value, str)

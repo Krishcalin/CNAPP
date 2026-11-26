@@ -40,7 +40,7 @@ def test_an_oracle_snapshot_replays_offline(tmp_path, capsys):
         assert V.main(["--provider", "oracle", "--oci-replay", path]) == 0
     out = capsys.readouterr().out
     assert seen == [] and "VALIDATION PASSED" in out and "verdicts:" in out
-    assert "7 of 7 reads collected" in out
+    assert f"{len(OI.READS)} of {len(OI.READS)} reads collected" in out
 
 
 def test_a_refused_oracle_read_names_its_grant(tmp_path, capsys):

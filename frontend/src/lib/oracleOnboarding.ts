@@ -67,6 +67,8 @@ export function oracleConnectBody(f: OracleForm): OracleConnectBody {
 export function oraclePolicySnippet(group = 'monitorcloud-readers'): string {
   return [
     'inspect compartments', 'inspect users', 'read users', 'inspect tenancies',
-    'inspect security-lists', 'inspect buckets', 'read buckets',
+    'inspect security-lists', 'inspect buckets', 'read buckets', 'inspect cloud-guard-config',
+    'read public-ips', 'inspect private-ips', 'inspect dns-zones', 'read dns-zones',
+    'read dns-records',
   ].map((grant) => `Allow group ${group} to ${grant} in tenancy`).join('\n')
 }

@@ -37,7 +37,9 @@ describe('oraclePolicySnippet', () => {
   it('lists every grant the scan reads with', () => {
     const s = oraclePolicySnippet()
     for (const g of ['inspect compartments', 'inspect users', 'read users', 'inspect tenancies',
-      'inspect security-lists', 'inspect buckets', 'read buckets']) {
+      'inspect security-lists', 'inspect buckets', 'read buckets', 'inspect cloud-guard-config',
+      'read public-ips', 'inspect private-ips', 'inspect dns-zones', 'read dns-zones',
+      'read dns-records']) {
       expect(s).toContain(`Allow group monitorcloud-readers to ${g} in tenancy`)
     }
   })

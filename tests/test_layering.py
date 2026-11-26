@@ -23,6 +23,7 @@ import io
 import os
 
 import pytest
+import _source_cache as SC                                                # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LAYERS = ("store", "engine", "providers", "hub")
@@ -63,8 +64,7 @@ def _layers_imported(path: str) -> set:
     comment or a string literal cannot be mistaken for an import -- and, more
     importantly, so that a real import cannot hide from a regex.
     """
-    with io.open(path, encoding="utf-8") as fh:
-        tree = ast.parse(fh.read(), path)
+    tree = SC.tree(path)
     hits = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):            # import hub.cnapp_api [as x]
@@ -137,8 +137,7 @@ def test_no_provider_imports_another_provider():
            for n, _ in _modules("providers")}
     offenders = []
     for name, path in _modules("providers"):
-        with io.open(path, encoding="utf-8") as fh:
-            tree = ast.parse(fh.read(), path)
+        tree = SC.tree(path)
         mine = own[name[:-3]]
         for node in ast.walk(tree):
             mods = []

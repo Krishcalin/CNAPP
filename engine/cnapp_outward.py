@@ -3,7 +3,8 @@
 An outside-in tool guesses which internet assets belong to a company. MonitorCloud does
 not guess: it reads the customer's own records and shows where they point OUTWARD. Each
 public DNS record a scan read (``dns_inventory``: an AWS scan's Route 53 zones, an Azure
-scan's public Azure DNS zones, a Google Cloud scan's public Cloud DNS zones) is joined
+scan's public Azure DNS zones, a Google Cloud scan's public Cloud DNS zones, an Oracle
+Cloud scan's public DNS zones) is joined
 against what every scan in the same set holds, and the organisation's account list
 (``org_accounts``) against the accounts that are onboarded. An Azure or Google Cloud scan
 says what it holds in ``held_public`` (``engine/azure_dns``, ``engine/gcp_dns``): its
@@ -102,11 +103,14 @@ LIMITS = ("AWS Route 53, Azure DNS and Google Cloud DNS public zones are read. C
           "endpoints.",
           "A Kubernetes cluster's scan holds the addresses and host names of its "
           "LoadBalancer Services' and Ingresses' load balancers. A cluster has no DNS "
-          "zones of its own.")
+          "zones of its own.",
+          "An Oracle Cloud scan reads its public (GLOBAL) DNS zones and holds its reserved "
+          "and ephemeral public IP addresses; host names of Oracle services are not read.")
 #: Why a host name another cloud's scan holds counts as scanned, by provider.
 _HELD_BY = {"azure": "a scanned app or storage account holds it",
             "gcp": "a scanned Cloud Run service, function, API gateway or App Engine app holds it",
-            "kubernetes": "a scanned cluster's LoadBalancer Service or Ingress holds it"}
+            "kubernetes": "a scanned cluster's LoadBalancer Service or Ingress holds it",
+            "oracle": "a scanned Oracle Cloud tenancy holds it"}
 #: Said when the view was given the held-address history (feature 6).
 RELEASED_LIMITS = (
     "A released address is known only from the scans MonitorCloud has kept a record of. "

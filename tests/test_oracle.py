@@ -55,7 +55,14 @@ def test_each_read_names_oracles_documented_permission():
         "regions": ("ListRegionSubscriptions", "inspect tenancies"),
         "security_lists": ("ListSecurityLists", "inspect security-lists"),
         "buckets": ("ListBuckets", "inspect buckets"),
-        "bucket_details": ("GetBucket", "read buckets")}
+        "bucket_details": ("GetBucket", "read buckets"),
+        "cloud_guard": ("GetCloudGuard", "inspect cloud-guard-config"),
+        "availability_domains": ("ListAvailabilityDomains", "inspect compartments"),
+        "public_ips_regional": ("ListPublicIps", "read public-ips"),
+        "public_ips_ad": ("ListPublicIps", "inspect private-ips"),
+        "dns_zones": ("ListZones", "inspect dns-zones"),
+        "dns_records": ("GetZoneRecords", "read dns-records")}
+    assert I.READS["dns_records"].grants == ("read dns-records", "read dns-zones")
     assert set(C.DEFS) == set(D.for_provider("oracle"))
     assert all(d.id.startswith("OCI-") and d.remediation.startswith("oci ")
                for d in C.DEFS.values())
@@ -142,6 +149,56 @@ def test_unlisted_compartments_still_read_the_root_and_say_so():
     scan = _scan(deny=["compartments"])
     assert "only the root compartment" in scan.snapshot.partial["security_lists"]
     assert len(scan.snapshot.rows["security_lists"]) == 1
+
+
+# ── slice 3: Cloud Guard, and what the outward view joins ──────────────────────────
+def test_cloud_guard_off_fails():
+    (r,) = [r for r in _scan().results if r.check_id == "OCI-MON-01"]
+    assert r.status == "FAIL" and "not enabled" in r.message
+    on = F.estate()
+    on["cloud_guard"] = {"status": "ENABLED", "reporting_region": "us-ashburn-1"}
+    (r,) = [r for r in _scan(data=on).results if r.check_id == "OCI-MON-01"]
+    assert r.status == "PASS"
+
+
+def test_the_scan_holds_its_public_addresses_and_dns_records():
+    scan = _scan()
+    hp = scan.held_public
+    assert hp["provider"] == "oracle" and hp["read"] is True
+    assert hp["addresses"] == ["129.146.10.10", "129.146.10.11"]      # the private one is not
+    inv = scan.dns_inventory
+    assert inv["read"] is True and inv["zones"] == ["acme.example.com"] and inv["gaps"] == []
+    assert {r["name"]: r["targets"] for r in inv["records"]} == {
+        "old.acme.example.com": ["129.146.99.99"], "www.acme.example.com": [F.HELD_IP]}
+
+
+def test_an_unread_public_ip_list_is_never_whole():
+    hp = _scan(deny=["public_ips_ad"]).held_public
+    assert hp["read"] is False and "availability-domain public IPs" in hp["gaps"][0]
+
+
+def test_the_outward_view_joins_oracle_records_and_addresses():
+    from engine import cnapp_outward as W
+    from hub.cnapp_service import serialize_scanner
+    p = serialize_scanner(_scan())
+    rows = {r["name"]: r for r in W.view({F.SCOPE: p}, [])["records"]}
+    assert "www.acme.example.com" not in rows                     # held: counted
+    assert rows["old.acme.example.com"]["class"] == "address_not_held"
+    denied = serialize_scanner(_scan(deny=["public_ips_regional"]))
+    rows = {r["name"]: r for r in W.view({F.SCOPE: denied}, [])["records"]}
+    assert rows["old.acme.example.com"]["class"] == "address_not_established"
+
+
+def test_the_probe_names_every_refused_grant_in_the_words_the_console_parses():
+    from providers import oracle_plugin as P
+    s = P.open_session(_conn(), lambda ref: "", identity=F.FakeIdentity(
+        deny=["dns_zones", "public_ips_regional"]))
+    out = P.PROVIDER.probe(s)
+    assert out["healthy"] is False
+    assert out["detail"] == ("the key cannot read public-ips, inspect dns-zones; apply the "
+                             "policy in deploy/oracle/README.md")
+    ok = P.PROVIDER.probe(P.open_session(_conn(), lambda ref: "", identity=F.FakeIdentity()))
+    assert ok["healthy"] is True and "were not probed" in ok["detail"]
 
 
 # ── the plugin ─────────────────────────────────────────────────────────────────────
@@ -265,7 +322,7 @@ def test_the_console_and_the_guide_ask_for_exactly_the_grants_the_scan_reads_wit
     ts = open(os.path.join(root, "frontend", "src", "lib", "oracleOnboarding.ts"),
               encoding="utf-8").read()
     readme = open(os.path.join(root, "deploy", "oracle", "README.md"), encoding="utf-8").read()
-    want = {r.permission for r in I.READS.values()}
+    want = {g for r in I.READS.values() for g in r.grants}
     in_ts = set(re.findall(r"'((?:inspect|read) [a-z-]+)'", ts))
     in_readme = set(re.findall(r"to ((?:inspect|read) [a-z-]+) in tenancy", readme))
     assert in_ts == want and in_readme == want, (in_ts ^ want, in_readme ^ want)

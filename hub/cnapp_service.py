@@ -2189,7 +2189,7 @@ class PlatformService(AspmService):
         # balancers hold, so a record at a Service or Ingress is matched.
         scoped = {}
         for s in self._ws_scopes(workspace_id, visible):
-            if s.get("provider") not in ("azure", "gcp", "kubernetes"):
+            if s.get("provider") not in ("azure", "gcp", "kubernetes", "oracle"):
                 continue
             p = self.results.get_latest(s["scope_uid"])
             if p:
@@ -7493,14 +7493,14 @@ class PlatformService(AspmService):
         return self.trusted_ranges.remove(workspace_id, range_id)
 
     def record_address_history(self, scope_uid: str) -> Optional[dict]:
-        """Fold the public addresses the scope's latest AWS, Azure or Google Cloud scan
-        holds into the held-address history (attack surface feature 6). None for a scope with no
+        """Fold the public addresses the scope's latest AWS, Azure, Google Cloud or Oracle
+        Cloud scan holds into the held-address history (attack surface feature 6). None for a scope with no
         stored scan or of another provider."""
         from engine import cnapp_outward
         p = self.results.get_latest(scope_uid)
         provider = (cnapp_ref.provider_of_scope(scope_uid)
                     if cnapp_ref.is_scope_uid(scope_uid) else "aws")
-        if not p or provider not in ("aws", "azure", "gcp"):
+        if not p or provider not in ("aws", "azure", "gcp", "oracle"):
             return None
         addresses, whole = cnapp_outward.public_addresses(p)
         return self.surface_history.update_addresses(

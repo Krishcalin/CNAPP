@@ -11,7 +11,10 @@ client, so the SDK never reaches the engine, the hub or the store.
   hosts, each with the region checked first. Every one is passed to the SDK explicitly, so
   the SDK resolves no region of its own.
 * **Reads only.** ListCompartments, ListUsers, ListApiKeys, ListRegionSubscriptions,
-  ListSecurityLists, GetNamespace, ListBuckets and GetBucket, each list paged to the end. A
+  ListSecurityLists, GetNamespace, ListBuckets, GetBucket, Cloud Guard's GetConfiguration,
+  ListAvailabilityDomains, ListPublicIps, ListZones and GetZoneRecords, each list paged to
+  the end. The DNS (``dns.``) and Cloud Guard (``cloudguard-cp-api.``) hosts are registered
+  beside the others. A
   refusal is ``ReadDenied``: OCI answers a missing grant with 401, 403, or 404
   ``NotAuthorizedOrNotFound``. 429 is ``ReadThrottled``; anything else ``ReadUnavailable``.
 """
@@ -82,6 +85,17 @@ def _call(read: str, fn: Callable[[], Any]) -> List[dict]:
     return [oci.util.to_dict(x) for x in data]
 
 
+def _zone_record_items(dns, zone_id: str) -> list:
+    """GetZoneRecords answers a RecordCollection per page; every page's items."""
+    out, page = [], None
+    while True:
+        resp = dns.get_zone_records(zone_id, **({"page": page} if page else {}))
+        out.extend(resp.data.items or [])
+        page = getattr(resp, "next_page", None)
+        if not page:
+            return out
+
+
 class IdentitySource:
     """``engine/oracle_inventory.IdentitySource`` over the OCI Identity API."""
 
@@ -133,3 +147,30 @@ class IdentitySource:
         store = self._in(oci.object_storage.ObjectStorageClient, "objectstorage", region)
         (bucket,) = _call("bucket_details", lambda: [store.get_bucket(namespace, name).data])
         return bucket
+
+    def get_cloud_guard_configuration(self, region: str, tenancy: str) -> dict:
+        guard = self._in(oci.cloud_guard.CloudGuardClient, "cloudguard-cp-api", region)
+        (cfg,) = _call("cloud_guard", lambda: [guard.get_configuration(tenancy).data])
+        return cfg
+
+    def list_availability_domains(self, region: str, tenancy: str) -> List[dict]:
+        ident = self._in(oci.identity.IdentityClient, "identity", region)
+        return _call("availability_domains",
+                     lambda: ident.list_availability_domains(tenancy).data)
+
+    def list_public_ips(self, region: str, scope: str, compartment: str,
+                        availability_domain: str = "") -> List[dict]:
+        net = self._in(oci.core.VirtualNetworkClient, "iaas", region)
+        read = "public_ips_ad" if scope == "AVAILABILITY_DOMAIN" else "public_ips_regional"
+        extra = {"availability_domain": availability_domain} if availability_domain else {}
+        return _call(read, lambda: oci.pagination.list_call_get_all_results(
+            net.list_public_ips, scope, compartment, **extra).data)
+
+    def list_zones(self, region: str, compartment: str) -> List[dict]:
+        dns = self._in(oci.dns.DnsClient, "dns", region)
+        return _call("dns_zones", lambda: oci.pagination.list_call_get_all_results(
+            dns.list_zones, compartment, scope="GLOBAL").data)
+
+    def get_zone_records(self, region: str, zone_id: str) -> List[dict]:
+        dns = self._in(oci.dns.DnsClient, "dns", region)
+        return _call("dns_records", lambda: _zone_record_items(dns, zone_id))
