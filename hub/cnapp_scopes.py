@@ -192,6 +192,57 @@ def connection_warnings(record: dict) -> List[str]:
     return out
 
 
+#: A label on a scope: letters, digits and ``. _ : / = -``, 1 to 63 characters, so
+#: ``env=prod`` and ``team/payments`` both work and nothing needs escaping anywhere.
+TAG = re.compile(r"^[A-Za-z0-9._:/=-]{1,63}$")
+MAX_TAGS = 20
+
+
+class ScopeTags:
+    """An operator's labels on any scope, an AWS account included (schema v53). The
+    caller checks the scope is visible; this store only validates and keeps the labels."""
+
+    def __init__(self, backend, now=None):
+        self._be = backend
+        self._now = now or (lambda: int(time.time()))
+
+    @staticmethod
+    def check(tags) -> List[str]:
+        """The labels as stored (deduplicated, sorted), or ScopeError naming the bad one."""
+        if not isinstance(tags, (list, tuple)):
+            raise ScopeError("tags must be a list")
+        out = sorted({str(t).strip() for t in tags if str(t).strip()})
+        bad = [t for t in out if not TAG.match(t)]
+        if bad:
+            raise ScopeError(f"tag {bad[0]!r} is not 1 to 63 letters, digits or . _ : / = -")
+        if len(out) > MAX_TAGS:
+            raise ScopeError(f"a scope holds at most {MAX_TAGS} tags, not {len(out)}")
+        return out
+
+    def tags(self, scope_uid: str) -> List[str]:
+        return [dict(r)["tag"] for r in self._be.query_all(
+            "SELECT tag FROM scope_tags WHERE scope_uid = ? ORDER BY tag", (scope_uid,))]
+
+    def tags_for(self, scope_uids) -> Dict[str, List[str]]:
+        out: Dict[str, List[str]] = {u: [] for u in scope_uids}
+        for u in out:
+            out[u] = self.tags(u)
+        return out
+
+    def set_tags(self, scope_uid: str, tags, *, updated_by: str = "",
+                 now: Optional[int] = None) -> List[str]:
+        """Replace the scope's labels with ``tags``; an empty list removes them all."""
+        clean = self.check(tags)
+        ts = self._now() if now is None else int(now)
+        with self._be.transaction():
+            self._be.execute("DELETE FROM scope_tags WHERE scope_uid = ?", (scope_uid,))
+            for t in clean:
+                self._be.execute(
+                    "INSERT INTO scope_tags(scope_uid, tag, created_by, created_at) "
+                    "VALUES(?,?,?,?)", (scope_uid, t, updated_by or "", ts))
+        return clean
+
+
 class ScopeStore:
     """Connections and non-AWS scopes over the shared backend (the ApplicationStore
     pattern: an injected backend, explicit workspace on every call)."""

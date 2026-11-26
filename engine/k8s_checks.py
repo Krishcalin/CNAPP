@@ -33,7 +33,7 @@ from engine import aws_checkdef as D
 from engine import aws_perm_ledger, cnapp_stig_map, k8s_cis, k8s_kiem, k8s_unused
 from engine import cnapp_finding
 from engine import k8s_core as C
-from engine import k8s_adapters, k8s_kubearmor, k8s_runner_checks
+from engine import k8s_adapters, k8s_inventory, k8s_kubearmor, k8s_runner_checks
 from engine.k8s_source import RESOURCES, ClusterInfo, Collection
 from engine.k8s_source import resource as k8s_source_resource
 
@@ -635,6 +635,14 @@ class K8sScan:
                         hosts.add(h)
         return {"provider": "kubernetes", "read": not gaps, "gaps": gaps,
                 "addresses": sorted(addresses), "hosts": sorted(hosts), "ids": []}
+
+    @property
+    def cluster_inventory(self) -> Optional[dict]:
+        """Namespaces, workloads and nodes, with the failing results per namespace and
+        workload, for the Clusters screen (engine/k8s_inventory). Stored with the scan."""
+        if self.collection is None or self.cluster is None:
+            return None
+        return k8s_inventory.inventory(self.collection, self.results, self.cluster.uid)
 
     def _build_finding_catalog(self) -> List[dict]:
         seen: Dict[str, dict] = {}

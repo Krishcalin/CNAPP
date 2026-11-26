@@ -25,7 +25,7 @@ metadata:
   name: overwatch-reader
 rules:
   - apiGroups: [""]
-    resources: ["namespaces", "pods", "serviceaccounts", "services"]
+    resources: ["namespaces", "pods", "serviceaccounts", "services", "nodes"]
     verbs: ["get", "list"]
   - apiGroups: ["networking.k8s.io"]
     resources: ["networkpolicies", "ingresses"]

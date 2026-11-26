@@ -1527,6 +1527,49 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
 
+    class TagsReq(BaseModel):
+        tags: List[str] = []
+
+    @app.get("/scopes/{scope_uid}/tags")
+    def scope_tags(scope_uid: str, scope: Scope = Depends(scope_gate("auditor"))):
+        try:
+            return service.scope_tags(scope_uid, workspace_id=scope.workspace_id,
+                                      is_superadmin=scope.principal.is_superadmin)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="scope not found")
+
+    @app.put("/scopes/{scope_uid}/tags")
+    def set_scope_tags(scope_uid: str, body: TagsReq,
+                       scope: Scope = Depends(scope_gate("admin"))):
+        try:
+            return service.set_scope_tags(
+                scope_uid, body.tags, updated_by=scope.principal.subject,
+                workspace_id=scope.workspace_id, is_superadmin=scope.principal.is_superadmin)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="scope not found")
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+    @app.get("/org/clusters")
+    def org_clusters(window_hours: int = 24, scope: Scope = Depends(require("auditor"))):
+        # the Clusters screen: one row per Kubernetes cluster in the caller's workspace
+        try:
+            return declared(scope, service.org_clusters(
+                workspace_id=scope.workspace_id, visible=scope.visibility,
+                window_hours=window_hours))
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+    @app.get("/org/clusters/namespaces")
+    def org_cluster_namespaces(scope: Scope = Depends(require("auditor"))):
+        return declared(scope, service.org_cluster_namespaces(
+            workspace_id=scope.workspace_id, visible=scope.visibility))
+
+    @app.get("/org/clusters/workloads")
+    def org_cluster_workloads(scope: Scope = Depends(require("auditor"))):
+        return declared(scope, service.org_cluster_workloads(
+            workspace_id=scope.workspace_id, visible=scope.visibility))
+
     @app.put("/scopes/{scope_uid}/schedule")
     def set_scope_schedule(scope_uid: str, body: ScheduleReq,
                            scope: Scope = Depends(scope_gate("admin"))):

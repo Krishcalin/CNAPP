@@ -395,7 +395,8 @@ def serialize_scanner(sc) -> dict:
         # An Azure or Google Cloud scan carries its DNS records and what it holds
         # (held_public) instead of the AWS address lists (attack surface feature 6).
         **{k: getattr(sc, k) for k in ("dns_inventory", "elastic_ips", "org_accounts",
-                                       "limited_exposure", "held_public")
+                                       "limited_exposure", "held_public",
+                                       "cluster_inventory")
            if isinstance(getattr(sc, k, None), dict)},
         # The v1 row is defined once, in cnapp_finding (F7); the provider-neutral v2
         # finding adds provider / scope / location only where a reader asks for it.
@@ -1830,6 +1831,187 @@ class PlatformService(AspmService):
             if job and job["job_id"] == jid:
                 job_ids.append(jid)
         return job_ids
+
+    # ── labels on any scope (schema v53) ─────────────────────────────────────
+    @property
+    def scope_tag_store(self):
+        if getattr(self, "_scope_tags", None) is None:
+            from hub.cnapp_scopes import ScopeTags
+            self._scope_tags = ScopeTags(self.registry._be, now=self.clock)
+        return self._scope_tags
+
+    def _visible_scope(self, scope_uid: str, workspace_id: Optional[str],
+                       is_superadmin: bool) -> None:
+        if not self.scope_in_scope(scope_uid, workspace_id=workspace_id,
+                                   is_superadmin=is_superadmin) \
+                or self.get_scope(scope_uid) is None:
+            raise KeyError(scope_uid)
+
+    def scope_tags(self, scope_uid: str, *, workspace_id: Optional[str] = None,
+                   is_superadmin: bool = False) -> dict:
+        self._visible_scope(scope_uid, workspace_id, is_superadmin)
+        return {"scope_uid": scope_uid, "tags": self.scope_tag_store.tags(scope_uid)}
+
+    def set_scope_tags(self, scope_uid: str, tags, *, updated_by: str = "",
+                       workspace_id: Optional[str] = None,
+                       is_superadmin: bool = False) -> dict:
+        """Replace a scope's labels. ValueError names a label that is refused."""
+        from hub.cnapp_scopes import ScopeError
+        self._visible_scope(scope_uid, workspace_id, is_superadmin)
+        try:
+            out = self.scope_tag_store.set_tags(scope_uid, tags, updated_by=updated_by,
+                                                now=self.clock())
+        except ScopeError as e:
+            raise ValueError(str(e)) from None
+        return {"scope_uid": scope_uid, "tags": out}
+
+    # ── the cluster fleet (the Clusters screen) ──────────────────────────────
+    #: The alert windows the Clusters screen offers, in hours.
+    CLUSTER_WINDOWS = (24, 168, 720)
+    #: A manual cluster is stale when its last scan is older than this.
+    CLUSTER_STALE_MANUAL = 7 * 86400
+
+    def _clusters(self, workspace_id, visible):
+        if self.scopes is None:
+            return []
+        return [s for s in self._ws_scopes(workspace_id, visible)
+                if s.get("provider") == "kubernetes"]
+
+    def _runner_last(self, scope_uid: str) -> Optional[int]:
+        r = self.registry._be.query_one(
+            "SELECT MAX(received_at) AS at FROM k8s_runner_reports WHERE scope_uid = ?",
+            (scope_uid,))
+        at = dict(r)["at"] if r else None
+        return int(at) if at is not None else None
+
+    def org_clusters(self, *, workspace_id: Optional[str] = None, visible=None,
+                     window_hours: int = 24) -> dict:
+        """One row per Kubernetes cluster the caller sees: its connection, when it was
+        onboarded, last scanned and last reported by its runner, its cadence and whether it
+        is STALE, what its latest scan holds (namespaces, workloads, pods, nodes, findings,
+        CIS, attack paths), its runtime detections in the window, the policies the scan
+        proposed, and its labels. A figure the hub does not hold is None with the reason
+        beside it, never 0: a cluster no scan has reached is not an empty cluster."""
+        from hub.cnapp_validate import scan_interval
+        if int(window_hours) not in self.CLUSTER_WINDOWS:
+            raise ValueError(f"window_hours must be one of {list(self.CLUSTER_WINDOWS)}")
+        now = int(self.clock())
+        since = now - int(window_hours) * 3600
+        clusters = self._clusters(workspace_id, visible)
+        tags = self.scope_tag_store.tags_for([s["scope_uid"] for s in clusters])
+        rows = []
+        for s in clusters:
+            uid = s["scope_uid"]
+            conn = self.scopes.get_connection(None, s["connection_id"]) or {}
+            p = self.results.get_latest(uid)
+            sched = self.scopes.schedule_state(uid, now) or {}
+            jobs = self.scopes.list_scans(uid, limit=1)
+            last = sched.get("last_scan_at")
+            try:
+                interval = scan_interval(sched.get("scan_schedule") or "off")
+            except ValueError:
+                interval = None
+            limit = 2 * interval if interval else self.CLUSTER_STALE_MANUAL
+            if not p:
+                stale, why = True, "no scan has reached this cluster yet"
+            elif last is None:
+                stale, why = True, "the time of its stored scan is not recorded"
+            elif now - int(last) > limit:
+                stale, why = True, (f"its last scan is older than "
+                                    f"{'twice its cadence' if interval else 'seven days'}")
+            else:
+                stale, why = False, None
+            inv = (p or {}).get("cluster_inventory")
+            counts, counts_why = {}, {}
+            for k in ("namespaces", "workloads", "pods", "nodes"):
+                if not p:
+                    counts[k], counts_why[k] = None, "not scanned"
+                elif not isinstance(inv, dict):
+                    counts[k], counts_why[k] = None, ("scanned before the inventory was "
+                                                      "stored: scan again")
+                else:
+                    counts[k] = inv["counts"].get(k)
+                    if counts[k] is None:
+                        src = "pods" if k == "workloads" else k
+                        counts_why[k] = inv.get("gaps", {}).get(src, "not read")
+            sev = {"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "LOW": 0}
+            cis = 0
+            for e in (p or {}).get("finding_catalog", []):
+                if e.get("severity") in sev:
+                    sev[e["severity"]] += 1
+                if e.get("status") == "FAIL" and "CIS-K8S" in (e.get("compliance") or {}):
+                    cis += 1
+            paths = (p or {}).get("attack_paths", [])
+            if self.state is None:
+                alerts = {"detections": None, "incidents": None,
+                          "why": "this hub has no detection store"}
+            else:
+                alerts = self.state.count_cdr_detections(uid, since=since)
+            policies = list((p or {}).get("runtime_policies") or [])
+            rows.append({
+                "scope_uid": uid, "name": s.get("display_name") or uid,
+                "distro": (conn.get("trust_binding") or {}).get("distro"),
+                "status": conn.get("status"), "health": conn.get("health"),
+                "health_detail": conn.get("health_detail"),
+                "onboarded_at": conn.get("created_at"),
+                "last_scan_at": last,
+                "last_scan_status": jobs[0]["status"] if jobs else None,
+                "scan_schedule": sched.get("scan_schedule"),
+                "next_due_at": sched.get("next_due_at"), "held": sched.get("held"),
+                "stale": stale, "stale_reason": why,
+                "runner_last_report_at": self._runner_last(uid),
+                "counts": counts, "counts_why": counts_why,
+                "nodes": (inv or {}).get("nodes") if isinstance(inv, dict) else None,
+                "findings": sev if p else None, "cis_failing": cis if p else None,
+                "attack_paths": len(paths) if p else None,
+                "critical_paths": sum(1 for a in paths if a.get("severity") == "CRITICAL")
+                if p else None,
+                "alerts": {**alerts, "window_hours": int(window_hours)},
+                "policies": {"proposed": len(policies) if p else None, "mode": "audit",
+                             "applied": 0},
+                "tags": tags.get(uid, [])})
+        rows.sort(key=lambda r: (not r["stale"], -(r["critical_paths"] or 0), r["name"]))
+        return {**capped(rows, 500, "clusters"), "window_hours": int(window_hours),
+                "admission": ("admission decisions are kept under the webhook's own cluster "
+                              "label, which is not tied to a connection, so they are not "
+                              "counted here (Admission screen)"),
+                "computed_at": now}
+
+    def _cluster_lists(self, key: str, workspace_id, visible, limit: int) -> dict:
+        rows, missing, cut = [], [], []
+        for s in self._clusters(workspace_id, visible):
+            uid = s["scope_uid"]
+            p = self.results.get_latest(uid)
+            inv = (p or {}).get("cluster_inventory")
+            if not p:
+                missing.append({"scope_uid": uid, "why": "not scanned"})
+                continue
+            if not isinstance(inv, dict):
+                missing.append({"scope_uid": uid, "why": "scanned before the inventory was "
+                                                         "stored: scan again"})
+                continue
+            if inv.get("gaps", {}).get("pods") and key == "workloads":
+                missing.append({"scope_uid": uid, "why": inv["gaps"]["pods"]})
+            if inv.get(f"{key}_truncated"):
+                cut.append({"scope_uid": uid, "total": inv.get(f"{key}_total")})
+            name = s.get("display_name") or uid
+            rows.extend({**r, "scope_uid": uid, "cluster": name} for r in inv.get(key, []))
+        rows.sort(key=lambda r: (-(r.get("failing") or 0), r["cluster"],
+                                 r.get("namespace") or r.get("name") or "",
+                                 r.get("name") or ""))
+        return {**capped(rows, limit, key), "not_inventoried": missing,
+                "cut_by_scan": cut}
+
+    def org_cluster_namespaces(self, *, workspace_id: Optional[str] = None,
+                               visible=None) -> dict:
+        """Every cluster's namespaces with their pods, workloads and failing results."""
+        return self._cluster_lists("namespaces", workspace_id, visible, 2000)
+
+    def org_cluster_workloads(self, *, workspace_id: Optional[str] = None,
+                              visible=None) -> dict:
+        """Every cluster's workloads (a pod's controller) with their pods and failing
+        results."""
+        return self._cluster_lists("workloads", workspace_id, visible, 2000)
 
     def list_scope_scans(self, scope_uid: str) -> List[dict]:
         return self.scopes.list_scans(scope_uid) if self.scopes is not None else []

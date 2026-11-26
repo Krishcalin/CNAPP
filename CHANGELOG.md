@@ -45,6 +45,24 @@ What changes for a user:
 - **API errors.** Some error details are worded differently. A client that matches
   on the text of an error, rather than on its status code, may need to change.
 
+### Added — the Clusters screen, labels on any scope, the nodes read
+
+- **Clusters.** One screen for every Kubernetes cluster in the workspace: how fresh its
+  data is (onboarded, last scanned, last runner report, cadence), whether it is stale and
+  why, findings by severity, failing CIS Kubernetes checks, attack paths, runtime alerts in
+  a 24-hour, 7-day or 30-day window, the KubeArmor policies the scan proposed (audit only:
+  MonitorCloud applies none), and the node, workload and namespace counts. A figure the hub
+  does not hold says why, never 0. Two more tabs list every cluster's namespaces and
+  workloads (a pod's controller, a Deployment inferred from its ReplicaSet's documented
+  name) with their failing results.
+- **Labels on any scope.** `env=prod`, `team/payments` and the like on any cluster,
+  account or subscription (schema v53, `/scopes/{uid}/tags`). The Clusters screen filters
+  on them, and scans or sets the cadence of selected clusters, listing each outcome.
+- **Nodes (decision D37).** The cluster reader now lists nodes, for the count, readiness,
+  cordoned nodes and kubelet versions. Nothing else of a node is kept. **Apply
+  `deploy/kubernetes/overwatch-reader.yaml` again** on every connected cluster; until then
+  the connection shows as degraded and the node count as not read.
+
 ### Added — scheduled scans for every cloud, every cloud at org scope, Oracle attack paths
 
 - **Scheduled scans for Azure, Google Cloud, Kubernetes and Oracle.** Each connection's

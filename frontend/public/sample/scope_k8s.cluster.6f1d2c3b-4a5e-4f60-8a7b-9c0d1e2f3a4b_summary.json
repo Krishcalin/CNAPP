@@ -172,6 +172,7 @@
       "ingresses",
       "namespaces",
       "networkpolicies",
+      "nodes",
       "pods",
       "rolebindings",
       "roles",

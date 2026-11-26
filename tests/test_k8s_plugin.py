@@ -234,11 +234,21 @@ def test_the_reader_role_grants_exactly_the_reads_a_scan_makes():
 
 def test_the_reader_role_can_only_read_and_never_secrets_or_the_kubelet():
     (role,) = [d for d in _manifest() if d["kind"] == "ClusterRole"]
+    granted = set()
     for rule in role["rules"]:
         assert set(rule["verbs"]) <= {"get", "list"}, rule
-        assert not {"secrets", "nodes", "nodes/proxy", "pods/exec", "pods/log",
-                    "serviceaccounts/token", "*"} & set(rule["resources"]), rule
+        # the kubelet is reached through a node's subresources, never through the object
+        assert not {"secrets", "nodes/proxy", "nodes/log", "nodes/stats", "nodes/metrics",
+                    "pods/exec", "pods/log", "serviceaccounts/token", "*"} \
+            & set(rule["resources"]), rule
         assert "*" not in rule["apiGroups"]
+        granted |= set(rule["resources"])
+    if "nodes" in granted:
+        # listing the Node objects is the owner's decision D37, and only while it stands
+        import re
+        doc = open(os.path.join(ROOT, "docs", "DECISIONS.md"), encoding="utf-8").read()
+        head = re.search(r"^## D37 .*$", doc, re.M)
+        assert head and "TAKEN" in head.group(0).split("—")[-1], "nodes needs D37"
 
 
 def test_the_reader_service_account_is_bound_and_mounts_no_token_of_its_own():

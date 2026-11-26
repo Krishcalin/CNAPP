@@ -1,0 +1,61 @@
+{
+  "clusters": [
+    {
+      "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+      "name": "demo-cluster (demo)",
+      "distro": "generic",
+      "status": "active",
+      "health": "healthy",
+      "health_detail": null,
+      "onboarded_at": 1700000000,
+      "last_scan_at": 1700000000,
+      "last_scan_status": "done",
+      "scan_schedule": "off",
+      "next_due_at": null,
+      "held": "scanned on demand only: no cadence is set",
+      "stale": false,
+      "stale_reason": null,
+      "runner_last_report_at": null,
+      "counts": {
+        "namespaces": 3,
+        "workloads": 6,
+        "pods": 6,
+        "nodes": 0
+      },
+      "counts_why": {},
+      "nodes": {
+        "ready": 0,
+        "not_ready": 0,
+        "unknown": 0,
+        "unschedulable": 0,
+        "kubelet_versions": {}
+      },
+      "findings": {
+        "CRITICAL": 0,
+        "HIGH": 0,
+        "MEDIUM": 2,
+        "LOW": 5
+      },
+      "cis_failing": 4,
+      "attack_paths": 0,
+      "critical_paths": 0,
+      "alerts": {
+        "detections": null,
+        "incidents": null,
+        "why": "this hub has no detection store",
+        "window_hours": 24
+      },
+      "policies": {
+        "proposed": 0,
+        "mode": "audit",
+        "applied": 0
+      },
+      "tags": []
+    }
+  ],
+  "clusters_total": 1,
+  "clusters_truncated": false,
+  "window_hours": 24,
+  "admission": "admission decisions are kept under the webhook's own cluster label, which is not tied to a connection, so they are not counted here (Admission screen)",
+  "computed_at": 1700000000
+}

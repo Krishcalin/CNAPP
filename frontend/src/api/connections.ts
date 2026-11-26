@@ -140,6 +140,15 @@ export interface ScopeScan {
 export const scanScope = (workspace: string, scopeUid: string) =>
   call<ScopeScan>(workspace, safePath`/scopes/${scopeUid}/scans`, { method: 'POST' })
 
+/** A scope's labels (schema v53); PUT replaces the whole set. */
+export const getScopeTags = (workspace: string, scopeUid: string) =>
+  call<{ scope_uid: string; tags: string[] }>(workspace, safePath`/scopes/${scopeUid}/tags`)
+
+export const setScopeTags = (workspace: string, scopeUid: string, tags: string[]) =>
+  call<{ scope_uid: string; tags: string[] }>(workspace, safePath`/scopes/${scopeUid}/tags`, {
+    method: 'PUT', body: JSON.stringify({ tags }),
+  })
+
 export const getScopeSchedule = (workspace: string, scopeUid: string) =>
   call<ScopeSchedule>(workspace, safePath`/scopes/${scopeUid}/schedule`)
 

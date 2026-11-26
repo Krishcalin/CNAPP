@@ -186,6 +186,7 @@ FLOORS = {
     "test_cloud_audit_rules.py": 77,
     "test_cloud_risk.py": 16,
     "test_cluster_runner.py": 44,
+    "test_clusters_fleet.py": 12,
     "test_cnapp_access.py": 11,
     "test_cnapp_api.py": 7,
     "test_cnapp_cfn.py": 5,

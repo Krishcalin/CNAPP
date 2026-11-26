@@ -295,6 +295,13 @@ connectors.
   over its provider's vocabulary; Graph Explorer lists every scope.
 - **Scheduled reports:** a disabled connector is `skipped`, not `failed`, and gives the
   window back so enabling it in the same window still sends.
+- **Labels on any scope (schema v53).** `scope_tags(scope_uid, tag, ...)`, created on any
+  open that finds it missing. `GET`/`PUT /scopes/{uid}/tags` (auditor/admin, `scope_gate`,
+  in the route walk); PUT replaces the whole set. A label is 1 to 63 of
+  `[A-Za-z0-9._:/=-]`, at most 20 per scope (`cnapp_scopes.ScopeTags`). AWS accounts take
+  them too. Labels never change what a scan reads or how a finding is judged.
+- **The Clusters screen.** `GET /org/clusters`, `/org/clusters/namespaces` and
+  `/org/clusters/workloads` (`docs/claude/multicloud-kubernetes.md`).
 - **Lifecycle wiring** (`PlatformService.record_lifecycle`, called by the worker) —
   - It adds each completed scan's results to a shared `aws_state.StateStore`
     (`record_scan → classify_and_diff → record_posture`), the same as the CLI `--state`
