@@ -30,6 +30,7 @@ import io
 import os
 
 import pytest
+import _source_cache as SC                                                # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -115,7 +116,7 @@ def _imported_names(path: str) -> set:
     in a docstring cross-reference, and a grep-based version counts that as a
     consumer — which is precisely the false clean this file must not produce."""
     try:
-        tree = ast.parse(io.open(path, encoding="utf-8").read(), path)
+        tree = SC.tree(path)
     except (OSError, SyntaxError):
         return set()
     names = set()
@@ -153,7 +154,7 @@ def _used_names(path: str) -> dict:
     """
     mods = _modules()
     try:
-        tree = ast.parse(io.open(path, encoding="utf-8").read(), path)
+        tree = SC.tree(path)
     except (OSError, SyntaxError):
         return {}
     stem = os.path.basename(path)[:-3]
@@ -209,7 +210,7 @@ def _users() -> dict:
 def _declares_checks(path: str) -> bool:
     """Whether the module registers CheckDefs, i.e. puts ids in the catalogue."""
     try:
-        src = io.open(path, encoding="utf-8").read()
+        src = SC.text(path)
     except OSError:
         return False
     return "checkdef" in src and ".register(" in src
@@ -325,7 +326,7 @@ def test_an_entry_point_is_actually_runnable():
     mods = _modules()
     for name in sorted(ENTRY_POINTS):
         assert name in mods, "%s is declared an entry point but does not exist" % name
-        src = io.open(os.path.join(ROOT, mods[name]), encoding="utf-8").read()
+        src = SC.text(os.path.join(ROOT, mods[name]))
         assert '__name__ == "__main__"' in src or "__name__ == '__main__'" in src, (
             "%s is declared an entry point but has no __main__ guard, so nothing "
             "can run it and nothing imports it" % name)

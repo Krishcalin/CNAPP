@@ -47,6 +47,7 @@ Phase 0.
 | **D20** | Active testing: DAST and AI red teaming? | **No** — D4 stands; results the customer runs are ingested | `tests/test_decisions.py` |
 | **D34** | May MonitorCloud resolve the customer's DNS names (passive lookups)? | **No** — the outward view is record-only | `tests/test_decisions.py` |
 | **D35** | Widen the Kubernetes reader to Services and Ingresses? | **Taken** — yes, `get`/`list` only, for the attack surface | `tests/test_k8s_plugin.py`, `tests/test_k8s_outward.py` |
+| **D36** | May the Oracle Cloud reader hold `use network-security-groups`? | **Open** — owner's call; network security group rules are not read meanwhile, and the guide says so | `tests/test_oracle.py` |
 
 None of these decisions left the product in a broken or dishonest state while they were
 open. D2 and D4 were questions about whether to *add* something, and the answer to each
@@ -1367,3 +1368,22 @@ nothing more.
 
 **What enforces it.** `tests/test_k8s_plugin.py` (the role grants exactly the reads a
 scan makes, and only reads) and `tests/test_k8s_outward.py`.
+
+---
+
+## D36 · May the Oracle Cloud reader hold `use network-security-groups`? — **OPEN: THE OWNER'S CALL**
+
+**The ask.** OCI keeps firewall rules in two places: security lists and network security
+groups. `OCI-NET-01` and `OCI-NET-02` read the security lists. To read a network security
+group's rules (ListNetworkSecurityGroupSecurityRules), Oracle's Networking policy reference
+requires NETWORK_SECURITY_GROUP_LIST_SECURITY_RULES, which only the `use` verb grants on
+`network-security-groups`. Listing the groups themselves needs only `read`.
+
+**Why it is not engineering's to decide.** MonitorCloud's grant grammar
+(`engine/aws_checkdef._oracle_perm`) admits `inspect` and `read` only, the read-only line
+docs/MULTICLOUD_ROADMAP.md §3 sets for every OCI grant. `use` is the verb above read, so
+asking customers for it widens what the scanner's group may do.
+
+**Meanwhile.** Network security group rules are not read. An SSH or RDP port opened only by a
+network security group is not seen; `deploy/oracle/README.md` says so, and the scan's reads
+(`engine/oracle_inventory.READS`) do not include it.

@@ -33,6 +33,9 @@ def api_key(user_name: str, created: Optional[str], *, state: str = "ACTIVE",
 
 PROD = "ocid1.compartment.oc1..prod"
 REGION = "us-ashburn-1"
+AD = "Uocm:US-ASHBURN-AD-1"
+HELD_IP = "129.146.10.10"
+ZONE_ID = "ocid1.dns-zone.oc1..acme"
 
 
 def rule(source: str, protocol: str = "6", ports=None, source_type: str = "CIDR_BLOCK") -> dict:
@@ -77,6 +80,21 @@ def estate() -> Dict[str, object]:
         "bucket_details": {"public-site": bucket("public-site", "ObjectRead"),
                            "private-data": bucket("private-data", "NoPublicAccess"),
                            "odd": bucket("odd", None)},
+        "cloud_guard": {"status": "DISABLED", "reporting_region": None},
+        "ads": {REGION: [{"name": AD, "id": "ocid1.availabilitydomain.oc1..ad1"}]},
+        "public_ips": {(REGION, "REGION", PROD, ""): [{"ip_address": HELD_IP,
+                                                       "lifetime": "RESERVED"}],
+                       (REGION, "AVAILABILITY_DOMAIN", PROD, AD): [
+                           {"ip_address": "129.146.10.11", "lifetime": "EPHEMERAL"},
+                           {"ip_address": "10.0.0.5", "lifetime": "EPHEMERAL"}]},
+        "zones": {PROD: [{"id": ZONE_ID, "name": "acme.example.com", "scope": "GLOBAL",
+                          "zone_type": "PRIMARY"},
+                         {"id": "ocid1.dns-zone.oc1..private", "name": "corp.internal",
+                          "scope": "PRIVATE", "zone_type": "PRIMARY"}]},
+        "zone_records": {ZONE_ID: [
+            {"domain": "www.acme.example.com", "rtype": "A", "rdata": HELD_IP},
+            {"domain": "old.acme.example.com", "rtype": "A", "rdata": "129.146.99.99"},
+            {"domain": "acme.example.com", "rtype": "NS", "rdata": "ns1.p68.dns.oraclecloud.net."}]},
         "compartments": [{"id": "ocid1.compartment.oc1..prod", "name": "prod",
                           "compartment_id": TENANCY, "lifecycle_state": "ACTIVE"}],
         "users": [user("alice", console=True, mfa=False),          # FAIL
@@ -149,3 +167,25 @@ class FakeIdentity:
     def get_bucket(self, region: str, namespace: str, name: str) -> dict:
         self._gate("bucket_details")
         return dict((self.data.get("bucket_details") or {})[name])
+
+    def get_cloud_guard_configuration(self, region: str, tenancy: str) -> dict:
+        self._gate("cloud_guard")
+        return dict(self.data.get("cloud_guard") or {})
+
+    def list_availability_domains(self, region: str, tenancy: str) -> List[dict]:
+        self._gate("availability_domains")
+        return list((self.data.get("ads") or {}).get(region, []))
+
+    def list_public_ips(self, region: str, scope: str, compartment: str,
+                        availability_domain: str = "") -> List[dict]:
+        self._gate("public_ips_ad" if scope == "AVAILABILITY_DOMAIN" else "public_ips_regional")
+        return list((self.data.get("public_ips") or {}).get(
+            (region, scope, compartment, availability_domain), []))
+
+    def list_zones(self, region: str, compartment: str) -> List[dict]:
+        self._gate("dns_zones")
+        return list((self.data.get("zones") or {}).get(compartment, []))
+
+    def get_zone_records(self, region: str, zone_id: str) -> List[dict]:
+        self._gate("dns_records")
+        return list((self.data.get("zone_records") or {}).get(zone_id, []))

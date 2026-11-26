@@ -10,6 +10,7 @@ from __future__ import annotations
 import ast
 import os
 import re
+import _source_cache as SC                                                # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FOLDERS = ("engine", "hub", "providers", "store", "scripts")
@@ -30,8 +31,7 @@ def _unfilled():
                     continue
                 path = os.path.join(dirpath, fn)
                 rel = os.path.relpath(path, ROOT).replace(os.sep, "/")
-                with open(path, encoding="utf-8") as fh:
-                    tree = ast.parse(fh.read(), filename=rel)
+                tree = SC.tree(path)
                 for node in ast.walk(tree):
                     if not isinstance(node, ast.JoinedStr):
                         continue

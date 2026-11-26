@@ -8,10 +8,10 @@ the hub, the registry and every test that injects a fake source never import it.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Callable, Mapping, Optional
+from typing import Any, Callable, List, Mapping, Optional
 
 from engine import oracle_checks, oracle_inventory
-from engine.cnapp_collect import ReadDenied
+from engine.cnapp_collect import ReadDenied, ReadThrottled, ReadUnavailable
 from engine.cnapp_provider import ScanRequest
 
 #: The auth methods this slice can open. The others the hub stores (instance principal,
@@ -74,16 +74,65 @@ class OracleProvider:
         return "transient"
 
     def probe(self, session: OracleSession) -> dict:
-        """The cheapest proof a connection works: the compartments it can list."""
+        """Can the key make each read a scan makes? Each is tried once, in the home region
+        and the root compartment, so a missing grant shows now, named, rather than as gaps
+        in the next scan. The detail's wording ("the key cannot <grants>; apply the policy
+        in deploy/oracle/README.md") is what the console parses
+        (frontend/src/lib/clusterReader.ts), pinned by tests/test_oracle.py."""
+        ident = session.identity
         tenancy = oracle_inventory.tenancy_of(session.scope_uid)
-        try:
-            rows = session.identity.list_compartments(tenancy)
-        except ReadDenied:
-            return {"healthy": False, "compartments": 0,
-                    "detail": "the key works but may not list compartments. Apply the "
-                              "policy in deploy/oracle/README.md in the tenancy"}
-        return {"healthy": True, "compartments": len(rows),
-                "detail": f"{len(rows)} compartment(s) visible"}
+        missing: List[str] = []
+        failed: List[str] = []
+        seen: dict = {}
+
+        def attempt(read: str, call):
+            try:
+                seen[read] = call()
+            except ReadDenied:
+                missing.extend(g for g in oracle_inventory.READS[read].grants
+                               if g not in missing)
+            except (ReadThrottled, ReadUnavailable) as e:
+                failed.append(f"{read} ({e})")
+
+        attempt("compartments", lambda: ident.list_compartments(tenancy))
+        attempt("users", lambda: ident.list_users(tenancy))
+        attempt("regions", lambda: ident.list_region_subscriptions(tenancy))
+        users = [u for u in seen.get("users") or () if u.get("id")]
+        if users:
+            attempt("api_keys", lambda: ident.list_api_keys(users[0]["id"]))
+        regions = seen.get("regions") or []
+        home = next((str(r.get("region_name")) for r in regions if r.get("is_home_region")),
+                    str(regions[0].get("region_name")) if regions else "")
+        not_probed = []
+        if home:
+            attempt("security_lists", lambda: ident.list_security_lists(home, tenancy))
+            attempt("cloud_guard", lambda: ident.get_cloud_guard_configuration(home, tenancy))
+            attempt("public_ips_regional", lambda: ident.list_public_ips(home, "REGION", tenancy))
+            attempt("availability_domains", lambda: ident.list_availability_domains(home, tenancy))
+            ads = [a.get("name") for a in seen.get("availability_domains") or () if a.get("name")]
+            if ads:
+                attempt("public_ips_ad", lambda: ident.list_public_ips(
+                    home, "AVAILABILITY_DOMAIN", tenancy, ads[0]))
+            attempt("dns_zones", lambda: ident.list_zones(home, tenancy))
+            try:
+                ns = ident.get_namespace(home)
+                attempt("buckets", lambda: ident.list_buckets(home, ns, tenancy))
+            except (ReadDenied, ReadThrottled, ReadUnavailable) as e:
+                failed.append(f"the Object Storage namespace ({e})")
+            not_probed = ["read buckets", "read dns-records", "read dns-zones"]
+        compartments = len(seen.get("compartments") or [])
+        if missing:
+            return {"healthy": False, "compartments": compartments,
+                    "detail": f"the key cannot {', '.join(missing)}; apply the policy in "
+                              f"deploy/oracle/README.md"}
+        if failed:
+            return {"healthy": False, "compartments": compartments,
+                    "detail": f"these reads failed: {', '.join(failed)}"}
+        tail = (f"; {', '.join(not_probed)} need a bucket or zone to try and were not probed"
+                if not_probed else "")
+        return {"healthy": True, "compartments": compartments,
+                "detail": f"{compartments} compartment(s) visible; every read probed is "
+                          f"allowed{tail}"}
 
     def scan(self, session: OracleSession, request: ScanRequest) -> oracle_checks.OracleScan:
         snap = oracle_inventory.collect(session.identity, request.scope_uid)

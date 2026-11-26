@@ -83,7 +83,8 @@ def _oci(realm: str, domain: str, partition: str) -> Environment:
         "oracle", realm, partition,
         token=(f"auth.{{region}}.{domain}",),
         inventory=(f"query.{{region}}.oci.{domain}", f"iaas.{{region}}.{domain}",
-                   f"objectstorage.{{region}}.{domain}"),
+                   f"objectstorage.{{region}}.{domain}", f"dns.{{region}}.oci.{domain}",
+                   f"cloudguard-cp-api.{{region}}.oci.{domain}"),
         directory=(f"identity.{{region}}.oci.{domain}",),
         note="Only instance-principal connections reach the auth host; an API key "
              "signs each request and exchanges no token.")

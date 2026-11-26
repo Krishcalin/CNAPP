@@ -45,6 +45,33 @@ What changes for a user:
 - **API errors.** Some error details are worded differently. A client that matches
   on the text of an error, rather than on its status code, may need to change.
 
+### Added — Oracle Cloud third slice: Cloud Guard, the outward view, named missing grants
+
+- **`OCI-MON-01` (MEDIUM):** Cloud Guard is not enabled for the tenancy. Read with
+  `inspect cloud-guard-config`, which Oracle says lets a user "view cloud guard enablement
+  status".
+- **Oracle Cloud in the attack surface.** A scan now holds the tenancy's public IP
+  addresses (reserved, with `read public-ips`, and ephemeral, per availability domain, with
+  `inspect private-ips`) and reads the A, AAAA and CNAME records of its public DNS zones
+  (`inspect dns-zones`, then `read dns-zones` and `read dns-records`). The outward view
+  joins them as it does Route 53, Azure DNS and Cloud DNS; an address no scan holds is "not
+  held" only when every address read finished.
+- **The connection names what its policy lacks.** Validating an Oracle connection now tries
+  each read once and lists every refused grant. The console shows the exact policy
+  statements to add.
+- **Re-apply the policy** in `deploy/oracle/README.md` (now thirteen statements) on every
+  connected tenancy; until then the new reads are reported as refused, never as empty.
+- **Not read:** network security group rules need `use network-security-groups`, a verb
+  above read, so this is recorded as an open owner decision (D36). Vault keys answer on
+  per-vault hosts that the hub's allowed hosts cannot name in advance.
+
+### Changed — faster tests, round two
+
+- The code guards (zero telemetry, the decisions, layering, unreached modules, partition
+  literals, f-string placeholders, read failures, workflow invariants) share one cache of
+  each source file's text and syntax tree per run, `tests/_source_cache.py`, instead of
+  each reading and parsing the repository for itself.
+
 ### Added — Oracle Cloud second slice, console onboarding, live-validation sandboxes
 
 - **Oracle Cloud reads every subscribed region.** New reads, each with the grant Oracle's

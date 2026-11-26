@@ -16,9 +16,22 @@ the operation:
   ``bucket_details``: GetBucket for each one (``read buckets``), which holds
   ``public_access_type``. GetNamespace needs no permission without a compartment.
 
-The audit retention setting is not read: Oracle's Audit policy reference names its
-permission (AUDIT_CONFIGURATION) but no verb and resource type that grant it, so no check
-could say which grant it needs.
+* ``cloud_guard``: Cloud Guard's configuration (GetCloudGuard, ``inspect
+  cloud-guard-config``: "view cloud guard enablement status"), in the home region;
+* ``availability_domains`` (ListAvailabilityDomains, ``inspect compartments``), then
+  ``public_ips_regional`` (ListPublicIps, scope REGION, ``read public-ips``) and
+  ``public_ips_ad`` (ListPublicIps, scope AVAILABILITY_DOMAIN, ``inspect private-ips``,
+  which ephemeral public IPs need) in each region and compartment;
+* ``dns_zones``: the public (GLOBAL) zones of each compartment (ListZones, ``inspect
+  dns-zones``), then ``dns_records``: GetZoneRecords for each (``read dns-records`` and
+  ``read dns-zones``, both required).
+
+Not read, and why: the audit retention setting (Oracle's Audit policy reference names its
+permission, AUDIT_CONFIGURATION, but no verb and resource type that grant it); the rules of
+network security groups (ListNetworkSecurityGroupSecurityRules needs ``use
+network-security-groups``, above the read-only ``inspect``/``read`` grammar: an owner
+decision); Vault keys (each vault answers on its own management endpoint, a host the
+endpoint registry cannot pin in advance).
 
 OCI Search is not read in this slice. Oracle says what Search returns "depend[s] on the
 permissions you have in place for the resource type", so a Search inventory is whole only
@@ -90,6 +103,12 @@ class Read:
     operation: str
     permission: str                 # an OCI policy grant, engine/aws_checkdef's grammar
     noun: str
+    #: further grants the operation needs (GetZoneRecords needs two)
+    also: Tuple[str, ...] = ()
+
+    @property
+    def grants(self) -> Tuple[str, ...]:
+        return (self.permission,) + self.also
 
 
 READS: Dict[str, Read] = {r.name: r for r in (
@@ -100,6 +119,16 @@ READS: Dict[str, Read] = {r.name: r for r in (
     Read("security_lists", "ListSecurityLists", "inspect security-lists", "security lists"),
     Read("buckets", "ListBuckets", "inspect buckets", "buckets"),
     Read("bucket_details", "GetBucket", "read buckets", "bucket settings"),
+    Read("cloud_guard", "GetCloudGuard", "inspect cloud-guard-config",
+         "Cloud Guard configuration"),
+    Read("availability_domains", "ListAvailabilityDomains", "inspect compartments",
+         "availability domains"),
+    Read("public_ips_regional", "ListPublicIps", "read public-ips", "regional public IPs"),
+    Read("public_ips_ad", "ListPublicIps", "inspect private-ips",
+         "availability-domain public IPs"),
+    Read("dns_zones", "ListZones", "inspect dns-zones", "public DNS zones"),
+    Read("dns_records", "GetZoneRecords", "read dns-records", "DNS records",
+         also=("read dns-zones",)),
 )}
 
 
@@ -123,6 +152,17 @@ class IdentitySource(Protocol):
     def list_buckets(self, region: str, namespace: str, compartment: str) -> List[dict]: ...
 
     def get_bucket(self, region: str, namespace: str, name: str) -> dict: ...
+
+    def get_cloud_guard_configuration(self, region: str, tenancy: str) -> dict: ...
+
+    def list_availability_domains(self, region: str, tenancy: str) -> List[dict]: ...
+
+    def list_public_ips(self, region: str, scope: str, compartment: str,
+                        availability_domain: str = "") -> List[dict]: ...
+
+    def list_zones(self, region: str, compartment: str) -> List[dict]: ...
+
+    def get_zone_records(self, region: str, zone_id: str) -> List[dict]: ...
 
 
 def tenancy_of(scope_uid: str) -> str:
@@ -220,7 +260,7 @@ def _regional(source: IdentitySource, snap: Snapshot) -> None:
     snap.calls += 1
     if "regions" in snap.gaps:
         why = "the subscribed regions were not listed, so no regional read ran"
-        for name in ("security_lists", "buckets", "bucket_details"):
+        for name in _REGIONAL:
             snap.rows[name], snap.gaps[name] = [], why
         return
     regions = sorted({str(r.get("region_name")) for r in snap.rows["regions"]
@@ -235,6 +275,10 @@ def _regional(source: IdentitySource, snap: Snapshot) -> None:
                                if str(c.get("lifecycle_state") or "").upper() == "ACTIVE"
                                and c.get("id"))
     pairs = [(r, c) for r in regions for c in compartments]
+    home = next((str(r.get("region_name")) for r in snap.rows["regions"]
+                 if r.get("is_home_region") and str(r.get("region_name")) in regions),
+                regions[0] if regions else "")
+    _surface(source, snap, regions, compartments, pairs, home)
     _per_target(snap, "security_lists", [
         (f"{r}/{c}", (lambda r=r, c=c: list(source.list_security_lists(r, c))))
         for r, c in pairs])
@@ -261,6 +305,59 @@ def _regional(source: IdentitySource, snap: Snapshot) -> None:
     _per_target(snap, "bucket_details", [
         (f"{r}/{n}", (lambda r=r, n=n: source.get_bucket(r, namespace, n))) for r, n in named],
         key="item")
+
+
+#: The reads that run per region; none runs when the regions are not known.
+_REGIONAL = ("security_lists", "buckets", "bucket_details", "cloud_guard",
+             "availability_domains", "public_ips_regional", "public_ips_ad", "dns_zones",
+             "dns_records")
+
+
+def _surface(source: IdentitySource, snap: Snapshot, regions: List[str],
+             compartments: List[str], pairs: List[Tuple[str, str]], home: str) -> None:
+    """Cloud Guard's configuration, the public IPs and the public DNS records."""
+    if home:
+        _per_target(snap, "cloud_guard", [
+            (home, lambda: source.get_cloud_guard_configuration(home, snap.tenancy))],
+            key="item")
+    else:
+        snap.rows["cloud_guard"], snap.gaps["cloud_guard"] = [], "no region is READY"
+    _per_target(snap, "availability_domains", [
+        (r, (lambda r=r: list(source.list_availability_domains(r, snap.tenancy))))
+        for r in regions])
+    _per_target(snap, "public_ips_regional", [
+        (f"{r}/{c}", (lambda r=r, c=c: list(source.list_public_ips(r, "REGION", c))))
+        for r, c in pairs])
+    if "availability_domains" in snap.gaps:
+        snap.rows["public_ips_ad"] = []
+        snap.gaps["public_ips_ad"] = "the availability domains were not listed"
+    else:
+        ads = {str(row["target"]): [str(a.get("name")) for a in row.get("items") or ()
+                                    if a.get("name")]
+               for row in snap.rows["availability_domains"]}
+        if any("gap" in row for row in snap.rows["availability_domains"]):
+            snap.partial["public_ips_ad"] = ("the availability domains of some regions were "
+                                             "not listed, so their public IPs were not read")
+        _per_target(snap, "public_ips_ad", [
+            (f"{r}/{ad}/{c}", (lambda r=r, ad=ad, c=c: list(
+                source.list_public_ips(r, "AVAILABILITY_DOMAIN", c, ad))))
+            for r, c in pairs for ad in ads.get(r, [])])
+    # DNS is answered by any region; the zones are read once, in the home region
+    if not home:
+        for name in ("dns_zones", "dns_records"):
+            snap.rows[name], snap.gaps[name] = [], "no region is READY"
+        return
+    _per_target(snap, "dns_zones", [
+        (c, (lambda c=c: list(source.list_zones(home, c)))) for c in compartments])
+    if "dns_zones" in snap.gaps:
+        snap.rows["dns_records"] = []
+        snap.gaps["dns_records"] = "the DNS zones were not listed"
+        return
+    zones = [(str(z.get("id")), str(z.get("name"))) for row in snap.rows["dns_zones"]
+             for z in row.get("items") or ()
+             if z.get("id") and str(z.get("scope") or "GLOBAL").upper() == "GLOBAL"]
+    _per_target(snap, "dns_records", [
+        (name, (lambda zid=zid: list(source.get_zone_records(home, zid)))) for zid, name in zones])
 
 
 def collect(source: IdentitySource, scope_uid: str, *,

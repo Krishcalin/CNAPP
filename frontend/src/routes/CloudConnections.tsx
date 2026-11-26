@@ -10,7 +10,7 @@ import { useWorkspaceChoice } from '../lib/useWorkspace'
 import { TONE_STYLE, connectionTone, type AzureCloud } from '../lib/azureOnboarding'
 import { relTime } from '../lib/format'
 import { PROVIDER_LABEL, type Provider } from '../lib/scopes'
-import { READER_FILE, missingClusterReads } from '../lib/clusterReader'
+import { ORACLE_POLICY_FILE, READER_FILE, missingClusterReads, missingOracleGrants } from '../lib/clusterReader'
 
 /**
  * Cloud connections: the second tab of Cloud Accounts (routes/CloudAccounts.tsx), for every
@@ -40,6 +40,7 @@ function Row({ c, workspace, onChanged }: { c: Connection; workspace: string; on
   const client = c.trust_binding?.client_id ?? ''
   const azureRoot = c.provider === 'azure' && c.root_scope_uid.startsWith('azure.tenant.') && tenant && client
   const staleReads = missingClusterReads(c)
+  const oracleGrants = missingOracleGrants(c)
 
   const validate = async () => {
     setBusy(true); setErr(null)
@@ -77,7 +78,18 @@ function Row({ c, workspace, onChanged }: { c: Connection; workspace: string; on
           </div>
         </div>
       )}
-      {c.health_detail && staleReads === null && (
+      {oracleGrants !== null && (
+        <div className="mx-4 mb-3 rounded-lg border border-line bg-panel2 px-3 py-2.5 text-xs text-ink2">
+          <div className="font-semibold flex items-center gap-1.5" style={{ color: style.fg }}>
+            <TriangleAlert size={13} className="shrink-0" /> This tenancy's policy is missing grants the scan needs.
+          </div>
+          <div className="mt-1">Add these statements in the root compartment, then validate again ({ORACLE_POLICY_FILE}):</div>
+          <pre className="mt-1.5 font-mono text-[11px] whitespace-pre-wrap text-ink">
+            {oracleGrants.map((g) => `Allow group <your group> to ${g} in tenancy`).join('\n')}
+          </pre>
+        </div>
+      )}
+      {c.health_detail && staleReads === null && oracleGrants === null && (
         <div className="flex items-start gap-2 px-4 pb-3 text-xs" style={{ color: style.fg }}>
           <TriangleAlert size={13} className="mt-0.5 shrink-0" /> {c.health_detail}
         </div>

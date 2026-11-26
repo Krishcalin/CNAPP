@@ -35,6 +35,7 @@ import sys
 import pytest
 
 from _layout import iter_modules, layer_of, module_path
+import _source_cache as SC                                                # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -43,8 +44,7 @@ DECISIONS = os.path.join(ROOT, "docs", "DECISIONS.md")
 
 
 def _src(path: str) -> str:
-    with io.open(path, encoding="utf-8") as fh:
-        return fh.read()
+    return SC.text(path)
 
 
 #: Below this, assume the walk is broken rather than that the codebase shrank.
