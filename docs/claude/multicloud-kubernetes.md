@@ -62,3 +62,22 @@ Moved out of `CLAUDE.md`. `CLAUDE.md` holds the rules every task needs. The EKS 
     scan and cadence for selected clusters with each outcome listed.
   - **Not yet:** node identity in the graph (`spec.providerID` shapes are not verified);
     admission decisions per connected cluster.
+- **A cluster's detail page and workload hygiene (2026-11-26).**
+  - **Checks** (`engine/k8s_checks.py`, section `K8S-WORKLOAD`, over app-namespace pods,
+    no new read): `K8S-WL-01` no readiness probe, `-02` no liveness probe (containers
+    only: init containers may not have probes), `-03` image by `:latest` or no tag
+    (MEDIUM; a digest or another tag passes, `mutable_image`), `-04` writable root
+    filesystem, `-05` no CPU limit, `-06` no memory limit, `-07` a pod with no owner
+    reference. Field names are Kubernetes' Pod reference. No CIS or STIG number is
+    claimed. Adding them lowers a cluster's posture score on its next scan.
+  - **Hub:** `GET /scopes/{uid}/cluster?window_hours=` (`cluster_detail`): the row of
+    `/org/clusters` (`_cluster_row`, shared), the hygiene tiles, each framework the
+    mapping holds with its denominator (`CIS-K8S`, `DISA-STIG-K8S`: mapped = failing +
+    passing + not evaluated + not established + nothing to judge + not in this scan),
+    detections in the window, the runner, the proposed policies, the inventory and the
+    connection's history, all from ONE stored scan stamped `as_of`. Another kind of
+    scope answers `applies: false`.
+  - **Console:** `/clusters/:uid` (`routes/ClusterDetail.tsx`, `lib/clusterDetail.ts`):
+    Overview, Findings, Attack Paths, Workloads, Namespaces, Compliance, Runtime and
+    History; a stale cluster's banner says "these figures are as of <date>".
+    `lib/scopes.SCOPE_AWARE_PREFIXES` lets the gate pass `/clusters/<uid>`.

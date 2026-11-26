@@ -9,9 +9,9 @@
         "CRITICAL": 0,
         "HIGH": 0,
         "MEDIUM": 1,
-        "LOW": 2
+        "LOW": 8
       },
-      "failing": 3,
+      "failing": 9,
       "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
       "cluster": "demo-cluster (demo)"
     },
@@ -24,9 +24,9 @@
         "CRITICAL": 0,
         "HIGH": 0,
         "MEDIUM": 1,
-        "LOW": 2
+        "LOW": 8
       },
-      "failing": 3,
+      "failing": 9,
       "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
       "cluster": "demo-cluster (demo)"
     },
@@ -39,9 +39,9 @@
         "CRITICAL": 0,
         "HIGH": 0,
         "MEDIUM": 1,
-        "LOW": 2
+        "LOW": 8
       },
-      "failing": 3,
+      "failing": 9,
       "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
       "cluster": "demo-cluster (demo)"
     },
@@ -54,9 +54,9 @@
         "CRITICAL": 0,
         "HIGH": 0,
         "MEDIUM": 1,
-        "LOW": 2
+        "LOW": 8
       },
-      "failing": 3,
+      "failing": 9,
       "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
       "cluster": "demo-cluster (demo)"
     },

@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import { Link } from 'react-router'
 import { Container, Loader2, Play, Tag, TriangleAlert, Search, Clock } from 'lucide-react'
 import { api } from '../api/client'
 import { LIVE, errorText, scanScope, setScopeSchedule, setScopeTags } from '../api/connections'
@@ -181,7 +182,7 @@ function ClustersTab({ windowHours }: { windowHours: number }) {
                   <td className="px-3 py-2">
                     <div className="flex items-center gap-2">
                       <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ background: r.stale ? 'var(--crit)' : r.health === 'healthy' ? 'var(--low)' : 'var(--med)' }} />
-                      <span className="font-semibold text-ink">{r.name}</span>
+                      <Link to={`/clusters/${encodeURIComponent(r.scope_uid)}`} className="font-semibold text-ink hover:text-accent">{r.name}</Link>
                     </div>
                     <div className="font-mono text-[11px] text-ink3">{r.distro ?? 'generic'} · {r.status ?? 'no connection'}{r.health ? ` · ${r.health}` : ''}</div>
                     {r.health_detail && <div className="text-[11px] mt-0.5 max-w-[260px]" style={{ color: 'var(--med)' }}>{r.health_detail}</div>}

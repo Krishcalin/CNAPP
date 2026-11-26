@@ -176,6 +176,8 @@ function judge(sites: SliceSite[], keys: string[]) {
 
 /** `file: fragment` -> why this cut hides nothing from the reader. */
 const DISPLAY_ONLY: Record<string, string> = {
+  "routes/ClusterDetail.tsx: replace('T', ' ').slice(0, 19)": 'formats a timestamp as "YYYY-MM-DD HH:MM:SS" for the connection history. A string, not a list.',
+  "lib/clusterDetail.ts: replace('T', ' ').slice(0, 16)": 'formats a timestamp as "YYYY-MM-DD HH:MM" for the as-of banner. A string, not a list.',
   'lib/identityNarration.ts: u.slice(0, -1)': 'joins every name of a list into a sentence ("a, b and c"): all but the last, then the last. Nothing is dropped.',
   'lib/identityNarration.ts: parts.slice(0, -1)': 'drops the trailing " | resource" suffix of a scanner console line, which repeats the resource shown beside it. The message itself is kept whole.',
   'components/AttackPathCanvas.tsx: item.severity.slice(0, 1)': 'renders the first letter of a severity band in an evidence chip. A character, not a list.',
@@ -196,6 +198,7 @@ const DISPLAY_ONLY: Record<string, string> = {
 
 /** `file: fragment` -> where the cut is stated to the reader, next to the list. */
 const DECLARED: Record<string, string> = {
+  'routes/ClusterDetail.tsx: t.affected.slice(0, 3)': 'a hygiene tile names three affected pods and says "(3 of N shown)" beside them with ofTotal; the hub also declares affected_total.',
   'api/client.ts: rows.slice(0, 50)': 'the sample mirror of GET /org/scope-paths: attack_paths_total and attack_paths_truncated travel with the cut list, as the hub sends them, and the org Attack Paths caption says "top N of M" (lib/pathset.mergeOrgPaths).',
   'routes/AttackSurface.tsx: notable.slice(0, OI_ROWS)': 'a "Show N more" button under the outside-in results opens every row the hub sent; when the hub cut the list, "The list is cut at N of M" says so.',
   'routes/AttackSurface.tsx: rows.slice(0, OUTSIDE_ROWS)': 'a "Show N more" button under each group of records opens every row the hub sent; when the hub cut the list, "The list is cut at N of M" says so.',

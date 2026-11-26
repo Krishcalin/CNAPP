@@ -84,7 +84,8 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 # v51 (attack surface feature 8, second part): trusted_ranges (TRUSTED_RANGES_DDL), likewise.
 # v52 (scheduled scans for non-AWS scopes): scope_schedules (SCOPE_SCHEDULES_DDL), likewise.
 # v53 (labels on any scope): scope_tags (SCOPE_TAGS_DDL), likewise.
-SCHEMA_VERSION = 53
+# v54 (connection history): connection_events (CONNECTION_EVENTS_DDL), likewise.
+SCHEMA_VERSION = 54
 KEY_VERSION = 1
 
 #: Every connector type the hub can route findings to, and the ONE place the list lives.
@@ -1430,6 +1431,20 @@ CREATE TABLE IF NOT EXISTS scope_tags(
   PRIMARY KEY(scope_uid, tag));
 """
 _DDL += SCOPE_TAGS_DDL
+#: v54 (hub/cnapp_scopes.py): every change of a connection's status or health, as it was
+#: recorded (when, from, to, and what said so), so a connection's history can be read: when
+#: it went unreachable, and for how long. A record is written only when something changed.
+CONNECTION_EVENTS_DDL = """
+CREATE TABLE IF NOT EXISTS connection_events(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  connection_id TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  status_from TEXT, status_to TEXT NOT NULL,
+  health_from TEXT, health_to TEXT NOT NULL,
+  detail TEXT);
+CREATE INDEX IF NOT EXISTS ix_conn_events ON connection_events(connection_id, at);
+"""
+_DDL += CONNECTION_EVENTS_DDL
 #: v39 (AccuKnox parity P0.4, hub/cnapp_visibility.py): visibility groups inside a
 #: workspace. Groups control what a member SEES; their role still controls what they DO.
 #: Kept as its own script, like SSO_DDL, so ``cnapp_backend.migrate`` creates it on any

@@ -27,6 +27,7 @@ import type { CrossCloudView } from '../lib/crosscloud'
 import { partitionOfRegion } from '../lib/awsPartition'
 import { computeBlastRadius, cmpId } from '../lib/blast'
 import type { OrgClusters, OrgNamespaces, OrgWorkloads } from '../lib/clusters'
+import type { ClusterDetail as ClusterDetailView } from '../lib/clusterDetail'
 import { computeExternalSurface, surfaceCounts, surfaceCoverage, rankAssets, MODEL_LIMITS } from '../lib/easm'
 import { computeImageAssurance, DEFAULT_POLICY as IMAGE_GATE_DEFAULT } from '../lib/imageassurance'
 import { computeThreatIntel } from '../lib/threatintel'
@@ -1216,6 +1217,11 @@ export const api = {
   orgClusters: (windowHours = 24) => get<OrgClusters>(MODE === 'live'
     ? `${API_BASE}/org/clusters?window_hours=${encodeURIComponent(String(windowHours))}`
     : `${SAMPLE_DIR}org_clusters.json`),
+  /** One cluster's detail page (GET /scopes/{uid}/cluster); sample mode serves the hub's
+   *  fixture for its 24-hour window. */
+  scopeCluster: (uid: string, windowHours = 24) => (MODE === 'live'
+    ? get<ClusterDetailView>(API_BASE + safePath`/scopes/${uid}/cluster` + `?window_hours=${encodeURIComponent(String(windowHours))}`)
+    : scopeView<ClusterDetailView>(uid, 'cluster', { applies: true })),
   orgClusterNamespaces: () => get<OrgNamespaces>(endpoint('/org/clusters/namespaces', 'org_clusters_namespaces.json')),
   orgClusterWorkloads: () => get<OrgWorkloads>(endpoint('/org/clusters/workloads', 'org_clusters_workloads.json')),
   orgScopePaths: async (): Promise<OrgScopePaths> => {

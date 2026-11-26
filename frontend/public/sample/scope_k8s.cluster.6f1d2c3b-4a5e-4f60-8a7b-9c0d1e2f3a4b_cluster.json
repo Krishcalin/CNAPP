@@ -1,0 +1,399 @@
+{
+  "provider": "kubernetes",
+  "environment": "default",
+  "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+  "scope_path": [
+    "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b"
+  ],
+  "applies": true,
+  "scanned": true,
+  "as_of": 1700000000,
+  "cluster": {
+    "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+    "name": "demo-cluster (demo)",
+    "distro": "generic",
+    "status": "active",
+    "health": "healthy",
+    "health_detail": null,
+    "onboarded_at": 1700000000,
+    "last_scan_at": 1700000000,
+    "last_scan_status": "done",
+    "scan_schedule": "off",
+    "next_due_at": null,
+    "held": "scanned on demand only: no cadence is set",
+    "stale": false,
+    "stale_reason": null,
+    "runner_last_report_at": null,
+    "counts": {
+      "namespaces": 3,
+      "workloads": 6,
+      "pods": 6,
+      "nodes": 0
+    },
+    "counts_why": {},
+    "nodes": {
+      "ready": 0,
+      "not_ready": 0,
+      "unknown": 0,
+      "unschedulable": 0,
+      "kubelet_versions": {}
+    },
+    "findings": {
+      "CRITICAL": 0,
+      "HIGH": 0,
+      "MEDIUM": 2,
+      "LOW": 11
+    },
+    "cis_failing": 4,
+    "attack_paths": 0,
+    "critical_paths": 0,
+    "alerts": {
+      "detections": null,
+      "incidents": null,
+      "why": "this hub has no detection store",
+      "window_hours": 24
+    },
+    "policies": {
+      "proposed": 0,
+      "mode": "audit",
+      "applied": 0
+    },
+    "tags": []
+  },
+  "history": {
+    "connection_id": "conn-000000000002",
+    "status": "active",
+    "health": "healthy",
+    "events": [
+      {
+        "at": 1700000000,
+        "status_from": "pending",
+        "status_to": "active",
+        "health_from": "unknown",
+        "health_to": "healthy",
+        "detail": null
+      },
+      {
+        "at": 1700000000,
+        "status_from": null,
+        "status_to": "pending",
+        "health_from": null,
+        "health_to": "unknown",
+        "detail": "connection created"
+      }
+    ],
+    "events_total": 2,
+    "events_truncated": false
+  },
+  "hygiene": [
+    {
+      "check_id": "K8S-WL-01",
+      "severity": "LOW",
+      "title": "A container has no readiness probe.",
+      "failing": 4,
+      "why": null,
+      "affected": [
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x44",
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x60",
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x64",
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x78"
+      ],
+      "affected_total": 4,
+      "affected_truncated": false
+    },
+    {
+      "check_id": "K8S-WL-02",
+      "severity": "LOW",
+      "title": "A container has no liveness probe.",
+      "failing": 4,
+      "why": null,
+      "affected": [
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x44",
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x60",
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x64",
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x78"
+      ],
+      "affected_total": 4,
+      "affected_truncated": false
+    },
+    {
+      "check_id": "K8S-WL-03",
+      "severity": "MEDIUM",
+      "title": "A container's image is referenced by the :latest tag, or by no tag, which Kubernetes reads as :latest.",
+      "failing": 0,
+      "why": null,
+      "affected": [],
+      "affected_total": 0,
+      "affected_truncated": false
+    },
+    {
+      "check_id": "K8S-WL-04",
+      "severity": "LOW",
+      "title": "A container's root filesystem is writable: securityContext.readOnlyRootFilesystem is not true.",
+      "failing": 4,
+      "why": null,
+      "affected": [
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x44",
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x60",
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x64",
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x78"
+      ],
+      "affected_total": 4,
+      "affected_truncated": false
+    },
+    {
+      "check_id": "K8S-WL-05",
+      "severity": "LOW",
+      "title": "A container has no CPU limit.",
+      "failing": 4,
+      "why": null,
+      "affected": [
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x44",
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x60",
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x64",
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x78"
+      ],
+      "affected_total": 4,
+      "affected_truncated": false
+    },
+    {
+      "check_id": "K8S-WL-06",
+      "severity": "LOW",
+      "title": "A container has no memory limit.",
+      "failing": 4,
+      "why": null,
+      "affected": [
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x44",
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x60",
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x64",
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x78"
+      ],
+      "affected_total": 4,
+      "affected_truncated": false
+    },
+    {
+      "check_id": "K8S-WL-07",
+      "severity": "LOW",
+      "title": "A pod runs with no controller: it names no owner in metadata.ownerReferences.",
+      "failing": 4,
+      "why": null,
+      "affected": [
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x44",
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x60",
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x64",
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x78"
+      ],
+      "affected_total": 4,
+      "affected_truncated": false
+    }
+  ],
+  "frameworks": [
+    {
+      "framework": "CIS-K8S",
+      "mapped": 52,
+      "failing": 4,
+      "passing": 22,
+      "not_evaluated": 0,
+      "not_established": 1,
+      "not_applicable": 1,
+      "not_in_scan": 24,
+      "failing_checks": [
+        {
+          "check_id": "K8S-NET-01",
+          "control": "5.3.2"
+        },
+        {
+          "check_id": "K8S-POD-06",
+          "control": "5.2.7"
+        },
+        {
+          "check_id": "K8S-POD-07",
+          "control": "5.2.8"
+        },
+        {
+          "check_id": "K8S-POD-12",
+          "control": "5.6.2"
+        }
+      ]
+    },
+    {
+      "framework": "DISA-STIG-K8S",
+      "mapped": 4,
+      "failing": 0,
+      "passing": 4,
+      "not_evaluated": 0,
+      "not_established": 0,
+      "not_applicable": 0,
+      "not_in_scan": 0,
+      "failing_checks": []
+    }
+  ],
+  "runtime": {
+    "window_hours": 24,
+    "detections": {
+      "items": null,
+      "why": "this hub has no detection store"
+    },
+    "runner": {
+      "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+      "state": "unread",
+      "cluster": null,
+      "cluster_gap": "",
+      "unmatched_node_reports": [],
+      "images": 0,
+      "nodes": [],
+      "nodes_total": 0,
+      "nodes_truncated": false,
+      "chart": "deploy/helm/overwatch-cluster-runner"
+    },
+    "policies": {
+      "mode": "audit",
+      "applied": 0,
+      "proposed": []
+    }
+  },
+  "inventory": {
+    "version": 1,
+    "counts": {
+      "namespaces": 3,
+      "pods": 6,
+      "workloads": 6,
+      "nodes": 0
+    },
+    "gaps": {},
+    "nodes": {
+      "ready": 0,
+      "not_ready": 0,
+      "unknown": 0,
+      "unschedulable": 0,
+      "kubelet_versions": {}
+    },
+    "namespaces": [
+      {
+        "name": "app",
+        "system": false,
+        "pods": 4,
+        "workloads": 4,
+        "findings": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 4,
+          "LOW": 32
+        },
+        "failing": 36,
+        "listed": false
+      },
+      {
+        "name": "default",
+        "system": false,
+        "pods": 0,
+        "workloads": 0,
+        "findings": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0
+        },
+        "failing": 0
+      },
+      {
+        "name": "kube-system",
+        "system": true,
+        "pods": 2,
+        "workloads": 2,
+        "findings": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0
+        },
+        "failing": 0
+      }
+    ],
+    "namespaces_total": 3,
+    "namespaces_truncated": false,
+    "workloads": [
+      {
+        "namespace": "app",
+        "kind": "Pod",
+        "name": "pod-7x44",
+        "pods": 1,
+        "findings": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 1,
+          "LOW": 8
+        },
+        "failing": 9
+      },
+      {
+        "namespace": "app",
+        "kind": "Pod",
+        "name": "pod-7x60",
+        "pods": 1,
+        "findings": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 1,
+          "LOW": 8
+        },
+        "failing": 9
+      },
+      {
+        "namespace": "app",
+        "kind": "Pod",
+        "name": "pod-7x64",
+        "pods": 1,
+        "findings": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 1,
+          "LOW": 8
+        },
+        "failing": 9
+      },
+      {
+        "namespace": "app",
+        "kind": "Pod",
+        "name": "pod-7x78",
+        "pods": 1,
+        "findings": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 1,
+          "LOW": 8
+        },
+        "failing": 9
+      },
+      {
+        "namespace": "kube-system",
+        "kind": "Pod",
+        "name": "kube-proxy",
+        "pods": 1,
+        "findings": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0
+        },
+        "failing": 0
+      },
+      {
+        "namespace": "kube-system",
+        "kind": "Pod",
+        "name": "pod-7x16",
+        "pods": 1,
+        "findings": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0
+        },
+        "failing": 0
+      }
+    ],
+    "workloads_total": 6,
+    "workloads_truncated": false
+  },
+  "inventory_why": null
+}

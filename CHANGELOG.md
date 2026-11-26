@@ -45,6 +45,22 @@ What changes for a user:
 - **API errors.** Some error details are worded differently. A client that matches
   on the text of an error, rather than on its status code, may need to change.
 
+### Added — a cluster's detail page, workload hygiene checks, connection history
+
+- **A page per cluster.** Open a cluster from the Clusters screen: Overview, Findings,
+  Attack Paths, Workloads, Namespaces, Compliance, Runtime and History. Every figure comes
+  from one stored scan and says when it was taken; a stale cluster's page says "these
+  figures are as of <date>" instead of showing old numbers as current.
+- **Seven workload hygiene checks** (`K8S-WL-01` to `-07`): no readiness probe, no
+  liveness probe, an image by `:latest` or no tag (MEDIUM), a writable root filesystem, no
+  CPU limit, no memory limit, and a pod with no controller. They read the pods already
+  listed: no new grant. A cluster's posture score drops on its next scan where they fail.
+- **Compliance with its denominator.** Each framework MonitorCloud maps for Kubernetes
+  (CIS Kubernetes, and DISA STIG for the four checks it maps) shows how many checks it
+  covers and how many of those failed, passed or were not evaluated.
+- **Connection history.** Every change of a connection's status or health is recorded
+  (schema v54), so the page shows when a cluster became unreachable and for how long.
+
 ### Added — the Clusters screen, labels on any scope, the nodes read
 
 - **Clusters.** One screen for every Kubernetes cluster in the workspace: how fresh its

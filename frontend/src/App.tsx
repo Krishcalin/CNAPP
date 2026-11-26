@@ -11,6 +11,7 @@ import { AttackPaths } from './routes/AttackPaths'
 import { ToxicRisks } from './routes/ToxicRisks'
 import { CrossCloud } from './routes/CrossCloud'
 import { Clusters } from './routes/Clusters'
+import { ClusterDetail } from './routes/ClusterDetail'
 import { IaCScan } from './routes/IaCScan'
 import { AttackSurface } from './routes/AttackSurface'
 import { AttackSurfaceAsset } from './routes/AttackSurfaceAsset'
@@ -98,6 +99,7 @@ export default function App() {
             <Route path="/toxic-risks" element={<ToxicRisks />} />
               <Route path="/cross-cloud" element={<CrossCloud />} />
               <Route path="/clusters" element={<Clusters />} />
+              <Route path="/clusters/:uid" element={<ClusterDetail />} />
             <Route path="/iac-scan" element={<IaCScan />} />
               <Route path="/attack-surface" element={<AttackSurface />} />
               <Route path="/attack-surface/asset" element={<AttackSurfaceAsset />} />

@@ -450,6 +450,79 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
          "The workload shares its boundary with whatever else was created by default.",
          ("Create a namespace for the workload and deploy it there.",
           "Delete the copy in default, and re-scan.")),
+    # ── workload hygiene (the Cluster Overview's tiles) ──────────────────────────────
+    # The fields are Kubernetes' Pod reference: a container's readinessProbe ("Container
+    # will be removed from service endpoints if the probe fails") and livenessProbe
+    # ("Container will be restarted if the probe fails"), its resources.limits, its
+    # securityContext.readOnlyRootFilesystem (false when unset), its image (Kubernetes
+    # "assumes you mean the tag latest" when none is given), and a pod's
+    # metadata.ownerReferences. Probes are judged on containers only: init containers may
+    # not have them. No CIS or STIG number is claimed for any of these.
+    _def("K8S-WL-01", "K8S-WORKLOAD", "LOW", None, _HARDEN, ("pods",),
+         "kubectl edit deployment <NAME> -n <NS>  # add readinessProbe to each container",
+         "A container has no readiness probe. Kubernetes then sends it traffic as soon as "
+         "it starts, before it can answer, and keeps sending traffic to it when it stops "
+         "answering. Requests fail during every start and every hang, and nothing takes "
+         "the container out of its Service on its own.",
+         "Requests reach a container that cannot answer them.",
+         ("Add a readinessProbe (httpGet, tcpSocket or exec) to each container in the "
+          "workload's pod template.",) + _POD_STEPS[1:2] + ("Re-scan and confirm the pod "
+                                                            "passes.",)),
+    _def("K8S-WL-02", "K8S-WORKLOAD", "LOW", None, _HARDEN, ("pods",),
+         "kubectl edit deployment <NAME> -n <NS>  # add livenessProbe to each container",
+         "A container has no liveness probe. A process that hangs, deadlocks or stops "
+         "serving while still running is never restarted by Kubernetes. It stays in place, "
+         "holding its resources, until someone notices.",
+         "A hung container is not restarted.",
+         ("Add a livenessProbe to each container in the workload's pod template.",)
+         + _POD_STEPS[1:2] + ("Re-scan and confirm the pod passes.",)),
+    _def("K8S-WL-03", "K8S-WORKLOAD", "MEDIUM", None, _HARDEN, ("pods",),
+         "kubectl set image deployment/<NAME> <CONTAINER>=<IMAGE>@sha256:<DIGEST> -n <NS>",
+         "A container's image is referenced by the :latest tag, or by no tag, which "
+         "Kubernetes reads as :latest. The tag can point at a different image tomorrow, "
+         "so the code a restarted pod runs is whatever was pushed last. A pushed image, "
+         "good or bad, reaches the cluster with no deployment, and a rollback has nothing "
+         "fixed to go back to.",
+         "What runs is decided by the registry, not by the workload's definition.",
+         ("Reference the image by digest (image@sha256:...) or by a version tag.",)
+         + _POD_STEPS[1:2] + ("Re-scan and confirm the pod passes.",)),
+    _def("K8S-WL-04", "K8S-WORKLOAD", "LOW", None, _HARDEN, ("pods",),
+         "kubectl edit deployment <NAME> -n <NS>  # securityContext.readOnlyRootFilesystem: true",
+         "A container's root filesystem is writable: securityContext.readOnlyRootFilesystem "
+         "is not true. Code that gets into the container can change its binaries and "
+         "configuration, or drop tools, and the change lasts until the container is "
+         "replaced.",
+         "An intruder can change what the container runs.",
+         ("Set securityContext.readOnlyRootFilesystem: true, and mount an emptyDir for any "
+          "path the application must write.",) + _POD_STEPS[1:2]
+         + ("Re-scan and confirm the pod passes.",)),
+    _def("K8S-WL-05", "K8S-WORKLOAD", "LOW", None, _HARDEN, ("pods",),
+         "kubectl set resources deployment <NAME> -n <NS> --limits=cpu=<CPU>",
+         "A container has no CPU limit. A busy or compromised process, a crypto miner "
+         "dropped into it for example, can use every core the node has. Every other pod on "
+         "that node slows down with it, so one container becomes a way to deny service to "
+         "its neighbours, and the cost shows up nowhere near its cause.",
+         "One container can starve the others on its node of CPU.",
+         ("Set resources.limits.cpu for each container.",) + _POD_STEPS[1:2]
+         + ("Re-scan and confirm the pod passes.",)),
+    _def("K8S-WL-06", "K8S-WORKLOAD", "LOW", None, _HARDEN, ("pods",),
+         "kubectl set resources deployment <NAME> -n <NS> --limits=memory=<MEMORY>",
+         "A container has no memory limit. A leak, a large request or an attack can use "
+         "the node's memory until the kernel starts killing processes to free some. The "
+         "processes it picks can belong to other pods on the same node, so one container's "
+         "problem takes down workloads that did nothing wrong.",
+         "One container can exhaust its node's memory.",
+         ("Set resources.limits.memory for each container.",) + _POD_STEPS[1:2]
+         + ("Re-scan and confirm the pod passes.",)),
+    _def("K8S-WL-07", "K8S-WORKLOAD", "LOW", None, _HARDEN, ("pods",),
+         "kubectl create deployment <NAME> --image=<IMAGE> -n <NS>",
+         "A pod runs with no controller: it names no owner in metadata.ownerReferences. "
+         "Nothing recreates it when it dies or its node goes away, and nothing rolls a "
+         "fix out to it. It was often started by hand, and its definition may exist "
+         "nowhere else.",
+         "The pod is not restored after a failure and not updated with its workload.",
+         ("Run it as a Deployment, StatefulSet or Job instead.",
+          "Delete the standalone pod, and re-scan.")),
     # Kubernetes slice 3: KIEM — who can become cluster-admin, and which workloads carry
     # that reach. No single CIS recommendation covers an escalation PATH (the primitives
     # it is built from are cited by K8S-RBAC-05..11), so these carry the four frameworks
@@ -946,6 +1019,52 @@ def _default_namespace(ctx: _Ctx) -> List[Row]:
     return rows or [("PASS", ctx.cluster_id, "No pod runs in the default namespace")]
 
 
+def _container_check(test, label: str, passed: str):
+    """FAIL per pod outside the system namespaces naming the containers ``test`` holds
+    for; INFO when there are no such pods."""
+    def check(ctx: _Ctx) -> List[Row]:
+        pods = ctx.workload_pods()
+        if not pods:
+            return [("INFO", ctx.cluster_id, "No pods outside the system namespaces")]
+        rows = []
+        for p in pods:
+            bad = [str(c.get("name") or "?")
+                   for c in ((p.get("spec") or {}).get("containers") or ())
+                   if isinstance(c, dict) and test(c)]
+            if bad:
+                rows.append(("FAIL", ctx.obj_id("Pod", p.get("metadata") or {}),
+                             f"{label}: {', '.join(bad)}"))
+        return rows or [("PASS", ctx.cluster_id, passed)]
+    return check
+
+
+def mutable_image(image: str) -> bool:
+    """True for an image named by the :latest tag or by no tag (which Kubernetes reads as
+    :latest); False for a digest or any other tag, and for an empty name."""
+    img = str(image or "").strip()
+    if not img or "@" in img:
+        return False
+    last = img.rsplit("/", 1)[-1]
+    return ":" not in last or last.rsplit(":", 1)[1] == "latest"
+
+
+def _limits(c: dict) -> dict:
+    lim = (c.get("resources") or {}).get("limits")
+    return lim if isinstance(lim, dict) else {}
+
+
+def _naked_pods(ctx: _Ctx) -> List[Row]:
+    pods = ctx.workload_pods()
+    if not pods:
+        return [("INFO", ctx.cluster_id, "No pods outside the system namespaces")]
+    rows = [("FAIL", ctx.obj_id("Pod", p.get("metadata") or {}),
+             "The pod names no owner: no controller recreates or updates it")
+            for p in pods if not ((p.get("metadata") or {}).get("ownerReferences"))]
+    return rows or [("PASS", ctx.cluster_id, "Every pod outside the system namespaces has "
+                                             "a controller")]
+
+
+
 _ESCALATION_RESOURCES = (("rbac.authorization.k8s.io", "clusterroles"),
                          ("rbac.authorization.k8s.io", "roles"))
 _IMPERSONATE = (("", "users"), ("", "groups"), ("", "serviceaccounts"))
@@ -1023,6 +1142,31 @@ CHECKS: Dict[str, Callable[[_Ctx], List[Row]]] = {
     "K8S-NET-02": _network(default_deny=True),
     "K8S-SEC-01": _secret_env,
     "K8S-NS-01": _default_namespace,
+    "K8S-WL-01": _container_check(lambda c: not c.get("readinessProbe"),
+                                  "containers with no readiness probe",
+                                  "Every container outside the system namespaces has a "
+                                  "readiness probe"),
+    "K8S-WL-02": _container_check(lambda c: not c.get("livenessProbe"),
+                                  "containers with no liveness probe",
+                                  "Every container outside the system namespaces has a "
+                                  "liveness probe"),
+    "K8S-WL-03": _container_check(lambda c: mutable_image(c.get("image")),
+                                  "containers whose image is :latest or untagged",
+                                  "No container outside the system namespaces runs an "
+                                  "image by :latest or with no tag"),
+    "K8S-WL-04": _container_check(
+        lambda c: (c.get("securityContext") or {}).get("readOnlyRootFilesystem") is not True,
+        "containers with a writable root filesystem",
+        "Every container outside the system namespaces has a read-only root filesystem"),
+    "K8S-WL-05": _container_check(lambda c: _limits(c).get("cpu") in (None, ""),
+                                  "containers with no CPU limit",
+                                  "Every container outside the system namespaces has a "
+                                  "CPU limit"),
+    "K8S-WL-06": _container_check(lambda c: _limits(c).get("memory") in (None, ""),
+                                  "containers with no memory limit",
+                                  "Every container outside the system namespaces has a "
+                                  "memory limit"),
+    "K8S-WL-07": _naked_pods,
     # KIEM (slice 3): read from the identity analysis computed once per scan (ctx.kiem).
     "K8S-KIEM-01": lambda ctx: ctx.kiem.rows["subject"],
     "K8S-KIEM-02": lambda ctx: ctx.kiem.rows["pod"],

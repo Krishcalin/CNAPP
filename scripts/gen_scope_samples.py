@@ -20,6 +20,7 @@ Writes, under frontend/public/sample/:
   org_clusters.json            GET /org/clusters         the Clusters screen (24-hour window)
   org_clusters_namespaces.json GET /org/clusters/namespaces
   org_clusters_workloads.json  GET /org/clusters/workloads
+  scope_<uid>_cluster.json     GET /scopes/{uid}/cluster  the cluster's detail page
   scope_<uid>_summary.json     GET /scopes/{uid}/summary  } for each scope that holds a scan
   scope_<uid>_catalog.json     GET /scopes/{uid}/catalog  } (the Azure tenant and the
   scope_<uid>_paths.json       GET /scopes/{uid}/paths    } cluster); an unscanned scope
@@ -180,6 +181,8 @@ def build() -> Dict[str, object]:
     # Code-to-cloud (P1.3): the Azure tenant with a demo provisioning repo connected that
     # declares ONE of the estate's failing storage accounts, so the Code Fixes screen shows
     # a traced finding beside untraced ones. Connected last: the views above are the scan's.
+    # the cluster's detail page (its 24-hour window), from the same scan
+    out[f"scope_{SA.CLUSTER_SCOPE}_cluster.json"] = svc.cluster_detail(SA.CLUSTER_SCOPE)
     _connect_demo_iac(svc, SA.SCOPE, out)
     out[f"scope_{SA.CLUSTER_SCOPE}_code-remediations.json"] = \
         svc.scope_code_remediations(SA.CLUSTER_SCOPE)

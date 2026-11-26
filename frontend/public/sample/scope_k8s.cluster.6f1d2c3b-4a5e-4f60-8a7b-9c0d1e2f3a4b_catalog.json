@@ -303,6 +303,317 @@
       ],
       "provider": "kubernetes",
       "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b"
+    },
+    {
+      "check_id": "K8S-WL-01",
+      "section": "K8S-WORKLOAD",
+      "severity": "LOW",
+      "status": "FAIL",
+      "compliance": {
+        "PCI-DSS": "2.2.6",
+        "HIPAA": "164.312(a)(1)",
+        "SOC2": "CC6.1",
+        "NIST": "CM-7"
+      },
+      "remediation_cmd": "kubectl edit deployment <NAME> -n <NS>  # add readinessProbe to each container",
+      "risk": "A container has no readiness probe. Kubernetes then sends it traffic as soon as it starts, before it can answer, and keeps sending traffic to it when it stops answering. Requests fail during every start and every hang, and nothing takes the container out of its Service on its own.",
+      "impact": "Requests reach a container that cannot answer them.",
+      "steps": [
+        "Add a readinessProbe (httpGet, tcpSocket or exec) to each container in the workload's pod template.",
+        "Change the setting in the workload's pod template and roll it out.",
+        "Re-scan and confirm the pod passes."
+      ],
+      "affected": [
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x44",
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x60",
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x64",
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x78"
+      ],
+      "count": 4,
+      "distinct": 4,
+      "evidence": [
+        {
+          "resource": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x44",
+          "status": "FAIL",
+          "message": "containers with no readiness probe: c"
+        },
+        {
+          "resource": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x60",
+          "status": "FAIL",
+          "message": "containers with no readiness probe: c"
+        },
+        {
+          "resource": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x64",
+          "status": "FAIL",
+          "message": "containers with no readiness probe: c"
+        },
+        {
+          "resource": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x78",
+          "status": "FAIL",
+          "message": "containers with no readiness probe: c"
+        }
+      ],
+      "provider": "kubernetes",
+      "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b"
+    },
+    {
+      "check_id": "K8S-WL-02",
+      "section": "K8S-WORKLOAD",
+      "severity": "LOW",
+      "status": "FAIL",
+      "compliance": {
+        "PCI-DSS": "2.2.6",
+        "HIPAA": "164.312(a)(1)",
+        "SOC2": "CC6.1",
+        "NIST": "CM-7"
+      },
+      "remediation_cmd": "kubectl edit deployment <NAME> -n <NS>  # add livenessProbe to each container",
+      "risk": "A container has no liveness probe. A process that hangs, deadlocks or stops serving while still running is never restarted by Kubernetes. It stays in place, holding its resources, until someone notices.",
+      "impact": "A hung container is not restarted.",
+      "steps": [
+        "Add a livenessProbe to each container in the workload's pod template.",
+        "Change the setting in the workload's pod template and roll it out.",
+        "Re-scan and confirm the pod passes."
+      ],
+      "affected": [
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x44",
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x60",
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x64",
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x78"
+      ],
+      "count": 4,
+      "distinct": 4,
+      "evidence": [
+        {
+          "resource": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x44",
+          "status": "FAIL",
+          "message": "containers with no liveness probe: c"
+        },
+        {
+          "resource": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x60",
+          "status": "FAIL",
+          "message": "containers with no liveness probe: c"
+        },
+        {
+          "resource": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x64",
+          "status": "FAIL",
+          "message": "containers with no liveness probe: c"
+        },
+        {
+          "resource": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x78",
+          "status": "FAIL",
+          "message": "containers with no liveness probe: c"
+        }
+      ],
+      "provider": "kubernetes",
+      "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b"
+    },
+    {
+      "check_id": "K8S-WL-04",
+      "section": "K8S-WORKLOAD",
+      "severity": "LOW",
+      "status": "FAIL",
+      "compliance": {
+        "PCI-DSS": "2.2.6",
+        "HIPAA": "164.312(a)(1)",
+        "SOC2": "CC6.1",
+        "NIST": "CM-7"
+      },
+      "remediation_cmd": "kubectl edit deployment <NAME> -n <NS>  # securityContext.readOnlyRootFilesystem: true",
+      "risk": "A container's root filesystem is writable: securityContext.readOnlyRootFilesystem is not true. Code that gets into the container can change its binaries and configuration, or drop tools, and the change lasts until the container is replaced.",
+      "impact": "An intruder can change what the container runs.",
+      "steps": [
+        "Set securityContext.readOnlyRootFilesystem: true, and mount an emptyDir for any path the application must write.",
+        "Change the setting in the workload's pod template and roll it out.",
+        "Re-scan and confirm the pod passes."
+      ],
+      "affected": [
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x44",
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x60",
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x64",
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x78"
+      ],
+      "count": 4,
+      "distinct": 4,
+      "evidence": [
+        {
+          "resource": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x44",
+          "status": "FAIL",
+          "message": "containers with a writable root filesystem: c"
+        },
+        {
+          "resource": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x60",
+          "status": "FAIL",
+          "message": "containers with a writable root filesystem: c"
+        },
+        {
+          "resource": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x64",
+          "status": "FAIL",
+          "message": "containers with a writable root filesystem: c"
+        },
+        {
+          "resource": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x78",
+          "status": "FAIL",
+          "message": "containers with a writable root filesystem: c"
+        }
+      ],
+      "provider": "kubernetes",
+      "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b"
+    },
+    {
+      "check_id": "K8S-WL-05",
+      "section": "K8S-WORKLOAD",
+      "severity": "LOW",
+      "status": "FAIL",
+      "compliance": {
+        "PCI-DSS": "2.2.6",
+        "HIPAA": "164.312(a)(1)",
+        "SOC2": "CC6.1",
+        "NIST": "CM-7"
+      },
+      "remediation_cmd": "kubectl set resources deployment <NAME> -n <NS> --limits=cpu=<CPU>",
+      "risk": "A container has no CPU limit. A busy or compromised process, a crypto miner dropped into it for example, can use every core the node has. Every other pod on that node slows down with it, so one container becomes a way to deny service to its neighbours, and the cost shows up nowhere near its cause.",
+      "impact": "One container can starve the others on its node of CPU.",
+      "steps": [
+        "Set resources.limits.cpu for each container.",
+        "Change the setting in the workload's pod template and roll it out.",
+        "Re-scan and confirm the pod passes."
+      ],
+      "affected": [
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x44",
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x60",
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x64",
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x78"
+      ],
+      "count": 4,
+      "distinct": 4,
+      "evidence": [
+        {
+          "resource": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x44",
+          "status": "FAIL",
+          "message": "containers with no CPU limit: c"
+        },
+        {
+          "resource": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x60",
+          "status": "FAIL",
+          "message": "containers with no CPU limit: c"
+        },
+        {
+          "resource": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x64",
+          "status": "FAIL",
+          "message": "containers with no CPU limit: c"
+        },
+        {
+          "resource": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x78",
+          "status": "FAIL",
+          "message": "containers with no CPU limit: c"
+        }
+      ],
+      "provider": "kubernetes",
+      "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b"
+    },
+    {
+      "check_id": "K8S-WL-06",
+      "section": "K8S-WORKLOAD",
+      "severity": "LOW",
+      "status": "FAIL",
+      "compliance": {
+        "PCI-DSS": "2.2.6",
+        "HIPAA": "164.312(a)(1)",
+        "SOC2": "CC6.1",
+        "NIST": "CM-7"
+      },
+      "remediation_cmd": "kubectl set resources deployment <NAME> -n <NS> --limits=memory=<MEMORY>",
+      "risk": "A container has no memory limit. A leak, a large request or an attack can use the node's memory until the kernel starts killing processes to free some. The processes it picks can belong to other pods on the same node, so one container's problem takes down workloads that did nothing wrong.",
+      "impact": "One container can exhaust its node's memory.",
+      "steps": [
+        "Set resources.limits.memory for each container.",
+        "Change the setting in the workload's pod template and roll it out.",
+        "Re-scan and confirm the pod passes."
+      ],
+      "affected": [
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x44",
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x60",
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x64",
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x78"
+      ],
+      "count": 4,
+      "distinct": 4,
+      "evidence": [
+        {
+          "resource": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x44",
+          "status": "FAIL",
+          "message": "containers with no memory limit: c"
+        },
+        {
+          "resource": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x60",
+          "status": "FAIL",
+          "message": "containers with no memory limit: c"
+        },
+        {
+          "resource": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x64",
+          "status": "FAIL",
+          "message": "containers with no memory limit: c"
+        },
+        {
+          "resource": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x78",
+          "status": "FAIL",
+          "message": "containers with no memory limit: c"
+        }
+      ],
+      "provider": "kubernetes",
+      "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b"
+    },
+    {
+      "check_id": "K8S-WL-07",
+      "section": "K8S-WORKLOAD",
+      "severity": "LOW",
+      "status": "FAIL",
+      "compliance": {
+        "PCI-DSS": "2.2.6",
+        "HIPAA": "164.312(a)(1)",
+        "SOC2": "CC6.1",
+        "NIST": "CM-7"
+      },
+      "remediation_cmd": "kubectl create deployment <NAME> --image=<IMAGE> -n <NS>",
+      "risk": "A pod runs with no controller: it names no owner in metadata.ownerReferences. Nothing recreates it when it dies or its node goes away, and nothing rolls a fix out to it. It was often started by hand, and its definition may exist nowhere else.",
+      "impact": "The pod is not restored after a failure and not updated with its workload.",
+      "steps": [
+        "Run it as a Deployment, StatefulSet or Job instead.",
+        "Delete the standalone pod, and re-scan."
+      ],
+      "affected": [
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x44",
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x60",
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x64",
+        "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x78"
+      ],
+      "count": 4,
+      "distinct": 4,
+      "evidence": [
+        {
+          "resource": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x44",
+          "status": "FAIL",
+          "message": "The pod names no owner: no controller recreates or updates it"
+        },
+        {
+          "resource": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x60",
+          "status": "FAIL",
+          "message": "The pod names no owner: no controller recreates or updates it"
+        },
+        {
+          "resource": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x64",
+          "status": "FAIL",
+          "message": "The pod names no owner: no controller recreates or updates it"
+        },
+        {
+          "resource": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:app:Pod:pod-7x78",
+          "status": "FAIL",
+          "message": "The pod names no owner: no controller recreates or updates it"
+        }
+      ],
+      "provider": "kubernetes",
+      "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b"
     }
   ]
 }

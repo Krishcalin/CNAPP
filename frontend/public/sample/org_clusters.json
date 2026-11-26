@@ -34,7 +34,7 @@
         "CRITICAL": 0,
         "HIGH": 0,
         "MEDIUM": 2,
-        "LOW": 5
+        "LOW": 11
       },
       "cis_failing": 4,
       "attack_paths": 0,
