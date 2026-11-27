@@ -10,6 +10,7 @@ import { DriftCard } from '../components/DriftCard'
 import { OverviewInsights } from '../components/OverviewInsights'
 import { CloudRiskScore } from '../components/CloudRiskScore'
 import { CodeSecretsPanel, CompliancePanel, CoverageStrip as SourcesStrip, CustomizePanels, DastPanel, RuntimePanel, TrendsPanel } from '../components/DashboardPanels'
+import { AiOverviewPanel } from '../components/AiPanels'
 import { arrange, type ArrangedPanel } from '../lib/dashboard'
 import { SEVERITIES, sevColor, scoreColor, gradeColor } from '../lib/format'
 import { serverCapNote } from '../lib/cap'
@@ -351,6 +352,7 @@ function OrgView() {
           'runtime-analytics': <RuntimePanel />,
           dast: <DastPanel coverage={coverage} />,
           'code-secrets': <CodeSecretsPanel />,
+          'ai-security': <AiOverviewPanel />,
           accounts: <AccountsByPosture accounts={o.accounts} />,
         }
         return <Fragment key={p.id}>{sections[p.id] ?? null}</Fragment>

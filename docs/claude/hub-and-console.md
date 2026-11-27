@@ -474,6 +474,47 @@ these version changes move it even though the scanner engine is not changed.
     …). 2 LOW were dropped (CFN block-scoped parity, which is impractical with the opt-in
     comment prose). Full suite **1811**.
 
+### The AI security dashboard
+
+`hub/cnapp_ai_dashboard.py` (pure) builds three views from what the hub already stores. It
+reads no cloud and no prompt.
+
+- **`AI_CHECK_PREFIXES`** is the one list of AI checks per cloud. The console's copy is in
+  `frontend/src/lib/dashboards.ts`, which the AI Security dashboard and `lib/toprisks.ts`
+  both use. `tests/test_ai_dashboard.py` fails when the two lists differ, when a prefix names
+  no check in `engine/` or `providers/`, or when a node kind of class "AI" has no `ROLE`.
+  To add an AI check family, add its prefix in both places.
+- **Assets** (`GET /org/ai/posture`, `PlatformService.org_ai_posture`):
+  - every node of class "AI" in each scope's `graph_full`;
+  - the `facts.ai.servers` of each cluster's runner report.
+
+  `NOT_RECORDED` states, per cloud, what a scan checks but does not keep as an asset. Keep it
+  true when a scanner starts storing more.
+- **Findings:** the FAIL and WARN entries of each scope's `finding_catalog` whose check is an
+  AI check. A check's resources are its `distinct` count. The asset ranking is over the at
+  most 25 names an entry lists, and the response says so.
+- **Runtime** (`GET /org/ai/runtime?days=`, which must be 7, 30 or 60): the `aidr_decisions`
+  ledger of the workspace's accounts. Dating and windowing:
+  - a row is in the window when it was last seen in it;
+  - it is drawn on the day it was first seen;
+  - the detector's ISO time is used when it parses, otherwise the hub's receipt time;
+  - `dated_by` counts which rows used which.
+
+  `requests` is always None with `requests_why`, because the ledger holds detections only.
+- **Console:**
+  - `components/AiPanels.tsx` holds `AiPosturePanels` (the AI Security screen at org scope),
+    `AiRuntimePanels` (AI Detections at org scope) and `AiOverviewPanel` (the Overview panel
+    `ai-security`);
+  - the pure parts are in `lib/aiDashboard.ts`;
+  - the samples are `org_ai_posture.json` and `org_ai_runtime.json`, from
+    `scripts/gen_scope_samples.py`.
+- **Not built:**
+  - **A stored AI asset list on the AWS scan:** an agent's foundation model, knowledge
+    bases, action groups and MCP targets. This would change AWS scan output (CLAUDE.md
+    rule 5).
+  - **SageMaker deployed versus not deployed:** this needs `ListEndpoints`, a new read.
+  - **Red teaming:** active probing (D20).
+
 ### Registries managed in the console (schema v57)
 
 `hub/cnapp_registries.py` stores registries added in the console (`registry_connections`) and

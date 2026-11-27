@@ -45,6 +45,28 @@ What changes for a user:
 - **API errors.** Some error details are worded differently. A client that matches
   on the text of an error, rather than on its status code, may need to change.
 
+### Added — the AI security dashboard: AI assets on every cloud, AI findings, runtime roll-ups
+
+- **The AI Security screen covers every AI check on every cloud.** It missed AGY, TPOIS,
+  AMEM, AGC, MCP, VEC, AILOG, SHAI, AITHR, AIDR, PENT and TFLOW on AWS, and every Azure
+  (AZ-AI), Google Cloud (GCP-AI) and Kubernetes (K8S-SHAI) AI check, and its org view read
+  AWS findings only. One list of AI check prefixes is kept in the hub and the console, and a
+  test keeps them identical.
+- **AI assets by cloud and role** (`GET /org/ai/posture`): the AI nodes of every stored scan
+  (Bedrock agents, AgentCore, SageMaker, Azure OpenAI and AI Foundry accounts, Azure ML,
+  Azure AI Search, Vertex AI endpoints and Workbench) and the inference servers in-cluster
+  runners report. A scanned cloud with none shows 0; a cluster with no runner report is
+  unread. Each cloud says what a scan checks but does not store as an asset, for example an
+  agent's foundation model, knowledge bases and tools.
+- **AI findings**: by severity and cloud, the checks with the most failing resources, and
+  the resources with the most AI findings.
+- **Runtime roll-ups on AI Detections** (`GET /org/ai/runtime?days=7|30|60`): top rules,
+  targets and principals by detections, detections by severity, and a daily trend. A target
+  is named with its account, so one name in two accounts is two rows. The number of requests
+  checked is shown as not recorded: the runtime control reports detections only.
+- **An "AI security" panel** on the arrangeable Overview.
+- Not built: red teaming. MonitorCloud never probes a model (D20, roadmap decision #16).
+
 ### Added — registries managed in the console, wildcard patterns, stored and scheduled registry scans
 
 - **Add, edit, turn off and remove a registry in the console** (schema v57). A registry

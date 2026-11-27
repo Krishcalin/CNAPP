@@ -2789,6 +2789,20 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
         return declared(scope, service.org_ai_detections(
             workspace_id=scope.workspace_id, visible=scope.visibility))
 
+    # ── the AI security dashboard (hub/cnapp_ai_dashboard.py) ─────────────────
+    @app.get("/org/ai/posture")
+    def org_ai_posture(scope: Scope = Depends(require("auditor"))):
+        return declared(scope, service.org_ai_posture(
+            workspace_id=scope.workspace_id, visible=scope.visibility))
+
+    @app.get("/org/ai/runtime")
+    def org_ai_runtime(days: int = 30, scope: Scope = Depends(require("auditor"))):
+        try:
+            return declared(scope, service.org_ai_runtime(
+                days=days, workspace_id=scope.workspace_id, visible=scope.visibility))
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
     @app.put("/workspaces/{workspace_id}/entitlements/ai-detections")
     def set_aidr_entitlement(workspace_id: str, body: AidrEntitlementReq,
                              scope: Scope = Depends(require("admin"))):

@@ -94,6 +94,7 @@ FLOORS = {
     "test_agentcore_wiring.py": 24,
     "test_agentmemory.py": 16,
     "test_agentmemory_wiring.py": 15,
+    "test_ai_dashboard.py": 7,
     "test_ai_frameworks_crosswalk.py": 14,
     "test_ai_threat_section.py": 9,
     "test_aidr_lane.py": 9,

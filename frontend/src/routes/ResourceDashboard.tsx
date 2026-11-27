@@ -20,6 +20,7 @@ import { useFetch } from '../lib/useFetch'
 import { api } from '../api/client'
 import { Card, Loader, ErrorNote, Empty, SevDot, Chip, StackBar } from '../components/ui'
 import { FindingDetail } from '../components/FindingDetail'
+import { AiPosturePanels } from '../components/AiPanels'
 import { FindingRow } from './Findings'
 import { sevColor, sevBg } from '../lib/format'
 import { scopeCaption } from '../lib/scopes'
@@ -183,7 +184,7 @@ export function ResourceDashboard({ spec }: { spec: DashboardSpec }) {
   const { scope } = useScope()
   const isOrg = scope === 'org'
   const { data, loading, error } = useFetch<FindingCatalogEntry[]>(
-    () => (isOrg ? api.orgFindings() : api.findings(scope)), [scope])
+    () => (isOrg ? api.orgFindings(spec.clouds ?? 'aws') : api.findings(scope)), [scope, spec.clouds])
   // The FULL path list wherever the hub serves one, as Findings reads it (R-38). This
   // read the summary's top ten, so a resource whose finding drove only path eleven was
   // drawn as on no path and hidden by the filter (adversarial review 2026-11-22).
@@ -295,6 +296,8 @@ export function ResourceDashboard({ spec }: { spec: DashboardSpec }) {
       {paths.error && (
         <p className="text-ink3 text-xs -mt-3 mb-4">On-path markers are unavailable: the attack paths did not load ({paths.error}).</p>
       )}
+      {/* AI assets across every cloud, and the AI findings roll-up (GET /org/ai/posture) */}
+      {spec.slug === 'ai-security' && isOrg && <AiPosturePanels />}
 
       {rows.length === 0 ? (
         <Card><Empty icon={<TitleIcon size={26} />}>{data.length === 0 ? NO_FINDINGS_TEXT : `No ${spec.title.toLowerCase()} findings in this scope.`}</Empty></Card>

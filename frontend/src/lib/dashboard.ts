@@ -106,6 +106,7 @@ export const PANELS: PanelDef[] = [
   { id: 'runtime-analytics', label: 'Runtime detections', needs: 'runtime' },
   { id: 'dast', label: 'DAST (imported)', needs: 'dast' },
   { id: 'code-secrets', label: 'Secrets in connected code', needs: 'repositories' },
+  { id: 'ai-security', label: 'AI security', needs: null },
   { id: 'accounts', label: 'Accounts by posture', needs: null },
 ]
 
