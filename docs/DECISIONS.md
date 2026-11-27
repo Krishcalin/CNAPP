@@ -1414,3 +1414,28 @@ decision. `deploy/kubernetes/overwatch-reader.yaml` grants `get` and `list` on `
 
 **What enforces it.** `tests/test_k8s_plugin.py` (the role grants exactly the reads a
 scan makes, and only reads) and `tests/test_clusters_fleet.py`.
+
+---
+
+## D38 · Scan connected repositories for secrets, and import DAST results? — **TAKEN: YES, WITHIN NARROW LIMITS**
+
+**The ask.** A dashboard shows secrets found in code and dynamic (DAST) test results.
+MonitorCloud had neither: it read AWS secret posture only, and D20 keeps it from testing a
+running application itself.
+
+**What was decided (the owner, 2026-11-26).** Yes: "start building 1, 2, 3, 4, 5, 6 and 7",
+where 7 was offered as an owner decision with these limits, which hold:
+  * **Secrets: only in code MonitorCloud already holds.** The files of a repository an
+    operator connected for code-to-cloud remediation (`iac_source`) are read by the
+    existing content patterns (`engine/aws_sidescan.scan_text_secrets`). No new read, no
+    new grant, no repository is fetched for this.
+  * **A secret is never kept and never used.** Only its kind, file, line and a
+    first-4...last-4 preview are returned. A found secret is never tried against the
+    service it belongs to: "verifying" a credential is using it.
+  * **DAST: import only.** An operator uploads a report their own scanner wrote (ZAP's
+    Traditional JSON). MonitorCloud sends nothing to the application; D20 stands.
+  * **What an imported report keeps** is what the dashboard shows: the alert, risk,
+    confidence, CWE, HTTP method and the endpoint's scheme, host and path. Query strings,
+    parameters, attack strings and evidence are dropped as the report is read.
+
+**What enforces it.** `tests/test_dashboard_views.py`.

@@ -245,6 +245,16 @@ const TYPES: Record<ConnectorType, TypeMeta> = {
       BINDINGS('project_id', '00000000-0000-0000-0000-000000000000'),
     ],
   },
+  semgrep: {
+    label: 'Semgrep', color: '#2f8b56', group: 'Code scanners (inbound)', inbound: true,
+    secretLabel: 'API token (Web API access)',
+    blurb: 'Pull Semgrep Code findings from the Semgrep AppSec Platform API into each bound account’s code findings. Every pull is a full re-sync: the API filters by when a finding was first detected, not when its status changed. Ignored findings are imported with their triage reason and are never counted as open.',
+    fields: [
+      { key: 'deployment_slug', label: 'Deployment slug', placeholder: 'acme' },
+      { key: 'pull_interval_minutes', label: 'Pull interval (minutes, optional)', kind: 'int', placeholder: '60' },
+      BINDINGS('project', 'acme/web-api'),
+    ],
+  },
 }
 
 const GROUPS: Group[] = ['Ticketing', 'Chat & email', 'SIEM', 'Paging & webhooks', 'Code scanners (inbound)']

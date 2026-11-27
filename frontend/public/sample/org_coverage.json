@@ -1,0 +1,81 @@
+{
+  "sources": [
+    {
+      "source": "cloud:aws",
+      "connected": true,
+      "count": 5,
+      "scanned": 3,
+      "covered": 3
+    },
+    {
+      "source": "cloud:azure",
+      "connected": true,
+      "count": 1,
+      "scanned": 1,
+      "covered": 1
+    },
+    {
+      "source": "cloud:gcp",
+      "connected": false,
+      "count": 0,
+      "scanned": 0,
+      "covered": 0
+    },
+    {
+      "source": "cloud:oracle",
+      "connected": false,
+      "count": 0,
+      "scanned": 0,
+      "covered": 0
+    },
+    {
+      "source": "cloud:alibaba",
+      "connected": false,
+      "count": 0,
+      "scanned": 0,
+      "covered": 0
+    },
+    {
+      "source": "cloud:kubernetes",
+      "connected": true,
+      "count": 1,
+      "scanned": 1,
+      "covered": 1
+    },
+    {
+      "source": "code-scanners",
+      "connected": false,
+      "count": 0,
+      "enabled": 0,
+      "why": "connectors are not enabled on this hub"
+    },
+    {
+      "source": "imports",
+      "connected": false,
+      "count": null,
+      "why": "this hub has no import store"
+    },
+    {
+      "source": "repositories",
+      "connected": true,
+      "count": 1
+    },
+    {
+      "source": "dast",
+      "connected": false,
+      "count": 0
+    },
+    {
+      "source": "runtime",
+      "connected": false,
+      "count": null,
+      "why": "this hub has no detection store"
+    },
+    {
+      "source": "runners",
+      "connected": false,
+      "count": 0
+    }
+  ],
+  "computed_at": 1700000000
+}

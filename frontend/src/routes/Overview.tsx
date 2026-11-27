@@ -1,6 +1,6 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { Fragment, useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
-import { Waypoints, Gem, ShieldCheck, CircleAlert, Cloud, ArrowRight, Scissors, ShieldAlert, Flame, Radar, Search, ArrowUpDown } from 'lucide-react'
+import { Waypoints, Gem, ShieldCheck, CircleAlert, Cloud, ArrowRight, Scissors, ShieldAlert, Flame, Radar, Search, ArrowUpDown, Settings2 } from 'lucide-react'
 import { useScope } from '../state/scope'
 import { useFetch } from '../lib/useFetch'
 import { api } from '../api/client'
@@ -9,6 +9,8 @@ import { SeverityChip, PathBadges, PathChain, ChokeRow } from '../components/pat
 import { DriftCard } from '../components/DriftCard'
 import { OverviewInsights } from '../components/OverviewInsights'
 import { CloudRiskScore } from '../components/CloudRiskScore'
+import { CodeSecretsPanel, CompliancePanel, CoverageStrip as SourcesStrip, CustomizePanels, DastPanel, RuntimePanel, TrendsPanel } from '../components/DashboardPanels'
+import { arrange, type ArrangedPanel } from '../lib/dashboard'
 import { SEVERITIES, sevColor, scoreColor, gradeColor } from '../lib/format'
 import { serverCapNote } from '../lib/cap'
 import type { OrgOverview as TOrg, AccountSummary, AttackPath, IngestedVuln, ScopeRow, Clouds, CloudRollup } from '../api/types'
@@ -231,8 +233,14 @@ function OrgView() {
   const { data, loading, error } = useFetch(
     () => Promise.all([api.orgOverview(), api.orgEdrCoverage().catch(() => null),
                        // posture by cloud (console v1); absent on a hub that cannot answer it
-                       api.clouds().catch(() => null)])
-      .then(([o, rt, clouds]) => ({ o, rt, clouds })), [])
+                       api.clouds().catch(() => null),
+                       // what each source covers, and the caller's own panel layout
+                       api.orgCoverage().then((c) => ({ c, e: null as string | null }))
+                         .catch((e) => ({ c: null, e: String((e as Error)?.message ?? e) })),
+                       api.overviewLayout().catch(() => null)])
+      .then(([o, rt, clouds, cov, layout]) => ({ o, rt, clouds, cov, layout })), [])
+  const [editing, setEditing] = useState(false)
+  const [override, setOverride] = useState<ArrangedPanel[] | null>(null)
   if (loading) return <Loader />
   if (error) return <ErrorNote msg={error} />
   if (!data) return null
@@ -245,6 +253,8 @@ function OrgView() {
   const notScanned = <span className="text-base font-bold text-ink3">not scanned</span>
   const topChoke = o.top_choke_points[0]
   const cutPct = topChoke && topChoke.total_paths ? Math.round((topChoke.paths_severed / topChoke.total_paths) * 100) : 0
+  const coverage = data.cov.c
+  const panels = override ?? arrange(data.layout?.saved ? data.layout.panels : null, coverage)
 
   return (
     <Page title="Security Overview" sub={`Organization · ${o.accounts_scanned} account${o.accounts_scanned === 1 ? '' : 's'} scanned`}>
@@ -268,14 +278,25 @@ function OrgView() {
         </div>
       </div>
 
-      {/* the composite risk of the estate, from the hub's published model */}
+      {/* what each source covers: a panel below whose source is not connected says so */}
+      <SourcesStrip coverage={coverage} error={data.cov.e} />
+      <div className="flex justify-end -mt-2 mb-3">
+        <button onClick={() => setEditing((v) => !v)} className="inline-flex items-center gap-1 text-xs font-semibold text-accent">
+          <Settings2 size={12} /> Arrange panels
+        </button>
+      </div>
+      {editing && <CustomizePanels panels={panels} onSaved={setOverride} onClose={() => setEditing(false)} />}
+
+      {/* the panels, in the caller's order (lib/dashboard.arrange) */}
+      {panels.filter((p) => !p.hidden).map((p) => {
+        const sections: Record<string, ReactNode> = {
+          'cloud-risk': (<>
       <CloudRiskScore />
-
-      {/* the estate, findings, trends, compliance, toxic combinations and a shortlist: each
-          panel reads on its own and links to the screen that holds the detail */}
+          </>),
+          insights: (<>
       <OverviewInsights o={o} clouds={clouds} />
-
-      {/* runtime coverage strip — renders only once a sensor feed exists */}
+          </>),
+          'runtime-coverage': (<>
       {rt && rt.overall.total > 0 && (() => {
         const gaps = rt.accounts.reduce((n, a) => n + a.gap_count, 0)
         const tone = rt.overall.pct === null ? 'var(--ink3)' : rt.overall.pct >= 90 ? 'var(--ok)' : rt.overall.pct >= 60 ? 'var(--gold)' : 'var(--crit)'
@@ -288,8 +309,8 @@ function OrgView() {
           </Link>
         )
       })()}
-
-      {/* paths + chokes */}
+          </>),
+          'paths-chokes': (<>
       <div className="grid grid-cols-1 lg:grid-cols-[1.6fr_1fr] gap-4 mb-4">
         <Card>
           <PanelHead title="Top attack paths" to="/attack-paths" />
@@ -319,15 +340,21 @@ function OrgView() {
           </div>
         </Card>
       </div>
-
-      {/* posture by cloud (console v1): shown once a second cloud is connected, so an
-          AWS-only estate's Overview is what it always was */}
+          </>),
+          compliance: <CompliancePanel />,
+          trends: <TrendsPanel />,
+          'posture-by-cloud': (<>
       {clouds && clouds.providers.some((p) => p.provider !== 'aws') && (
         <div className="mb-4"><CloudsPanel clouds={clouds} /></div>
       )}
-
-      {/* accounts by posture */}
-      <AccountsByPosture accounts={o.accounts} />
+          </>),
+          'runtime-analytics': <RuntimePanel />,
+          dast: <DastPanel coverage={coverage} />,
+          'code-secrets': <CodeSecretsPanel />,
+          accounts: <AccountsByPosture accounts={o.accounts} />,
+        }
+        return <Fragment key={p.id}>{sections[p.id] ?? null}</Fragment>
+      })}
     </Page>
   )
 }

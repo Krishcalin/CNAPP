@@ -1,0 +1,20 @@
+{
+  "reports": [],
+  "findings": 0,
+  "by_severity": {
+    "HIGH": 0,
+    "MEDIUM": 0,
+    "LOW": 0,
+    "INFO": 0,
+    "unrated": 0
+  },
+  "by_method": {},
+  "top_endpoints": [],
+  "top_endpoints_total": 0,
+  "top_endpoints_truncated": false,
+  "top_alerts": [],
+  "top_alerts_total": 0,
+  "top_alerts_truncated": false,
+  "mode": "imported",
+  "computed_at": 1700000000
+}

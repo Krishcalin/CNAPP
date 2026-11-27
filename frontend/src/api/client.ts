@@ -28,6 +28,7 @@ import { partitionOfRegion } from '../lib/awsPartition'
 import { computeBlastRadius, cmpId } from '../lib/blast'
 import type { OrgClusters, OrgNamespaces, OrgWorkloads } from '../lib/clusters'
 import type { ClusterDetail as ClusterDetailView } from '../lib/clusterDetail'
+import type { OrgCodeSecrets, OrgComplianceFrameworks, OrgCoverage, OrgDast, OrgRuntime, OrgTrends, OverviewLayout, SavedPanel } from '../lib/dashboard'
 import { computeExternalSurface, surfaceCounts, surfaceCoverage, rankAssets, MODEL_LIMITS } from '../lib/easm'
 import { computeImageAssurance, DEFAULT_POLICY as IMAGE_GATE_DEFAULT } from '../lib/imageassurance'
 import { computeThreatIntel } from '../lib/threatintel'
@@ -1222,6 +1223,26 @@ export const api = {
   scopeCluster: (uid: string, windowHours = 24) => (MODE === 'live'
     ? get<ClusterDetailView>(API_BASE + safePath`/scopes/${uid}/cluster` + `?window_hours=${encodeURIComponent(String(windowHours))}`)
     : scopeView<ClusterDetailView>(uid, 'cluster', { applies: true })),
+  // ── the organization dashboard (hub/cnapp_dashboard) ──
+  orgCoverage: () => get<OrgCoverage>(endpoint('/org/coverage', 'org_coverage.json')),
+  orgComplianceFrameworks: () => get<OrgComplianceFrameworks>(endpoint('/org/compliance/frameworks', 'org_compliance_frameworks.json')),
+  orgTrends: (days = 7) => get<OrgTrends>(MODE === 'live'
+    ? `${API_BASE}/org/trends?days=${encodeURIComponent(String(days))}` : `${SAMPLE_DIR}org_trends.json`),
+  orgRuntime: (hours = 24) => get<OrgRuntime>(MODE === 'live'
+    ? `${API_BASE}/org/runtime?window_hours=${encodeURIComponent(String(hours))}` : `${SAMPLE_DIR}org_runtime.json`),
+  orgDast: () => get<OrgDast>(endpoint('/org/dast', 'org_dast.json')),
+  orgCodeSecrets: () => get<OrgCodeSecrets>(endpoint('/org/code-secrets', 'org_code-secrets.json')),
+  /** The caller's own Overview layout. Sample mode has no hub to keep it: the default. */
+  overviewLayout: (): Promise<OverviewLayout> => (SAMPLE
+    ? Promise.resolve({ saved: false, panels: [], updated_at: null })
+    : get<OverviewLayout>(`${API_BASE}/me/overview-layout`)),
+  saveOverviewLayout: (panels: SavedPanel[]): Promise<OverviewLayout> => (SAMPLE
+    ? Promise.reject(new Error('Saving a layout needs a live hub. This console is showing sample data.'))
+    : put<OverviewLayout>('/me/overview-layout', { panels })),
+  resetOverviewLayout: async (): Promise<void> => {
+    if (SAMPLE) throw new Error('Saving a layout needs a live hub. This console is showing sample data.')
+    await del('/me/overview-layout')
+  },
   orgClusterNamespaces: () => get<OrgNamespaces>(endpoint('/org/clusters/namespaces', 'org_clusters_namespaces.json')),
   orgClusterWorkloads: () => get<OrgWorkloads>(endpoint('/org/clusters/workloads', 'org_clusters_workloads.json')),
   orgScopePaths: async (): Promise<OrgScopePaths> => {

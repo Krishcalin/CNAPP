@@ -303,6 +303,34 @@ connectors.
 - **The Clusters screen.** `GET /org/clusters`, `/org/clusters/namespaces` and
   `/org/clusters/workloads`, and a cluster's detail page, `GET /scopes/{uid}/cluster`
   (`docs/claude/multicloud-kubernetes.md`).
+- **The organization dashboard (`hub/cnapp_dashboard.py`).**
+  - `GET /org/coverage`: per source (each cloud, code scanners, imports, connected
+    repositories, DAST imports, runtime detections, runners) whether it is connected and
+    how much a scan reached; a source with no store says why.
+  - `GET /org/compliance/frameworks`: every framework (native and crosswalk-derived) summed
+    over every scanned scope of every cloud (`_scanned_estate`), named with its crosswalk
+    edition, with the failure rate failed / (failed + passed) and the worst scopes by rate.
+    `/org/compliance` (AWS, summed) is unchanged.
+  - `GET /org/trends?days=7|30`: new, resolved and open findings and the posture change per
+    AWS account from the lifecycle store; other clouds are `not_recorded`.
+  - `GET /org/runtime?window_hours=`: detections in the window by source, band, workload and
+    namespace; a pod a proposed KubeArmor policy covers is matched by
+    `k8s_kubearmor.policy_name`. Audit only.
+  - `GET`/`PUT`/`DELETE /me/overview-layout` (schema v55, `overview_layouts`): the caller's
+    panel order and hidden panels per workspace; ids are validated, data is never stored.
+  - D38: `POST /scopes/{uid}/dast` (admin) imports a ZAP Traditional JSON report
+    (`engine/cnapp_dast.py`; schema v56, `dast_reports`); `GET /scopes/{uid}/dast`,
+    `GET /org/dast`. `GET /org/code-secrets` reads connected repositories' files with
+    `aws_sidescan.scan_text_secrets` (preview only, never verified).
+  - Console: the Overview's coverage strip and arrangeable panels
+    (`components/DashboardPanels.tsx`, `lib/dashboard.ts`); every panel's empty state is
+    one of not connected, never scanned, nothing found, could not load, or the hub's
+    reason.
+- **Semgrep inbound connector.** `semgrep` in `INBOUND_TYPES`, host `semgrep.dev` only;
+  `GET /api/v1/deployments` (probe), `/api/v1/deployments/{slug}/projects/{name}` (the
+  project check) and `/api/v1/deployments/{slug}/findings?issue_type=sast&repos=` (pages
+  from 0, full pulls only), from Semgrep's OpenAPI. KICS SARIF (driver `KICS`) is filed as
+  IaC. Checkmarx One's API was not verified and is not built (its SARIF already imports).
 - **Connection history (schema v54).** `connection_events(connection_id, at, status_from,
   status_to, health_from, health_to, detail)`. `ScopeStore.create_connection` writes the
   first record and `set_connection_health` (the only writer of a connection's state)

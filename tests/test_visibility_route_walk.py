@@ -211,6 +211,7 @@ def _leaks(hub, text: str) -> list:
 #: GETs with no account or scope in the path that carry NO per-account data, and why. A
 #: route lands here only with a reason; anything else must read the caller's visibility.
 NOT_ESTATE_DATA = {
+    "/me/overview-layout": "the caller's own panel order: panel ids, no estate data",
     "/roles": "the role catalogue",
     "/compliance/frameworks": "the framework catalogue",
     "/compliance/crosswalk": "the crosswalk edges",
@@ -366,6 +367,16 @@ def _proof_scans_keep_to_the_group(hub):
     assert dave.post("/scans", json={"account_ids": [A_HID]}).json()["job_ids"] == []
 
 
+def _proof_layout_is_the_callers_own(hub):
+    """A restricted admin's Overview layout is theirs alone: saving and resetting it
+    changes no one else's, and it holds panel ids only."""
+    carol, dave = hub.client("carol", "admin"), hub.client("dave", "analyst")
+    r = carol.put("/me/overview-layout", json={"panels": [{"id": "dast", "hidden": True}]})
+    assert r.status_code == 200 and r.json()["panels"] == [{"id": "dast", "hidden": True}]
+    assert dave.get("/me/overview-layout").json()["saved"] is False
+    assert carol.delete("/me/overview-layout").json()["saved"] is False
+
+
 def _proof_read_only(hub):
     """POST routes that read: their answer is walked for leaks above."""
 
@@ -384,6 +395,8 @@ def _proof_scm_webhook_takes_nothing_from_a_session(hub):
 #: Non-GET routes without an account or scope in the path that a restricted caller MAY
 #: reach, and the proof that they keep to the caller's groups.
 TAUGHT_WRITES = {
+    ("PUT", "/me/overview-layout"): _proof_layout_is_the_callers_own,
+    ("DELETE", "/me/overview-layout"): _proof_layout_is_the_callers_own,
     ("POST", "/scans"): _proof_scans_keep_to_the_group,
     ("POST", "/org/copilot"): _proof_read_only,
     ("POST", "/controls/preview"): _proof_read_only,

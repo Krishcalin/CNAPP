@@ -1832,6 +1832,239 @@ class PlatformService(AspmService):
                 job_ids.append(jid)
         return job_ids
 
+    # ── the organization dashboard (hub/cnapp_dashboard) ────────────────────
+    @property
+    def overview_layouts(self):
+        if getattr(self, "_overview_layouts", None) is None:
+            from hub.cnapp_dashboard import LayoutStore
+            self._overview_layouts = LayoutStore(self.registry._be)
+        return self._overview_layouts
+
+    @property
+    def dast_store(self):
+        if getattr(self, "_dast_store", None) is None:
+            from hub.cnapp_dashboard import DastStore
+            self._dast_store = DastStore(self.registry._be)
+        return self._dast_store
+
+    def _scanned_estate(self, workspace_id: Optional[str], visible=None):
+        """(uid, provider, payload) for every scope whose scan is stored: the workspace's
+        active AWS accounts, then every other cloud's (a scope under a scanned ancestor is
+        left out, ``_summed_scope_payloads``)."""
+        out = []
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
+            p = self.results.get_latest(a["account_id"])
+            if p:
+                out.append((a["account_id"], "aws", p))
+        out.extend(self._summed_scope_payloads(workspace_id, visible))
+        return out
+
+    def _ws_scope_uids(self, workspace_id: Optional[str], visible=None) -> List[Tuple[str, str]]:
+        """(uid, provider) for every scope the caller sees, scanned or not."""
+        rows = [(a["account_id"], "aws")
+                for a in self._ws_accounts(workspace_id, visible, onboarding_status="active")]
+        rows += [(s["scope_uid"], s["provider"]) for s in self._ws_scopes(workspace_id, visible)]
+        return rows
+
+    def org_coverage(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
+        """What the dashboard can show, per data source: connected or not, and how much of
+        it a scan or an import has reached. A panel whose source is not connected says so
+        instead of reading as empty (CLAUDE.md rule 2)."""
+        from engine import cnapp_ref as R
+        from hub.cnapp_connectors import INBOUND_TYPES
+        clouds = {c["provider"]: c for c in self.clouds(workspace_id=workspace_id,
+                                                         visible=visible)["providers"]}
+        sources = []
+        for prov in R.PROVIDERS:
+            c = clouds.get(prov)
+            sources.append({"source": f"cloud:{prov}", "connected": bool(c and c["scopes"]),
+                            "count": c["scopes"] if c else 0,
+                            "scanned": c["scanned"] if c else 0,
+                            "covered": c["covered"] if c else 0})
+        uids = self._ws_scope_uids(workspace_id, visible)
+        estate = self._scanned_estate(workspace_id, visible)
+        if self.connectors is None:
+            scanners = None
+        else:
+            ws = self._scoped_ws(workspace_id)
+            scanners = [c for c in self.connectors.list_connectors(workspace_id=ws)
+                        if c.type in INBOUND_TYPES]
+        sources.append({"source": "code-scanners",
+                        "connected": bool(scanners), "count": len(scanners or []),
+                        "enabled": sum(1 for c in scanners or [] if c.enabled),
+                        "why": None if scanners is not None else
+                        "connectors are not enabled on this hub"})
+        if self.state is None:
+            imports = None
+        else:
+            imports = sum(len(self.state.list_ingest_docs(uid, limit=1000)) for uid, _ in uids)
+        sources.append({"source": "imports", "connected": bool(imports), "count": imports,
+                        "why": None if imports is not None else
+                        "this hub has no import store"})
+        repos = sum(1 for _, _, p in estate if (p.get("iac_source") or {}).get("files"))
+        sources.append({"source": "repositories", "connected": bool(repos), "count": repos})
+        dast = sum(1 for uid, _ in uids if self.dast_store.get(uid))
+        sources.append({"source": "dast", "connected": bool(dast), "count": dast})
+        if self.state is None:
+            det = None
+        else:
+            det = sum(len(self.state.list_cdr_detections(uid, limit=1)) for uid, _ in uids)
+        sources.append({"source": "runtime", "connected": bool(det), "count": det,
+                        "why": None if det is not None else "this hub has no detection store"})
+        runners = sum(1 for uid, prov in uids if prov == "kubernetes"
+                      and self._runner_last(uid) is not None)
+        sources.append({"source": "runners", "connected": bool(runners), "count": runners})
+        return {"sources": sources, "computed_at": int(self.clock())}
+
+    def org_compliance_frameworks(self, *, workspace_id: Optional[str] = None,
+                                  visible=None) -> dict:
+        """Compliance by framework across every cloud: each framework's controls summed
+        over every scanned scope (its native tags and the crosswalk's derived frameworks,
+        as ``get_account_compliance`` builds them for any scope), its failure rate, and its
+        worst scopes by failure rate with their counts. ``/org/compliance`` is unchanged."""
+        from hub import cnapp_dashboard as DB
+        _xw, fw, digest = self._get_crosswalk()
+        per_scope = []
+        for uid, prov, _p in self._scanned_estate(workspace_id, visible):
+            comp = self.get_account_compliance(uid) or {}
+            per_scope.append((uid, prov, {**(comp.get("native") or {}),
+                                          **(comp.get("derived") or {})}))
+        rows = DB.compliance_by_framework(per_scope, DB.framework_meta(fw))
+        return {"frameworks": rows, "scopes_scanned": len(per_scope),
+                "crosswalk_version": digest, "computed_at": int(self.clock())}
+
+    TREND_DAYS = (7, 30)
+
+    def org_trends(self, *, workspace_id: Optional[str] = None, visible=None,
+                   days: int = 7) -> dict:
+        """New, resolved and open findings and the posture change over the window, per AWS
+        account, from the lifecycle store. Only AWS scans feed that store today, so every
+        other cloud is listed as not recorded, never as no change."""
+        from hub import cnapp_dashboard as DB
+        if int(days) not in self.TREND_DAYS:
+            raise ValueError(f"days must be one of {list(self.TREND_DAYS)}")
+        now = int(self.clock())
+        since = now - int(days) * 86400
+        rows, totals = [], {"new": 0, "resolved": 0, "open": 0, "scans": 0}
+        for uid, prov in self._ws_scope_uids(workspace_id, visible):
+            if prov != "aws":
+                continue
+            w = DB.trend_window(self.get_trend(uid), since) if self.state is not None else None
+            rows.append({"scope_uid": uid, "provider": "aws", "window": w,
+                         "why": None if w else ("this hub has no lifecycle store"
+                                                if self.state is None
+                                                else "no scan finished in the window")})
+            if w:
+                for k in totals:
+                    totals[k] += w[k]
+        not_recorded = sorted({p for _, p in self._ws_scope_uids(workspace_id, visible)
+                               if p != "aws"})
+        return {"days": int(days), "accounts": rows, "totals": totals,
+                "not_recorded": [{"provider": p, "why": "this cloud's scans do not feed the "
+                                                         "lifecycle store yet"}
+                                 for p in not_recorded],
+                "computed_at": now}
+
+    def org_runtime(self, *, workspace_id: Optional[str] = None, visible=None,
+                    window_hours: int = 24) -> dict:
+        """Every scope's runtime detections last seen in the window, grouped by source,
+        band, workload and namespace. A workload says whether a policy the scan PROPOSED
+        (audit mode) covers it; MonitorCloud applies and blocks nothing."""
+        from engine import k8s_kubearmor
+        from hub import cnapp_dashboard as DB
+        if int(window_hours) not in self.CLUSTER_WINDOWS:
+            raise ValueError(f"window_hours must be one of {list(self.CLUSTER_WINDOWS)}")
+        if self.state is None:
+            return {"window_hours": int(window_hours), "detections": None,
+                    "why": "this hub has no detection store"}
+        since = int(self.clock()) - int(window_hours) * 3600
+        dets, proposed = [], {}
+        for uid, prov in self._ws_scope_uids(workspace_id, visible):
+            for d in self.state.list_cdr_detections(uid, limit=2000):
+                if int(d.get("last_seen_epoch") or 0) >= since and not d.get("archived"):
+                    dets.append((uid, d))
+            if prov == "kubernetes":
+                p = self.results.get_latest(uid) or {}
+                proposed[uid] = {(x.get("metadata") or {}).get("name")
+                                 for x in p.get("runtime_policies") or [] if isinstance(x, dict)}
+        out = DB.runtime_groups(dets, proposed, k8s_kubearmor.policy_name)
+        return {"window_hours": int(window_hours), **out, "mode": "audit", "applied": 0,
+                "why": None}
+
+    def overview_layout(self, subject: str, workspace_id: Optional[str]) -> dict:
+        got = self.overview_layouts.get(subject, workspace_id or "")
+        return {"saved": got is not None, **(got or {"panels": [], "updated_at": None})}
+
+    def set_overview_layout(self, subject: str, workspace_id: Optional[str], panels) -> dict:
+        from hub.cnapp_dashboard import LayoutError
+        try:
+            out = self.overview_layouts.put(subject, workspace_id or "", panels,
+                                            now=int(self.clock()))
+        except LayoutError as e:
+            raise ValueError(str(e)) from None
+        return {"saved": True, **out}
+
+    def reset_overview_layout(self, subject: str, workspace_id: Optional[str]) -> dict:
+        self.overview_layouts.reset(subject, workspace_id or "")
+        return {"saved": False, "panels": [], "updated_at": None}
+
+    #: The largest DAST report accepted.
+    DAST_MAX_BYTES = 20 * 1024 * 1024
+
+    def import_dast(self, scope_uid: str, doc, *, imported_by: str = "",
+                    workspace_id: Optional[str] = None, is_superadmin: bool = False) -> dict:
+        """Store the latest DAST report for a scope (D38): import only, never a probe."""
+        from engine import cnapp_dast
+        self._visible_scope(scope_uid, workspace_id, is_superadmin)
+        try:
+            rep = cnapp_dast.parse_zap_traditional(doc)
+        except cnapp_dast.DastError as e:
+            raise ValueError(str(e)) from None
+        self.dast_store.put(scope_uid, rep, imported_by=imported_by, now=int(self.clock()))
+        return {"scope_uid": scope_uid, "tool": rep["tool"], "generated": rep["generated"],
+                "findings": len(rep["findings"]), "findings_total": rep["findings_total"],
+                "findings_truncated": rep["findings_truncated"], "unrated": rep["unrated"]}
+
+    def scope_dast(self, scope_uid: str) -> dict:
+        rep = self.dast_store.get(scope_uid)
+        return {**self.scope_fields(scope_uid), "imported": rep is not None,
+                **({"report": rep} if rep else {})}
+
+    def org_dast(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
+        from engine import cnapp_dast
+        reports = [(uid, r) for uid, _ in self._ws_scope_uids(workspace_id, visible)
+                   for r in [self.dast_store.get(uid)] if r]
+        return {"reports": [{"scope_uid": u, "tool": r["tool"], "generated": r["generated"],
+                             "imported_at": r["imported_at"],
+                             "findings_total": r["findings_total"],
+                             "findings_truncated": r["findings_truncated"]}
+                            for u, r in reports],
+                **cnapp_dast.summarize(reports), "mode": "imported",
+                "computed_at": int(self.clock())}
+
+    def org_code_secrets(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
+        """Secrets in the files of every connected repository (D38): kind, file, line and a
+        first-4...last-4 preview; never the secret, and never tried against its service."""
+        from engine.aws_sidescan import scan_text_secrets
+        from hub import cnapp_dashboard as DB
+        rows, files, skipped, repos = [], 0, 0, 0
+        for uid, _prov, p in self._scanned_estate(workspace_id, visible):
+            src = p.get("iac_source") or {}
+            if not src.get("files"):
+                continue
+            repos += 1
+            got = DB.code_secrets(uid, src, scan_text_secrets)
+            rows.extend(got["findings"])
+            files += got["files"]
+            skipped += got["skipped_large"]
+        by_kind: Dict[str, int] = {}
+        for r in rows:
+            by_kind[r["kind"]] = by_kind.get(r["kind"], 0) + 1
+        return {"repositories": repos, "files": files, "skipped_large": skipped,
+                "by_kind": dict(sorted(by_kind.items(), key=lambda kv: -kv[1])),
+                **capped(rows, 200, "findings"), "verified": False,
+                "computed_at": int(self.clock())}
+
     # ── a connection's history (schema v54) ──────────────────────────────────
     def connection_history(self, connection_id: str, *,
                            workspace_id: Optional[str] = None) -> Optional[dict]:

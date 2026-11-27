@@ -45,6 +45,31 @@ What changes for a user:
 - **API errors.** Some error details are worded differently. A client that matches
   on the text of an error, rather than on its status code, may need to change.
 
+### Added — an Overview that says what it covers, compliance across every cloud, trends, runtime, Semgrep, DAST and code secrets
+
+- **Every panel says why it is empty.** A panel shows one of: not connected (and how to
+  connect), connected but not reached yet, looked at and nothing found, could not load
+  (with the hub's words), or the hub's own reason. The Overview opens with a strip of what
+  it covers: each cloud, code scanners, imports, connected repositories, DAST imports,
+  runtime detections and in-cluster runners.
+- **Compliance by framework, every cloud.** One row per framework with its edition (for
+  example CIS Microsoft Azure Foundations Benchmark 6.0.0), failed, passed and not
+  evaluated controls across every scanned scope, and the worst scopes by failure rate with
+  their counts beside it, not by size.
+- **Trends** over 7 or 30 days: new, resolved and open findings and the posture change per
+  AWS account. Clouds whose scans do not feed the lifecycle store yet say so.
+- **Runtime detections** grouped by source, workload and namespace, with the pods a
+  proposed (audit) policy covers. MonitorCloud blocks nothing.
+- **Arrange the Overview.** Show, hide and order its panels; saved per user and workspace
+  (schema v55). Panels with no connected source start hidden.
+- **Semgrep connector.** Pull Semgrep Code findings from the Semgrep AppSec Platform API
+  (`semgrep.dev` only). KICS SARIF is now filed as IaC.
+- **Secrets in connected code and imported DAST (decision D38).** Connected repositories'
+  files are read for secrets: a preview only, never the secret, never tried against its
+  service. A ZAP Traditional JSON report can be imported per scope (schema v56); query
+  strings, parameters, attack strings and evidence are dropped as it is read. MonitorCloud
+  still never tests an application itself (D20).
+
 ### Added — a cluster's detail page, workload hygiene checks, connection history
 
 - **A page per cluster.** Open a cluster from the Clusters screen: Overview, Findings,

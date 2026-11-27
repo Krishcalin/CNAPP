@@ -1568,6 +1568,84 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
 
+    class LayoutReq(BaseModel):
+        panels: List[dict] = []
+
+    @app.get("/me/overview-layout")
+    def get_overview_layout(scope: Scope = Depends(require("auditor"))):
+        # the caller's own arrangement of the Overview's panels in this workspace
+        return service.overview_layout(scope.principal.subject, scope.workspace_id)
+
+    @app.put("/me/overview-layout")
+    def put_overview_layout(body: LayoutReq, scope: Scope = Depends(require("auditor"))):
+        try:
+            return service.set_overview_layout(scope.principal.subject, scope.workspace_id,
+                                               body.panels)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+    @app.delete("/me/overview-layout")
+    def reset_overview_layout(scope: Scope = Depends(require("auditor"))):
+        return service.reset_overview_layout(scope.principal.subject, scope.workspace_id)
+
+    @app.get("/org/coverage")
+    def org_coverage(scope: Scope = Depends(require("auditor"))):
+        return declared(scope, service.org_coverage(workspace_id=scope.workspace_id,
+                                                    visible=scope.visibility))
+
+    @app.get("/org/compliance/frameworks")
+    def org_compliance_frameworks(scope: Scope = Depends(require("auditor"))):
+        return declared(scope, service.org_compliance_frameworks(
+            workspace_id=scope.workspace_id, visible=scope.visibility))
+
+    @app.get("/org/trends")
+    def org_trends(days: int = 7, scope: Scope = Depends(require("auditor"))):
+        try:
+            return declared(scope, service.org_trends(workspace_id=scope.workspace_id,
+                                                      visible=scope.visibility, days=days))
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+    @app.get("/org/runtime")
+    def org_runtime(window_hours: int = 24, scope: Scope = Depends(require("auditor"))):
+        try:
+            return declared(scope, service.org_runtime(
+                workspace_id=scope.workspace_id, visible=scope.visibility,
+                window_hours=window_hours))
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+    @app.get("/org/dast")
+    def org_dast(scope: Scope = Depends(require("auditor"))):
+        return declared(scope, service.org_dast(workspace_id=scope.workspace_id,
+                                                visible=scope.visibility))
+
+    @app.get("/org/code-secrets")
+    def org_code_secrets(scope: Scope = Depends(require("auditor"))):
+        return declared(scope, service.org_code_secrets(workspace_id=scope.workspace_id,
+                                                        visible=scope.visibility))
+
+    @app.get("/scopes/{scope_uid}/dast", dependencies=[Depends(scope_gate("auditor"))])
+    def scope_dast(scope_uid: str):
+        return service.scope_dast(scope_uid)
+
+    @app.post("/scopes/{scope_uid}/dast")
+    def import_scope_dast(scope_uid: str, body: Optional[dict] = None,
+                          scope: Scope = Depends(scope_gate("admin"))):
+        # a ZAP Traditional JSON report the operator's own scanner wrote (D38, D20: never
+        # a probe from here). The body is optional on the wire so a bodiless probe is a 400.
+        if body is None:
+            raise HTTPException(status_code=400, detail="a ZAP Traditional JSON report is "
+                                                        "required")
+        try:
+            return service.import_dast(scope_uid, body, imported_by=scope.principal.subject,
+                                       workspace_id=scope.workspace_id,
+                                       is_superadmin=scope.principal.is_superadmin)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="scope not found")
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
     @app.get("/org/clusters")
     def org_clusters(window_hours: int = 24, scope: Scope = Depends(require("auditor"))):
         # the Clusters screen: one row per Kubernetes cluster in the caller's workspace
