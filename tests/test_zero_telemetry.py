@@ -487,6 +487,7 @@ _ALLOWED_HOSTS = {
     "sonarcloud.io",                    # SonarQube Cloud Web API (edition: cloud)
     "api.snyk.io", "api.us.snyk.io",    # Snyk REST API, SNYK-US-01 / SNYK-US-02
     "api.eu.snyk.io", "api.au.snyk.io",  # Snyk REST API, SNYK-EU-01 / SNYK-AU-01
+    "semgrep.dev",                      # Semgrep AppSec Platform API (its OpenAPI's host)
 }
 
 
@@ -496,10 +497,11 @@ def test_inbound_scanner_hosts_are_declared():
     every host an inbound scanner connector can reach is declared, and no other."""
     from urllib.parse import urlsplit
     from hub import cnapp_connectors as cc
-    hosts = set(cc.SNYK_API_HOSTS.values()) | {urlsplit(cc.SONARCLOUD_URL).hostname}
+    hosts = set(cc.SNYK_API_HOSTS.values()) | {urlsplit(cc.SONARCLOUD_URL).hostname,
+                                                cc.SEMGREP_API_HOST}
     assert hosts <= _ALLOWED_HOSTS, hosts - _ALLOWED_HOSTS
     assert hosts == {"sonarcloud.io", "api.snyk.io", "api.us.snyk.io", "api.eu.snyk.io",
-                     "api.au.snyk.io"}, "an inbound scanner host changed: update NETWORK.md"
+                     "api.au.snyk.io", "semgrep.dev"},         "an inbound scanner host changed: update NETWORK.md"
 
 
 def _host_ok(host):

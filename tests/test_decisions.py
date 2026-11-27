@@ -486,8 +486,8 @@ def test_d34_the_outward_modules_send_no_dns_query():
                 assert (node.module or "").split(".")[0] != "dns", f
 
 
-def test_d20_d34_d35_d37_are_on_record():
+def test_d20_d34_d35_d37_d38_are_on_record():
     doc = _src(DECISIONS)
-    for d, word in (("D20", "NO"), ("D34", "NO"), ("D35", "TAKEN"), ("D37", "TAKEN")):
+    for d, word in (("D20", "NO"), ("D34", "NO"), ("D35", "TAKEN"), ("D37", "TAKEN"), ("D38", "TAKEN")):
         head = re.search(rf"^## {d} .*$", doc, re.M).group(0)
         assert "—" in head and word in head.split("—")[-1], head

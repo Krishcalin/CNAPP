@@ -102,7 +102,12 @@ _SYSLOG_TYPES = ("syslog", "qradar")
 #: deliver nothing, so every outbound path refuses them: ``match_finding`` never routes a
 #: finding to one, ``dispatch`` refuses to send, a digest never opts one in, and the
 #: service will not attach a rule to one. The pull itself is hub/cnapp_scanner_pull.
-INBOUND_TYPES = ("sonarqube", "snyk")
+INBOUND_TYPES = ("sonarqube", "snyk", "semgrep")
+#: Semgrep AppSec Platform's API host (its OpenAPI's example URLs are
+#: https://semgrep.dev/api/v1/...). Fixed: a Semgrep token is only ever sent to Semgrep.
+SEMGREP_API_HOST = "semgrep.dev"
+_SEMGREP_SLUG = re.compile(r"^[A-Za-z0-9_.\-]{1,200}$")
+_SEMGREP_PROJECT = re.compile(r"^[A-Za-z0-9_.:/\-]{1,400}$")
 #: Snyk's regional REST API hosts, from docs.snyk.io "Regional hosting and data
 #: residency". SNYK-GOV-01 is absent on purpose: Snyk documents its web login there, not
 #: its API host, and a host this product guessed would be a host it phones.
@@ -905,6 +910,10 @@ def _validate_inbound(t: str, cfg: Dict, p: List[str]) -> None:
             p.append("hotspots must be true or false")
         _scanner_bindings(cfg, p, project_key="project", project_pattern=_SONAR_KEY,
                           extra=("branch",))
+    elif t == "semgrep":
+        _str_opt(cfg, "deployment_slug", p, required=True, pattern=_SEMGREP_SLUG,
+                 what="Semgrep deployment slug")
+        _scanner_bindings(cfg, p, project_key="project", project_pattern=_SEMGREP_PROJECT)
     else:                                                   # snyk
         if cfg.get("region", "us-01") not in SNYK_API_HOSTS:
             p.append("region must be one of %s" % ", ".join(SNYK_API_HOSTS))
@@ -2506,6 +2515,9 @@ def _probe_request(connector: Connector, secret: Optional[str]) -> Optional[Http
     if t == "sonarqube":           # api/authentication/validate: {"valid": true|false}
         return HttpRequest("GET", f"{scanner_base_url(connector)}/api/authentication/validate",
                            scanner_headers(connector, secret))
+    if t == "semgrep":             # GET /api/v1/deployments: the deployment the token reads
+        return HttpRequest("GET", f"{scanner_base_url(connector)}/api/v1/deployments",
+                           scanner_headers(connector, secret))
     if t == "snyk":                # GET /orgs/{org_id}: the token can see the org it pulls
         org = urllib.parse.quote(str(cfg.get("org_id") or ""), safe="")
         return HttpRequest("GET", f"{scanner_base_url(connector)}/rest/orgs/{org}?version="
@@ -2525,6 +2537,8 @@ def scanner_base_url(connector: Connector) -> str:
         return str(base).rstrip("/")
     if connector.type == "snyk":
         return "https://" + SNYK_API_HOSTS.get(cfg.get("region") or "us-01", "")
+    if connector.type == "semgrep":
+        return "https://" + SEMGREP_API_HOST
     raise ValueError(f"{connector.type!r} is not an inbound scanner connector")
 
 
@@ -2544,6 +2558,8 @@ def scanner_headers(connector: Connector, secret: Optional[str]) -> Dict[str, st
         scheme = "Bearer" if cfg.get("auth") == "bearer" else "token"
         return {"Accept": "application/vnd.api+json",
                 "Authorization": f"{scheme} {secret or ''}"}
+    if connector.type == "semgrep":            # SemgrepWebToken: "Authorization: Bearer <token>"
+        return {"Accept": "application/json", "Authorization": f"Bearer {secret or ''}"}
     raise ValueError(f"{connector.type!r} is not an inbound scanner connector")
 
 
@@ -2558,6 +2574,16 @@ def _interpret_probe(connector: Connector, resp: HttpResp) -> DispatchResult:
             return DispatchResult(True, 200, detail="authenticated; SonarQube accepted the token")
         return DispatchResult(False, 200, error="SonarQube did not accept the token "
                                                 "(api/authentication/validate said valid=false)")
+    if t == "semgrep":
+        slugs = [str(d.get("slug")) for d in (j.get("deployments") or [])
+                 if isinstance(d, dict)]
+        want = str(cfg.get("deployment_slug") or "")
+        if want in slugs:
+            return DispatchResult(True, 200, detail=f"authenticated; Semgrep deployment "
+                                                    f"{want} readable")
+        return DispatchResult(False, 200, error=f"the token does not read deployment "
+                                                f"{want!r} (it reads: "
+                                                f"{', '.join(slugs) or 'none'})")
     if t == "snyk":
         name = ((j.get("data") or {}).get("attributes") or {}).get("name") \
             if isinstance(j.get("data"), dict) else None

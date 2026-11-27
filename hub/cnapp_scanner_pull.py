@@ -94,6 +94,8 @@ def binding_project(connector: cc.Connector, binding: dict) -> str:
     if connector.type == "sonarqube":
         b = binding.get("branch")
         return f"{binding.get('project')}@{b}" if b else str(binding.get("project"))
+    if connector.type == "semgrep":
+        return str(binding.get("project"))
     return str(binding.get("project_id"))
 
 
@@ -152,6 +154,12 @@ def _project_visible(connector, binding, *, http_post, secret) -> str:
             params.append(("organization", str(cfg["organization"])))
         url = _url(base, "/api/components/show", params)
         kind, what = "sonarqube.component", "SonarQube"
+    elif connector.type == "semgrep":
+        project = str(binding.get("project"))
+        slug = urllib.parse.quote(str(cfg.get("deployment_slug") or ""), safe="")
+        url = _url(base, f"/api/v1/deployments/{slug}/projects/"
+                         f"{urllib.parse.quote(project, safe='')}", [])
+        kind, what = "semgrep.project", "Semgrep"
     else:
         project = str(binding.get("project_id"))
         org = urllib.parse.quote(str(cfg.get("org_id") or ""), safe="")
@@ -353,6 +361,72 @@ def pull_snyk(connector, binding, *, http_post, secret, mode: str,
     return out
 
 
+#: Semgrep's findings page size: its OpenAPI allows 100..3000.
+SEMGREP_PAGE_SIZE = 500
+
+
+def pull_semgrep(connector, binding, *, http_post, secret) -> PullResult:
+    """Every page of ``GET /api/v1/deployments/{slug}/findings?issue_type=sast&repos=<project>``
+    (pages numbered from 0). Always a full pull: ``since`` filters on when a finding was
+    detected, not when its status changed, so a delta would miss a fix."""
+    cfg = connector.config or {}
+    out = PullResult(mode="full")
+    base = cc.scanner_base_url(connector)
+    headers = cc.scanner_headers(connector, secret)
+    slug = urllib.parse.quote(str(cfg.get("deployment_slug") or ""), safe="")
+    project = str(binding.get("project"))
+    refusal = _project_visible(connector, binding, http_post=http_post, secret=secret)
+    if refusal:
+        out.failed, out.gap = True, refusal
+        return out
+    gaps: List[str] = []
+    complete = True
+    page = 0
+    while True:
+        if page >= MAX_PAGES:
+            complete = False
+            gaps.append(f"page budget ({MAX_PAGES}) reached")
+            break
+        params = [("issue_type", "sast"), ("repos", project), ("page", str(page)),
+                  ("page_size", str(SEMGREP_PAGE_SIZE))]
+        try:
+            payload = _get(http_post, _url(base, f"/api/v1/deployments/{slug}/findings",
+                                           params), headers, secret)
+        except _Stop as e:
+            complete = False
+            gaps.append(f"findings page {page}: {e}")
+            if out.pages == 0:
+                out.failed = True
+            break
+        out.pages += 1
+        items = SI.pick(payload, "semgrep.page", "items") if isinstance(payload, dict) else None
+        if not isinstance(items, list):
+            complete = False
+            gaps.append(f"findings page {page}: Semgrep answered 200 without a findings "
+                        "list; not read as an empty page")
+            break
+        over = False
+        for rec in items:
+            if len(out.issues) >= MAX_ITEMS:
+                over = True
+                break
+            issue, note = SI.normalize("semgrep.finding", rec, project=project)
+            if issue is None:
+                out.note(note)
+                continue
+            out.issues.append(issue)
+        if over:
+            complete = False
+            gaps.append(f"item budget ({MAX_ITEMS}) reached")
+            break
+        if len(items) < SEMGREP_PAGE_SIZE:
+            break
+        page += 1
+    out.complete = complete and not out.failed
+    out.gap = "; ".join(gaps)
+    return out
+
+
 def pull_binding(connector, binding, *, http_post, secret, mode: str,
                  since_epoch: Optional[int] = None) -> PullResult:
     if connector.type == "sonarqube":
@@ -360,6 +434,8 @@ def pull_binding(connector, binding, *, http_post, secret, mode: str,
     elif connector.type == "snyk":
         out = pull_snyk(connector, binding, http_post=http_post, secret=secret, mode=mode,
                         since_epoch=since_epoch)
+    elif connector.type == "semgrep":
+        out = pull_semgrep(connector, binding, http_post=http_post, secret=secret)
     else:
         raise ValueError(f"{connector.type!r} is not an inbound scanner connector")
     if out.complete and out.unread_records:

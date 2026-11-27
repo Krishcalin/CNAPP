@@ -371,7 +371,7 @@ def test_inbound_config_is_refused_for_what_it_cannot_be():
 
 
 def test_an_inbound_connector_needs_its_token_and_is_in_the_type_list():
-    assert set(cc.INBOUND_TYPES) == {"sonarqube", "snyk"}
+    assert set(cc.INBOUND_TYPES) == {"sonarqube", "snyk", "semgrep"}
     assert set(cc.INBOUND_TYPES) <= set(aws_state.CONNECTOR_TYPES)
     assert all(cc.requires_secret(t) for t in cc.INBOUND_TYPES)
 

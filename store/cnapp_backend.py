@@ -362,6 +362,13 @@ class SqliteBackend(Backend):
         if aws_state_dialect.sqlite_needs_scope_schedules(self.raw):
             self.raw.executescript(aws_state.SCOPE_SCHEDULES_DDL)
             self.raw.commit()
+        # v55 and v56: Overview layouts and imported DAST reports. Additive.
+        if aws_state_dialect.sqlite_needs_overview_layouts(self.raw):
+            self.raw.executescript(aws_state.OVERVIEW_LAYOUTS_DDL)
+            self.raw.commit()
+        if aws_state_dialect.sqlite_needs_dast_reports(self.raw):
+            self.raw.executescript(aws_state.DAST_REPORTS_DDL)
+            self.raw.commit()
         # v54: a connection's history. Additive, keyed on the table.
         if aws_state_dialect.sqlite_needs_connection_events(self.raw):
             self.raw.executescript(aws_state.CONNECTION_EVENTS_DDL)

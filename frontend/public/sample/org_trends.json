@@ -1,0 +1,40 @@
+{
+  "days": 7,
+  "accounts": [
+    {
+      "scope_uid": "123456789012",
+      "provider": "aws",
+      "window": null,
+      "why": "this hub has no lifecycle store"
+    },
+    {
+      "scope_uid": "234567890123",
+      "provider": "aws",
+      "window": null,
+      "why": "this hub has no lifecycle store"
+    },
+    {
+      "scope_uid": "345678901234",
+      "provider": "aws",
+      "window": null,
+      "why": "this hub has no lifecycle store"
+    }
+  ],
+  "totals": {
+    "new": 0,
+    "resolved": 0,
+    "open": 0,
+    "scans": 0
+  },
+  "not_recorded": [
+    {
+      "provider": "azure",
+      "why": "this cloud's scans do not feed the lifecycle store yet"
+    },
+    {
+      "provider": "kubernetes",
+      "why": "this cloud's scans do not feed the lifecycle store yet"
+    }
+  ],
+  "computed_at": 1700000000
+}

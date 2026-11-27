@@ -95,6 +95,12 @@ def _name(pod_id: str) -> str:
     return f"monitorcloud-audit-sa-token-{digest}"
 
 
+def policy_name(pod_id: str) -> str:
+    """The name of the policy proposed for the pod ``pod_id`` (its graph node id), so a
+    detection on that pod can be matched to its proposal exactly."""
+    return _name(pod_id)
+
+
 def policy(namespace: str, selector: Mapping[str, str], score: float, pod: str,
            service_account: str, pod_id: str) -> dict:
     """One audit-mode policy watching the service-account token directory."""

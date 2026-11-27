@@ -21,6 +21,12 @@ Writes, under frontend/public/sample/:
   org_clusters_namespaces.json GET /org/clusters/namespaces
   org_clusters_workloads.json  GET /org/clusters/workloads
   scope_<uid>_cluster.json     GET /scopes/{uid}/cluster  the cluster's detail page
+  org_coverage.json            GET /org/coverage         what the dashboard covers
+  org_compliance_frameworks.json  GET /org/compliance/frameworks
+  org_trends.json              GET /org/trends           (7 days)
+  org_runtime.json             GET /org/runtime          (24 hours)
+  org_dast.json                GET /org/dast
+  org_code-secrets.json        GET /org/code-secrets
   scope_<uid>_summary.json     GET /scopes/{uid}/summary  } for each scope that holds a scan
   scope_<uid>_catalog.json     GET /scopes/{uid}/catalog  } (the Azure tenant and the
   scope_<uid>_paths.json       GET /scopes/{uid}/paths    } cluster); an unscanned scope
@@ -184,6 +190,13 @@ def build() -> Dict[str, object]:
     # the cluster's detail page (its 24-hour window), from the same scan
     out[f"scope_{SA.CLUSTER_SCOPE}_cluster.json"] = svc.cluster_detail(SA.CLUSTER_SCOPE)
     _connect_demo_iac(svc, SA.SCOPE, out)
+    # the Overview's dashboard panels, after the demo repository is connected
+    out.update({"org_coverage.json": svc.org_coverage(),
+                "org_compliance_frameworks.json": svc.org_compliance_frameworks(),
+                "org_trends.json": svc.org_trends(days=7),
+                "org_runtime.json": svc.org_runtime(window_hours=24),
+                "org_dast.json": svc.org_dast(),
+                "org_code-secrets.json": svc.org_code_secrets()})
     out[f"scope_{SA.CLUSTER_SCOPE}_code-remediations.json"] = \
         svc.scope_code_remediations(SA.CLUSTER_SCOPE)
     return out

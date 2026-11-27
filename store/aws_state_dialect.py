@@ -510,6 +510,21 @@ POSTGRES_DDL: List[str] = [
        scan_schedule TEXT NOT NULL,
        updated_by TEXT NOT NULL DEFAULT '',
        updated_at BIGINT NOT NULL)""",
+    # v55: which Overview panels a user shows. Twin of aws_state.OVERVIEW_LAYOUTS_DDL.
+    """CREATE TABLE IF NOT EXISTS overview_layouts(
+       subject TEXT NOT NULL,
+       workspace_id TEXT NOT NULL,
+       layout_json TEXT NOT NULL,
+       updated_at BIGINT NOT NULL,
+       PRIMARY KEY(subject, workspace_id))""",
+    # v56: the latest imported DAST report per scope. Twin of aws_state.DAST_REPORTS_DDL.
+    """CREATE TABLE IF NOT EXISTS dast_reports(
+       scope_uid TEXT PRIMARY KEY,
+       tool TEXT NOT NULL,
+       generated TEXT NOT NULL DEFAULT '',
+       imported_by TEXT NOT NULL DEFAULT '',
+       imported_at BIGINT NOT NULL,
+       findings_json TEXT NOT NULL)""",
     # v54: a connection's status and health changes. Twin of
     # aws_state.CONNECTION_EVENTS_DDL.
     """CREATE TABLE IF NOT EXISTS connection_events(
@@ -1391,6 +1406,20 @@ def sqlite_needs_trusted_ranges(conn) -> bool:
     """True when the v51 trusted-range table is absent (attack surface feature 8)."""
     return conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table' AND name='trusted_ranges'"
+    ).fetchone() is None
+
+
+def sqlite_needs_overview_layouts(conn) -> bool:
+    """True when the v55 Overview-layout table is absent."""
+    return conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='overview_layouts'"
+    ).fetchone() is None
+
+
+def sqlite_needs_dast_reports(conn) -> bool:
+    """True when the v56 DAST-report table is absent."""
+    return conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='dast_reports'"
     ).fetchone() is None
 
 

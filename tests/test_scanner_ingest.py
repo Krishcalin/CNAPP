@@ -178,7 +178,7 @@ def test_every_named_vendor_is_recognised_by_its_driver():
     for driver, (vendor, lane) in want.items():
         p = SI.sarif_profile(driver)
         assert p and (p.vendor, p.lane) == (vendor, lane), driver
-    assert {v for v, _ in want.values()} == set(SI.VENDORS)
+    assert {v for v, _ in want.values()} | set(SI.PULL_ONLY_VENDORS) == set(SI.VENDORS)
     for other in ("", "Trivy", "CodeQL", "Semgrep OSS"):
         assert SI.sarif_profile(other) is None
 

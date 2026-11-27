@@ -1,0 +1,2778 @@
+{
+  "frameworks": [
+    {
+      "framework": "CIS-AZURE",
+      "name": "CIS Microsoft Azure Foundations Benchmark",
+      "version": "6.0.0",
+      "passed": 10,
+      "failed": 53,
+      "not_evaluated": 38,
+      "rate": 84.1,
+      "providers": [
+        "azure"
+      ],
+      "scopes": 1,
+      "worst": [
+        {
+          "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+          "provider": "azure",
+          "passed": 10,
+          "failed": 53,
+          "not_evaluated": 38,
+          "rate": 84.1
+        }
+      ],
+      "worst_total": 1,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "SOC2",
+      "name": "SOC 2 (TSC 2017)",
+      "version": "2017",
+      "passed": 15,
+      "failed": 25,
+      "not_evaluated": 4,
+      "rate": 62.5,
+      "providers": [
+        "aws",
+        "azure",
+        "kubernetes"
+      ],
+      "scopes": 5,
+      "worst": [
+        {
+          "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+          "provider": "azure",
+          "passed": 0,
+          "failed": 10,
+          "not_evaluated": 1,
+          "rate": 100.0
+        },
+        {
+          "scope_uid": "123456789012",
+          "provider": "aws",
+          "passed": 3,
+          "failed": 6,
+          "not_evaluated": 0,
+          "rate": 66.7
+        },
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "provider": "kubernetes",
+          "passed": 1,
+          "failed": 2,
+          "not_evaluated": 3,
+          "rate": 66.7
+        },
+        {
+          "scope_uid": "234567890123",
+          "provider": "aws",
+          "passed": 5,
+          "failed": 4,
+          "not_evaluated": 0,
+          "rate": 44.4
+        },
+        {
+          "scope_uid": "345678901234",
+          "provider": "aws",
+          "passed": 6,
+          "failed": 3,
+          "not_evaluated": 0,
+          "rate": 33.3
+        }
+      ],
+      "worst_total": 5,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "CCPA-CPRA",
+      "name": "CCPA / CPRA",
+      "version": "CCPA (2018) as amended by CPRA (2020), operative 2023",
+      "passed": 8,
+      "failed": 12,
+      "not_evaluated": 0,
+      "rate": 60.0,
+      "providers": [
+        "aws",
+        "azure",
+        "kubernetes"
+      ],
+      "scopes": 5,
+      "worst": [
+        {
+          "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+          "provider": "azure",
+          "passed": 0,
+          "failed": 4,
+          "not_evaluated": 0,
+          "rate": 100.0
+        },
+        {
+          "scope_uid": "123456789012",
+          "provider": "aws",
+          "passed": 1,
+          "failed": 3,
+          "not_evaluated": 0,
+          "rate": 75.0
+        },
+        {
+          "scope_uid": "234567890123",
+          "provider": "aws",
+          "passed": 2,
+          "failed": 2,
+          "not_evaluated": 0,
+          "rate": 50.0
+        },
+        {
+          "scope_uid": "345678901234",
+          "provider": "aws",
+          "passed": 2,
+          "failed": 2,
+          "not_evaluated": 0,
+          "rate": 50.0
+        },
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "provider": "kubernetes",
+          "passed": 3,
+          "failed": 1,
+          "not_evaluated": 0,
+          "rate": 25.0
+        }
+      ],
+      "worst_total": 5,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "UK-CYBER-ESSENTIALS",
+      "name": "UK Cyber Essentials",
+      "version": "2025 (Willow)",
+      "passed": 11,
+      "failed": 14,
+      "not_evaluated": 0,
+      "rate": 56.0,
+      "providers": [
+        "aws",
+        "azure",
+        "kubernetes"
+      ],
+      "scopes": 5,
+      "worst": [
+        {
+          "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+          "provider": "azure",
+          "passed": 1,
+          "failed": 4,
+          "not_evaluated": 0,
+          "rate": 80.0
+        },
+        {
+          "scope_uid": "123456789012",
+          "provider": "aws",
+          "passed": 2,
+          "failed": 3,
+          "not_evaluated": 0,
+          "rate": 60.0
+        },
+        {
+          "scope_uid": "234567890123",
+          "provider": "aws",
+          "passed": 2,
+          "failed": 3,
+          "not_evaluated": 0,
+          "rate": 60.0
+        },
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "provider": "kubernetes",
+          "passed": 2,
+          "failed": 3,
+          "not_evaluated": 0,
+          "rate": 60.0
+        },
+        {
+          "scope_uid": "345678901234",
+          "provider": "aws",
+          "passed": 4,
+          "failed": 1,
+          "not_evaluated": 0,
+          "rate": 20.0
+        }
+      ],
+      "worst_total": 5,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "NYDFS-500",
+      "name": "NYDFS 23 NYCRR Part 500",
+      "version": "Second Amendment (2023)",
+      "passed": 23,
+      "failed": 26,
+      "not_evaluated": 1,
+      "rate": 53.1,
+      "providers": [
+        "aws",
+        "azure",
+        "kubernetes"
+      ],
+      "scopes": 5,
+      "worst": [
+        {
+          "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+          "provider": "azure",
+          "passed": 0,
+          "failed": 10,
+          "not_evaluated": 0,
+          "rate": 100.0
+        },
+        {
+          "scope_uid": "123456789012",
+          "provider": "aws",
+          "passed": 3,
+          "failed": 7,
+          "not_evaluated": 0,
+          "rate": 70.0
+        },
+        {
+          "scope_uid": "234567890123",
+          "provider": "aws",
+          "passed": 5,
+          "failed": 5,
+          "not_evaluated": 0,
+          "rate": 50.0
+        },
+        {
+          "scope_uid": "345678901234",
+          "provider": "aws",
+          "passed": 7,
+          "failed": 3,
+          "not_evaluated": 0,
+          "rate": 30.0
+        },
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "provider": "kubernetes",
+          "passed": 8,
+          "failed": 1,
+          "not_evaluated": 1,
+          "rate": 11.1
+        }
+      ],
+      "worst_total": 5,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "PIPEDA",
+      "name": "PIPEDA (Canada)",
+      "version": "S.C. 2000, c. 5 \u2014 Schedule 1 (CSA Model Code, 10 fair-information principles)",
+      "passed": 14,
+      "failed": 15,
+      "not_evaluated": 1,
+      "rate": 51.7,
+      "providers": [
+        "aws",
+        "azure",
+        "kubernetes"
+      ],
+      "scopes": 5,
+      "worst": [
+        {
+          "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+          "provider": "azure",
+          "passed": 0,
+          "failed": 6,
+          "not_evaluated": 0,
+          "rate": 100.0
+        },
+        {
+          "scope_uid": "123456789012",
+          "provider": "aws",
+          "passed": 3,
+          "failed": 3,
+          "not_evaluated": 0,
+          "rate": 50.0
+        },
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "provider": "kubernetes",
+          "passed": 3,
+          "failed": 2,
+          "not_evaluated": 1,
+          "rate": 40.0
+        },
+        {
+          "scope_uid": "234567890123",
+          "provider": "aws",
+          "passed": 4,
+          "failed": 2,
+          "not_evaluated": 0,
+          "rate": 33.3
+        },
+        {
+          "scope_uid": "345678901234",
+          "provider": "aws",
+          "passed": 4,
+          "failed": 2,
+          "not_evaluated": 0,
+          "rate": 33.3
+        }
+      ],
+      "worst_total": 5,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "EU-CRA",
+      "name": "EU Cyber Resilience Act (Regulation (EU) 2024/2847), Annex I",
+      "version": "2024/2847",
+      "passed": 24,
+      "failed": 25,
+      "not_evaluated": 6,
+      "rate": 51.0,
+      "providers": [
+        "aws",
+        "azure",
+        "kubernetes"
+      ],
+      "scopes": 5,
+      "worst": [
+        {
+          "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+          "provider": "azure",
+          "passed": 0,
+          "failed": 8,
+          "not_evaluated": 3,
+          "rate": 100.0
+        },
+        {
+          "scope_uid": "123456789012",
+          "provider": "aws",
+          "passed": 4,
+          "failed": 7,
+          "not_evaluated": 0,
+          "rate": 63.6
+        },
+        {
+          "scope_uid": "234567890123",
+          "provider": "aws",
+          "passed": 5,
+          "failed": 6,
+          "not_evaluated": 0,
+          "rate": 54.5
+        },
+        {
+          "scope_uid": "345678901234",
+          "provider": "aws",
+          "passed": 8,
+          "failed": 3,
+          "not_evaluated": 0,
+          "rate": 27.3
+        },
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "provider": "kubernetes",
+          "passed": 7,
+          "failed": 1,
+          "not_evaluated": 3,
+          "rate": 12.5
+        }
+      ],
+      "worst_total": 5,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "HIPAA",
+      "name": "HIPAA Security Rule",
+      "version": "2013",
+      "passed": 24,
+      "failed": 24,
+      "not_evaluated": 3,
+      "rate": 50.0,
+      "providers": [
+        "aws",
+        "azure",
+        "kubernetes"
+      ],
+      "scopes": 5,
+      "worst": [
+        {
+          "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+          "provider": "azure",
+          "passed": 1,
+          "failed": 10,
+          "not_evaluated": 0,
+          "rate": 90.9
+        },
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "provider": "kubernetes",
+          "passed": 2,
+          "failed": 2,
+          "not_evaluated": 3,
+          "rate": 50.0
+        },
+        {
+          "scope_uid": "123456789012",
+          "provider": "aws",
+          "passed": 6,
+          "failed": 5,
+          "not_evaluated": 0,
+          "rate": 45.5
+        },
+        {
+          "scope_uid": "234567890123",
+          "provider": "aws",
+          "passed": 7,
+          "failed": 4,
+          "not_evaluated": 0,
+          "rate": 36.4
+        },
+        {
+          "scope_uid": "345678901234",
+          "provider": "aws",
+          "passed": 8,
+          "failed": 3,
+          "not_evaluated": 0,
+          "rate": 27.3
+        }
+      ],
+      "worst_total": 5,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "MAS-TRM-2021",
+      "name": "MAS Technology Risk Management Guidelines",
+      "version": "January 2021",
+      "passed": 20,
+      "failed": 20,
+      "not_evaluated": 0,
+      "rate": 50.0,
+      "providers": [
+        "aws",
+        "azure",
+        "kubernetes"
+      ],
+      "scopes": 5,
+      "worst": [
+        {
+          "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+          "provider": "azure",
+          "passed": 0,
+          "failed": 8,
+          "not_evaluated": 0,
+          "rate": 100.0
+        },
+        {
+          "scope_uid": "123456789012",
+          "provider": "aws",
+          "passed": 3,
+          "failed": 5,
+          "not_evaluated": 0,
+          "rate": 62.5
+        },
+        {
+          "scope_uid": "234567890123",
+          "provider": "aws",
+          "passed": 5,
+          "failed": 3,
+          "not_evaluated": 0,
+          "rate": 37.5
+        },
+        {
+          "scope_uid": "345678901234",
+          "provider": "aws",
+          "passed": 5,
+          "failed": 3,
+          "not_evaluated": 0,
+          "rate": 37.5
+        },
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "provider": "kubernetes",
+          "passed": 7,
+          "failed": 1,
+          "not_evaluated": 0,
+          "rate": 12.5
+        }
+      ],
+      "worst_total": 5,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "NIS2-DIR",
+      "name": "EU NIS2 Directive (Directive (EU) 2022/2555)",
+      "version": "2022 (Art. 21)",
+      "passed": 26,
+      "failed": 24,
+      "not_evaluated": 0,
+      "rate": 48.0,
+      "providers": [
+        "aws",
+        "azure",
+        "kubernetes"
+      ],
+      "scopes": 5,
+      "worst": [
+        {
+          "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+          "provider": "azure",
+          "passed": 1,
+          "failed": 9,
+          "not_evaluated": 0,
+          "rate": 90.0
+        },
+        {
+          "scope_uid": "123456789012",
+          "provider": "aws",
+          "passed": 4,
+          "failed": 6,
+          "not_evaluated": 0,
+          "rate": 60.0
+        },
+        {
+          "scope_uid": "234567890123",
+          "provider": "aws",
+          "passed": 6,
+          "failed": 4,
+          "not_evaluated": 0,
+          "rate": 40.0
+        },
+        {
+          "scope_uid": "345678901234",
+          "provider": "aws",
+          "passed": 7,
+          "failed": 3,
+          "not_evaluated": 0,
+          "rate": 30.0
+        },
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "provider": "kubernetes",
+          "passed": 8,
+          "failed": 2,
+          "not_evaluated": 0,
+          "rate": 20.0
+        }
+      ],
+      "worst_total": 5,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "AWS-WAF-SEC",
+      "name": "AWS Well-Architected Framework - Security Pillar",
+      "version": "2024",
+      "passed": 26,
+      "failed": 23,
+      "not_evaluated": 1,
+      "rate": 46.9,
+      "providers": [
+        "aws",
+        "azure",
+        "kubernetes"
+      ],
+      "scopes": 5,
+      "worst": [
+        {
+          "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+          "provider": "azure",
+          "passed": 2,
+          "failed": 8,
+          "not_evaluated": 0,
+          "rate": 80.0
+        },
+        {
+          "scope_uid": "123456789012",
+          "provider": "aws",
+          "passed": 4,
+          "failed": 6,
+          "not_evaluated": 0,
+          "rate": 60.0
+        },
+        {
+          "scope_uid": "234567890123",
+          "provider": "aws",
+          "passed": 6,
+          "failed": 4,
+          "not_evaluated": 0,
+          "rate": 40.0
+        },
+        {
+          "scope_uid": "345678901234",
+          "provider": "aws",
+          "passed": 7,
+          "failed": 3,
+          "not_evaluated": 0,
+          "rate": 30.0
+        },
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "provider": "kubernetes",
+          "passed": 7,
+          "failed": 2,
+          "not_evaluated": 1,
+          "rate": 22.2
+        }
+      ],
+      "worst_total": 5,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "ISO-27001-2022",
+      "name": "ISO/IEC 27001:2022 (Annex A)",
+      "version": "2022",
+      "passed": 82,
+      "failed": 67,
+      "not_evaluated": 1,
+      "rate": 45.0,
+      "providers": [
+        "aws",
+        "azure",
+        "kubernetes"
+      ],
+      "scopes": 5,
+      "worst": [
+        {
+          "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+          "provider": "azure",
+          "passed": 3,
+          "failed": 27,
+          "not_evaluated": 0,
+          "rate": 90.0
+        },
+        {
+          "scope_uid": "123456789012",
+          "provider": "aws",
+          "passed": 15,
+          "failed": 15,
+          "not_evaluated": 0,
+          "rate": 50.0
+        },
+        {
+          "scope_uid": "234567890123",
+          "provider": "aws",
+          "passed": 18,
+          "failed": 12,
+          "not_evaluated": 0,
+          "rate": 40.0
+        },
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "provider": "kubernetes",
+          "passed": 22,
+          "failed": 7,
+          "not_evaluated": 1,
+          "rate": 24.1
+        },
+        {
+          "scope_uid": "345678901234",
+          "provider": "aws",
+          "passed": 24,
+          "failed": 6,
+          "not_evaluated": 0,
+          "rate": 20.0
+        }
+      ],
+      "worst_total": 5,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "ISO-27002-2022",
+      "name": "ISO/IEC 27002:2022",
+      "version": "2022",
+      "passed": 82,
+      "failed": 67,
+      "not_evaluated": 1,
+      "rate": 45.0,
+      "providers": [
+        "aws",
+        "azure",
+        "kubernetes"
+      ],
+      "scopes": 5,
+      "worst": [
+        {
+          "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+          "provider": "azure",
+          "passed": 3,
+          "failed": 27,
+          "not_evaluated": 0,
+          "rate": 90.0
+        },
+        {
+          "scope_uid": "123456789012",
+          "provider": "aws",
+          "passed": 15,
+          "failed": 15,
+          "not_evaluated": 0,
+          "rate": 50.0
+        },
+        {
+          "scope_uid": "234567890123",
+          "provider": "aws",
+          "passed": 18,
+          "failed": 12,
+          "not_evaluated": 0,
+          "rate": 40.0
+        },
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "provider": "kubernetes",
+          "passed": 22,
+          "failed": 7,
+          "not_evaluated": 1,
+          "rate": 24.1
+        },
+        {
+          "scope_uid": "345678901234",
+          "provider": "aws",
+          "passed": 24,
+          "failed": 6,
+          "not_evaluated": 0,
+          "rate": 20.0
+        }
+      ],
+      "worst_total": 5,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "ACSC-ESSENTIAL-EIGHT",
+      "name": "ACSC Essential Eight",
+      "version": "Maturity Model (Nov 2023)",
+      "passed": 22,
+      "failed": 17,
+      "not_evaluated": 1,
+      "rate": 43.6,
+      "providers": [
+        "aws",
+        "azure",
+        "kubernetes"
+      ],
+      "scopes": 5,
+      "worst": [
+        {
+          "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+          "provider": "azure",
+          "passed": 1,
+          "failed": 7,
+          "not_evaluated": 0,
+          "rate": 87.5
+        },
+        {
+          "scope_uid": "123456789012",
+          "provider": "aws",
+          "passed": 5,
+          "failed": 3,
+          "not_evaluated": 0,
+          "rate": 37.5
+        },
+        {
+          "scope_uid": "234567890123",
+          "provider": "aws",
+          "passed": 5,
+          "failed": 3,
+          "not_evaluated": 0,
+          "rate": 37.5
+        },
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "provider": "kubernetes",
+          "passed": 5,
+          "failed": 2,
+          "not_evaluated": 1,
+          "rate": 28.6
+        },
+        {
+          "scope_uid": "345678901234",
+          "provider": "aws",
+          "passed": 6,
+          "failed": 2,
+          "not_evaluated": 0,
+          "rate": 25.0
+        }
+      ],
+      "worst_total": 5,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "ISO-22301-2019",
+      "name": "ISO 22301:2019 Business Continuity Management Systems",
+      "version": "2019",
+      "passed": 6,
+      "failed": 4,
+      "not_evaluated": 0,
+      "rate": 40.0,
+      "providers": [
+        "aws",
+        "azure",
+        "kubernetes"
+      ],
+      "scopes": 5,
+      "worst": [
+        {
+          "scope_uid": "345678901234",
+          "provider": "aws",
+          "passed": 0,
+          "failed": 2,
+          "not_evaluated": 0,
+          "rate": 100.0
+        },
+        {
+          "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+          "provider": "azure",
+          "passed": 0,
+          "failed": 2,
+          "not_evaluated": 0,
+          "rate": 100.0
+        },
+        {
+          "scope_uid": "123456789012",
+          "provider": "aws",
+          "passed": 2,
+          "failed": 0,
+          "not_evaluated": 0,
+          "rate": 0.0
+        },
+        {
+          "scope_uid": "234567890123",
+          "provider": "aws",
+          "passed": 2,
+          "failed": 0,
+          "not_evaluated": 0,
+          "rate": 0.0
+        },
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "provider": "kubernetes",
+          "passed": 2,
+          "failed": 0,
+          "not_evaluated": 0,
+          "rate": 0.0
+        }
+      ],
+      "worst_total": 5,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "TISAX-VDA-ISA-6",
+      "name": "TISAX (VDA ISA 6.0)",
+      "version": "6.0.3",
+      "passed": 35,
+      "failed": 23,
+      "not_evaluated": 2,
+      "rate": 39.7,
+      "providers": [
+        "aws",
+        "azure",
+        "kubernetes"
+      ],
+      "scopes": 5,
+      "worst": [
+        {
+          "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+          "provider": "azure",
+          "passed": 0,
+          "failed": 11,
+          "not_evaluated": 1,
+          "rate": 100.0
+        },
+        {
+          "scope_uid": "123456789012",
+          "provider": "aws",
+          "passed": 7,
+          "failed": 5,
+          "not_evaluated": 0,
+          "rate": 41.7
+        },
+        {
+          "scope_uid": "345678901234",
+          "provider": "aws",
+          "passed": 8,
+          "failed": 4,
+          "not_evaluated": 0,
+          "rate": 33.3
+        },
+        {
+          "scope_uid": "234567890123",
+          "provider": "aws",
+          "passed": 10,
+          "failed": 2,
+          "not_evaluated": 0,
+          "rate": 16.7
+        },
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "provider": "kubernetes",
+          "passed": 10,
+          "failed": 1,
+          "not_evaluated": 1,
+          "rate": 9.1
+        }
+      ],
+      "worst_total": 5,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "RBI-MD-ITF-2023",
+      "name": "RBI Master Direction on Information Technology Governance, Risk, Controls and Assurance Practices",
+      "version": "November 7, 2023",
+      "passed": 45,
+      "failed": 29,
+      "not_evaluated": 6,
+      "rate": 39.2,
+      "providers": [
+        "aws",
+        "azure",
+        "kubernetes"
+      ],
+      "scopes": 5,
+      "worst": [
+        {
+          "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+          "provider": "azure",
+          "passed": 0,
+          "failed": 12,
+          "not_evaluated": 4,
+          "rate": 100.0
+        },
+        {
+          "scope_uid": "123456789012",
+          "provider": "aws",
+          "passed": 7,
+          "failed": 9,
+          "not_evaluated": 0,
+          "rate": 56.2
+        },
+        {
+          "scope_uid": "234567890123",
+          "provider": "aws",
+          "passed": 10,
+          "failed": 6,
+          "not_evaluated": 0,
+          "rate": 37.5
+        },
+        {
+          "scope_uid": "345678901234",
+          "provider": "aws",
+          "passed": 14,
+          "failed": 2,
+          "not_evaluated": 0,
+          "rate": 12.5
+        },
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "provider": "kubernetes",
+          "passed": 14,
+          "failed": 0,
+          "not_evaluated": 2,
+          "rate": 0.0
+        }
+      ],
+      "worst_total": 5,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "GDPR",
+      "name": "General Data Protection Regulation",
+      "version": "Regulation (EU) 2016/679",
+      "passed": 38,
+      "failed": 24,
+      "not_evaluated": 3,
+      "rate": 38.7,
+      "providers": [
+        "aws",
+        "azure",
+        "kubernetes"
+      ],
+      "scopes": 5,
+      "worst": [
+        {
+          "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+          "provider": "azure",
+          "passed": 1,
+          "failed": 11,
+          "not_evaluated": 1,
+          "rate": 91.7
+        },
+        {
+          "scope_uid": "123456789012",
+          "provider": "aws",
+          "passed": 8,
+          "failed": 5,
+          "not_evaluated": 0,
+          "rate": 38.5
+        },
+        {
+          "scope_uid": "234567890123",
+          "provider": "aws",
+          "passed": 10,
+          "failed": 3,
+          "not_evaluated": 0,
+          "rate": 23.1
+        },
+        {
+          "scope_uid": "345678901234",
+          "provider": "aws",
+          "passed": 10,
+          "failed": 3,
+          "not_evaluated": 0,
+          "rate": 23.1
+        },
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "provider": "kubernetes",
+          "passed": 9,
+          "failed": 2,
+          "not_evaluated": 2,
+          "rate": 18.2
+        }
+      ],
+      "worst_total": 5,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "SWIFT-CSCF-2026",
+      "name": "SWIFT Customer Security Controls Framework (CSCF)",
+      "version": "v2026",
+      "passed": 63,
+      "failed": 39,
+      "not_evaluated": 3,
+      "rate": 38.2,
+      "providers": [
+        "aws",
+        "azure",
+        "kubernetes"
+      ],
+      "scopes": 5,
+      "worst": [
+        {
+          "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+          "provider": "azure",
+          "passed": 4,
+          "failed": 15,
+          "not_evaluated": 2,
+          "rate": 78.9
+        },
+        {
+          "scope_uid": "123456789012",
+          "provider": "aws",
+          "passed": 10,
+          "failed": 11,
+          "not_evaluated": 0,
+          "rate": 52.4
+        },
+        {
+          "scope_uid": "234567890123",
+          "provider": "aws",
+          "passed": 13,
+          "failed": 8,
+          "not_evaluated": 0,
+          "rate": 38.1
+        },
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "provider": "kubernetes",
+          "passed": 17,
+          "failed": 3,
+          "not_evaluated": 1,
+          "rate": 15.0
+        },
+        {
+          "scope_uid": "345678901234",
+          "provider": "aws",
+          "passed": 19,
+          "failed": 2,
+          "not_evaluated": 0,
+          "rate": 9.5
+        }
+      ],
+      "worst_total": 5,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "COBIT-2019",
+      "name": "COBIT 2019",
+      "version": "2019",
+      "passed": 44,
+      "failed": 27,
+      "not_evaluated": 4,
+      "rate": 38.0,
+      "providers": [
+        "aws",
+        "azure",
+        "kubernetes"
+      ],
+      "scopes": 5,
+      "worst": [
+        {
+          "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+          "provider": "azure",
+          "passed": 3,
+          "failed": 10,
+          "not_evaluated": 2,
+          "rate": 76.9
+        },
+        {
+          "scope_uid": "123456789012",
+          "provider": "aws",
+          "passed": 7,
+          "failed": 8,
+          "not_evaluated": 0,
+          "rate": 53.3
+        },
+        {
+          "scope_uid": "234567890123",
+          "provider": "aws",
+          "passed": 11,
+          "failed": 4,
+          "not_evaluated": 0,
+          "rate": 26.7
+        },
+        {
+          "scope_uid": "345678901234",
+          "provider": "aws",
+          "passed": 12,
+          "failed": 3,
+          "not_evaluated": 0,
+          "rate": 20.0
+        },
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "provider": "kubernetes",
+          "passed": 11,
+          "failed": 2,
+          "not_evaluated": 2,
+          "rate": 15.4
+        }
+      ],
+      "worst_total": 5,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "ISO-42001-2023",
+      "name": "ISO/IEC 42001:2023 (Annex A)",
+      "version": "2023",
+      "passed": 15,
+      "failed": 9,
+      "not_evaluated": 1,
+      "rate": 37.5,
+      "providers": [
+        "aws",
+        "azure",
+        "kubernetes"
+      ],
+      "scopes": 5,
+      "worst": [
+        {
+          "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+          "provider": "azure",
+          "passed": 2,
+          "failed": 3,
+          "not_evaluated": 0,
+          "rate": 60.0
+        },
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "provider": "kubernetes",
+          "passed": 2,
+          "failed": 2,
+          "not_evaluated": 1,
+          "rate": 50.0
+        },
+        {
+          "scope_uid": "123456789012",
+          "provider": "aws",
+          "passed": 3,
+          "failed": 2,
+          "not_evaluated": 0,
+          "rate": 40.0
+        },
+        {
+          "scope_uid": "234567890123",
+          "provider": "aws",
+          "passed": 4,
+          "failed": 1,
+          "not_evaluated": 0,
+          "rate": 20.0
+        },
+        {
+          "scope_uid": "345678901234",
+          "provider": "aws",
+          "passed": 4,
+          "failed": 1,
+          "not_evaluated": 0,
+          "rate": 20.0
+        }
+      ],
+      "worst_total": 5,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "EU-DORA",
+      "name": "EU Digital Operational Resilience Act (DORA)",
+      "version": "Regulation (EU) 2022/2554",
+      "passed": 31,
+      "failed": 18,
+      "not_evaluated": 1,
+      "rate": 36.7,
+      "providers": [
+        "aws",
+        "azure",
+        "kubernetes"
+      ],
+      "scopes": 5,
+      "worst": [
+        {
+          "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+          "provider": "azure",
+          "passed": 2,
+          "failed": 8,
+          "not_evaluated": 0,
+          "rate": 80.0
+        },
+        {
+          "scope_uid": "123456789012",
+          "provider": "aws",
+          "passed": 5,
+          "failed": 5,
+          "not_evaluated": 0,
+          "rate": 50.0
+        },
+        {
+          "scope_uid": "345678901234",
+          "provider": "aws",
+          "passed": 7,
+          "failed": 3,
+          "not_evaluated": 0,
+          "rate": 30.0
+        },
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "provider": "kubernetes",
+          "passed": 8,
+          "failed": 1,
+          "not_evaluated": 1,
+          "rate": 11.1
+        },
+        {
+          "scope_uid": "234567890123",
+          "provider": "aws",
+          "passed": 9,
+          "failed": 1,
+          "not_evaluated": 0,
+          "rate": 10.0
+        }
+      ],
+      "worst_total": 5,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "NIST-CSF-2",
+      "name": "NIST Cybersecurity Framework 2.0",
+      "version": "2.0 (2024)",
+      "passed": 69,
+      "failed": 37,
+      "not_evaluated": 4,
+      "rate": 34.9,
+      "providers": [
+        "aws",
+        "azure",
+        "kubernetes"
+      ],
+      "scopes": 5,
+      "worst": [
+        {
+          "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+          "provider": "azure",
+          "passed": 4,
+          "failed": 17,
+          "not_evaluated": 1,
+          "rate": 81.0
+        },
+        {
+          "scope_uid": "123456789012",
+          "provider": "aws",
+          "passed": 12,
+          "failed": 10,
+          "not_evaluated": 0,
+          "rate": 45.5
+        },
+        {
+          "scope_uid": "234567890123",
+          "provider": "aws",
+          "passed": 17,
+          "failed": 5,
+          "not_evaluated": 0,
+          "rate": 22.7
+        },
+        {
+          "scope_uid": "345678901234",
+          "provider": "aws",
+          "passed": 19,
+          "failed": 3,
+          "not_evaluated": 0,
+          "rate": 13.6
+        },
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "provider": "kubernetes",
+          "passed": 17,
+          "failed": 2,
+          "not_evaluated": 3,
+          "rate": 10.5
+        }
+      ],
+      "worst_total": 5,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "NCSC-CAF-4",
+      "name": "UK NCSC Cyber Assessment Framework (CAF)",
+      "version": "4.0",
+      "passed": 57,
+      "failed": 30,
+      "not_evaluated": 3,
+      "rate": 34.5,
+      "providers": [
+        "aws",
+        "azure",
+        "kubernetes"
+      ],
+      "scopes": 5,
+      "worst": [
+        {
+          "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+          "provider": "azure",
+          "passed": 3,
+          "failed": 13,
+          "not_evaluated": 2,
+          "rate": 81.2
+        },
+        {
+          "scope_uid": "123456789012",
+          "provider": "aws",
+          "passed": 12,
+          "failed": 6,
+          "not_evaluated": 0,
+          "rate": 33.3
+        },
+        {
+          "scope_uid": "234567890123",
+          "provider": "aws",
+          "passed": 13,
+          "failed": 5,
+          "not_evaluated": 0,
+          "rate": 27.8
+        },
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "provider": "kubernetes",
+          "passed": 14,
+          "failed": 3,
+          "not_evaluated": 1,
+          "rate": 17.6
+        },
+        {
+          "scope_uid": "345678901234",
+          "provider": "aws",
+          "passed": 15,
+          "failed": 3,
+          "not_evaluated": 0,
+          "rate": 16.7
+        }
+      ],
+      "worst_total": 5,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "CSA-CCM-4",
+      "name": "CSA Cloud Controls Matrix",
+      "version": "4.0",
+      "passed": 120,
+      "failed": 63,
+      "not_evaluated": 7,
+      "rate": 34.4,
+      "providers": [
+        "aws",
+        "azure",
+        "kubernetes"
+      ],
+      "scopes": 5,
+      "worst": [
+        {
+          "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+          "provider": "azure",
+          "passed": 8,
+          "failed": 27,
+          "not_evaluated": 3,
+          "rate": 77.1
+        },
+        {
+          "scope_uid": "123456789012",
+          "provider": "aws",
+          "passed": 20,
+          "failed": 18,
+          "not_evaluated": 0,
+          "rate": 47.4
+        },
+        {
+          "scope_uid": "234567890123",
+          "provider": "aws",
+          "passed": 28,
+          "failed": 10,
+          "not_evaluated": 0,
+          "rate": 26.3
+        },
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "provider": "kubernetes",
+          "passed": 30,
+          "failed": 4,
+          "not_evaluated": 4,
+          "rate": 11.8
+        },
+        {
+          "scope_uid": "345678901234",
+          "provider": "aws",
+          "passed": 34,
+          "failed": 4,
+          "not_evaluated": 0,
+          "rate": 10.5
+        }
+      ],
+      "worst_total": 5,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "CIS-AWS-FOUNDATIONS-3",
+      "name": "CIS Amazon Web Services Foundations Benchmark",
+      "version": "3.0.0",
+      "passed": 105,
+      "failed": 54,
+      "not_evaluated": 6,
+      "rate": 34.0,
+      "providers": [
+        "aws",
+        "azure",
+        "kubernetes"
+      ],
+      "scopes": 5,
+      "worst": [
+        {
+          "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+          "provider": "azure",
+          "passed": 9,
+          "failed": 22,
+          "not_evaluated": 2,
+          "rate": 71.0
+        },
+        {
+          "scope_uid": "123456789012",
+          "provider": "aws",
+          "passed": 17,
+          "failed": 16,
+          "not_evaluated": 0,
+          "rate": 48.5
+        },
+        {
+          "scope_uid": "234567890123",
+          "provider": "aws",
+          "passed": 24,
+          "failed": 9,
+          "not_evaluated": 0,
+          "rate": 27.3
+        },
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "provider": "kubernetes",
+          "passed": 24,
+          "failed": 5,
+          "not_evaluated": 4,
+          "rate": 17.2
+        },
+        {
+          "scope_uid": "345678901234",
+          "provider": "aws",
+          "passed": 31,
+          "failed": 2,
+          "not_evaluated": 0,
+          "rate": 6.1
+        }
+      ],
+      "worst_total": 5,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "HIPAA-SECURITY",
+      "name": "HIPAA Security Rule",
+      "version": "45 CFR Part 164 Subpart C (2013 Omnibus); crosswalk via NIST SP 800-66 Rev. 2 (2024)",
+      "passed": 105,
+      "failed": 54,
+      "not_evaluated": 6,
+      "rate": 34.0,
+      "providers": [
+        "aws",
+        "azure",
+        "kubernetes"
+      ],
+      "scopes": 5,
+      "worst": [
+        {
+          "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+          "provider": "azure",
+          "passed": 6,
+          "failed": 23,
+          "not_evaluated": 4,
+          "rate": 79.3
+        },
+        {
+          "scope_uid": "123456789012",
+          "provider": "aws",
+          "passed": 19,
+          "failed": 14,
+          "not_evaluated": 0,
+          "rate": 42.4
+        },
+        {
+          "scope_uid": "234567890123",
+          "provider": "aws",
+          "passed": 25,
+          "failed": 8,
+          "not_evaluated": 0,
+          "rate": 24.2
+        },
+        {
+          "scope_uid": "345678901234",
+          "provider": "aws",
+          "passed": 27,
+          "failed": 6,
+          "not_evaluated": 0,
+          "rate": 18.2
+        },
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "provider": "kubernetes",
+          "passed": 28,
+          "failed": 3,
+          "not_evaluated": 2,
+          "rate": 9.7
+        }
+      ],
+      "worst_total": 5,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "IEC-62443-3-3",
+      "name": "ISA/IEC 62443-3-3 System Security Requirements and Security Levels",
+      "version": "2013 (Ed. 1)",
+      "passed": 77,
+      "failed": 39,
+      "not_evaluated": 4,
+      "rate": 33.6,
+      "providers": [
+        "aws",
+        "azure",
+        "kubernetes"
+      ],
+      "scopes": 5,
+      "worst": [
+        {
+          "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+          "provider": "azure",
+          "passed": 4,
+          "failed": 17,
+          "not_evaluated": 3,
+          "rate": 81.0
+        },
+        {
+          "scope_uid": "123456789012",
+          "provider": "aws",
+          "passed": 15,
+          "failed": 9,
+          "not_evaluated": 0,
+          "rate": 37.5
+        },
+        {
+          "scope_uid": "234567890123",
+          "provider": "aws",
+          "passed": 18,
+          "failed": 6,
+          "not_evaluated": 0,
+          "rate": 25.0
+        },
+        {
+          "scope_uid": "345678901234",
+          "provider": "aws",
+          "passed": 20,
+          "failed": 4,
+          "not_evaluated": 0,
+          "rate": 16.7
+        },
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "provider": "kubernetes",
+          "passed": 20,
+          "failed": 3,
+          "not_evaluated": 1,
+          "rate": 13.0
+        }
+      ],
+      "worst_total": 5,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "RBI-CTRRA-CB-2026",
+      "name": "RBI (Commercial Banks - Cybersecurity, Technology: Risk, Resilience and Assurance Framework) Directions",
+      "version": "July 31, 2026 (updated as on October 01, 2026)",
+      "passed": 105,
+      "failed": 52,
+      "not_evaluated": 8,
+      "rate": 33.1,
+      "providers": [
+        "aws",
+        "azure",
+        "kubernetes"
+      ],
+      "scopes": 5,
+      "worst": [
+        {
+          "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+          "provider": "azure",
+          "passed": 5,
+          "failed": 25,
+          "not_evaluated": 3,
+          "rate": 83.3
+        },
+        {
+          "scope_uid": "123456789012",
+          "provider": "aws",
+          "passed": 18,
+          "failed": 15,
+          "not_evaluated": 0,
+          "rate": 45.5
+        },
+        {
+          "scope_uid": "234567890123",
+          "provider": "aws",
+          "passed": 26,
+          "failed": 7,
+          "not_evaluated": 0,
+          "rate": 21.2
+        },
+        {
+          "scope_uid": "345678901234",
+          "provider": "aws",
+          "passed": 30,
+          "failed": 3,
+          "not_evaluated": 0,
+          "rate": 9.1
+        },
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "provider": "kubernetes",
+          "passed": 26,
+          "failed": 2,
+          "not_evaluated": 5,
+          "rate": 7.1
+        }
+      ],
+      "worst_total": 5,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "CMMC-2-L2",
+      "name": "CMMC 2.0 Level 2",
+      "version": "2.0 (Level 2, 32 CFR final rule)",
+      "passed": 100,
+      "failed": 49,
+      "not_evaluated": 6,
+      "rate": 32.9,
+      "providers": [
+        "aws",
+        "azure",
+        "kubernetes"
+      ],
+      "scopes": 5,
+      "worst": [
+        {
+          "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+          "provider": "azure",
+          "passed": 7,
+          "failed": 21,
+          "not_evaluated": 3,
+          "rate": 75.0
+        },
+        {
+          "scope_uid": "123456789012",
+          "provider": "aws",
+          "passed": 17,
+          "failed": 14,
+          "not_evaluated": 0,
+          "rate": 45.2
+        },
+        {
+          "scope_uid": "234567890123",
+          "provider": "aws",
+          "passed": 22,
+          "failed": 9,
+          "not_evaluated": 0,
+          "rate": 29.0
+        },
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "provider": "kubernetes",
+          "passed": 25,
+          "failed": 3,
+          "not_evaluated": 3,
+          "rate": 10.7
+        },
+        {
+          "scope_uid": "345678901234",
+          "provider": "aws",
+          "passed": 29,
+          "failed": 2,
+          "not_evaluated": 0,
+          "rate": 6.5
+        }
+      ],
+      "worst_total": 5,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "ATTACK-CLOUD",
+      "name": "MITRE ATT&CK for Cloud/IaaS",
+      "version": "v15",
+      "passed": 137,
+      "failed": 66,
+      "not_evaluated": 12,
+      "rate": 32.5,
+      "providers": [
+        "aws",
+        "azure",
+        "kubernetes"
+      ],
+      "scopes": 5,
+      "worst": [
+        {
+          "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+          "provider": "azure",
+          "passed": 5,
+          "failed": 32,
+          "not_evaluated": 6,
+          "rate": 86.5
+        },
+        {
+          "scope_uid": "123456789012",
+          "provider": "aws",
+          "passed": 30,
+          "failed": 13,
+          "not_evaluated": 0,
+          "rate": 30.2
+        },
+        {
+          "scope_uid": "234567890123",
+          "provider": "aws",
+          "passed": 33,
+          "failed": 10,
+          "not_evaluated": 0,
+          "rate": 23.3
+        },
+        {
+          "scope_uid": "345678901234",
+          "provider": "aws",
+          "passed": 36,
+          "failed": 7,
+          "not_evaluated": 0,
+          "rate": 16.3
+        },
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "provider": "kubernetes",
+          "passed": 33,
+          "failed": 4,
+          "not_evaluated": 6,
+          "rate": 10.8
+        }
+      ],
+      "worst_total": 5,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "ISO-27017-2015",
+      "name": "ISO/IEC 27017:2015 (Cloud security)",
+      "version": "2015",
+      "passed": 147,
+      "failed": 70,
+      "not_evaluated": 13,
+      "rate": 32.3,
+      "providers": [
+        "aws",
+        "azure",
+        "kubernetes"
+      ],
+      "scopes": 5,
+      "worst": [
+        {
+          "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+          "provider": "azure",
+          "passed": 8,
+          "failed": 30,
+          "not_evaluated": 8,
+          "rate": 78.9
+        },
+        {
+          "scope_uid": "123456789012",
+          "provider": "aws",
+          "passed": 30,
+          "failed": 16,
+          "not_evaluated": 0,
+          "rate": 34.8
+        },
+        {
+          "scope_uid": "234567890123",
+          "provider": "aws",
+          "passed": 33,
+          "failed": 13,
+          "not_evaluated": 0,
+          "rate": 28.3
+        },
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "provider": "kubernetes",
+          "passed": 35,
+          "failed": 6,
+          "not_evaluated": 5,
+          "rate": 14.6
+        },
+        {
+          "scope_uid": "345678901234",
+          "provider": "aws",
+          "passed": 41,
+          "failed": 5,
+          "not_evaluated": 0,
+          "rate": 10.9
+        }
+      ],
+      "worst_total": 5,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "ISO-27018-2019",
+      "name": "ISO/IEC 27018:2019 (PII in public cloud)",
+      "version": "2019",
+      "passed": 58,
+      "failed": 25,
+      "not_evaluated": 2,
+      "rate": 30.1,
+      "providers": [
+        "aws",
+        "azure",
+        "kubernetes"
+      ],
+      "scopes": 5,
+      "worst": [
+        {
+          "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+          "provider": "azure",
+          "passed": 5,
+          "failed": 10,
+          "not_evaluated": 2,
+          "rate": 66.7
+        },
+        {
+          "scope_uid": "123456789012",
+          "provider": "aws",
+          "passed": 10,
+          "failed": 7,
+          "not_evaluated": 0,
+          "rate": 41.2
+        },
+        {
+          "scope_uid": "234567890123",
+          "provider": "aws",
+          "passed": 12,
+          "failed": 5,
+          "not_evaluated": 0,
+          "rate": 29.4
+        },
+        {
+          "scope_uid": "345678901234",
+          "provider": "aws",
+          "passed": 14,
+          "failed": 3,
+          "not_evaluated": 0,
+          "rate": 17.6
+        },
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "provider": "kubernetes",
+          "passed": 17,
+          "failed": 0,
+          "not_evaluated": 0,
+          "rate": 0.0
+        }
+      ],
+      "worst_total": 5,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "HITRUST-11",
+      "name": "HITRUST CSF",
+      "version": "v11",
+      "passed": 106,
+      "failed": 44,
+      "not_evaluated": 5,
+      "rate": 29.3,
+      "providers": [
+        "aws",
+        "azure",
+        "kubernetes"
+      ],
+      "scopes": 5,
+      "worst": [
+        {
+          "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+          "provider": "azure",
+          "passed": 10,
+          "failed": 17,
+          "not_evaluated": 4,
+          "rate": 63.0
+        },
+        {
+          "scope_uid": "123456789012",
+          "provider": "aws",
+          "passed": 19,
+          "failed": 12,
+          "not_evaluated": 0,
+          "rate": 38.7
+        },
+        {
+          "scope_uid": "234567890123",
+          "provider": "aws",
+          "passed": 23,
+          "failed": 8,
+          "not_evaluated": 0,
+          "rate": 25.8
+        },
+        {
+          "scope_uid": "345678901234",
+          "provider": "aws",
+          "passed": 27,
+          "failed": 4,
+          "not_evaluated": 0,
+          "rate": 12.9
+        },
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "provider": "kubernetes",
+          "passed": 27,
+          "failed": 3,
+          "not_evaluated": 1,
+          "rate": 10.0
+        }
+      ],
+      "worst_total": 5,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "CIS-CONTROLS-V8",
+      "name": "CIS Critical Security Controls",
+      "version": "8.1",
+      "passed": 170,
+      "failed": 69,
+      "not_evaluated": 16,
+      "rate": 28.9,
+      "providers": [
+        "aws",
+        "azure",
+        "kubernetes"
+      ],
+      "scopes": 5,
+      "worst": [
+        {
+          "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+          "provider": "azure",
+          "passed": 11,
+          "failed": 31,
+          "not_evaluated": 9,
+          "rate": 73.8
+        },
+        {
+          "scope_uid": "123456789012",
+          "provider": "aws",
+          "passed": 31,
+          "failed": 20,
+          "not_evaluated": 0,
+          "rate": 39.2
+        },
+        {
+          "scope_uid": "234567890123",
+          "provider": "aws",
+          "passed": 42,
+          "failed": 9,
+          "not_evaluated": 0,
+          "rate": 17.6
+        },
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "provider": "kubernetes",
+          "passed": 39,
+          "failed": 5,
+          "not_evaluated": 7,
+          "rate": 11.4
+        },
+        {
+          "scope_uid": "345678901234",
+          "provider": "aws",
+          "passed": 47,
+          "failed": 4,
+          "not_evaluated": 0,
+          "rate": 7.8
+        }
+      ],
+      "worst_total": 5,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "NIST",
+      "name": "NIST SP 800-53 Rev 5",
+      "version": "Rev 5",
+      "passed": 102,
+      "failed": 41,
+      "not_evaluated": 13,
+      "rate": 28.7,
+      "providers": [
+        "aws",
+        "azure",
+        "kubernetes"
+      ],
+      "scopes": 5,
+      "worst": [
+        {
+          "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+          "provider": "azure",
+          "passed": 1,
+          "failed": 21,
+          "not_evaluated": 8,
+          "rate": 95.5
+        },
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "provider": "kubernetes",
+          "passed": 5,
+          "failed": 2,
+          "not_evaluated": 5,
+          "rate": 28.6
+        },
+        {
+          "scope_uid": "123456789012",
+          "provider": "aws",
+          "passed": 28,
+          "failed": 10,
+          "not_evaluated": 0,
+          "rate": 26.3
+        },
+        {
+          "scope_uid": "234567890123",
+          "provider": "aws",
+          "passed": 33,
+          "failed": 5,
+          "not_evaluated": 0,
+          "rate": 13.2
+        },
+        {
+          "scope_uid": "345678901234",
+          "provider": "aws",
+          "passed": 35,
+          "failed": 3,
+          "not_evaluated": 0,
+          "rate": 7.9
+        }
+      ],
+      "worst_total": 5,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "ISO-27701-2019",
+      "name": "ISO/IEC 27701:2019 (PIMS)",
+      "version": "2019",
+      "passed": 147,
+      "failed": 58,
+      "not_evaluated": 15,
+      "rate": 28.3,
+      "providers": [
+        "aws",
+        "azure",
+        "kubernetes"
+      ],
+      "scopes": 5,
+      "worst": [
+        {
+          "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+          "provider": "azure",
+          "passed": 10,
+          "failed": 25,
+          "not_evaluated": 9,
+          "rate": 71.4
+        },
+        {
+          "scope_uid": "123456789012",
+          "provider": "aws",
+          "passed": 30,
+          "failed": 14,
+          "not_evaluated": 0,
+          "rate": 31.8
+        },
+        {
+          "scope_uid": "234567890123",
+          "provider": "aws",
+          "passed": 33,
+          "failed": 11,
+          "not_evaluated": 0,
+          "rate": 25.0
+        },
+        {
+          "scope_uid": "345678901234",
+          "provider": "aws",
+          "passed": 39,
+          "failed": 5,
+          "not_evaluated": 0,
+          "rate": 11.4
+        },
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "provider": "kubernetes",
+          "passed": 35,
+          "failed": 3,
+          "not_evaluated": 6,
+          "rate": 7.9
+        }
+      ],
+      "worst_total": 5,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "AWS-FTR",
+      "name": "AWS Foundational Technical Review",
+      "version": "2024",
+      "passed": 95,
+      "failed": 36,
+      "not_evaluated": 9,
+      "rate": 27.5,
+      "providers": [
+        "aws",
+        "azure",
+        "kubernetes"
+      ],
+      "scopes": 5,
+      "worst": [
+        {
+          "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+          "provider": "azure",
+          "passed": 6,
+          "failed": 18,
+          "not_evaluated": 4,
+          "rate": 75.0
+        },
+        {
+          "scope_uid": "123456789012",
+          "provider": "aws",
+          "passed": 20,
+          "failed": 8,
+          "not_evaluated": 0,
+          "rate": 28.6
+        },
+        {
+          "scope_uid": "234567890123",
+          "provider": "aws",
+          "passed": 23,
+          "failed": 5,
+          "not_evaluated": 0,
+          "rate": 17.9
+        },
+        {
+          "scope_uid": "345678901234",
+          "provider": "aws",
+          "passed": 25,
+          "failed": 3,
+          "not_evaluated": 0,
+          "rate": 10.7
+        },
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "provider": "kubernetes",
+          "passed": 21,
+          "failed": 2,
+          "not_evaluated": 5,
+          "rate": 8.7
+        }
+      ],
+      "worst_total": 5,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "PCI-DSS",
+      "name": "PCI DSS",
+      "version": "4.0",
+      "passed": 100,
+      "failed": 38,
+      "not_evaluated": 12,
+      "rate": 27.5,
+      "providers": [
+        "aws",
+        "azure",
+        "kubernetes"
+      ],
+      "scopes": 5,
+      "worst": [
+        {
+          "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+          "provider": "azure",
+          "passed": 1,
+          "failed": 20,
+          "not_evaluated": 7,
+          "rate": 95.2
+        },
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "provider": "kubernetes",
+          "passed": 4,
+          "failed": 2,
+          "not_evaluated": 5,
+          "rate": 33.3
+        },
+        {
+          "scope_uid": "123456789012",
+          "provider": "aws",
+          "passed": 29,
+          "failed": 8,
+          "not_evaluated": 0,
+          "rate": 21.6
+        },
+        {
+          "scope_uid": "234567890123",
+          "provider": "aws",
+          "passed": 32,
+          "failed": 5,
+          "not_evaluated": 0,
+          "rate": 13.5
+        },
+        {
+          "scope_uid": "345678901234",
+          "provider": "aws",
+          "passed": 34,
+          "failed": 3,
+          "not_evaluated": 0,
+          "rate": 8.1
+        }
+      ],
+      "worst_total": 5,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "BSI-C5-2020",
+      "name": "BSI Cloud Computing Compliance Criteria Catalogue (C5)",
+      "version": "2020",
+      "passed": 90,
+      "failed": 34,
+      "not_evaluated": 6,
+      "rate": 27.4,
+      "providers": [
+        "aws",
+        "azure",
+        "kubernetes"
+      ],
+      "scopes": 5,
+      "worst": [
+        {
+          "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+          "provider": "azure",
+          "passed": 7,
+          "failed": 15,
+          "not_evaluated": 4,
+          "rate": 68.2
+        },
+        {
+          "scope_uid": "123456789012",
+          "provider": "aws",
+          "passed": 17,
+          "failed": 9,
+          "not_evaluated": 0,
+          "rate": 34.6
+        },
+        {
+          "scope_uid": "234567890123",
+          "provider": "aws",
+          "passed": 21,
+          "failed": 5,
+          "not_evaluated": 0,
+          "rate": 19.2
+        },
+        {
+          "scope_uid": "345678901234",
+          "provider": "aws",
+          "passed": 23,
+          "failed": 3,
+          "not_evaluated": 0,
+          "rate": 11.5
+        },
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "provider": "kubernetes",
+          "passed": 22,
+          "failed": 2,
+          "not_evaluated": 2,
+          "rate": 8.3
+        }
+      ],
+      "worst_total": 5,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "NIST-800-171-R3",
+      "name": "NIST SP 800-171 Revision 3",
+      "version": "Rev 3 (2024)",
+      "passed": 95,
+      "failed": 35,
+      "not_evaluated": 5,
+      "rate": 26.9,
+      "providers": [
+        "aws",
+        "azure",
+        "kubernetes"
+      ],
+      "scopes": 5,
+      "worst": [
+        {
+          "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+          "provider": "azure",
+          "passed": 8,
+          "failed": 17,
+          "not_evaluated": 2,
+          "rate": 68.0
+        },
+        {
+          "scope_uid": "123456789012",
+          "provider": "aws",
+          "passed": 18,
+          "failed": 9,
+          "not_evaluated": 0,
+          "rate": 33.3
+        },
+        {
+          "scope_uid": "234567890123",
+          "provider": "aws",
+          "passed": 22,
+          "failed": 5,
+          "not_evaluated": 0,
+          "rate": 18.5
+        },
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "provider": "kubernetes",
+          "passed": 22,
+          "failed": 2,
+          "not_evaluated": 3,
+          "rate": 8.3
+        },
+        {
+          "scope_uid": "345678901234",
+          "provider": "aws",
+          "passed": 25,
+          "failed": 2,
+          "not_evaluated": 0,
+          "rate": 7.4
+        }
+      ],
+      "worst_total": 5,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "NIST-AI-RMF-1.0",
+      "name": "NIST AI Risk Management Framework 1.0",
+      "version": "1.0",
+      "passed": 41,
+      "failed": 15,
+      "not_evaluated": 4,
+      "rate": 26.8,
+      "providers": [
+        "aws",
+        "azure",
+        "kubernetes"
+      ],
+      "scopes": 5,
+      "worst": [
+        {
+          "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+          "provider": "azure",
+          "passed": 2,
+          "failed": 7,
+          "not_evaluated": 3,
+          "rate": 77.8
+        },
+        {
+          "scope_uid": "123456789012",
+          "provider": "aws",
+          "passed": 8,
+          "failed": 4,
+          "not_evaluated": 0,
+          "rate": 33.3
+        },
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "provider": "kubernetes",
+          "passed": 9,
+          "failed": 2,
+          "not_evaluated": 1,
+          "rate": 18.2
+        },
+        {
+          "scope_uid": "234567890123",
+          "provider": "aws",
+          "passed": 11,
+          "failed": 1,
+          "not_evaluated": 0,
+          "rate": 8.3
+        },
+        {
+          "scope_uid": "345678901234",
+          "provider": "aws",
+          "passed": 11,
+          "failed": 1,
+          "not_evaluated": 0,
+          "rate": 8.3
+        }
+      ],
+      "worst_total": 5,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "MITRE-ATLAS",
+      "name": "MITRE ATLAS",
+      "version": "current",
+      "passed": 11,
+      "failed": 4,
+      "not_evaluated": 0,
+      "rate": 26.7,
+      "providers": [
+        "aws",
+        "azure",
+        "kubernetes"
+      ],
+      "scopes": 5,
+      "worst": [
+        {
+          "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+          "provider": "azure",
+          "passed": 0,
+          "failed": 3,
+          "not_evaluated": 0,
+          "rate": 100.0
+        },
+        {
+          "scope_uid": "123456789012",
+          "provider": "aws",
+          "passed": 2,
+          "failed": 1,
+          "not_evaluated": 0,
+          "rate": 33.3
+        },
+        {
+          "scope_uid": "234567890123",
+          "provider": "aws",
+          "passed": 3,
+          "failed": 0,
+          "not_evaluated": 0,
+          "rate": 0.0
+        },
+        {
+          "scope_uid": "345678901234",
+          "provider": "aws",
+          "passed": 3,
+          "failed": 0,
+          "not_evaluated": 0,
+          "rate": 0.0
+        },
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "provider": "kubernetes",
+          "passed": 3,
+          "failed": 0,
+          "not_evaluated": 0,
+          "rate": 0.0
+        }
+      ],
+      "worst_total": 5,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "PCI-DSS-4",
+      "name": "PCI DSS",
+      "version": "4.0.1",
+      "passed": 217,
+      "failed": 63,
+      "not_evaluated": 15,
+      "rate": 22.5,
+      "providers": [
+        "aws",
+        "azure",
+        "kubernetes"
+      ],
+      "scopes": 5,
+      "worst": [
+        {
+          "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+          "provider": "azure",
+          "passed": 20,
+          "failed": 29,
+          "not_evaluated": 10,
+          "rate": 59.2
+        },
+        {
+          "scope_uid": "123456789012",
+          "provider": "aws",
+          "passed": 40,
+          "failed": 19,
+          "not_evaluated": 0,
+          "rate": 32.2
+        },
+        {
+          "scope_uid": "234567890123",
+          "provider": "aws",
+          "passed": 51,
+          "failed": 8,
+          "not_evaluated": 0,
+          "rate": 13.6
+        },
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "provider": "kubernetes",
+          "passed": 50,
+          "failed": 4,
+          "not_evaluated": 5,
+          "rate": 7.4
+        },
+        {
+          "scope_uid": "345678901234",
+          "provider": "aws",
+          "passed": 56,
+          "failed": 3,
+          "not_evaluated": 0,
+          "rate": 5.1
+        }
+      ],
+      "worst_total": 5,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "FEDRAMP-MOD",
+      "name": "FedRAMP Moderate Baseline",
+      "version": "Rev 5",
+      "passed": 168,
+      "failed": 45,
+      "not_evaluated": 12,
+      "rate": 21.1,
+      "providers": [
+        "aws",
+        "azure",
+        "kubernetes"
+      ],
+      "scopes": 5,
+      "worst": [
+        {
+          "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+          "provider": "azure",
+          "passed": 13,
+          "failed": 25,
+          "not_evaluated": 7,
+          "rate": 65.8
+        },
+        {
+          "scope_uid": "123456789012",
+          "provider": "aws",
+          "passed": 35,
+          "failed": 10,
+          "not_evaluated": 0,
+          "rate": 22.2
+        },
+        {
+          "scope_uid": "234567890123",
+          "provider": "aws",
+          "passed": 40,
+          "failed": 5,
+          "not_evaluated": 0,
+          "rate": 11.1
+        },
+        {
+          "scope_uid": "345678901234",
+          "provider": "aws",
+          "passed": 42,
+          "failed": 3,
+          "not_evaluated": 0,
+          "rate": 6.7
+        },
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "provider": "kubernetes",
+          "passed": 38,
+          "failed": 2,
+          "not_evaluated": 5,
+          "rate": 5.0
+        }
+      ],
+      "worst_total": 5,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "NIST-800-53B-HIGH",
+      "name": "NIST SP 800-53B High Impact Baseline",
+      "version": "Rev 5 (OSCAL profile 5.2.0, SP 800-53 Rev 5.1.1)",
+      "passed": 157,
+      "failed": 40,
+      "not_evaluated": 13,
+      "rate": 20.3,
+      "providers": [
+        "aws",
+        "azure",
+        "kubernetes"
+      ],
+      "scopes": 5,
+      "worst": [
+        {
+          "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+          "provider": "azure",
+          "passed": 14,
+          "failed": 20,
+          "not_evaluated": 8,
+          "rate": 58.8
+        },
+        {
+          "scope_uid": "123456789012",
+          "provider": "aws",
+          "passed": 32,
+          "failed": 10,
+          "not_evaluated": 0,
+          "rate": 23.8
+        },
+        {
+          "scope_uid": "234567890123",
+          "provider": "aws",
+          "passed": 37,
+          "failed": 5,
+          "not_evaluated": 0,
+          "rate": 11.9
+        },
+        {
+          "scope_uid": "345678901234",
+          "provider": "aws",
+          "passed": 39,
+          "failed": 3,
+          "not_evaluated": 0,
+          "rate": 7.1
+        },
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "provider": "kubernetes",
+          "passed": 35,
+          "failed": 2,
+          "not_evaluated": 5,
+          "rate": 5.4
+        }
+      ],
+      "worst_total": 5,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "CIS-K8S",
+      "name": "CIS Kubernetes Benchmark",
+      "version": "2.0",
+      "passed": 22,
+      "failed": 5,
+      "not_evaluated": 25,
+      "rate": 18.5,
+      "providers": [
+        "kubernetes"
+      ],
+      "scopes": 1,
+      "worst": [
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "provider": "kubernetes",
+          "passed": 22,
+          "failed": 5,
+          "not_evaluated": 25,
+          "rate": 18.5
+        }
+      ],
+      "worst_total": 1,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "CIS",
+      "name": "CIS AWS Foundations Benchmark",
+      "version": "7.0.0",
+      "passed": 133,
+      "failed": 11,
+      "not_evaluated": 0,
+      "rate": 7.6,
+      "providers": [
+        "aws"
+      ],
+      "scopes": 3,
+      "worst": [
+        {
+          "scope_uid": "123456789012",
+          "provider": "aws",
+          "passed": 43,
+          "failed": 5,
+          "not_evaluated": 0,
+          "rate": 10.4
+        },
+        {
+          "scope_uid": "234567890123",
+          "provider": "aws",
+          "passed": 44,
+          "failed": 4,
+          "not_evaluated": 0,
+          "rate": 8.3
+        },
+        {
+          "scope_uid": "345678901234",
+          "provider": "aws",
+          "passed": 46,
+          "failed": 2,
+          "not_evaluated": 0,
+          "rate": 4.2
+        }
+      ],
+      "worst_total": 3,
+      "unevaluated_scopes": 0
+    },
+    {
+      "framework": "DISA-STIG-K8S",
+      "name": "DISA Kubernetes STIG",
+      "version": "V2R6",
+      "passed": 3,
+      "failed": 0,
+      "not_evaluated": 0,
+      "rate": 0.0,
+      "providers": [
+        "kubernetes"
+      ],
+      "scopes": 1,
+      "worst": [
+        {
+          "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+          "provider": "kubernetes",
+          "passed": 3,
+          "failed": 0,
+          "not_evaluated": 0,
+          "rate": 0.0
+        }
+      ],
+      "worst_total": 1,
+      "unevaluated_scopes": 0
+    }
+  ],
+  "scopes_scanned": 5,
+  "crosswalk_version": "cw-72d10e92508e2dfb",
+  "computed_at": 1700000000
+}

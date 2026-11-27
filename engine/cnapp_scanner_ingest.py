@@ -47,7 +47,10 @@ STATUSES = ("open", "resolved", "closed", "wont_fix", "false_positive", "suppres
 #: Statuses that are NOT open. ``unknown`` is deliberately absent (see the module doc).
 NOT_OPEN = frozenset({"resolved", "closed", "wont_fix", "false_positive", "suppressed"})
 #: The vendors this module knows, by the name findings carry as their source.
-VENDORS = ("sonarqube", "snyk", "checkmarx", "veracode", "fortify")
+VENDORS = ("sonarqube", "snyk", "checkmarx", "veracode", "fortify", "semgrep")
+#: Vendors read only through their API pull, never recognised from a SARIF driver name:
+#: Semgrep documents no SARIF driver name, so its SARIF imports as an unnamed tool.
+PULL_ONLY_VENDORS = ("semgrep",)
 
 
 def is_open(status: str) -> bool:
@@ -82,6 +85,11 @@ SEVERITY_TABLES: Dict[str, Dict[str, Tuple[str, str]]] = {
         "critical": ("CRITICAL", ""), "high": ("HIGH", ""), "medium": ("MEDIUM", ""),
         "low": ("LOW", ""), "info": ("LOW", _RAISED)},
     # SARIF 2.1.0 result.level, the fallback when a run states no numeric severity.
+    # Semgrep AppSec Platform's finding ``severity`` (its OpenAPI: low, medium, high,
+    # critical; "Low is equivalent to INFO, Medium to WARNING, and High to ERROR").
+    "semgrep": {
+        "critical": ("CRITICAL", ""), "high": ("HIGH", ""), "medium": ("MEDIUM", ""),
+        "low": ("LOW", "")},
     "sarif.level": {
         "error": ("HIGH", "SARIF has no level above 'error': a tool's CRITICAL also "
                           "arrives as 'error'"),
@@ -122,6 +130,14 @@ STATUS_TABLES: Dict[str, Dict[str, Optional[str]]] = {
         "SAFE": "false_positive", "ACKNOWLEDGED": "open"},
     # Snyk REST ``status``; ``ignored`` is read beside it.
     "snyk.status": {"open": "open", "resolved": "resolved"},
+    # Semgrep's finding ``status`` (open, fixed, ignored, reviewing, fixing,
+    # provisionally_ignored). ``ignored`` is decided by its ``triage_reason`` below.
+    "semgrep.status": {"open": "open", "reviewing": "open", "fixing": "open",
+                       "fixed": "resolved", "provisionally_ignored": "suppressed",
+                       "ignored": None},
+    "semgrep.triage_reason": {"false_positive": "false_positive",
+                              "acceptable_risk": "wont_fix", "duplicate": "closed",
+                              "no_time": "suppressed", "no_triage_reason": "suppressed"},
     # The category a Snyk Code SARIF suppression carries (code-client-go sarif types).
     "sarif.suppression_category": {
         "wont-fix": "wont_fix", "not-vulnerable": "false_positive",
@@ -188,6 +204,19 @@ ALIASES: Dict[str, Dict[str, Tuple[str, ...]]] = {
     "snyk.page": {"items": ("data",), "next": ("links.next.href", "links.next"),
                   "cursor_param": ("starting_after",)},
     # A SARIF 2.1.0 suppression object (spec §3.34) and Snyk Code's category on it.
+    # Semgrep AppSec Platform (GET /api/v1/deployments/{slug}/findings, its OpenAPI
+    # SastFinding, FindingRule, FindingLocation and FindingRepository schemas).
+    "semgrep.finding": {
+        "id": ("id",), "rule": ("rule.name", "rule_name"),
+        "message": ("rule.message", "rule_message"), "severity": ("severity",),
+        "status": ("status",), "triage_reason": ("triage_reason",),
+        "file": ("location.file_path",), "line": ("location.line",),
+        "cwe": ("rule.cwe_names",), "repo": ("repository.name",),
+        "updated": ("state_updated_at", "relevant_since", "created_at")},
+    # The list's findings: a flat ``findings`` array, or ``sastFindings.findings`` as the
+    # OpenAPI's ListFindingsResponse writes it. Nothing else is read as a page.
+    "semgrep.page": {"items": ("findings", "sastFindings.findings")},
+    "semgrep.project": {"key": ("project.name",)},
     "sarif.suppression": {"status": ("status",), "kind": ("kind",),
                           "category": ("properties.category",)},
     # Checkmarx One's SARIF: the engine is the third tag on a rule (ast-cli findProperties).
@@ -451,8 +480,40 @@ def _snyk_issue(rec: dict, project: str, components: Dict[str, str]):
         updated_epoch=parse_epoch(pick(rec, kind, "updated")), project=project), ""
 
 
+def _semgrep_finding(rec: dict, project: str, components: Dict[str, str]):
+    kind = "semgrep.finding"
+    fid = pick(rec, kind, "id")
+    if fid is None or str(fid) == "":
+        return None, "semgrep finding without an id"
+    rule = str(pick(rec, kind, "rule") or "")
+    if not rule:
+        return None, f"semgrep finding {fid} names no rule"
+    cwe = None
+    for c in _as_list(pick(rec, kind, "cwe")):
+        cwe = _cwe_of(str(c))
+        if cwe:
+            break
+    sev = pick(rec, kind, "severity")
+    band, basis = map_severity("semgrep", sev)
+    raw = pick(rec, kind, "status")
+    st = _status_from("semgrep.status", raw)
+    reason = pick(rec, kind, "triage_reason")
+    if st == "":                                       # ignored: decided by its reason
+        st = _status_from("semgrep.triage_reason", reason) or "suppressed"
+    status = st or "unknown"
+    vstat = str(raw or "") + (f" ({reason})" if reason else "")
+    msg = str(pick(rec, kind, "message") or rule)
+    return ScannerIssue(
+        vendor="semgrep", kind=kind, issue_key=str(fid), lane="sast", rule_id=rule[:200],
+        rule_name=rule[:200], message=msg[:500], location=str(pick(rec, kind, "file") or ""),
+        start_line=_line(pick(rec, kind, "line")), cwe=cwe,
+        vendor_severity="" if sev is None else str(sev), severity=band,
+        severity_basis=basis, vendor_status=vstat.strip(), status=status,
+        updated_epoch=parse_epoch(pick(rec, kind, "updated")), project=project), ""
+
+
 _NORMALIZERS = {"sonarqube.issue": _sonar_issue, "sonarqube.hotspot": _sonar_hotspot,
-                "snyk.issue": _snyk_issue}
+                "snyk.issue": _snyk_issue, "semgrep.finding": _semgrep_finding}
 
 
 def normalize(kind: str, rec, *, project: str = "",
@@ -537,6 +598,9 @@ SARIF_PRODUCTS: Tuple[Tuple[str, Tuple[str, ...], str, str, str], ...] = (
     ("prefix", ("snyk iac", "snyk infrastructure as code"), "snyk", "snyk-iac", "iac"),
     ("prefix", ("snyk open source", "snyk container"), "snyk", "snyk-sca", "sca"),
     ("contains", ("checkmarx",), "checkmarx", "checkmarx-one", ""),
+    # KICS's own SARIF: "name": "KICS", "fullName": "Keeping Infrastructure as Code
+    # Secure" (docs.kics.io, Results). An exact name, so nothing else is taken for it.
+    ("exact", ("kics",), "checkmarx", "kics", "iac"),
     ("contains", ("veracode",), "veracode", "veracode-static", "sast"),
     ("contains", ("fortify",), "fortify", "fortify-sast", "sast"),
     ("contains", ("sonar",), "sonarqube", "sonarqube", ""),
@@ -549,6 +613,7 @@ def sarif_profile(driver_name: str) -> Optional[SarifProfile]:
         return None
     for how, needles, vendor, product, lane in SARIF_PRODUCTS:
         if (how == "prefix" and name.startswith(needles)) or \
+                (how == "exact" and name in needles) or \
                 (how == "contains" and any(n in name for n in needles)):
             return SarifProfile(vendor, product, lane, driver_name)
     return None

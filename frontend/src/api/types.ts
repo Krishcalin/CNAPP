@@ -1073,7 +1073,7 @@ export type ConnectorType =
   | 'jira' | 'slack' | 'pagerduty' | 'splunk' | 'webhook' | 'sdp'
   | 'servicenow' | 'freshservice' | 'connectwise' | 'github' | 'teams' | 'email'
   | 'syslog' | 'qradar' | 'sentinel' | 'sumologic' | 'elastic'
-  | 'sonarqube' | 'snyk'
+  | 'sonarqube' | 'snyk' | 'semgrep'
 
 // ── inbound code-scanner pull (POST /connectors/{id}/pull, P1.9) ──
 export interface PullBindingResult {

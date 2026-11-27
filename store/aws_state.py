@@ -85,7 +85,9 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 # v52 (scheduled scans for non-AWS scopes): scope_schedules (SCOPE_SCHEDULES_DDL), likewise.
 # v53 (labels on any scope): scope_tags (SCOPE_TAGS_DDL), likewise.
 # v54 (connection history): connection_events (CONNECTION_EVENTS_DDL), likewise.
-SCHEMA_VERSION = 54
+# v55 (an Overview you can arrange): overview_layouts (OVERVIEW_LAYOUTS_DDL), likewise.
+# v56 (imported DAST results): dast_reports (DAST_REPORTS_DDL), likewise.
+SCHEMA_VERSION = 56
 KEY_VERSION = 1
 
 #: Every connector type the hub can route findings to, and the ONE place the list lives.
@@ -102,7 +104,7 @@ CONNECTOR_TYPES: Tuple[str, ...] = (
     # P1.9: INBOUND code-scanner connectors. They read findings from the operator's
     # scanner and deliver nothing (cnapp_connectors.INBOUND_TYPES keeps them out of every
     # outbound path: rules, digests, reports, ticket sync).
-    "sonarqube", "snyk",
+    "sonarqube", "snyk", "semgrep",
 )
 
 
@@ -1445,6 +1447,30 @@ CREATE TABLE IF NOT EXISTS connection_events(
 CREATE INDEX IF NOT EXISTS ix_conn_events ON connection_events(connection_id, at);
 """
 _DDL += CONNECTION_EVENTS_DDL
+#: v55 (hub/cnapp_dashboard.py): which Overview panels a user shows, in what order, per
+#: workspace. Only panel ids and their order: never data.
+OVERVIEW_LAYOUTS_DDL = """
+CREATE TABLE IF NOT EXISTS overview_layouts(
+  subject TEXT NOT NULL,
+  workspace_id TEXT NOT NULL,
+  layout_json TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY(subject, workspace_id));
+"""
+_DDL += OVERVIEW_LAYOUTS_DDL
+#: v56 (hub/cnapp_dashboard.py, D38): the latest DAST report imported for a scope (an AWS
+#: account id or a scope uid), parsed into findings. Imported only: MonitorCloud never
+#: probes an application itself (D20).
+DAST_REPORTS_DDL = """
+CREATE TABLE IF NOT EXISTS dast_reports(
+  scope_uid TEXT PRIMARY KEY,
+  tool TEXT NOT NULL,
+  generated TEXT NOT NULL DEFAULT '',
+  imported_by TEXT NOT NULL DEFAULT '',
+  imported_at INTEGER NOT NULL,
+  findings_json TEXT NOT NULL);
+"""
+_DDL += DAST_REPORTS_DDL
 #: v39 (AccuKnox parity P0.4, hub/cnapp_visibility.py): visibility groups inside a
 #: workspace. Groups control what a member SEES; their role still controls what they DO.
 #: Kept as its own script, like SSO_DDL, so ``cnapp_backend.migrate`` creates it on any
