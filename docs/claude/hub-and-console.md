@@ -474,6 +474,45 @@ these version changes move it even though the scanner engine is not changed.
     …). 2 LOW were dropped (CFN block-scoped parity, which is impractical with the opt-in
     comment prose). Full suite **1811**.
 
+### Registries managed in the console (schema v57)
+
+`hub/cnapp_registries.py` stores registries added in the console (`registry_connections`) and
+every registry's latest scan (`registry_scans`). A console registry is the same definition
+`CNAPP_REGISTRIES` holds, so `aws_registry_connectors.parse_connector` checks both.
+
+- **Routes:**
+  - `POST /registries` adds a registry to the caller's workspace (admin);
+  - `PUT /registries/{id}` is a partial edit, and `{"enabled": false}` turns a registry off
+    (admin, `registry_gate`);
+  - `DELETE /registries/{id}` removes it (admin, `registry_gate`);
+  - `POST /registries/patterns/test` says which patterns keep one `repository[:tag]`. It is
+    pure and reads nothing (auditor).
+
+  A hub-config registry answers 409 to PUT and DELETE. A request may not set `secret_ref`,
+  `workspace_id` or `connector_id`.
+- **Credential.** The console sends `secret` once. `PlatformService._save_registry` checks
+  the whole definition first, then calls `cnapp_connectors.store_secret` (same 8-character
+  minimum), and stores only the returned reference. Removing a registry drops the
+  reference, but the secret stays in the secret store.
+- **JFrog Cloud** (`jfrog_cloud: {"instance"}`): the host is `<instance>.jfrog.io`, or
+  `<instance>-<repo-key>.jfrog.io` for the subdomain method. Source: docs.jfrog.com,
+  "Additional Docker Information". An instance name with a dot is refused.
+- **Patterns.** A pattern is a regex string, `{"regex"}` or `{"wildcard"}`
+  (`aws_registry_kinds.compile_pattern`). A wildcard becomes `[^:]*` and `[^:]`, and passes
+  the same backtracking checks: at most `MAX_UNBOUNDED` runs of `*`.
+  `aws_registry_kinds.explain` reports each level separately.
+- **Status** (`cnapp_registries.scan_status`):
+  - completed: no gap, and every image was scanned;
+  - incomplete: some images were scanned and something fell short;
+  - failed: nothing could be scanned.
+- **Schedule.** `scan_interval_hours` is 0 (only when asked) or 1 to 168. A console
+  registry defaults to 24; a hub-config entry that does not say is 0. The worker calls
+  `scan_registries` each tick, and `REGISTRY_SCANS_PER_TICK` is 1. A drain-only replica
+  does not schedule them.
+- **Not built:** an in-cluster registry scanner. The in-cluster runner already reports the
+  images each node holds (`engine/k8s_runner.py`), which covers registries the hub cannot
+  reach for images that run.
+
 ### SBOM documents (schema v46)
 
 The supply-chain ingest kept name, version, purl and license per component and dropped the

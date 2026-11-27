@@ -525,6 +525,26 @@ POSTGRES_DDL: List[str] = [
        imported_by TEXT NOT NULL DEFAULT '',
        imported_at BIGINT NOT NULL,
        findings_json TEXT NOT NULL)""",
+    # v57: registries added in the console, and every registry's latest scan. Twins of
+    # aws_state.REGISTRY_ADMIN_DDL.
+    """CREATE TABLE IF NOT EXISTS registry_connections(
+       connector_id TEXT PRIMARY KEY,
+       workspace_id TEXT NOT NULL,
+       definition_json TEXT NOT NULL,
+       secret_ref TEXT,
+       description TEXT NOT NULL DEFAULT '',
+       labels_json TEXT NOT NULL DEFAULT '[]',
+       created_by TEXT NOT NULL DEFAULT '',
+       created_at BIGINT NOT NULL,
+       updated_by TEXT NOT NULL DEFAULT '',
+       updated_at BIGINT NOT NULL)""",
+    """CREATE TABLE IF NOT EXISTS registry_scans(
+       connector_id TEXT PRIMARY KEY,
+       workspace_id TEXT NOT NULL,
+       scanned_at BIGINT NOT NULL,
+       status TEXT NOT NULL,
+       scan_trigger TEXT NOT NULL DEFAULT 'manual',
+       result_json TEXT NOT NULL)""",
     # v54: a connection's status and health changes. Twin of
     # aws_state.CONNECTION_EVENTS_DDL.
     """CREATE TABLE IF NOT EXISTS connection_events(
@@ -1421,6 +1441,14 @@ def sqlite_needs_dast_reports(conn) -> bool:
     return conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table' AND name='dast_reports'"
     ).fetchone() is None
+
+
+def sqlite_needs_registry_admin(conn) -> bool:
+    """True when either v57 registry table is absent."""
+    have = {r[0] for r in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name IN "
+        "('registry_connections', 'registry_scans')").fetchall()}
+    return have != {"registry_connections", "registry_scans"}
 
 
 def sqlite_needs_connection_events(conn) -> bool:

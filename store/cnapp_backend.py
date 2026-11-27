@@ -369,6 +369,10 @@ class SqliteBackend(Backend):
         if aws_state_dialect.sqlite_needs_dast_reports(self.raw):
             self.raw.executescript(aws_state.DAST_REPORTS_DDL)
             self.raw.commit()
+        # v57: registries added in the console, and every registry's latest scan. Additive.
+        if aws_state_dialect.sqlite_needs_registry_admin(self.raw):
+            self.raw.executescript(aws_state.REGISTRY_ADMIN_DDL)
+            self.raw.commit()
         # v54: a connection's history. Additive, keyed on the table.
         if aws_state_dialect.sqlite_needs_connection_events(self.raw):
             self.raw.executescript(aws_state.CONNECTION_EVENTS_DDL)

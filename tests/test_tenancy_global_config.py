@@ -342,6 +342,29 @@ def _fill(path, values):
     return paths
 
 
+def _console_registry_stays_in_its_workspace(svc, owner, other):
+    """A registry added in the console (v57) belongs to the workspace that added it: the
+    other tenant cannot list, edit, delete or scan it, and the pattern test reads nothing,
+    so both tenants get the same answer and neither sees the other's registry."""
+    r = owner.post("/registries", json={"name": "Beta console", "type": "harbor",
+                                        "host": BETA_HOST, "enabled": True,
+                                        "images": ["beta/app:2"]})
+    assert r.status_code == 200, r.text
+    cid = r.json()["connector_id"]
+    assert cid not in other.get("/registries").text
+    pulls = len(svc.pulls)
+    assert other.put(f"/registries/{cid}", json={"enabled": False}).status_code == 404
+    assert other.delete(f"/registries/{cid}").status_code == 404
+    assert other.post(f"/registries/{cid}/scan").status_code == 404
+    assert len(svc.pulls) == pulls, "a refused call reached out"
+    body = {"name": "beta/app:2", "include": {"tags": [{"wildcard": "*:2"}]}}
+    mine, theirs = (c.post("/registries/patterns/test", json=body) for c in (owner, other))
+    assert mine.status_code == theirs.status_code == 200 and mine.json() == theirs.json()
+    assert cid not in theirs.text and BETA_HOST not in theirs.text
+    assert owner.put(f"/registries/{cid}", json={"enabled": False}).json()["enabled"] is False
+    assert owner.delete(f"/registries/{cid}").status_code == 200
+
+
 def _review_lands_in_the_callers_namespace(svc, owner, other):
     """The review route takes a free-text cluster, so the other tenant CAN post under the
     owner's cluster name; what it cannot do is reach the owner's ledger."""
@@ -366,7 +389,11 @@ def test_every_global_config_route_is_isolated_between_tenants():
              "cluster": ["beta-only-cluster"]}
     markers = ["proj-beta", "Beta Ledger", B, "reg-beta", BETA_HOST, "beta-only-cluster"]
     taught = {("POST", "/clusters/{cluster}/admission/review"):
-              _review_lands_in_the_callers_namespace}
+              _review_lands_in_the_callers_namespace,
+              ("POST", "/registries"): _console_registry_stays_in_its_workspace,
+              ("POST", "/registries/patterns/test"): _console_registry_stays_in_its_workspace,
+              ("PUT", "/registries/{connector_id}"): _console_registry_stays_in_its_workspace,
+              ("DELETE", "/registries/{connector_id}"): _console_registry_stays_in_its_workspace}
     routes = _config_routes(owner.app)
     assert ("GET", "/projects/{project_id}") in routes, "the route walk found nothing"
     proved = set()

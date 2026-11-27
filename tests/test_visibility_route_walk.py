@@ -400,6 +400,8 @@ TAUGHT_WRITES = {
     ("POST", "/scans"): _proof_scans_keep_to_the_group,
     ("POST", "/org/copilot"): _proof_read_only,
     ("POST", "/controls/preview"): _proof_read_only,
+    # pure: says which of the patterns in the request keep one name; reads no table
+    ("POST", "/registries/patterns/test"): _proof_read_only,
     # the webhook forwards one object it already holds; the ledger it writes is withheld
     # from restricted members (GET /admission/decisions)
     ("POST", "/clusters/{cluster}/admission/review"): _proof_read_only,

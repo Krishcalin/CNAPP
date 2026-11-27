@@ -11,6 +11,7 @@ import type {
   IngestedVuln, IngestDoc, IngestResult, SastFinding, VulnDbStatus,
   SbomSubject, SbomSnapshot, SbomComponent, SbomDiffData, LicenseFinding, VexStatementRow, SbomEstate,
   RegistryRepo, RegistryImage, RegistryConnectorRow, OciImageRow, RegistryScanResult,
+  RegistryRequest, PatternTestResult,
   CopilotAnswer, BlastRadius, Project, ProjectDetail, ControlRow, OrgAttackPaths, MitreCoverage,
   EdrCoverage, OrgEdrCoverage, RuntimeIncident, IncidentDetail, DataInventory, OrgDataInventory, DataSharing, DataMovement, PolicyRow,
   CiemView, OrgCiemView, CodeRemediationView,
@@ -115,6 +116,7 @@ function randHex(n: number): string {
   crypto.getRandomValues(a)
   return Array.from(a, (b) => b.toString(16).padStart(2, '0')).join('')
 }
+const SAMPLE_REGISTRY_NOTE = 'Adding or changing a registry needs a live hub. This console is showing sample data.'
 const HUB_ROLE = 'arn:aws:iam::999900001111:role/CnappHubRole'
 const CFN_TEMPLATE = 'https://kizen-cnapp-cfn.s3.amazonaws.com/cnapp-scanner-role.yaml'
 
@@ -656,6 +658,23 @@ const sbomApi = {
     if (!SAMPLE) return get<RegistryConnectorRow[]>(`${API_BASE}/registries`)
     return get<RegistryConnectorRow[]>('/sample/registries.json').catch(() => [])
   },
+  // v57: registries managed in the console. Writes need a live hub; the secret is sent once
+  // and the hub keeps only its reference.
+  createRegistry: (b: RegistryRequest): Promise<RegistryConnectorRow> => (SAMPLE
+    ? Promise.reject(new Error(SAMPLE_REGISTRY_NOTE))
+    : post<RegistryConnectorRow>('/registries', b)),
+  updateRegistry: (id: string, b: RegistryRequest): Promise<RegistryConnectorRow> => (SAMPLE
+    ? Promise.reject(new Error(SAMPLE_REGISTRY_NOTE))
+    : put<RegistryConnectorRow>(safePath`/registries/${id}`, b)),
+  deleteRegistry: async (id: string): Promise<void> => {
+    if (SAMPLE) throw new Error(SAMPLE_REGISTRY_NOTE)
+    await del(safePath`/registries/${id}`)
+  },
+  // pure on the hub (it reads nothing), but Python's regular expressions decide, so the
+  // console never guesses the answer itself
+  testRegistryPatterns: (b: { name: string; include?: RegistryRequest['include']; exclude?: RegistryRequest['exclude'] }): Promise<PatternTestResult> => (SAMPLE
+    ? Promise.reject(new Error('The pattern test runs on the hub. This console is showing sample data.'))
+    : post<PatternTestResult>('/registries/patterns/test', b)),
   registryConnectorImages: async (connectorId?: string): Promise<OciImageRow[]> => {
     if (!SAMPLE) return get<OciImageRow[]>(API_BASE + '/registries/images' + (connectorId ? `?connector_id=${encodeURIComponent(connectorId)}` : ''))
     const all = await get<OciImageRow[]>('/sample/registry_connector_images.json').catch(() => [])

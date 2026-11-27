@@ -119,6 +119,7 @@ AWS-Security-Scanner/
 │   └── compliance_crosswalk.py     # Compliance breadth — NIST 800-53 → 30+ framework crosswalk loader (accuracy-gated), pure
 ├── hub/               # the hosted platform — API, auth, workspaces, connectors
 │   ├── aws_registry_connectors.py # Registry-connector config (CNAPP_REGISTRIES) — secret-ref → creds, host-qualify + host-consistency guard, enumerate→pull→side-scan orchestrator, secret mask, pure
+│   ├── cnapp_registries.py        # Registries managed in the console (schema v57) — stored definitions + latest scans, labels, JFrog Cloud hosts, the completed/incomplete/failed rule, when a scheduled scan is due
 │   ├── cnapp_application.py       # The application registry (schema v17) -- workspace-scoped CRUD; validation on WRITE via the aws_ownership dataclass; warnings ride with the object
 │   ├── cnapp_connectors.py        # Connector framework — route findings to Jira/Slack/PagerDuty/Splunk/ServiceDesk Plus/webhook (rules engine + delivery ledger + AR-002 baseline rules), pure
 │   └── cnapp_secrets.py           # AWS Secrets Manager seam — only a secretsmanager:// ref is persisted; provenance-tagged, refuses to overwrite a secret it did not create
