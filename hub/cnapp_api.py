@@ -1965,13 +1965,50 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
         return dep
 
     @app.get("/registries")
-    def registries(scope: Scope = Depends(require("auditor"))):
-        # secret-masked; config-driven; the caller's workspace's registries only
+    def registries(label: Optional[str] = None, scope: Scope = Depends(require("auditor"))):
+        # secret-masked; the caller's workspace's registries only (hub config and console)
         # A registry is not an account or a scope, so no visibility group can select it:
         # a restricted member is shown none (the response header says the list is narrowed).
         if scope.visibility is not None:
             return []
-        return service.list_registry_connectors(workspace_id=scope.workspace_id)
+        return service.list_registry_connectors(workspace_id=scope.workspace_id, label=label)
+
+    # ── v57: registries managed in the console (hub/cnapp_registries.py) ─────
+    def _registry_admin_call(fn):
+        from hub.cnapp_registries import RegistryAdminError, RegistryReadOnly
+        try:
+            return fn()
+        except RegistryReadOnly as e:
+            raise HTTPException(status_code=409, detail=str(e))
+        except RegistryAdminError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+    @app.post("/registries")
+    def create_registry(body: dict = Body(...), scope: Scope = Depends(require("admin"))):
+        # admin-only; the registry belongs to the caller's workspace. A member restricted
+        # to visibility groups sees no registry, so may not add one either.
+        if scope.visibility is not None:
+            raise HTTPException(status_code=403, detail="a member restricted to visibility "
+                                                        "groups cannot add a registry")
+        return _registry_admin_call(lambda: service.create_registry(
+            body, workspace_id=scope.workspace_id, actor=scope.principal.subject))
+
+    @app.post("/registries/patterns/test")
+    def test_registry_patterns(body: dict = Body(...),
+                               scope: Scope = Depends(require("auditor"))):
+        # pure: says which patterns keep or drop one repository[:tag]; reads nothing
+        return _registry_admin_call(lambda: service.test_registry_patterns(body))
+
+    @app.put("/registries/{connector_id}")
+    def update_registry(connector_id: str, body: dict = Body(...),
+                        scope: Scope = Depends(registry_gate("admin"))):
+        # a partial edit: only the fields sent change; {"enabled": false} turns it off
+        return _registry_admin_call(lambda: service.update_registry(
+            connector_id, body, actor=scope.principal.subject))
+
+    @app.delete("/registries/{connector_id}")
+    def delete_registry(connector_id: str, scope: Scope = Depends(registry_gate("admin"))):
+        return _registry_admin_call(lambda: service.delete_registry(connector_id))
 
     @app.get("/registries/images")
     def registry_connector_images(connector_id: Optional[str] = None,

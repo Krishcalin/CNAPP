@@ -45,6 +45,28 @@ What changes for a user:
 - **API errors.** Some error details are worded differently. A client that matches
   on the text of an error, rather than on its status code, may need to change.
 
+### Added — registries managed in the console, wildcard patterns, stored and scheduled registry scans
+
+- **Add, edit, turn off and remove a registry in the console** (schema v57). A registry
+  added there is checked by the same rules as one declared in `CNAPP_REGISTRIES`, in full,
+  before its password or token is stored. The hub keeps only a reference to the credential
+  and never shows it again. Registries declared in `CNAPP_REGISTRIES` are listed as "hub
+  config" and can be changed only there.
+- **Description and labels** on a registry, and a label filter on the list.
+- **JFrog Cloud**: enter the instance name and the hub builds the Docker host the way
+  JFrog documents it (`<instance>.jfrog.io`, or `<instance>-<repo-key>.jfrog.io` for the
+  subdomain method). A full hostname typed as the instance name is refused.
+- **Wildcard patterns** beside regular expressions: `{"wildcard": "*:latest"}`, where `*` is
+  any run of characters except `:`. A wildcard passes the same backtracking checks.
+- **Test against a name**: say which include and exclude patterns keep or drop one
+  `repository:tag`, and why. It reads nothing.
+- **The last scan is stored** and survives a restart. Its status is "completed" only when
+  nothing fell short; otherwise "incomplete" or "failed", with the parts that could not be
+  read.
+- **Scheduled registry scans** (`scan_interval_hours`, 0 to 168). The worker scans one due
+  registry per tick. A registry declared before this change is never scanned on its own.
+- **Images tab**: the images of every registry's latest scan in one list.
+
 ### Added — an Overview that says what it covers, compliance across every cloud, trends, runtime, Semgrep, DAST and code secrets
 
 - **Every panel says why it is empty.** A panel shows one of: not connected (and how to

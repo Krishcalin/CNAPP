@@ -2096,8 +2096,24 @@ export interface RegistryConnectorRow {
   // A connector the configuration REJECTED is listed disabled with its reason, rather
   // than vanishing from the screen.
   config_error?: string
+  // v57: where it is managed (the hub's CNAPP_REGISTRIES, or the console), what it is for,
+  // and how often the worker scans it (0: only when asked).
+  source?: 'hub-config' | 'console'
+  description?: string
+  labels?: string[]
+  jfrog_cloud?: { instance: string } | null
+  scan_interval_hours?: number
+  patterns?: RegistryPatterns
+  config?: { layout?: string; repo_key?: string; repo_name?: string; realm_hosts?: string[] }
+  max_repositories?: number
+  updated_by?: string
+  updated_at?: number
   last_scan: {
     scanned_epoch: number
+    // completed only when nothing fell short; incomplete: a part could not be read or an
+    // image could not be scanned; failed: nothing could be scanned
+    status?: 'completed' | 'incomplete' | 'failed'
+    trigger?: 'manual' | 'scheduled'
     images: number
     ok: number
     critical: number
@@ -2105,6 +2121,55 @@ export interface RegistryConnectorRow {
     notes: string[]
     gaps?: number          // enumeration shortfalls: an empty result with a gap is "could not look"
   } | null
+}
+
+// A pattern: a string is a regular expression; {wildcard} is a wildcard (* and ?, never ':').
+export type RegistryPattern = string | { wildcard: string }
+export interface RegistryPatterns {
+  include?: { repositories?: RegistryPattern[]; tags?: RegistryPattern[] }
+  exclude?: { repositories?: RegistryPattern[]; tags?: RegistryPattern[] }
+}
+
+// What the console sends to POST /registries and PUT /registries/{id}. `secret` is typed
+// once; the hub keeps only its reference and never returns it.
+export interface RegistryRequest {
+  name?: string
+  type?: string
+  host?: string
+  jfrog_cloud?: { instance: string }
+  enabled?: boolean
+  auth?: 'anonymous' | 'basic' | 'token'
+  username?: string | null
+  secret?: string
+  images?: string[]
+  repositories?: string[]
+  newest_n?: number
+  discover?: boolean
+  max_repositories?: number
+  config?: { layout?: string; repo_key?: string; repo_name?: string }
+  include?: RegistryPatterns['include']
+  exclude?: RegistryPatterns['exclude']
+  scan_interval_hours?: number
+  description?: string
+  labels?: string[]
+}
+
+// POST /registries/patterns/test: which patterns keep or drop one repository[:tag].
+export interface PatternLevelResult {
+  subject: string
+  applies: boolean
+  kept: boolean
+  include_matched: { kind: 'wildcard' | 'regex'; pattern: string }[]
+  exclude_matched: { kind: 'wildcard' | 'regex'; pattern: string }[]
+  why: string
+}
+export interface PatternTestResult {
+  repository: string
+  tag: string | null
+  repository_level: PatternLevelResult
+  tag_level: PatternLevelResult | null
+  kept: boolean
+  rules: string[]
 }
 
 // One enumeration shortfall of a registry scan (a refused or truncated catalog, a failed
@@ -2122,6 +2187,7 @@ export interface RegistryScanResult {
   notes: string[]
   gaps?: RegistryScanGap[]
   complete?: boolean
+  status?: 'completed' | 'incomplete' | 'failed'
 }
 
 // One pulled non-AWS registry image (source-agnostic; mirrors RegistryImage + provenance).

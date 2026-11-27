@@ -1,28 +1,35 @@
 import { useState } from 'react'
 import {
-  Server, ShieldCheck, ShieldQuestion, PlayCircle, Loader2, PackageCheck, GitBranch, AlertTriangle,
+  Server, PlayCircle, Loader2, PackageCheck, AlertTriangle, Plus, Pencil, Trash2, X, FlaskConical, Eye, EyeOff,
 } from 'lucide-react'
 import { useFetch } from '../lib/useFetch'
 import { api } from '../api/client'
+import { relTime } from '../lib/format'
 import { Card, Loader, ErrorNote, Empty, Chip, StackBar } from '../components/ui'
-import type { RegistryConnectorRow, OciImageRow, RegistryScanGap } from '../api/types'
+import {
+  allLabels, chipsOf, intervalLabel, INTERVALS, jfrogCloudHost, lastScanLabel, lines, patternsOf,
+  type Level, type PatternChip, type Side, type Tone,
+} from '../lib/registries'
+import type {
+  RegistryConnectorRow, OciImageRow, RegistryScanResult, RegistryRequest, PatternTestResult,
+} from '../api/types'
 
 function RegistriesSummary({ rows }: { rows: RegistryConnectorRow[] }) {
   const connectors = rows.length
-  const images = rows.reduce((n, c) => n + (c.last_scan?.images ?? c.images.length), 0)
+  const images = rows.reduce((n, c) => n + (c.last_scan?.images ?? 0), 0)
   const okImgs = rows.reduce((n, c) => n + (c.last_scan?.ok ?? 0), 0)
   const crit = rows.reduce((n, c) => n + (c.last_scan?.critical ?? 0), 0)
   const high = rows.reduce((n, c) => n + (c.last_scan?.high ?? 0), 0)
   const notOk = Math.max(0, images - okImgs)
   const tiles: [number, string, string][] = [
-    [connectors, 'Connectors', 'var(--ink)'],
+    [connectors, 'Registries', 'var(--ink)'],
     [images, 'Images', 'var(--ink)'],
     [crit, 'Critical', crit ? 'var(--crit)' : 'var(--ok)'],
     [high, 'High', high ? 'var(--high)' : 'var(--ok)'],
   ]
   return (
     <Card className="p-4 mb-4">
-      <div className="text-xs font-bold uppercase tracking-wide text-ink3 mb-3">Image posture</div>
+      <div className="text-xs font-bold uppercase tracking-wide text-ink3 mb-3">Image posture (latest scan of each registry)</div>
       <div className="flex flex-wrap gap-2 mb-3">
         {tiles.map(([n, l, tone]) => (
           <div key={l} className="rounded-xl border border-line bg-panel px-3.5 py-2.5 min-w-[96px]">
@@ -35,8 +42,9 @@ function RegistriesSummary({ rows }: { rows: RegistryConnectorRow[] }) {
         ? [{ value: notOk, color: 'var(--high)' }, { value: okImgs, color: 'var(--ok)' }]
         : [{ value: 1, color: 'var(--line)' }]} />
       <div className="flex flex-wrap gap-x-3.5 gap-y-1 text-[12px] text-ink3 mt-2">
-        <span className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-sm inline-block" style={{ background: 'var(--ok)' }} /><b className="text-ink2">{okImgs}</b> scanned clean</span>
-        <span className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-sm inline-block" style={{ background: 'var(--high)' }} /><b className="text-ink2">{notOk}</b> with findings / unscanned</span>
+        <span className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-sm inline-block" style={{ background: 'var(--ok)' }} /><b className="text-ink2">{okImgs}</b> scanned</span>
+        <span className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-sm inline-block" style={{ background: 'var(--high)' }} /><b className="text-ink2">{notOk}</b> could not be scanned</span>
+        {images === 0 && <span>No registry has a stored scan yet.</span>}
       </div>
     </Card>
   )
@@ -59,6 +67,19 @@ const TYPE_TONE: Record<string, { fg: string; bg: string; label: string }> = {
   generic: { fg: 'var(--ink2)', bg: 'var(--panel2)', label: 'OCI Registry' },
 }
 const typeTone = (t: string) => TYPE_TONE[t] ?? TYPE_TONE.generic
+// The kinds the editor offers (the aliases jfrog and msr are the same kinds).
+const KINDS = ['dockerhub', 'artifactory', 'nexus', 'harbor', 'ghcr', 'acr', 'gar', 'quay', 'dtr', 'generic']
+// Where /v2/ lives for the two kinds that have more than one access method (aws_registry_kinds).
+const LAYOUTS: Record<string, [string, string][]> = {
+  artifactory: [['repository_path', 'Repository path'], ['host', 'Subdomain or port'], ['api', 'REST API path (reverse proxy)']],
+  nexus: [['port', 'Connector port'], ['repository', 'Repository path'], ['path', 'Path-based routing']],
+}
+const TONE: Record<Tone, { fg: string; bg: string }> = {
+  ok: { fg: 'var(--low)', bg: 'var(--lowbg)' },
+  med: { fg: 'var(--med)', bg: 'var(--medbg)' },
+  crit: { fg: 'var(--crit)', bg: 'var(--critbg)' },
+  muted: { fg: 'var(--ink3)', bg: 'var(--panel2)' },
+}
 
 function sevChips(im: { critical: number; high: number; vuln_count: number }) {
   return (
@@ -66,7 +87,7 @@ function sevChips(im: { critical: number; high: number; vuln_count: number }) {
       {im.critical > 0 && <Chip fg="var(--crit)" bg="var(--critbg)">{im.critical} crit</Chip>}
       {im.high > 0 && <Chip fg="var(--high)" bg="var(--highbg)">{im.high} high</Chip>}
       {im.vuln_count === 0 ? (
-        <Chip fg="var(--low)" bg="var(--lowbg)">clean</Chip>
+        <Chip fg="var(--low)" bg="var(--lowbg)">no known CVE</Chip>
       ) : (
         <span className="text-xs text-ink3 font-mono tabular-nums">{im.vuln_count} CVE</span>
       )}
@@ -74,13 +95,14 @@ function sevChips(im: { critical: number; high: number; vuln_count: number }) {
   )
 }
 
-function ImageRow({ im }: { im: OciImageRow }) {
+function ImageRow({ im, registry }: { im: OciImageRow; registry?: string }) {
   return (
     <div className="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-panel2 transition-colors text-sm flex-wrap">
       <PackageCheck size={14} className="text-ink3 shrink-0" />
-      <span className="font-semibold text-ink truncate max-w-[220px]">{im.repository}</span>
-      <span className="font-mono text-[12px] text-ink3">{(im.tags[0] || im.digest.slice(0, 19))}</span>
-      {!im.ok && <Chip fg="var(--med)" bg="var(--medbg)">not scanned</Chip>}
+      {registry && <span className="text-xs text-ink3 w-[140px] truncate">{registry}</span>}
+      <span className="font-semibold text-ink truncate max-w-[260px]">{im.repository}</span>
+      <span className="font-mono text-[12px] text-ink3">{im.tags[0] || im.digest}</span>
+      {!im.ok && <Chip fg="var(--med)" bg="var(--medbg)">not scanned{im.note ? `: ${im.note}` : ''}</Chip>}
       {im.ok && <span className="text-xs text-ink3">{im.components} pkgs</span>}
       <span className="ml-auto flex items-center gap-2">
         {im.scan_sources.map((s) => (
@@ -93,135 +115,508 @@ function ImageRow({ im }: { im: OciImageRow }) {
   )
 }
 
-function ConnectorCard({ c }: { c: RegistryConnectorRow }) {
-  const [imgs, setImgs] = useState<OciImageRow[] | null>(null)
-  const [scanning, setScanning] = useState(false)
-  const [note, setNote] = useState<string | null>(null)
-  const [gaps, setGaps] = useState<RegistryScanGap[]>([])
-  const tone = typeTone(c.type)
+function StatusPill({ r }: { r: RegistryConnectorRow }) {
+  const s = lastScanLabel(r)
+  const t = TONE[s.tone]
+  return (
+    <span title={s.detail} className="inline-flex flex-col gap-0.5">
+      <Chip fg={t.fg} bg={t.bg}>{s.text}</Chip>
+      {s.detail && s.tone !== 'ok' && <span className="text-[11px] text-ink3 max-w-[220px]">{s.detail}</span>}
+    </span>
+  )
+}
 
-  async function scan() {
-    setScanning(true)
-    setNote(null)
-    setGaps([])
-    try {
-      const r = await api.scanRegistry(c.connector_id)
-      setImgs(r.images)
-      setGaps(r.gaps ?? [])
-      // An empty result WITH a gap means the scan could not look, not that nothing is there.
-      if (r.images.length === 0 && !(r.gaps && r.gaps.length)) setNote(r.notes[0] || 'No images returned. Check the connector configuration.')
-    } catch (e) {
-      setNote(String((e as Error)?.message ?? e))
-    } finally {
-      setScanning(false)
-    }
+function ScanNote({ res, onClose }: { res: RegistryScanResult; onClose: () => void }) {
+  const gaps = res.gaps ?? []
+  return (
+    <div className="mt-2 text-xs rounded-lg px-3 py-2 bg-panel2">
+      <div className="flex items-start gap-2">
+        <div className="flex-1">
+          {gaps.length > 0 ? (
+            <div className="font-semibold flex items-center gap-1.5 text-med"><AlertTriangle size={13} /> Incomplete: {gaps.length} part{gaps.length === 1 ? '' : 's'} of this registry could not be read, so the result does not show that the registry is clean.</div>
+          ) : (
+            <div className="font-semibold text-ink2">Scan finished: {res.images.length} image{res.images.length === 1 ? '' : 's'}.</div>
+          )}
+          {gaps.length > 0 && (
+            <ul className="mt-1 list-disc pl-5 text-ink2">
+              {gaps.map((g, i) => <li key={i}><span className="font-mono">{g.stage}</span> {g.target}: {g.reason}</li>)}
+            </ul>
+          )}
+          {res.notes.length > 0 && (
+            <ul className="mt-1 list-disc pl-5 text-ink3">{res.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>
+          )}
+        </div>
+        <button onClick={onClose} aria-label="Close" className="text-ink3 hover:text-ink"><X size={14} /></button>
+      </div>
+      {res.images.length > 0 && (
+        <div className="mt-2 border-t border-line pt-2 flex flex-col gap-0.5">
+          {res.images.map((im) => <ImageRow key={im.node_id} im={im} />)}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function RegistryTable({ rows, onEdit, onChanged }: {
+  rows: RegistryConnectorRow[]; onEdit: (r: RegistryConnectorRow) => void; onChanged: () => void
+}) {
+  const [busy, setBusy] = useState<string | null>(null)
+  const [results, setResults] = useState<Record<string, RegistryScanResult>>({})
+  const [err, setErr] = useState<string | null>(null)
+
+  async function run(id: string, fn: () => Promise<unknown>) {
+    setBusy(id); setErr(null)
+    try { await fn(); onChanged() } catch (e) { setErr(String((e as Error)?.message ?? e)) } finally { setBusy(null) }
+  }
+  const scan = (r: RegistryConnectorRow) => run(r.connector_id, async () => {
+    const res = await api.scanRegistry(r.connector_id)
+    setResults((m) => ({ ...m, [r.connector_id]: res }))
+  })
+  const toggle = (r: RegistryConnectorRow) => run(r.connector_id, () => api.updateRegistry(r.connector_id, { enabled: !r.enabled }))
+  const remove = (r: RegistryConnectorRow) => {
+    if (!window.confirm(`Remove the registry "${r.name}"? Its stored scan is removed too. The credential stays in your secret store until you delete it there.`)) return
+    run(r.connector_id, () => api.deleteRegistry(r.connector_id))
   }
 
-  const ls = c.last_scan
   return (
-    <Card className="p-5">
-      <div className="flex items-start gap-3">
-        <div className="mt-0.5 rounded-xl p-2" style={{ background: tone.bg }}>
-          <Server size={18} style={{ color: tone.fg }} />
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2 flex-wrap">
-            <h3 className="font-bold text-ink truncate">{c.name}</h3>
-            <Chip fg={tone.fg} bg={tone.bg}>{tone.label}</Chip>
-            {!c.enabled && <Chip fg="var(--ink3)" bg="var(--panel2)">disabled</Chip>}
-          </div>
-          <p className="font-mono text-[12px] text-ink3 mt-0.5 truncate">{c.host}</p>
-        </div>
-        <button
-          onClick={scan}
-          disabled={!c.enabled || scanning}
-          className="shrink-0 flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-sm font-semibold transition-colors disabled:opacity-40"
-          style={{ background: 'var(--accentdim)', color: 'var(--accent)' }}
-        >
-          {scanning ? <Loader2 size={14} className="animate-spin" /> : <PlayCircle size={14} />}
-          {scanning ? 'Scanning…' : 'Scan now'}
-        </button>
+    <Card className="overflow-x-auto">
+      {err && <div className="p-3"><ErrorNote msg={err} title="That did not work." /></div>}
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="text-left text-[12px] uppercase tracking-wide text-ink3 border-b border-line">
+            <th className="px-4 py-3 font-semibold">Name</th>
+            <th className="px-4 py-3 font-semibold">Type</th>
+            <th className="px-4 py-3 font-semibold">Host</th>
+            <th className="px-4 py-3 font-semibold">Status</th>
+            <th className="px-4 py-3 font-semibold">Last scan</th>
+            <th className="px-4 py-3 font-semibold">Last scan on</th>
+            <th className="px-4 py-3 font-semibold">Labels</th>
+            <th className="px-4 py-3 font-semibold text-right">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => {
+            const tone = typeTone(r.type)
+            const console_ = r.source === 'console'
+            const ls = r.last_scan
+            const res = results[r.connector_id]
+            return (
+              <tr key={r.connector_id} className="border-b border-line align-top">
+                <td className="px-4 py-3">
+                  <div className="font-semibold text-ink">{r.name}</div>
+                  {r.description && <div className="text-[12px] text-ink3 max-w-[260px]">{r.description}</div>}
+                  {!console_ && <div className="text-[11px] text-ink3 mt-0.5" title="Declared in the hub's CNAPP_REGISTRIES setting: change it there.">hub config (read-only here)</div>}
+                  {res && <ScanNote res={res} onClose={() => setResults((m) => { const n = { ...m }; delete n[r.connector_id]; return n })} />}
+                </td>
+                <td className="px-4 py-3"><Chip fg={tone.fg} bg={tone.bg}>{tone.label}</Chip></td>
+                <td className="px-4 py-3 font-mono text-[12px] text-ink2">{r.host || <span className="text-ink3">not set</span>}
+                  {r.jfrog_cloud && <div className="text-[11px] text-ink3 font-sans">JFrog Cloud</div>}
+                </td>
+                <td className="px-4 py-3">
+                  {console_ ? (
+                    <button disabled={busy === r.connector_id} onClick={() => toggle(r)}
+                      title={r.enabled ? 'Click to disable: it will not be scanned' : 'Click to enable'}
+                      className="rounded-full px-2.5 py-0.5 text-xs font-semibold border disabled:opacity-50"
+                      style={r.enabled ? { color: 'var(--low)', background: 'var(--lowbg)', borderColor: 'var(--low)' } : { color: 'var(--ink3)', background: 'var(--panel2)', borderColor: 'var(--line)' }}>
+                      {r.enabled ? 'Active' : 'Disabled'}
+                    </button>
+                  ) : (
+                    <Chip fg={r.enabled ? 'var(--low)' : 'var(--ink3)'} bg={r.enabled ? 'var(--lowbg)' : 'var(--panel2)'}>{r.enabled ? 'Active' : 'Disabled'}</Chip>
+                  )}
+                  <div className="text-[11px] text-ink3 mt-1">{intervalLabel(r.scan_interval_hours)}</div>
+                </td>
+                <td className="px-4 py-3"><StatusPill r={r} /></td>
+                <td className="px-4 py-3 text-[12px] text-ink2 whitespace-nowrap">
+                  {ls ? (<>
+                    <div>{new Date(ls.scanned_epoch * 1000).toLocaleString()}</div>
+                    <div className="text-ink3">{relTime(ls.scanned_epoch)} · {ls.trigger === 'scheduled' ? 'on schedule' : 'by hand'}</div>
+                  </>) : <span className="text-ink3">never</span>}
+                </td>
+                <td className="px-4 py-3">
+                  <div className="flex flex-wrap gap-1">
+                    {(r.labels ?? []).map((l) => <Chip key={l} fg="var(--ink2)" bg="var(--panel2)">{l}</Chip>)}
+                    {(r.labels ?? []).length === 0 && <span className="text-[12px] text-ink3">none</span>}
+                  </div>
+                </td>
+                <td className="px-4 py-3">
+                  <div className="flex items-center justify-end gap-1">
+                    <button onClick={() => scan(r)} disabled={!r.enabled || !!r.config_error || busy === r.connector_id}
+                      title={r.enabled ? 'Scan now' : 'Enable it to scan'}
+                      className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold disabled:opacity-40"
+                      style={{ background: 'var(--accentdim)', color: 'var(--accent)' }}>
+                      {busy === r.connector_id ? <Loader2 size={13} className="animate-spin" /> : <PlayCircle size={13} />} Scan
+                    </button>
+                    {console_ && <>
+                      <button onClick={() => onEdit(r)} title="Edit" className="rounded-lg p-1.5 text-ink2 hover:bg-panel2"><Pencil size={14} /></button>
+                      <button onClick={() => remove(r)} disabled={busy === r.connector_id} title="Remove" className="rounded-lg p-1.5 text-ink2 hover:bg-panel2 disabled:opacity-40"><Trash2 size={14} /></button>
+                    </>}
+                  </div>
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </Card>
+  )
+}
+
+function ImagesView({ rows }: { rows: RegistryConnectorRow[] }) {
+  const [only, setOnly] = useState('')
+  const { data, loading, error } = useFetch(() => api.registryConnectorImages(only || undefined), [only])
+  const names = Object.fromEntries(rows.map((r) => [r.connector_id, r.name]))
+  const unscanned = rows.filter((r) => !r.last_scan)
+  return (
+    <Card className="p-4">
+      <div className="flex items-center gap-3 flex-wrap mb-3">
+        <div className="text-xs font-bold uppercase tracking-wide text-ink3">Images from each registry's latest scan</div>
+        <select value={only} onChange={(e) => setOnly(e.target.value)} className="ml-auto rounded-lg border border-line bg-panel px-2 py-1 text-sm">
+          <option value="">All registries</option>
+          {rows.map((r) => <option key={r.connector_id} value={r.connector_id}>{r.name}</option>)}
+        </select>
       </div>
-
-      <div className="flex items-center gap-2 flex-wrap mt-3 text-xs">
-        {c.secret_configured ? (
-          <span className="flex items-center gap-1 text-ink2"><ShieldCheck size={13} className="text-low" /> {c.auth} · credential set</span>
-        ) : (
-          <span className="flex items-center gap-1 text-ink2"><ShieldQuestion size={13} className="text-ink3" /> anonymous</span>
-        )}
-        {c.images.length > 0 && (
-          <span className="flex items-center gap-1 text-ink3"><PackageCheck size={12} /> {c.images.length} image{c.images.length > 1 ? 's' : ''}</span>
-        )}
-        {c.repositories.length > 0 && (
-          <span className="flex items-center gap-1 text-ink3"><GitBranch size={12} /> {c.repositories.length} repo{c.repositories.length > 1 ? 's' : ''} · newest {c.newest_n}</span>
-        )}
-        {ls && (
-          <span className="ml-auto text-ink3 tabular-nums">
-            last scan · {ls.ok}/{ls.images} ok
-            {ls.critical > 0 && <span className="text-crit"> · {ls.critical} crit</span>}
-            {ls.high > 0 && <span className="text-high"> · {ls.high} high</span>}
-            {(ls.gaps ?? 0) > 0 && <span className="text-med"> · incomplete ({ls.gaps} gap{ls.gaps === 1 ? '' : 's'})</span>}
-          </span>
-        )}
-      </div>
-
-      {c.config_error && (
-        <p className="mt-3 text-xs rounded-lg px-3 py-2 flex items-start gap-1.5" style={{ background: 'var(--critbg)', color: 'var(--crit)' }}>
-          <AlertTriangle size={13} className="mt-0.5 shrink-0" />
-          <span>Not scanning. The configuration was rejected: {c.config_error}</span>
-        </p>
+      {unscanned.length > 0 && !only && (
+        <p className="text-[12px] text-ink3 mb-2">Not in this list because they have never been scanned: {unscanned.map((r) => r.name).join(', ')}.</p>
       )}
-
-      {gaps.length > 0 && (
-        <div className="mt-3 text-xs rounded-lg px-3 py-2" style={{ background: 'var(--medbg)', color: 'var(--med)' }}>
-          <div className="font-semibold flex items-center gap-1.5"><AlertTriangle size={13} /> Incomplete: {gaps.length} part{gaps.length === 1 ? '' : 's'} of this registry could not be read, so the result does not show that the registry is clean.</div>
-          <ul className="mt-1 list-disc pl-5 text-ink2">
-            {gaps.map((g, i) => <li key={i}><span className="font-mono">{g.stage}</span> {g.target}: {g.reason}</li>)}
-          </ul>
-        </div>
-      )}
-
-      {note && <p className="mt-3 text-xs text-ink3 bg-panel2 rounded-lg px-3 py-2">{note}</p>}
-
-      {imgs && imgs.length > 0 && (
-        <div className="mt-3 border-t border-line pt-2 flex flex-col gap-0.5">
-          {imgs.map((im) => <ImageRow key={im.node_id} im={im} />)}
+      {loading && <Loader label="Loading images…" />}
+      {error && <ErrorNote msg={error} />}
+      {data && data.length === 0 && <p className="text-sm text-ink3">No stored scan holds an image{only ? ' for this registry' : ''}. Scan a registry to fill this list.</p>}
+      {data && data.length > 0 && (
+        <div className="flex flex-col gap-0.5">
+          {data.map((im) => <ImageRow key={`${im.connector_id}:${im.node_id}`} im={im} registry={names[im.connector_id] ?? im.connector_id} />)}
         </div>
       )}
     </Card>
   )
 }
 
+// ── add / edit ───────────────────────────────────────────────────────────────
+const inputCls = 'w-full rounded-lg border border-line bg-panel px-3 py-1.5 text-sm text-ink placeholder:text-ink3 outline-none focus:border-accent/50'
+
+function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <label className="flex flex-col gap-1">
+      <span className="text-[12px] font-semibold text-ink2">{label}</span>
+      {children}
+      {hint && <span className="text-[11px] text-ink3">{hint}</span>}
+    </label>
+  )
+}
+
+function PatternEditor({ chips, setChips }: { chips: PatternChip[]; setChips: (c: PatternChip[]) => void }) {
+  const [draft, setDraft] = useState<PatternChip>({ side: 'include', level: 'tags', kind: 'wildcard', pattern: '' })
+  const [name, setName] = useState('')
+  const [test, setTest] = useState<PatternTestResult | null>(null)
+  const [testErr, setTestErr] = useState<string | null>(null)
+  const add = () => {
+    if (!draft.pattern.trim()) return
+    setChips([...chips, { ...draft, pattern: draft.pattern.trim() }])
+    setDraft({ ...draft, pattern: '' })
+  }
+  const runTest = async () => {
+    setTest(null); setTestErr(null)
+    try { setTest(await api.testRegistryPatterns({ name, ...patternsOf(chips) })) } catch (e) { setTestErr(String((e as Error)?.message ?? e)) }
+  }
+  const row = (side: Side) => (
+    <div>
+      <div className="text-[11px] font-bold uppercase tracking-wide mb-1" style={{ color: side === 'include' ? 'var(--accent)' : 'var(--crit)' }}>{side}</div>
+      <div className="flex flex-wrap gap-1.5 min-h-[34px] rounded-lg border border-line bg-panel p-1.5">
+        {chips.map((c, i) => c.side === side && (
+          <span key={i} className="inline-flex items-center gap-1 rounded-md bg-panel2 px-2 py-0.5 text-xs">
+            <b className="text-[10px] rounded px-1" style={{ background: 'var(--accentdim)', color: 'var(--accent)' }} title={c.kind}>{c.kind === 'wildcard' ? 'W' : 'R'}</b>
+            <span className="text-[10px] text-ink3">{c.level === 'tags' ? 'tag' : 'repo'}</span>
+            <span className="font-mono">{c.pattern}</span>
+            <button onClick={() => setChips(chips.filter((_, j) => j !== i))} aria-label="Remove pattern" className="text-ink3 hover:text-ink"><X size={12} /></button>
+          </span>
+        ))}
+        {!chips.some((c) => c.side === side) && <span className="text-xs text-ink3 px-1 py-0.5">{side === 'include' ? 'none: every name is included' : 'none'}</span>}
+      </div>
+    </div>
+  )
+  return (
+    <div className="flex flex-col gap-2">
+      {row('include')}
+      {row('exclude')}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <select className="rounded-lg border border-line bg-panel px-2 py-1 text-xs" value={draft.side} onChange={(e) => setDraft({ ...draft, side: e.target.value as Side })}>
+          <option value="include">Include</option><option value="exclude">Exclude</option>
+        </select>
+        <select className="rounded-lg border border-line bg-panel px-2 py-1 text-xs" value={draft.level} onChange={(e) => setDraft({ ...draft, level: e.target.value as Level })}>
+          <option value="tags">repository:tag</option><option value="repositories">repository</option>
+        </select>
+        <select className="rounded-lg border border-line bg-panel px-2 py-1 text-xs" value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value as PatternChip['kind'] })}>
+          <option value="wildcard">Wildcard</option><option value="regex">Regex</option>
+        </select>
+        <input className="flex-1 min-w-[140px] rounded-lg border border-line bg-panel px-2 py-1 text-xs font-mono" value={draft.pattern}
+          placeholder={draft.kind === 'wildcard' ? (draft.level === 'tags' ? '*:latest' : 'team/*') : (draft.level === 'tags' ? '.*:v[0-9.]+' : 'team/.*')}
+          onChange={(e) => setDraft({ ...draft, pattern: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add() } }} />
+        <button onClick={add} className="rounded-lg border border-line px-2 py-1 text-xs font-semibold text-ink2">Add</button>
+      </div>
+      <p className="text-[11px] text-ink3">
+        A pattern must match the whole name. In a wildcard, <span className="font-mono">*</span> is any run of characters except
+        <span className="font-mono"> :</span> and <span className="font-mono">?</span> is one. Exclude wins over include. Repository
+        patterns filter only repositories found by discovery; images listed by name are never filtered.
+      </p>
+      <div className="flex items-center gap-1.5">
+        <input className="flex-1 rounded-lg border border-line bg-panel px-2 py-1 text-xs font-mono" value={name} placeholder="Test against a name: myrepo/app:v2.0-beta"
+          onChange={(e) => setName(e.target.value)} />
+        <button onClick={runTest} disabled={!name.trim()} className="flex items-center gap-1 rounded-lg border border-line px-2 py-1 text-xs font-semibold text-ink2 disabled:opacity-40"><FlaskConical size={12} /> Test</button>
+      </div>
+      {testErr && <p className="text-xs" style={{ color: 'var(--crit)' }}>{testErr}</p>}
+      {test && (
+        <div className="text-xs rounded-lg bg-panel2 px-3 py-2">
+          <div className="font-semibold" style={{ color: test.kept ? 'var(--low)' : 'var(--crit)' }}>
+            {test.repository}{test.tag ? `:${test.tag}` : ''} would be {test.kept ? 'kept' : 'dropped'}.
+          </div>
+          {[['Repository', test.repository_level] as const, ['Tag', test.tag_level] as const].map(([label, lv]) => lv && (
+            <div key={label} className="mt-1 text-ink2">
+              <b>{label}</b> <span className="font-mono">{lv.subject}</span>: {lv.why}
+              {lv.include_matched.length > 0 && <> · included by {lv.include_matched.map((m) => `${m.pattern} (${m.kind})`).join(', ')}</>}
+              {lv.exclude_matched.length > 0 && <> · excluded by {lv.exclude_matched.map((m) => `${m.pattern} (${m.kind})`).join(', ')}</>}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function RegistryEditor({ existing, onClose, onSaved }: {
+  existing: RegistryConnectorRow | null; onClose: () => void; onSaved: () => void
+}) {
+  const editing = !!existing
+  const [name, setName] = useState(existing?.name ?? '')
+  const [description, setDescription] = useState(existing?.description ?? '')
+  const [labels, setLabels] = useState((existing?.labels ?? []).join(', '))
+  const [type, setType] = useState(existing?.type ?? 'dockerhub')
+  const [cloud, setCloud] = useState(!!existing?.jfrog_cloud)
+  const [instance, setInstance] = useState(existing?.jfrog_cloud?.instance ?? '')
+  const [host, setHost] = useState(existing?.jfrog_cloud ? '' : (existing?.host ?? ''))
+  const [layout, setLayout] = useState(existing?.config?.layout ?? '')
+  const [repoKey, setRepoKey] = useState(existing?.config?.repo_key ?? existing?.config?.repo_name ?? '')
+  const [auth, setAuth] = useState<'anonymous' | 'basic' | 'token'>((existing?.auth as 'anonymous' | 'basic' | 'token') || 'basic')
+  const [username, setUsername] = useState(existing?.username ?? '')
+  const [secret, setSecret] = useState('')
+  const [show, setShow] = useState(false)
+  const [repos, setRepos] = useState((existing?.repositories ?? []).join('\n'))
+  const [images, setImages] = useState((existing?.images ?? []).join('\n'))
+  const [discover, setDiscover] = useState(!!existing?.discover)
+  const [newestN, setNewestN] = useState(String(existing?.newest_n ?? 5))
+  const [every, setEvery] = useState(existing?.scan_interval_hours ?? 24)
+  const [enabled, setEnabled] = useState(existing?.enabled ?? true)
+  const [chips, setChips] = useState<PatternChip[]>(chipsOf(existing?.patterns))
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+
+  const layouts = LAYOUTS[type] ?? []
+  const effLayout = layout || (layouts[0]?.[0] ?? '')
+  const isJfrog = type === 'artifactory'
+  const cloudHost = isJfrog && cloud ? jfrogCloudHost(instance, effLayout, repoKey) : null
+  const keyField = type === 'artifactory' ? 'repo_key' : type === 'nexus' ? 'repo_name' : null
+  const needsKey = keyField !== null && !(type === 'artifactory' && effLayout === 'host' && !cloud) && !(type === 'nexus' && effLayout === 'port')
+
+  const save = async () => {
+    setBusy(true); setErr(null)
+    try {
+      const body: RegistryRequest = {
+        name: name.trim(), description, type, enabled, auth,
+        labels: labels.split(',').map((s) => s.trim()).filter(Boolean),
+        username: auth === 'basic' ? username.trim() : null,
+        repositories: lines(repos), images: lines(images), discover,
+        newest_n: Number(newestN) || 5, scan_interval_hours: every,
+        include: {}, exclude: {}, ...patternsOf(chips),
+      }
+      if (layouts.length) {
+        body.config = { layout: effLayout }
+        if (keyField && repoKey.trim()) body.config[keyField] = repoKey.trim()
+      } else body.config = {}
+      if (isJfrog && cloud) body.jfrog_cloud = { instance: instance.trim() }
+      else body.host = host.trim()
+      if (secret) body.secret = secret
+      if (editing) await api.updateRegistry(existing!.connector_id, body)
+      else await api.createRegistry(body)
+      onSaved()
+    } catch (e) { setErr(String((e as Error)?.message ?? e)) } finally { setBusy(false) }
+  }
+
+  return (
+    <div className="fixed inset-0 z-40">
+      <div className="absolute inset-0 bg-black/30 backdrop-blur-sm" onClick={onClose} />
+      <aside className="absolute right-0 top-0 h-full w-full max-w-[760px] bg-canvas border-l border-line shadow-2xl overflow-y-auto">
+        <div className="sticky top-0 z-10 bg-canvas/90 backdrop-blur border-b border-line px-6 py-4 flex items-center gap-3">
+          <h2 className="font-bold text-ink text-lg">{editing ? `Edit ${existing!.name}` : 'Add a registry'}</h2>
+          <button onClick={onClose} aria-label="Close" className="ml-auto text-ink3 hover:text-ink"><X size={18} /></button>
+        </div>
+        <div className="p-6 flex flex-col gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Field label="Name"><input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder="JFrog Registry" /></Field>
+            <Field label="Registry type">
+              <select className={inputCls} value={type} disabled={editing} onChange={(e) => { setType(e.target.value); setLayout(''); setCloud(false) }}>
+                {KINDS.map((k) => <option key={k} value={k}>{typeTone(k).label}</option>)}
+              </select>
+            </Field>
+            <Field label="Description" hint="What this registry is for (optional, 500 characters at most).">
+              <input className={inputCls} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="To check JFrog registry scan results" />
+            </Field>
+            <Field label="Labels" hint="Comma-separated, for example containerscan, prod.">
+              <input className={inputCls} value={labels} onChange={(e) => setLabels(e.target.value)} placeholder="containerscan" />
+            </Field>
+          </div>
+
+          {isJfrog && (
+            <div className="flex items-center gap-4 text-sm">
+              <span className="text-[12px] font-semibold text-ink2">Deployment</span>
+              <label className="flex items-center gap-1.5"><input type="radio" checked={cloud} onChange={() => setCloud(true)} /> JFrog Cloud</label>
+              <label className="flex items-center gap-1.5"><input type="radio" checked={!cloud} onChange={() => setCloud(false)} /> Self-hosted</label>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {isJfrog && cloud ? (
+              <Field label="JFrog Cloud instance" hint={cloudHost?.host ? `Docker host: ${cloudHost.host}` : cloudHost?.why}>
+                <input className={inputCls} value={instance} onChange={(e) => setInstance(e.target.value)} placeholder="acme (for acme.jfrog.io)" />
+              </Field>
+            ) : (
+              <Field label="Registry host" hint={['dockerhub', 'ghcr', 'quay'].includes(type) ?'Leave empty for the public service.' : 'A bare host[:port], no https:// and no path.'}>
+                <input className={inputCls} value={host} onChange={(e) => setHost(e.target.value)} placeholder={type === 'dockerhub' ? 'registry-1.docker.io' : 'registry.example.com'} />
+              </Field>
+            )}
+            {layouts.length > 0 && (
+              <Field label="Access method">
+                <select className={inputCls} value={effLayout} onChange={(e) => setLayout(e.target.value)}>
+                  {layouts.filter(([v]) => !(cloud && v === 'api')).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                </select>
+              </Field>
+            )}
+            {needsKey && (
+              <Field label={type === 'artifactory' ? 'Repository key' : 'Repository name'}>
+                <input className={inputCls} value={repoKey} onChange={(e) => setRepoKey(e.target.value)} placeholder="docker-local" />
+              </Field>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <Field label="Authentication">
+              <select className={inputCls} value={auth} onChange={(e) => setAuth(e.target.value as typeof auth)}>
+                <option value="basic">Username and password</option>
+                <option value="token">Token</option>
+                <option value="anonymous">Anonymous (public)</option>
+              </select>
+            </Field>
+            {auth === 'basic' && (
+              <Field label="Username"><input className={inputCls} value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="off" /></Field>
+            )}
+            {auth !== 'anonymous' && (
+              <Field label={auth === 'token' ? 'Token' : 'Password'}
+                hint={editing && existing!.secret_configured ? 'Set. Enter a new value to replace it, or leave it empty to keep it.' : 'Stored in your secret store; only its reference is kept, and it is never shown again.'}>
+                <div className="relative">
+                  <input className={inputCls + ' pr-8'} type={show ? 'text' : 'password'} autoComplete="new-password" value={secret}
+                    onChange={(e) => setSecret(e.target.value)} placeholder={editing && existing!.secret_configured ? '(unchanged)' : ''} />
+                  <button type="button" onClick={() => setShow(!show)} aria-label={show ? 'Hide' : 'Show'} className="absolute right-2 top-1/2 -translate-y-1/2 text-ink3">{show ? <EyeOff size={14} /> : <Eye size={14} />}</button>
+                </div>
+              </Field>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Field label="Repositories to list tags from" hint="One per line, the path you would docker pull (without the host).">
+              <textarea className={inputCls + ' font-mono min-h-[70px]'} value={repos} onChange={(e) => setRepos(e.target.value)} placeholder={isJfrog && effLayout === 'repository_path' ? 'docker-local/app' : 'team/app'} />
+            </Field>
+            <Field label="Images to scan as listed" hint="One per line: repository:tag or repository@sha256:… Never filtered by patterns.">
+              <textarea className={inputCls + ' font-mono min-h-[70px]'} value={images} onChange={(e) => setImages(e.target.value)} placeholder="team/app:1.4.2" />
+            </Field>
+          </div>
+
+          <div className="flex flex-wrap items-end gap-4">
+            <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={discover} onChange={(e) => setDiscover(e.target.checked)} /> Discover repositories through the registry's catalog</label>
+            <Field label="Newest tags per repository"><input className={inputCls + ' w-24'} type="number" min={1} value={newestN} onChange={(e) => setNewestN(e.target.value)} /></Field>
+            <Field label="Scan">
+              <select className={inputCls} value={every} onChange={(e) => setEvery(Number(e.target.value))}>
+                {INTERVALS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+              </select>
+            </Field>
+            <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> Active</label>
+          </div>
+
+          <div>
+            <div className="text-[12px] font-semibold text-ink2 mb-1">Patterns</div>
+            <PatternEditor chips={chips} setChips={setChips} />
+          </div>
+
+          {err && <ErrorNote msg={err} title="Not saved." />}
+          <div className="flex gap-2 pt-1">
+            <button disabled={busy || !name.trim()} onClick={save} className="rounded-lg px-4 py-2 text-sm font-semibold text-white ow-grad disabled:opacity-50">
+              {busy ? 'Saving…' : editing ? 'Save changes' : 'Add registry'}
+            </button>
+            <button onClick={onClose} className="rounded-lg border border-line px-4 py-2 text-sm font-semibold text-ink2">Cancel</button>
+          </div>
+          <p className="text-[12px] text-ink3">Read-only: images are pulled and inspected, never changed. The hub checks every setting again before it saves anything.</p>
+        </div>
+      </aside>
+    </div>
+  )
+}
+
 export function Registries() {
-  const { data, loading, error } = useFetch(() => api.registryConnectors(), [])
+  const [tick, setTick] = useState(0)
+  const [tab, setTab] = useState<'registries' | 'images'>('registries')
+  const [label, setLabel] = useState('')
+  const [editor, setEditor] = useState<{ row: RegistryConnectorRow | null } | null>(null)
+  const { data, loading, error } = useFetch(() => api.registryConnectors(), [tick])
+  const reload = () => setTick((t) => t + 1)
+  const labels = data ? allLabels(data) : []
+  const shown = data ? data.filter((r) => !label || (r.labels ?? []).includes(label)) : []
   return (
     <div className="p-6 md:p-8 max-w-[1440px] mx-auto">
-      <div className="mb-5">
-        <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2">
-          <Server size={22} className="text-accent" /> Registries
-        </h1>
-        <p className="text-ink2 text-sm mt-1">
-          Vulnerability scan, without agents, of your non-AWS container registries: GitHub GHCR,
-          Docker Hub, Harbor, Azure ACR, Google Artifact Registry, Quay, JFrog Artifactory,
-          Sonatype Nexus and Mirantis MSR/DTR. It uses the same SBOM + OSV engine as ECR.
-          Read-only: images are pulled and inspected, never modified.
-        </p>
+      <div className="mb-5 flex items-start gap-3 flex-wrap">
+        <div className="flex-1 min-w-[280px]">
+          <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2">
+            <Server size={22} className="text-accent" /> Registries
+          </h1>
+          <p className="text-ink2 text-sm mt-1">
+            Vulnerability scan, without agents, of your non-AWS container registries: Docker Hub, JFrog Artifactory,
+            Sonatype Nexus, Harbor, GitHub GHCR, Azure ACR, Google Artifact Registry, Quay and Mirantis MSR/DTR, with
+            the same SBOM and OSV engine as ECR. Read-only: images are pulled and inspected, never changed.
+          </p>
+        </div>
+        <button onClick={() => setEditor({ row: null })} className="flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold text-white ow-grad">
+          <Plus size={15} /> Add registry
+        </button>
       </div>
-      {loading && <Loader label="Loading registry connectors…" />}
+      {loading && <Loader label="Loading registries…" />}
       {error && <ErrorNote msg={error} />}
       {data && data.length === 0 && (
         <Empty icon={<Server size={22} />}>
-          No registry connectors configured. Set <span className="font-mono text-ink2">CNAPP_REGISTRIES</span> on
-          the hub to declare a registry to scan (GHCR, Docker Hub, Harbor, ACR, GAR, Quay, Artifactory, Nexus or MSR/DTR).
+          No registry yet. Add one here, or declare it in the hub's <span className="font-mono text-ink2">CNAPP_REGISTRIES</span> setting.
         </Empty>
       )}
       {data && data.length > 0 && (
         <>
           <RegistriesSummary rows={data} />
-          <div className="grid grid-cols-1 gap-4">
-            {data.map((c) => <ConnectorCard key={c.connector_id} c={c} />)}
+          <div className="flex items-center gap-1 border-b border-line mb-3">
+            {(['registries', 'images'] as const).map((t) => (
+              <button key={t} onClick={() => setTab(t)}
+                className={`px-3 py-2 text-sm font-semibold border-b-2 -mb-px ${tab === t ? 'border-accent text-accent' : 'border-transparent text-ink3'}`}>
+                {t === 'registries' ? 'Registries' : 'Images (latest scans)'}
+              </button>
+            ))}
+            {tab === 'registries' && labels.length > 0 && (
+              <div className="ml-auto flex items-center gap-1.5 text-xs flex-wrap">
+                <span className="text-ink3">Label</span>
+                {['', ...labels].map((l) => (
+                  <button key={l || 'all'} onClick={() => setLabel(l)}
+                    className={`rounded-full px-2 py-0.5 border ${label === l ? 'border-accent text-accent' : 'border-line text-ink2'}`}>{l || 'all'}</button>
+                ))}
+              </div>
+            )}
           </div>
+          {tab === 'registries' && <RegistryTable rows={shown} onEdit={(row) => setEditor({ row })} onChanged={reload} />}
+          {tab === 'images' && <ImagesView rows={data} />}
         </>
+      )}
+      {editor && (
+        <RegistryEditor key={editor.row?.connector_id ?? 'new'} existing={editor.row}
+          onClose={() => setEditor(null)} onSaved={() => { setEditor(null); reload() }} />
       )}
     </div>
   )

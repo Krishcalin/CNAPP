@@ -188,7 +188,6 @@ const DISPLAY_ONLY: Record<string, string> = {
   'lib/scopes.ts: scope.slice(0, i)': 'splits a scope uid at its separator to read the prefix. Parsing a string, not cutting a list.',
   'lib/tour/storage.ts: raw.slice(0, i)': 'splits a stored "scenario:index" tour position at its colon. Parsing a string, not cutting a list.',
   'lib/remediationloop.ts: .slice(0, 180)': 'bounds a ticket TITLE (severity, check id, section) to 180 characters for the tracker summary field; the body carries every detail.',
-  'routes/Registries.tsx: im.digest.slice(0, 19)': 'shortens a sha256 for display; the tag or full digest is the fallback.',
   'lib/aspm.ts: s.slice(0, n)': 'short() shortens ONE digest or commit id for a chip and appends an ellipsis; every caller puts the full value in title=. A string, not a list.',
   'routes/Runtime.tsx: .slice(0, 19)': 'fmtTime cuts an ISO datetime to its "YYYY-MM-DD HH:MM:SS" prefix for a timeline row. A timestamp format, not a list.',
   'routes/SupplyChain.tsx: .slice(0, 16)': 'shortens a sha256 digest and carries the full value in title=. A string, not a list.',

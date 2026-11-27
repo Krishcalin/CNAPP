@@ -487,6 +487,7 @@ FLOORS = {
     "test_rcp_data_hop.py": 11,
     "test_reachability.py": 9,
     "test_read_failure_is_not_a_finding.py": 29,
+    "test_registry_admin.py": 12,
     "test_registry_api.py": 6,
     "test_registry_connector_service.py": 13,
     "test_registry_connectors.py": 19,

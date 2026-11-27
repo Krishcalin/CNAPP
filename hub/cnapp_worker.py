@@ -974,6 +974,28 @@ def pull_code_scanners(svc, *, log=None) -> Optional[dict]:
     return out
 
 
+#: Registry scans per tick: one image pull and scan can take minutes, so a tick scans at
+#: most one due registry and the rest wait their turn (the longest-waiting first).
+REGISTRY_SCANS_PER_TICK = 1
+
+
+def scan_registries(svc, *, log=None) -> Optional[dict]:
+    """Scan the registries whose ``scan_interval_hours`` has passed (v57). Fail-open like the
+    code-scanner pull: a registry outage or a bug here must never stop the account scans, and
+    a scan that fell short is stored as incomplete or failed, never as completed."""
+    if getattr(svc, "scan_due_registries", None) is None:
+        return None
+    try:
+        done = svc.scan_due_registries(limit=REGISTRY_SCANS_PER_TICK, log=log)
+    except (KeyboardInterrupt, SystemExit):
+        raise
+    except Exception as e:                                # noqa: BLE001
+        if log:
+            log("registry scan FAILED: %s: %s" % (type(e).__name__, e))
+        return {"error": "%s: %s" % (type(e).__name__, e)}
+    return {"scanned": done}
+
+
 def sweep_scm_runs(svc, *, log=None) -> Optional[dict]:
     """Every tick (AccuKnox parity P1.6): an SCM run whose pipeline never reported within
     its binding's timeout is closed as TIMEOUT and its pull request decorated with that
@@ -1206,6 +1228,10 @@ def run_forever(svc, *, spec: ScanSpec = None, interval: int = 300,
         # interval (an hour by default), so a due binding is not held to the top of the hour
         # and nothing is re-read before its interval.
         pull_code_scanners(svc, log=log)
+        # Registry scans (v57): each registry keeps its own interval, so a due one is taken
+        # every tick, one at a time; a drain-only replica schedules nothing.
+        if not drain_only:
+            scan_registries(svc, log=log)
         totals["ticks"] = n
         if ticks is None or n < ticks:
             sleep(interval)

@@ -87,7 +87,9 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 # v54 (connection history): connection_events (CONNECTION_EVENTS_DDL), likewise.
 # v55 (an Overview you can arrange): overview_layouts (OVERVIEW_LAYOUTS_DDL), likewise.
 # v56 (imported DAST results): dast_reports (DAST_REPORTS_DDL), likewise.
-SCHEMA_VERSION = 56
+# v57 (registries managed in the console): registry_connections and registry_scans
+# (REGISTRY_ADMIN_DDL), likewise.
+SCHEMA_VERSION = 57
 KEY_VERSION = 1
 
 #: Every connector type the hub can route findings to, and the ONE place the list lives.
@@ -1471,6 +1473,31 @@ CREATE TABLE IF NOT EXISTS dast_reports(
   findings_json TEXT NOT NULL);
 """
 _DDL += DAST_REPORTS_DDL
+#: v57 (hub/cnapp_registries.py): registries added in the console, and every registry's
+#: latest scan. ``definition_json`` is what ``aws_registry_connectors.parse_connector``
+#: reads, never a secret: the credential is ``secret_ref`` (a secretsmanager:// or ssm://
+#: reference). A hub-config registry (CNAPP_REGISTRIES) has a registry_scans row only.
+REGISTRY_ADMIN_DDL = """
+CREATE TABLE IF NOT EXISTS registry_connections(
+  connector_id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  definition_json TEXT NOT NULL,
+  secret_ref TEXT,
+  description TEXT NOT NULL DEFAULT '',
+  labels_json TEXT NOT NULL DEFAULT '[]',
+  created_by TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  updated_by TEXT NOT NULL DEFAULT '',
+  updated_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS registry_scans(
+  connector_id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  scanned_at INTEGER NOT NULL,
+  status TEXT NOT NULL,
+  scan_trigger TEXT NOT NULL DEFAULT 'manual',
+  result_json TEXT NOT NULL);
+"""
+_DDL += REGISTRY_ADMIN_DDL
 #: v39 (AccuKnox parity P0.4, hub/cnapp_visibility.py): visibility groups inside a
 #: workspace. Groups control what a member SEES; their role still controls what they DO.
 #: Kept as its own script, like SSO_DDL, so ``cnapp_backend.migrate`` creates it on any

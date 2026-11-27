@@ -52,6 +52,15 @@ pattern is refused when it can backtrack catastrophically: a variable-length rep
 repeated group (``(a+)+``, ``(a?){30}``), alternation inside a repetition, a backreference, more
 than ``MAX_UNBOUNDED`` wide repetitions or more than ``MAX_CHOICES`` optional parts and
 alternations. Names are bounded too (a repository is at most 255 characters, a tag 128).
+
+WILDCARDS. A pattern may also be ``{"wildcard": "*:latest"}`` (a plain string, or
+``{"regex": ...}``, is a regular expression). In a wildcard ``*`` is any run of characters
+except ``:`` and ``?`` is one such character; everything else is literal. A repository path
+holds no ``:`` and a tag holds no ``:`` or ``/``, so ``*:latest`` is "any repository, tag
+latest" and ``team/*`` is every repository under ``team/``. A wildcard is turned into a regular
+expression and passes the same backtracking checks, so it may hold at most ``MAX_UNBOUNDED``
+runs of ``*``. ``explain`` says, for one ``repository[:tag]``, which patterns matched at each
+level and whether the name is kept, without reading anything.
 """
 from __future__ import annotations
 
@@ -337,7 +346,62 @@ def _shape(items, where: str, inside: bool, tally: List[int]) -> None:
             _shape(av, where, inside, tally)
 
 
+def wildcard_regex(w: str) -> str:
+    """The regular expression a wildcard stands for: ``*`` is ``[^:]*`` (a run of ``*`` is
+    one), ``?`` is ``[^:]``, anything else is literal."""
+    out, star = [], False
+    for ch in w:
+        if ch == "*":
+            if not star:
+                out.append("[^:]*")
+            star = True
+            continue
+        star = False
+        out.append("[^:]" if ch == "?" else re.escape(ch))
+    return "".join(out)
+
+
+def _wildcard_stars(w: str) -> int:
+    return len([run for run in re.split(r"[^*]+", w) if run])
+
+
+def show_rule(src) -> str:
+    """A pattern as the operator wrote it, for a message: ``'*:latest' (wildcard)``."""
+    if isinstance(src, dict):
+        return f"{src.get('wildcard')!r} (wildcard)"
+    return repr(src)
+
+
+def rule_view(src) -> dict:
+    """A pattern as the console shows it: ``{"kind": "wildcard"|"regex", "pattern"}``."""
+    if isinstance(src, dict):
+        return {"kind": "wildcard", "pattern": src.get("wildcard")}
+    return {"kind": "regex", "pattern": src}
+
+
 def compile_pattern(p, where: str) -> _Rule:
+    """A plain string or ``{"regex": ...}`` is a regular expression; ``{"wildcard": ...}`` is
+    a wildcard. Every form ends as a regular expression that passed the same checks."""
+    if isinstance(p, dict):
+        keys = set(p)
+        if keys == {"regex"}:
+            p = p["regex"]
+        elif keys == {"wildcard"}:
+            w = p["wildcard"]
+            if not isinstance(w, str) or not w:
+                raise KindConfigError(f"{where}.wildcard must be a non-empty string")
+            if len(w) > MAX_PATTERN_LEN:
+                raise KindConfigError(f"{where} is longer than {MAX_PATTERN_LEN} characters")
+            stars = _wildcard_stars(w)
+            if stars > MAX_UNBOUNDED:
+                raise KindConfigError(
+                    f"{where} has {stars} runs of '*' (at most {MAX_UNBOUNDED}): each one "
+                    f"multiplies the work on a name that does not match")
+            _src, compiled = compile_pattern(wildcard_regex(w), where)
+            return {"wildcard": w}, compiled
+        else:
+            raise KindConfigError(f"{where} must be a regular expression, or an object with "
+                                  f"exactly one key: 'regex' or 'wildcard'")
     if not isinstance(p, str):
         raise KindConfigError(f"{where} must be a string")
     if not p:
@@ -377,8 +441,10 @@ class RepoPatterns:
         return bool(self.include_tags or self.exclude_tags)
 
     def excluding_repository(self, repo: str) -> Optional[str]:
-        """The first exclude.repositories pattern that names ``repo``, or None."""
-        return next((src for src, rx in self.exclude_repositories if rx.fullmatch(repo)), None)
+        """The first exclude.repositories pattern that names ``repo`` (as ``show_rule`` writes
+        it), or None."""
+        return next((show_rule(src) for src, rx in self.exclude_repositories
+                     if rx.fullmatch(repo)), None)
 
     def source(self) -> dict:
         return {side: {level: [src for src, _ in getattr(self, f"{side}_{level}")]
@@ -406,7 +472,8 @@ def compile_patterns(d: dict) -> RepoPatterns:
                 continue
             where = f"{side}.{level}"
             if not isinstance(pats, list):
-                raise KindConfigError(f"{where} must be a list of regular expressions")
+                raise KindConfigError(f"{where} must be a list of patterns (regular "
+                                      f"expressions or wildcards)")
             if len(pats) > MAX_PATTERNS:
                 raise KindConfigError(f"{where} may hold at most {MAX_PATTERNS} patterns")
             got[f"{side}_{level}"] = tuple(compile_pattern(p, f"{where}[{i}]")
@@ -458,5 +525,57 @@ class PatternTally:
                 continue
             for i, (src, _rx) in enumerate(getattr(self.p, f"include_{level}")):
                 if not self.hits.get((level, i)):
-                    out.append(f"include.{level}[{i}] {src!r}")
+                    out.append(f"include.{level}[{i}] {show_rule(src)}")
         return out
+
+
+def split_name(name) -> Tuple[str, Optional[str]]:
+    """``team/app:v1`` -> (``team/app``, ``v1``); ``team/app`` -> (``team/app``, None). A
+    digest reference is refused: patterns never filter an image named by digest."""
+    s = str(name or "").strip()
+    if not s:
+        raise KindConfigError("name is empty: write repository or repository:tag")
+    if "@" in s:
+        raise KindConfigError("a name with a digest is never filtered by patterns "
+                              "(images listed explicitly are scanned as listed)")
+    head, _, last = s.rpartition("/")
+    tag = None
+    if ":" in last:
+        last, tag = last.rsplit(":", 1)
+        if not tag:
+            raise KindConfigError("the tag after ':' is empty")
+    repo = f"{head}/{last}" if head else last
+    if not OCI.valid_repository(repo):
+        raise KindConfigError(f"{repo!r} is not a valid repository path")
+    return repo, tag
+
+
+def _level(subject: str, includes, excludes) -> dict:
+    inc = [rule_view(src) for src, rx in includes if rx.fullmatch(subject)]
+    exc = [rule_view(src) for src, rx in excludes if rx.fullmatch(subject)]
+    if not includes and not excludes:
+        return {"subject": subject, "applies": False, "kept": True, "include_matched": [],
+                "exclude_matched": [], "why": "no patterns at this level"}
+    if exc:
+        kept, why = False, "an exclude pattern matched (exclude wins)"
+    elif includes and not inc:
+        kept, why = False, "no include pattern matched"
+    else:
+        kept, why = True, ("an include pattern matched" if inc
+                           else "no include patterns, and no exclude pattern matched")
+    return {"subject": subject, "applies": True, "kept": kept, "include_matched": inc,
+            "exclude_matched": exc, "why": why}
+
+
+def explain(patterns: RepoPatterns, name) -> dict:
+    """Whether ``repository[:tag]`` would be kept, level by level, and which patterns matched.
+    Pure: it reads nothing. A name with no tag is tested at the repository level only."""
+    repo, tag = split_name(name)
+    r = _level(repo, patterns.include_repositories, patterns.exclude_repositories)
+    t = (_level(f"{repo}:{tag}", patterns.include_tags, patterns.exclude_tags)
+         if tag is not None else None)
+    return {"repository": repo, "tag": tag, "repository_level": r, "tag_level": t,
+            "kept": r["kept"] and (t is None or t["kept"]),
+            "rules": ["Repository patterns filter only repositories found by discovery.",
+                      "Tag patterns filter listed tags before the newest-N cut.",
+                      "Images listed by name are never filtered."]}

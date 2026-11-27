@@ -5365,8 +5365,44 @@ class PlatformService(AspmService):
         return out
 
     # ── Batch 6: non-AWS registry connectors (org-level, config-driven, no schema) ──
+    # v57 (hub/cnapp_registries.py): registries added in the console sit beside the
+    # hub-config ones (CNAPP_REGISTRIES), parsed by the same parse_connector, and every
+    # registry's latest scan is stored, so "last scan" survives a restart.
+    @property
+    def registry_admin(self):
+        """The v57 store, or None on a hub whose account registry has no database."""
+        if getattr(self, "_registry_admin", None) is None:
+            be = getattr(self.registry, "_be", None)
+            if be is None:
+                return None
+            from hub.cnapp_registries import RegistryAdminStore
+            self._registry_admin = RegistryAdminStore(be)
+        return self._registry_admin
+
+    def _console_registries(self):
+        """(connectors, rejections, rows by id) for the registries added in the console. A
+        stored definition the parser now refuses is listed as not scanning, with why."""
+        store = self.registry_admin
+        if store is None:
+            return [], [], {}
+        rows = {r["connector_id"]: r for r in store.connections()}
+        hub_ids = ({rc.connector_id for rc in self.registry_connectors}
+                   | {r["connector_id"] for r in self.registry_connector_rejections})
+        defs = [{**r["definition"], "connector_id": cid, "workspace_id": r["workspace_id"],
+                 "secret_ref": r["secret_ref"]}
+                for cid, r in rows.items() if cid not in hub_ids]
+        rejected: List[dict] = []
+        live = aws_registry_connectors.load_connectors(defs, rejected=rejected)
+        return live, rejected, rows
+
+    def _all_registries(self):
+        """Every registry the hub knows: (live connectors, rejected entries, console rows)."""
+        live, rejected, rows = self._console_registries()
+        return (list(self.registry_connectors) + live,
+                list(self.registry_connector_rejections) + rejected, rows)
+
     def _get_registry_connector(self, connector_id: str):
-        for rc in self.registry_connectors:
+        for rc in self._all_registries()[0]:
             if rc.connector_id == connector_id:
                 return rc
         return None
@@ -5398,7 +5434,7 @@ class PlatformService(AspmService):
         """The registry connectors a caller scoped to ``workspace_id`` may see (review R-28).
         Single-tenant (no WorkspaceStore) and the superadmin's all-workspaces view see all."""
         ws = self._scoped_ws(workspace_id)
-        return [rc for rc in self.registry_connectors
+        return [rc for rc in self._all_registries()[0]
                 if ws is None or self._registry_ws(rc) == ws]
 
     def registry_connector_in_scope(self, connector_id: str, *,
@@ -5407,39 +5443,73 @@ class PlatformService(AspmService):
         """Tenant-isolation gate for a registry connector (the registry twin of
         ``connector_in_scope``). An id no configuration declares is False for EVERY caller,
         so the API answers an unknown and another tenant's connector with the same 404 and a
-        tenant cannot probe which registry ids exist."""
+        tenant cannot probe which registry ids exist. A console registry whose stored
+        definition is now refused is still in scope for its own workspace, so it can be
+        fixed or removed."""
         rc = self._get_registry_connector(connector_id)
-        if rc is None:
-            return False
+        if rc is not None:
+            ws = self._registry_ws(rc)
+        else:
+            store = self.registry_admin
+            row = store.connection(connector_id) if store is not None else None
+            if row is None:
+                return False
+            ws = row["workspace_id"]
         if is_superadmin or workspace_id is None or self.workspaces is None:
             return True
-        return self._registry_ws(rc) == workspace_id
+        return ws == workspace_id
 
-    def list_registry_connectors(self, *, workspace_id: Optional[str] = None) -> List[dict]:
-        """The caller's workspace's declared non-AWS registries (SECRET-MASKED), each annotated
-        with its last-scan summary from the in-memory cache. Read-only + config-driven — no
+    def _registry_last_scan(self, connector_id: str) -> Optional[dict]:
+        """The latest scan of a registry: the stored one (v57), else this process's cache."""
+        store = self.registry_admin
+        got = store.scan(connector_id) if store is not None else None
+        if got is None:
+            cached = self._registry_scan_cache.get(connector_id)
+            if cached:
+                from hub.cnapp_registries import scan_status
+                got = {**cached, "status": scan_status(cached), "trigger": "manual"}
+        return got
+
+    def list_registry_connectors(self, *, workspace_id: Optional[str] = None,
+                                 label: Optional[str] = None) -> List[dict]:
+        """The caller's workspace's non-AWS registries (SECRET-MASKED): the hub-config ones
+        and the ones added in the console, each with its source, description, labels and
+        last-scan summary. ``label`` keeps the registries that carry it. Read-only: no
         network, no scan."""
+        live, rejected, rows = self._all_registries()
+        hub_ids = {rc.connector_id for rc in self.registry_connectors}
+
+        def meta(row: dict, cid: str) -> dict:
+            r = rows.get(cid)
+            row["source"] = "console" if r is not None else "hub-config"
+            row["description"] = r["description"] if r else ""
+            row["labels"] = list(r["labels"]) if r else []
+            row["jfrog_cloud"] = (r["definition"].get("jfrog_cloud") if r else None)
+            if r:
+                row["updated_by"], row["updated_at"] = r["updated_by"], r["updated_at"]
+            return row
+
         out = []
         for rc in self._registry_connectors_in_scope(workspace_id):
-            row = aws_registry_connectors.mask_connector(rc)
-            cached = self._registry_scan_cache.get(rc.connector_id)
+            row = meta(aws_registry_connectors.mask_connector(rc), rc.connector_id)
+            last = self._registry_last_scan(rc.connector_id)
             row["last_scan"] = (
-                {"scanned_epoch": cached["scanned_epoch"], "images": len(cached["images"]),
-                 "ok": sum(1 for im in cached["images"] if im["ok"]),
-                 "critical": sum(im["critical"] for im in cached["images"]),
-                 "high": sum(im["high"] for im in cached["images"]),
-                 "gaps": len(cached.get("gaps", [])),
-                 **capped(cached["notes"], 20, "notes")}
-                if cached else None)
+                {"scanned_epoch": last["scanned_epoch"], "status": last["status"],
+                 "trigger": last.get("trigger", "manual"), "images": len(last["images"]),
+                 "ok": sum(1 for im in last["images"] if im["ok"]),
+                 "critical": sum(im["critical"] for im in last["images"]),
+                 "high": sum(im["high"] for im in last["images"]),
+                 "gaps": len(last.get("gaps", [])),
+                 **capped(last["notes"], 20, "notes")}
+                if last else None)
             out.append(row)
         # A connector the configuration rejected (a bad regex, an unknown kind, a host the kind
         # refuses) is listed disabled WITH its error, so the operator learns why it is not
         # scanning instead of watching it vanish. Scoped like a live connector; a malformed
         # workspace binding is shown only to an unscoped view, never widened to a tenant.
         ws = self._scoped_ws(workspace_id)
-        live = {rc.connector_id for rc in self.registry_connectors}
-        listed = set(live)
-        for r in self.registry_connector_rejections:
+        listed = {rc.connector_id for rc in live}
+        for r in rejected:
             row = aws_registry_connectors.mask_rejection(r)
             if row["connector_id"] in listed:
                 continue                              # a twin of a live id is never a second row
@@ -5447,22 +5517,30 @@ class PlatformService(AspmService):
                                    or (r["workspace_id"] or DEFAULT_WORKSPACE) != ws):
                 continue
             listed.add(row["connector_id"])
+            row = meta(row, row["connector_id"] if row["connector_id"] not in hub_ids else "")
+            if row["source"] == "console":
+                row["name"] = (rows[row["connector_id"]]["definition"].get("name")
+                               or row["connector_id"])
             row["last_scan"] = None
             out.append(row)
+        if label:
+            out = [r for r in out if label in r.get("labels", [])]
         return out
 
-    def scan_registry_connector(self, connector_id: str, *, request=None, blob_get=None) -> dict:
+    def scan_registry_connector(self, connector_id: str, *, request=None, blob_get=None,
+                                trigger: str = "manual") -> dict:
         """Agentlessly pull + side-scan every image an ENABLED connector declares/enumerates,
         reusing the shared SBOM/OSV engine. The only impure registry entrypoint: it binds the real
         egress seams (or injected fakes) + the existing secret_reader + the same vuln bundle the
-        native side-scan uses. Results are cached (last scan) and returned as source-agnostic image
-        rows. NEVER touches posture/attack-path (aws_correlate stays frozen). A disabled/unknown
-        connector returns an empty result rather than an error (safe-by-default)."""
+        native side-scan uses. The result is stored as the registry's latest scan (v57, with
+        its status) and returned as source-agnostic image rows. NEVER touches posture/attack-path
+        (aws_correlate stays frozen). A disabled/unknown connector returns an empty result
+        rather than an error (safe-by-default), and is not stored as a scan."""
         rc = self._get_registry_connector(connector_id)
         if rc is None or not rc.enabled:
             why = "connector disabled"
             if rc is None:
-                rej = next((r for r in self.registry_connector_rejections
+                rej = next((r for r in self._all_registries()[1]
                             if r["connector_id"] == connector_id), None)
                 why = (f"connector rejected by its configuration: {rej['error']}" if rej
                        else "unknown connector")
@@ -5483,24 +5561,152 @@ class PlatformService(AspmService):
         # ``complete`` is False whenever enumeration fell short (a refused or empty catalog, a
         # failed tag listing, an unreadable credential): an empty ``images`` with a gap is "we
         # could not look", never "there is nothing there".
+        now = int(self.clock())
         entry = {"connector_id": connector_id, "images": images, "notes": notes,
                  "gaps": gaps, "complete": not gaps, "enumeration": enumeration,
-                 "scanned_epoch": self.clock()}
+                 "scanned_epoch": now}
         self._registry_scan_cache[connector_id] = entry
-        return entry
+        from hub.cnapp_registries import scan_status
+        status = scan_status(entry)
+        store = self.registry_admin
+        if store is not None:
+            status = store.put_scan(connector_id, self._registry_ws(rc), entry,
+                                    trigger=trigger, now=now)
+        return {**entry, "status": status, "trigger": trigger}
 
     def list_registry_connector_images(self, connector_id: Optional[str] = None, *,
                                        workspace_id: Optional[str] = None) -> List[dict]:
-        """The cached image rows from the last connector scan(s) of the caller's workspace's
-        registries. Read-only — returns [] until a scan has been triggered (never blocks on a
-        live pull), and [] for a connector id that is unknown or another tenant's."""
+        """The image rows of the latest scan of the caller's workspace's registries (stored,
+        v57). Read-only — returns [] until a scan has run (never blocks on a live pull), and
+        [] for a connector id that is unknown or another tenant's."""
         mine = [rc.connector_id for rc in self._registry_connectors_in_scope(workspace_id)]
         cids = [c for c in mine if c == connector_id] if connector_id else mine
         out: List[dict] = []
         for cid in cids:
-            cached = self._registry_scan_cache.get(cid)
-            if cached:
-                out.extend(cached["images"])
+            last = self._registry_last_scan(cid)
+            if last:
+                out.extend(last["images"])
+        return out
+
+    # ── registries managed in the console (v57) ──────────────────────────────
+    def _registry_store_or_refuse(self):
+        from hub.cnapp_registries import RegistryAdminError
+        store = self.registry_admin
+        if store is None:
+            raise RegistryAdminError("this hub has no database, so registries are declared "
+                                     "in CNAPP_REGISTRIES only")
+        return store
+
+    def _save_registry(self, connector_id: str, body: dict, *, row: Optional[dict],
+                       workspace_id: str, actor: str) -> dict:
+        """Validate a console request in full BEFORE any credential is written, then store
+        the credential (only its reference is kept) and the definition."""
+        from hub import cnapp_registries as RA
+        definition = RA.definition_from(body, previous=row["definition"] if row else None)
+        definition.setdefault("auth", "anonymous")
+        definition.setdefault("scan_interval_hours", 24)
+        description = RA.check_description(body["description"] if "description" in body
+                                           else (row["description"] if row else ""))
+        labels = RA.check_labels(body["labels"] if "labels" in body
+                                 else (row["labels"] if row else []))
+        secret = body.get("secret")
+        if secret is not None and not isinstance(secret, str):
+            raise RA.RegistryAdminError("secret must be text")
+        auth = str(definition.get("auth") or "anonymous").lower()
+        old_ref = row["secret_ref"] if row else None
+        if auth == "anonymous":
+            if secret:
+                raise RA.RegistryAdminError("an anonymous registry takes no password or token")
+            check_ref = None
+        else:
+            check_ref = "secretsmanager://pending-check" if secret else old_ref
+            if not check_ref:
+                raise RA.RegistryAdminError(
+                    "a password is required for basic auth (a token for token auth)")
+        try:
+            aws_registry_connectors.parse_connector(
+                {**definition, "connector_id": connector_id, "workspace_id": workspace_id,
+                 "secret_ref": check_ref})
+        except aws_registry_connectors.RegistryConnectorError as e:
+            raise RA.RegistryAdminError(str(e)) from None
+        ref = None
+        if auth != "anonymous":
+            ref = old_ref
+            if secret:
+                try:
+                    ref = cc.store_secret(f"registry-{connector_id}", secret,
+                                          secret_writer=self.secret_writer)
+                except ValueError as e:
+                    raise RA.RegistryAdminError(f"the credential was not stored: {e}") from None
+        self.registry_admin.put_connection(
+            connector_id, workspace_id, definition, secret_ref=ref, description=description,
+            labels=labels, actor=actor, now=int(self.clock()))
+        return next(r for r in self.list_registry_connectors()
+                    if r["connector_id"] == connector_id)
+
+    def create_registry(self, body: dict, *, workspace_id: Optional[str],
+                        actor: str = "") -> dict:
+        self._registry_store_or_refuse()
+        connector_id = "reg-" + secrets.token_hex(6)
+        return self._save_registry(connector_id, body, row=None,
+                                   workspace_id=workspace_id or DEFAULT_WORKSPACE, actor=actor)
+
+    def _console_registry_row(self, connector_id: str) -> dict:
+        from hub.cnapp_registries import RegistryReadOnly
+        row = self._registry_store_or_refuse().connection(connector_id)
+        if row is None:
+            raise RegistryReadOnly("this registry is declared in the hub's configuration "
+                                   "(CNAPP_REGISTRIES): change it there")
+        return row
+
+    def update_registry(self, connector_id: str, body: dict, *, actor: str = "") -> dict:
+        row = self._console_registry_row(connector_id)
+        return self._save_registry(connector_id, body, row=row,
+                                   workspace_id=row["workspace_id"], actor=actor)
+
+    def delete_registry(self, connector_id: str) -> dict:
+        row = self._console_registry_row(connector_id)
+        self.registry_admin.delete_connection(connector_id)
+        self._registry_scan_cache.pop(connector_id, None)
+        return {"connector_id": connector_id, "deleted": True,
+                "credential": ("the reference to the stored credential is removed; the secret "
+                               "itself stays in your secret store until you delete it there")
+                if row["secret_ref"] else None}
+
+    @staticmethod
+    def test_registry_patterns(body) -> dict:
+        """Which patterns keep or drop one ``repository[:tag]``. Pure: nothing is read."""
+        from hub import aws_registry_kinds as K
+        from hub.cnapp_registries import RegistryAdminError
+        if not isinstance(body, dict):
+            raise RegistryAdminError("the request body must be an object")
+        try:
+            patterns = K.compile_patterns({k: body.get(k) for k in ("include", "exclude")})
+            return K.explain(patterns, body.get("name"))
+        except K.KindConfigError as e:
+            raise RegistryAdminError(str(e)) from None
+
+    def scan_due_registries(self, *, limit: int = 1, log=None) -> List[dict]:
+        """Scan up to ``limit`` enabled registries whose interval has passed since their last
+        stored scan (the worker calls it every tick). A registry with interval 0 is scanned
+        only when someone asks."""
+        from hub.cnapp_registries import is_due
+        store = self.registry_admin
+        if store is None:
+            return []
+        last = store.scanned_at()
+        now = int(self.clock())
+        due = [rc for rc in self._all_registries()[0]
+               if rc.enabled and is_due(last.get(rc.connector_id), rc.scan_interval_hours, now)]
+        due.sort(key=lambda rc: (last.get(rc.connector_id) or 0, rc.connector_id))
+        out = []
+        for rc in due[:max(0, limit)]:
+            r = self.scan_registry_connector(rc.connector_id, trigger="scheduled")
+            out.append({"connector_id": rc.connector_id, "status": r.get("status"),
+                        "images": len(r.get("images") or [])})
+            if log:
+                log("registry %s scanned on schedule: %s, %d image(s)"
+                    % (rc.connector_id, r.get("status"), len(r.get("images") or [])))
         return out
 
     def sbom_diff(self, account_id: str, from_id: Optional[str] = None,

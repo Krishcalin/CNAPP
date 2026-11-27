@@ -87,6 +87,14 @@ class RegistryConnector:
     repo_prefix: str = ""                        # configured repos carry it; catalog names get it
     realm_hosts: Optional[Tuple[str, ...]] = None  # where a token realm may be (None: learned)
     patterns: K.RepoPatterns = field(default_factory=K.RepoPatterns)
+    # v57: how often the worker scans it, in hours; 0 is "only when someone asks". A
+    # hub-config entry that does not say is 0, so a registry declared before this setting
+    # existed is never pulled on its own.
+    scan_interval_hours: int = 0
+
+
+#: The longest scan interval (a week).
+MAX_SCAN_INTERVAL_HOURS = 168
 
 
 def default_host(type_: str) -> str:
@@ -197,7 +205,12 @@ def _parse_connector(d: Dict) -> RegistryConnector:
         if hit is not None:
             raise RegistryConnectorError(
                 f"repositories entry {repo!r} is excluded by exclude.repositories pattern "
-                f"{hit!r} — remove one or the other")
+                f"{hit} — remove one or the other")
+    every = d.get("scan_interval_hours", 0)
+    if isinstance(every, bool) or not isinstance(every, int) \
+            or not 0 <= every <= MAX_SCAN_INTERVAL_HOURS:
+        raise RegistryConnectorError(f"scan_interval_hours must be 0 (only when asked) or "
+                                     f"1..{MAX_SCAN_INTERVAL_HOURS}")
     ws = d.get("workspace_id")
     if ws is not None:
         if not isinstance(ws, str) or not ws.strip():
@@ -214,7 +227,8 @@ def _parse_connector(d: Dict) -> RegistryConnector:
         config=dict(config), workspace_id=ws,
         discover=discover, max_repositories=max_repos, layout=layout.name,
         api_base=layout.api_base, catalog_base=layout.catalog_base,
-        repo_prefix=layout.repo_prefix, realm_hosts=realm_hosts, patterns=patterns)
+        repo_prefix=layout.repo_prefix, realm_hosts=realm_hosts, patterns=patterns,
+        scan_interval_hours=every)
 
 
 def _rejection(index: int, entry, error: str) -> Dict:
@@ -504,6 +518,9 @@ def mask_connector(rc: RegistryConnector) -> Dict:
         "layout": rc.layout, "api_base": rc.api_base,
         "realm_hosts": list(rc.realm_hosts) if rc.realm_hosts is not None else None,
         "patterns": rc.patterns.source(),
+        "config": {k: v for k, v in rc.config.items() if k in ("layout", "repo_key",
+                                                                 "repo_name", "realm_hosts")},
+        "scan_interval_hours": rc.scan_interval_hours,
     }
 
 
