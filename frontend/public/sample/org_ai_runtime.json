@@ -1,0 +1,44 @@
+{
+  "days": 30,
+  "since": 1697408000,
+  "detections": 0,
+  "by_verdict": {
+    "BLOCKED": 0,
+    "FLAGGED": 0,
+    "ALLOWED": 0
+  },
+  "by_severity": {
+    "CRITICAL": 0,
+    "HIGH": 0,
+    "MEDIUM": 0,
+    "LOW": 0,
+    "INFO": 0
+  },
+  "blocked": 0,
+  "reached_model": 0,
+  "block_rate": null,
+  "targets_seen": 0,
+  "principals_seen": 0,
+  "requests_in_detections": null,
+  "requests_in_detections_why": "no detection in the window",
+  "requests": null,
+  "requests_why": "The runtime control reports detections, not every request it checked, so the number of requests and of safe requests is not recorded.",
+  "dated_by": {
+    "detector": 0,
+    "hub": 0
+  },
+  "undated": 0,
+  "trend": [],
+  "top_rules": [],
+  "top_rules_total": 0,
+  "top_rules_truncated": false,
+  "top_targets": [],
+  "top_targets_total": 0,
+  "top_targets_truncated": false,
+  "top_principals": [],
+  "top_principals_total": 0,
+  "top_principals_truncated": false,
+  "accounts_reporting": 0,
+  "entitled": false,
+  "computed_at": 1700000000
+}

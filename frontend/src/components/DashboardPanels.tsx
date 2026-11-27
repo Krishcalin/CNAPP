@@ -35,7 +35,7 @@ export function PanelState({ input, children }: { input: PanelInput; children: R
   )
 }
 
-function Panel({ title, to, cta, children, right }: { title: string; to?: string; cta?: string; children: ReactNode; right?: ReactNode }) {
+export function Panel({ title, to, cta, children, right }: { title: string; to?: string; cta?: string; children: ReactNode; right?: ReactNode }) {
   return (
     <Card className="mb-4">
       <div className="flex items-center justify-between gap-3 px-5 pt-4 pb-3">

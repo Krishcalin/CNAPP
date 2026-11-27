@@ -20,6 +20,7 @@ import { useScope, isOrgScope } from '../state/scope'
 import { useFetch } from '../lib/useFetch'
 import { api } from '../api/client'
 import { Card, Loader, ErrorNote, Empty, Chip, StackBar } from '../components/ui'
+import { AiRuntimePanels } from '../components/AiPanels'
 import { relTime } from '../lib/format'
 import { scopeCaption } from '../lib/scopes'
 import {
@@ -326,6 +327,8 @@ export function AiDetections() {
         <Card className="p-4"><Empty icon={<BrainCircuit size={22} />}>No AI-runtime-detection verdicts. This feature is opt-in: a workspace admin enables it, then a runtime detector sends verdicts to the hub. No verdicts does not mean no attacks.</Empty></Card>
       ) : (
         <>
+          {/* the org roll-ups by rule, target, principal, severity and day (GET /org/ai/runtime) */}
+          {org && <AiRuntimePanels />}
           {/* ── summary ── */}
           <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3 mb-4">
             <Card className="p-4">

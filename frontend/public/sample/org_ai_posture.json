@@ -1,0 +1,278 @@
+{
+  "computed_at": 1700000000,
+  "scopes_scanned": 5,
+  "assets": {
+    "total": 4,
+    "by_provider": {
+      "aws": {
+        "total": 4,
+        "by_kind": {
+          "SageMakerNotebook": 1,
+          "BedrockAgent": 2,
+          "SageMakerDomain": 1
+        }
+      },
+      "azure": {
+        "total": 0,
+        "by_kind": {}
+      },
+      "kubernetes": {
+        "total": 0,
+        "by_kind": {}
+      }
+    },
+    "by_role": {
+      "notebook or workspace": 2,
+      "agent": 2
+    },
+    "scanned_providers": {
+      "aws": 3,
+      "azure": 1,
+      "kubernetes": 1
+    },
+    "exposed": 1,
+    "kubernetes": {
+      "clusters_read": 0,
+      "clusters_unread": 1,
+      "servers": 0,
+      "unauthenticated": 0
+    },
+    "not_recorded": {
+      "aws": "Knowledge bases, agent action groups and AgentCore gateway targets are checked (AGT-, AGY-, MCP- findings) but are not stored as assets. An agent's foundation model, its knowledge-base links and the creator of each resource are not stored. SageMaker endpoints are not read, so deployed and not-deployed models are not told apart.",
+      "azure": "Only AI resources that have a managed identity are in the graph (engine/azure_graph). Model deployments are checked (AZ-AI-06) but not stored as assets. AI Foundry agents are not read.",
+      "kubernetes": "Inference servers come from the in-cluster runner. A cluster with no runner report is counted as unread, not as having none."
+    },
+    "assets": [
+      {
+        "scope_uid": "345678901234",
+        "provider": "aws",
+        "kind": "BedrockAgent",
+        "role": "agent",
+        "id": "arn:aws:bedrock:us-east-1:345678901234:agent/SUPPORTBOT01",
+        "name": "helpdesk-bot",
+        "service": null,
+        "network_exposed": false,
+        "egress_unrestricted": false
+      },
+      {
+        "scope_uid": "123456789012",
+        "provider": "aws",
+        "kind": "BedrockAgent",
+        "role": "agent",
+        "id": "arn:aws:bedrock:us-east-1:123456789012:agent/SUPPORTBOT01",
+        "name": "support-bot",
+        "service": null,
+        "network_exposed": false,
+        "egress_unrestricted": false
+      },
+      {
+        "scope_uid": "123456789012",
+        "provider": "aws",
+        "kind": "SageMakerNotebook",
+        "role": "notebook or workspace",
+        "id": "arn:aws:sagemaker:us-east-1:123456789012:notebook-instance/research-nb",
+        "name": "research-nb",
+        "service": null,
+        "network_exposed": true,
+        "egress_unrestricted": true
+      },
+      {
+        "scope_uid": "234567890123",
+        "provider": "aws",
+        "kind": "SageMakerDomain",
+        "role": "notebook or workspace",
+        "id": "arn:aws:sagemaker:us-east-1:234567890123:domain/d-studio-prod",
+        "name": "studio-prod",
+        "service": null,
+        "network_exposed": false,
+        "egress_unrestricted": false
+      }
+    ],
+    "assets_total": 4,
+    "assets_truncated": false
+  },
+  "findings": {
+    "checks_failing": 9,
+    "by_severity": {
+      "CRITICAL": 0,
+      "HIGH": 8,
+      "MEDIUM": 1,
+      "LOW": 2,
+      "INFO": 0
+    },
+    "by_provider": {
+      "aws": 11
+    },
+    "top_checks": [
+      {
+        "check_id": "BDR-01",
+        "provider": "aws",
+        "severity": "HIGH",
+        "section": "BEDROCK",
+        "status": "FAIL",
+        "scopes": 2,
+        "resources": 2
+      },
+      {
+        "check_id": "AGT-03",
+        "provider": "aws",
+        "severity": "LOW",
+        "section": "BEDROCK_AGENTS",
+        "status": "WARN",
+        "scopes": 2,
+        "resources": 2
+      },
+      {
+        "check_id": "AGT-02",
+        "provider": "aws",
+        "severity": "HIGH",
+        "section": "BEDROCK_AGENTS",
+        "status": "FAIL",
+        "scopes": 1,
+        "resources": 1
+      },
+      {
+        "check_id": "AGT-05",
+        "provider": "aws",
+        "severity": "HIGH",
+        "section": "BEDROCK_AGENTS",
+        "status": "FAIL",
+        "scopes": 1,
+        "resources": 1
+      },
+      {
+        "check_id": "AISPM-01",
+        "provider": "aws",
+        "severity": "HIGH",
+        "section": "DATA",
+        "status": "FAIL",
+        "scopes": 1,
+        "resources": 1
+      },
+      {
+        "check_id": "AISPM-02",
+        "provider": "aws",
+        "severity": "HIGH",
+        "section": "DATA",
+        "status": "FAIL",
+        "scopes": 1,
+        "resources": 1
+      },
+      {
+        "check_id": "BDR-02",
+        "provider": "aws",
+        "severity": "HIGH",
+        "section": "BEDROCK",
+        "status": "FAIL",
+        "scopes": 1,
+        "resources": 1
+      },
+      {
+        "check_id": "BDR-05",
+        "provider": "aws",
+        "severity": "HIGH",
+        "section": "BEDROCK",
+        "status": "FAIL",
+        "scopes": 1,
+        "resources": 1
+      },
+      {
+        "check_id": "AISPM-03",
+        "provider": "aws",
+        "severity": "MEDIUM",
+        "section": "DATA",
+        "status": "FAIL",
+        "scopes": 1,
+        "resources": 1
+      }
+    ],
+    "top_checks_total": 9,
+    "top_checks_truncated": false,
+    "top_assets": [
+      {
+        "scope_uid": "123456789012",
+        "provider": "aws",
+        "resource": "research-nb",
+        "findings": 3,
+        "worst": "HIGH"
+      },
+      {
+        "scope_uid": "123456789012",
+        "provider": "aws",
+        "resource": "bedrock",
+        "findings": 2,
+        "worst": "HIGH"
+      },
+      {
+        "scope_uid": "123456789012",
+        "provider": "aws",
+        "resource": "support-bot",
+        "findings": 2,
+        "worst": "HIGH"
+      },
+      {
+        "scope_uid": "123456789012",
+        "provider": "aws",
+        "resource": "BedrockInvokeAll",
+        "findings": 1,
+        "worst": "HIGH"
+      },
+      {
+        "scope_uid": "234567890123",
+        "provider": "aws",
+        "resource": "bedrock",
+        "findings": 1,
+        "worst": "HIGH"
+      },
+      {
+        "scope_uid": "123456789012",
+        "provider": "aws",
+        "resource": "customer-docs-kb",
+        "findings": 1,
+        "worst": "LOW"
+      },
+      {
+        "scope_uid": "234567890123",
+        "provider": "aws",
+        "resource": "support-kb",
+        "findings": 1,
+        "worst": "LOW"
+      }
+    ],
+    "top_assets_total": 7,
+    "top_assets_truncated": false,
+    "assets_basis": "the resource names each finding lists (at most 25 per check)"
+  },
+  "check_prefixes": {
+    "aws": [
+      "BDR-",
+      "AIGRD-",
+      "AGT-",
+      "AGY-",
+      "TPOIS-",
+      "AMEM-",
+      "AGC-",
+      "MCP-",
+      "SM-",
+      "MART-",
+      "VEC-",
+      "AILOG-",
+      "SHAI-",
+      "AITHR-",
+      "AIDR-",
+      "PENT-",
+      "AISPM-",
+      "AIPATH-",
+      "TFLOW-"
+    ],
+    "azure": [
+      "AZ-AI-"
+    ],
+    "gcp": [
+      "GCP-AI-"
+    ],
+    "kubernetes": [
+      "K8S-SHAI-"
+    ]
+  }
+}

@@ -13,6 +13,18 @@ export interface DashboardSpec {
   blurb: string
   prefixes: string[]  // check_id prefixes (include the dash so "SEC-" ≠ "SEG-")
   sections?: string[] // optional secondary include, by uppercase section
+  // which clouds the org view reads: 'aws' (the default) or 'all'
+  clouds?: 'aws' | 'all'
+}
+
+// Every AI check, per cloud. The hub holds the same list (hub/cnapp_ai_dashboard.py
+// AI_CHECK_PREFIXES) and tests/test_ai_dashboard.py keeps the two identical.
+export const AI_CHECK_PREFIXES: Record<string, string[]> = {
+  aws: ['BDR-', 'AIGRD-', 'AGT-', 'AGY-', 'TPOIS-', 'AMEM-', 'AGC-', 'MCP-', 'SM-', 'MART-',
+    'VEC-', 'AILOG-', 'SHAI-', 'AITHR-', 'AIDR-', 'PENT-', 'AISPM-', 'AIPATH-', 'TFLOW-'],
+  azure: ['AZ-AI-'],
+  gcp: ['GCP-AI-'],
+  kubernetes: ['K8S-SHAI-'],
 }
 
 export const DASHBOARDS: DashboardSpec[] = [
@@ -33,8 +45,11 @@ export const DASHBOARDS: DashboardSpec[] = [
   },
   {
     slug: 'ai-security', title: 'AI Security', icon: BrainCircuit,
-    blurb: 'Posture of managed AWS AI (SageMaker / Bedrock), and what each AI execution role can reach.',
-    prefixes: ['SM-', 'BDR-', 'AGT-', 'AISPM-', 'AIPATH-'], sections: ['AI', 'SAGEMAKER', 'BEDROCK'],
+    blurb: 'AI assets and AI findings on every cloud: Bedrock, AgentCore and SageMaker on AWS, Azure OpenAI and AI Foundry, Vertex AI, and inference servers in your clusters. Also what each AI execution role can reach.',
+    prefixes: Object.values(AI_CHECK_PREFIXES).flat(),
+    sections: ['SAGEMAKER', 'BEDROCK', 'BEDROCK_AGENTS', 'AGENTCORE', 'VECTORSTORE', 'AI_LOGGING',
+      'SHADOW_AI', 'AI_THREAT', 'AZ-AI', 'GCP-AI', 'K8S-SHADOW-AI'],
+    clouds: 'all',
   },
   {
     slug: 'secrets', title: 'Secure Use of Secrets', icon: KeyRound,

@@ -7662,6 +7662,42 @@ class PlatformService(AspmService):
                             "block_rate": round(100.0 * blocked / denom, 1) if denom else None},
                 "accounts": accounts}
 
+    # ── the AI security dashboard (hub/cnapp_ai_dashboard.py) ─────────────────
+    def org_ai_posture(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
+        """AI assets across every scanned scope (the AI nodes of each stored graph, and the
+        inference servers in-cluster runners reported) and the AI findings of every cloud.
+        Read-only: nothing is scanned."""
+        from hub import cnapp_ai_dashboard as AI
+        estate = self._scanned_estate(workspace_id, visible)
+        clusters = []
+        for uid, provider in self._ws_scope_uids(workspace_id, visible):
+            if provider != "kubernetes" or not uid.startswith("k8s.cluster."):
+                continue
+            facts = self.k8s_runner_facts(uid)
+            clusters.append((uid, facts.state, list(facts.ai.get("servers") or [])))
+        return {"computed_at": self.clock(), "scopes_scanned": len(estate),
+                "assets": AI.ai_assets(estate, clusters), "findings": AI.ai_findings(estate),
+                "check_prefixes": {p: list(v) for p, v in AI.AI_CHECK_PREFIXES.items()}}
+
+    def org_ai_runtime(self, *, days: int, workspace_id: Optional[str] = None,
+                       visible=None) -> dict:
+        """Roll-ups of the AI-runtime verdict ledger over the last ``days`` (7, 30 or 60):
+        rules, targets and principals by detections, severity, and a daily trend. The ledger
+        holds detections only, so the request count is returned as not recorded."""
+        from hub import cnapp_ai_dashboard as AI
+        if days not in AI.WINDOWS:
+            raise ValueError(f"days must be one of {', '.join(str(d) for d in AI.WINDOWS)}")
+        rows: List[dict] = []
+        reporting = 0
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
+            got = self.state.list_aidr_decisions(a["account_id"]) if self.state is not None else []
+            reporting += int(bool(got))
+            rows += [{**r, "account": a["account_id"]} for r in got]
+        out = AI.runtime_rollup(rows, days=days, now=int(self.clock()))
+        out.update(accounts_reporting=reporting, entitled=self.aidr_entitled(workspace_id),
+                   computed_at=self.clock())
+        return out
+
     def _dspm_coverage_findings(self, account_id: str) -> List[dict]:
         """A synthetic WARN finding (DSPM-GAP) for crown-jewel stores whose data TYPE is unknown
         (Macie-scored-but-untyped, or unclassified) — the honest 'enable Macie sensitive-data

@@ -30,6 +30,7 @@ import { computeBlastRadius, cmpId } from '../lib/blast'
 import type { OrgClusters, OrgNamespaces, OrgWorkloads } from '../lib/clusters'
 import type { ClusterDetail as ClusterDetailView } from '../lib/clusterDetail'
 import type { OrgCodeSecrets, OrgComplianceFrameworks, OrgCoverage, OrgDast, OrgRuntime, OrgTrends, OverviewLayout, SavedPanel } from '../lib/dashboard'
+import type { AiPosture, AiRuntime } from '../lib/aiDashboard'
 import { computeExternalSurface, surfaceCounts, surfaceCoverage, rankAssets, MODEL_LIMITS } from '../lib/easm'
 import { computeImageAssurance, DEFAULT_POLICY as IMAGE_GATE_DEFAULT } from '../lib/imageassurance'
 import { computeThreatIntel } from '../lib/threatintel'
@@ -1251,6 +1252,12 @@ export const api = {
     ? `${API_BASE}/org/runtime?window_hours=${encodeURIComponent(String(hours))}` : `${SAMPLE_DIR}org_runtime.json`),
   orgDast: () => get<OrgDast>(endpoint('/org/dast', 'org_dast.json')),
   orgCodeSecrets: () => get<OrgCodeSecrets>(endpoint('/org/code-secrets', 'org_code-secrets.json')),
+  // the AI security dashboard (hub/cnapp_ai_dashboard.py)
+  orgAiPosture: () => get<AiPosture>(endpoint('/org/ai/posture', 'org_ai_posture.json')),
+  /** Sample data holds the 30-day window only; another window is refused, never relabelled. */
+  orgAiRuntime: (days: number): Promise<AiRuntime> => (SAMPLE && days !== 30
+    ? Promise.reject(new Error('Sample data holds the 30-day window only. A live hub serves 7, 30 and 60 days.'))
+    : get<AiRuntime>(endpoint(`/org/ai/runtime?days=${encodeURIComponent(String(days))}`, 'org_ai_runtime.json'))),
   /** The caller's own Overview layout. Sample mode has no hub to keep it: the default. */
   overviewLayout: (): Promise<OverviewLayout> => (SAMPLE
     ? Promise.resolve({ saved: false, panels: [], updated_at: null })
