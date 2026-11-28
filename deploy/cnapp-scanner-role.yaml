@@ -295,6 +295,8 @@ Resources:
                   - bedrock-agentcore:GetMemory
                   - bedrock-agentcore:ListBrowsers
                   - bedrock-agentcore:ListCodeInterpreters
+                  - bedrock-agentcore:ListRegistries
+                  - bedrock-agentcore:ListRegistryRecords
                 Resource: '*'
 
         # ── Every remaining call the engine can make ────────────────────────────

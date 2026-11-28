@@ -70,6 +70,7 @@ from engine import aws_callguard
 from engine import aws_apisec
 from engine import aws_easm
 from engine import cnapp_api_inventory
+from engine import cnapp_ai_inventory
 from engine import aws_deepplane
 from engine import aws_correlate
 from engine import aws_kube
@@ -3450,6 +3451,9 @@ class AWSLiveScanner:
         # data_bearing) and fused onto the graph in DATA#42 (_collect_aispm) — post-clobber, where
         # principals + CAN_READ_DATA edges are complete. No AWS re-fetch, no aws_correlate change.
         self._aispm_resources: List[dict] = []
+        # The AI assets this scan read, kept as data for the payload's ai_inventory key
+        # (engine/cnapp_ai_inventory). Filled only from responses already in hand.
+        self._ai_inv = cnapp_ai_inventory.AiInventory()
         # Consume-once latch for _collect_aispm. DATA is NOT in GLOBAL_SECTIONS, so
         # with --all-regions it runs once PER REGION; the stash is filled earlier by
         # BEDROCK_AGENTS (idx 17) and SAGEMAKER (idx 33), which sweep every region
@@ -9130,7 +9134,11 @@ class AWSLiveScanner:
         """
         try:
             kbs = ba.list_knowledge_bases().get("knowledgeBaseSummaries", [])
+            self._ai_inv.listed("knowledge_bases", self.region)
         except Exception as e:
+            self._ai_inv.unlisted("knowledge_bases", self.region,
+                                  f"the knowledge bases could not be listed "
+                                  f"({type(e).__name__})")
             if self._is_access_denied(e):
                 self._add("INFO", "AGT-03", "BEDROCK_AGENTS", "bedrock-agent",
                           "Knowledge Bases NOT evaluated — missing permission "
@@ -9147,10 +9155,12 @@ class AWSLiveScanner:
         for kb in kbs:
             kbid   = kb["knowledgeBaseId"]
             kbname = kb.get("name", kbid)
+            inv_detail = None
             try:
                 kb_detail = ba.get_knowledge_base(
                     knowledgeBaseId=kbid
                 )["knowledgeBase"]
+                inv_detail = kb_detail
                 kms_kb = kb_detail.get(
                     "serverSideEncryptionConfiguration", {}
                 ).get("kmsKeyArn", "")
@@ -9170,6 +9180,8 @@ class AWSLiveScanner:
                 else:
                     self._add("WARN", "AGT-03", "BEDROCK_AGENTS", kbname, f"NOT EVALUATED — {e}")
 
+            # the AI inventory: the knowledge base and, when its detail was read, its store
+            self._ai_inv.knowledge_base(self.region, kb, inv_detail)
             try:
                 sources = ba.list_data_sources(
                     knowledgeBaseId=kbid
@@ -9229,7 +9241,10 @@ class AWSLiveScanner:
 
         try:
             agents = ba.list_agents().get("agentSummaries", [])
+            self._ai_inv.listed("agents", self.region)
         except Exception as e:
+            self._ai_inv.unlisted("agents", self.region,
+                                  f"the agents could not be listed ({type(e).__name__})")
             if self._is_access_denied(e):
                 self._add("INFO", "AGT-01", "BEDROCK_AGENTS", "bedrock-agent",
                           "Bedrock Agents NOT evaluated — missing permission "
@@ -9267,6 +9282,9 @@ class AWSLiveScanner:
             else:
                 self._add("WARN", "AGT-01", "BEDROCK_AGENTS", aname,
                           f"KMS=AWS-managed Status={status} | {aname}")
+
+            # the AI inventory: the agent's model, guardrail and role, from this response
+            ai_key = self._ai_inv.agent(self.region, detail)
 
             # AGT-02 — IAM execution role least privilege
             role_arn = detail.get("agentResourceRoleArn", "")
@@ -9372,13 +9390,17 @@ class AWSLiveScanner:
                 self._emit_agency(aname, agency_groups)
                 # Slice 3.1 — the same assessment, kept for the toxic-flow computation
                 # so it is not recomputed from a second fetch.
-                self._stash_flow_inputs(ba, aid, aname, detail, agency_groups)
+                self._stash_flow_inputs(ba, aid, aname, detail, agency_groups,
+                                        ai_key=ai_key)
+                self._ai_inv.action_groups(ai_key, agency_groups)
                 # TPOIS-01/02/03 — the same descriptions, read for what they say
                 # to the MODEL rather than for what they document.
                 self._emit_tool_poisoning(aname, agency_groups)
                 # AMEM-01 — how long an injected instruction keeps being read back
                 self._emit_agent_memory(aname, detail)
             except Exception as e:
+                self._ai_inv.action_groups_unread(
+                    ai_key, f"the action groups could not be read ({type(e).__name__})")
                 self._add("WARN", "AGT-04", "BEDROCK_AGENTS", aname,
                           f"NOT EVALUATED — Could not audit action groups for "
                           f"'{aname}': {e}")
@@ -21193,6 +21215,8 @@ class AWSLiveScanner:
             # The service model ships in botocore 1.43.51, but an older pinned SDK or an
             # unsupported region has no such client. Say so rather than reporting an
             # account with no agents.
+            self._ai_inv.unlisted("agentcore", self.region,
+                                  "there is no bedrock-agentcore-control client")
             self._add("INFO", "AGC-00", "AGENTCORE", "agentcore",
                       f"AgentCore NOT evaluated. There is no bedrock-agentcore-control client "
                       f"in this SDK/region: {e} (no phantom pass)")
@@ -21200,6 +21224,7 @@ class AWSLiveScanner:
 
         estate = {}
         denied = False
+        errored = False                 # a failed list that was not a refusal
         for op, result_key, kind in aws_agentcore.LIST_OPERATIONS:
             fn = getattr(ac, op, None)
             if fn is None:
@@ -21211,9 +21236,24 @@ class AWSLiveScanner:
                     denied = True
                     self._coverage.note_denied(
                         "AGC-00", f"{aws_agentcore.IAM_PREFIX}:{_op_action(op)}")
+                else:
+                    errored = True
                 estate[kind] = []
 
+        # MCP-06 before the "no AgentCore resources" return below: the registry is not one
+        # of the listed kinds, so an account that holds only a registry is still checked.
+        if callable(getattr(ac, "list_registries", None)):
+            self._emit_mcp_registry(ac)
+
         inv = aws_agentcore.inventory_counts(estate)
+        # the AI inventory: every AgentCore summary listed above, as botocore names its fields
+        for kind, rows in estate.items():
+            self._ai_inv.agentcore(self.region, kind, rows)
+        if denied or errored:
+            self._ai_inv.unlisted("agentcore", self.region,
+                                  "some AgentCore lists were refused or failed")
+        else:
+            self._ai_inv.listed("agentcore", self.region)
         if denied:
             self._add("INFO", "AGC-00", "AGENTCORE", "agentcore",
                       f"AgentCore was only partly listed. Some reads were refused "
@@ -21474,6 +21514,8 @@ class AWSLiveScanner:
                           f"to use the gateway | {gname}")
 
         assessed = [aws_mcp.assess_target(t) for t in (targets or [])]
+        for a in assessed:
+            self._ai_inv.gateway_target(self.region, gname, a)
         # Stashed whether or not anything federates -- a gateway that GAINS its first
         # federated target is the change most worth catching, and a comparison that only
         # recorded gateways already federating would miss exactly that moment.
@@ -21516,38 +21558,55 @@ class AWSLiveScanner:
 
         Readable only since the SDK pin moved to botocore 1.43.51: the Registry and its
         DRAFT/PENDING_APPROVAL/APPROVED/REJECTED lifecycle do not exist in 1.40.51,
-        which is why aws_mcp used to state there was no approval state to read."""
+        which is why aws_mcp used to state there was no approval state to read. The
+        names are botocore's: ListRegistries returns ``registries``; ListRegistryRecords
+        takes ``registryId`` and returns ``registryRecords``.
+
+        A refused read is a coverage note; any other failed read is a NOT EVALUATED row,
+        never silence (CLAUDE.md rule 2)."""
         try:
-            regs = self._tokens(client.list_registries, "registrySummaries",
+            regs = self._tokens(client.list_registries, "registries",
                                 token_key="nextToken")
         except Exception as e:
             if self._is_access_denied(e):
                 self._coverage.note_denied("MCP-06",
                                            "bedrock-agentcore:ListRegistries")
+            else:
+                self._add("WARN", "MCP-06", "AGENTCORE", "agentcore-registry",
+                          f"NOT EVALUATED: the AgentCore registries could not be listed "
+                          f"({type(e).__name__}) | agentcore-registry")
             return
         for reg in regs:
-            rid = (reg or {}).get("registryId") or (reg or {}).get("registryArn")
+            rid = (reg or {}).get("registryId")
             if not rid:
                 continue
+            rname = (reg or {}).get("name") or rid
             try:
                 records = self._tokens(client.list_registry_records,
-                                       "registryRecordSummaries",
+                                       "registryRecords",
                                        token_key="nextToken",
-                                       registryIdentifier=rid)
+                                       registryId=rid)
             except Exception as e:
                 if self._is_access_denied(e):
                     self._coverage.note_denied(
                         "MCP-06", "bedrock-agentcore:ListRegistryRecords")
+                else:
+                    self._add("WARN", "MCP-06", "AGENTCORE", rname,
+                              f"NOT EVALUATED: the records of AgentCore registry {rname} "
+                              f"could not be listed ({type(e).__name__}) | {rname}")
                 continue
             for rec in records:
                 r = aws_mcp.registry_record(rec)
                 nm = r["name"] or r["record_id"] or "?"
-                if r["known"] and not r["approved"]:
+                if r["unapproved"]:
                     self._add("FAIL", "MCP-06", "AGENTCORE", nm,
                               f"{r['statement']} | {nm}")
                 elif r["approved"]:
                     self._add("PASS", "MCP-06", "AGENTCORE", nm,
                               f"AgentCore registry record {nm} is APPROVED | {nm}")
+                elif r["not_stated"]:
+                    self._add("WARN", "MCP-06", "AGENTCORE", nm,
+                              f"{r['statement']} | {nm}")
 
     def _emit_mcp_drift(self, store, ts, scan_id=""):
         """MCP-05 — the tool surface changed since the last scan.
@@ -22076,7 +22135,7 @@ class AWSLiveScanner:
                       f"APIs will fail with AccessDenied. Split the roles. Do not remove the "
                       f"enforcement | guardrail-enforcement")
 
-    def _stash_flow_inputs(self, ba, aid, aname, detail, agency_groups):
+    def _stash_flow_inputs(self, ba, aid, aname, detail, agency_groups, ai_key=None):
         """Attach an agent's toxic-flow inputs to its AI-SPM stash entry.
 
         Everything here comes from a response already in hand, except the agent->KB
@@ -22109,8 +22168,13 @@ class AWSLiveScanner:
             kbs = ba.list_agent_knowledge_bases(
                 agentId=aid, agentVersion="DRAFT"
             ).get("agentKnowledgeBaseSummaries", [])
-        except Exception:
+        except Exception as e:
+            if ai_key:
+                self._ai_inv.agent_knowledge_bases_unread(
+                    ai_key, f"the knowledge-base links could not be read ({type(e).__name__})")
             return                      # no association readable -> surface stays assumed
+        if ai_key:
+            self._ai_inv.agent_knowledge_bases(ai_key, kbs)
 
         merged = {"entry_class": aws_toxicflow.ASSUMED, "proven": [],
                   "multi_author": [], "sources": 0, "types": []}

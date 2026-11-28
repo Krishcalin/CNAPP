@@ -6,8 +6,8 @@ What must hold:
   this hub has no store for says why, never "none".
 * Compliance by framework covers every cloud, names each framework's edition, and ranks
   scopes by failure rate with the counts beside it.
-* Trends come from the lifecycle store; a cloud whose scans do not feed it is listed as
-  not recorded, never as no change.
+* Trends come from the lifecycle store, for every cloud; a scope with no scan in the
+  window says so, never "no change".
 * Runtime analytics group detections in the window and say which pods a PROPOSED (audit)
   policy covers; nothing is called blocked.
 * An Overview layout is the caller's own, validated, and can be reset.
@@ -98,7 +98,7 @@ def test_rates_rank_by_share_not_by_size():
 
 
 # ── trends ───────────────────────────────────────────────────────────────────
-def test_trends_from_the_lifecycle_store_and_clouds_it_does_not_record():
+def test_trends_from_the_lifecycle_store_for_every_cloud():
     hub = Hub()
     _aws(hub, {"posture_score": 60.0, "results": []})
     r = lambda st, n: {"status": st, "check_id": "S3-01", "section": "S3",   # noqa: E731
@@ -111,11 +111,19 @@ def test_trends_from_the_lifecycle_store_and_clouds_it_does_not_record():
                              scan_id="s2", scan_epoch=T0 - 86400)
     a = hub.client("ws-a")
     out = a.get("/org/trends", params={"days": 7}).json()
-    (row,) = out["accounts"]
-    w = row["window"]
+    rows = {r["provider"]: r for r in out["accounts"]}
+    w = rows["aws"]["window"]
     assert (w["scans"], w["new"], w["resolved"], w["open"]) == (1, 1, 1, 2)
     assert (w["posture_from"], w["posture_to"]) == (60.0, 70.0)
-    assert [x["provider"] for x in out["not_recorded"]] == ["kubernetes"]
+    # a cluster with no scan yet says so; it is never "no change"
+    assert rows["kubernetes"]["window"] is None
+    assert rows["kubernetes"]["why"] == "no scan finished in the window"
+    assert out["not_recorded"] == []
+    hub.scan()                                        # a scope scan now feeds the store
+    out = a.get("/org/trends", params={"days": 7}).json()
+    k = {r["provider"]: r for r in out["accounts"]}["kubernetes"]
+    assert k["window"]["scans"] == 1 and k["window"]["first_scan_in_window"] is True
+    assert out["totals"]["scans"] == 2
     assert a.get("/org/trends", params={"days": 5}).status_code == 400
     assert DB.trend_window([{"ts_epoch": 1}], since=10) is None
 

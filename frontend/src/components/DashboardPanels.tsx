@@ -8,7 +8,7 @@ import { sevColor } from '../lib/format'
 import { ofTotal } from '../lib/cap'
 import { WINDOWS } from '../lib/clusters'
 import {
-  arrange, move, orderedSources, panelState, sourceHint, sourceLabel, sourceLine,
+  arrange, move, orderedSources, panelState, sourceHint, sourceLabel, sourceLine, trendsByCloud,
   type ArrangedPanel, type OrgCoverage, type PanelInput,
 } from '../lib/dashboard'
 
@@ -116,7 +116,7 @@ export function TrendsPanel() {
       {loading ? <Loader /> : (
         <>
           <PanelState input={{ error, connected: (data?.accounts.length ?? 0) > 0, reached,
-            hint: 'Onboard an AWS account: only AWS scans feed the lifecycle store today.' }}>
+            hint: 'Connect a cloud: the scans of every cloud feed the trend.' }}>
             <div className="flex flex-wrap gap-3 mb-2">
               {(['new', 'resolved', 'open'] as const).map((k) => (
                 <div key={k} className="rounded-xl border border-line px-3.5 py-2">
@@ -125,9 +125,28 @@ export function TrendsPanel() {
                 </div>
               ))}
             </div>
+            {data && (
+              <table className="w-full text-xs mb-2">
+                <thead><tr className="text-left text-[11px] uppercase text-ink3"><th className="py-1">Cloud</th><th className="text-right">Scanned in window</th><th className="text-right">New</th><th className="text-right">Resolved</th><th className="text-right">Open</th></tr></thead>
+                <tbody>
+                  {trendsByCloud(data).map((c) => (
+                    <tr key={c.provider} className="border-t border-line">
+                      <td className="py-1">{c.provider}</td>
+                      <td className="text-right tabular-nums">{c.scanned} of {c.scopes}</td>
+                      <td className="text-right tabular-nums">{c.new}</td>
+                      <td className="text-right tabular-nums">{c.resolved}</td>
+                      <td className="text-right tabular-nums">{c.open}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
             {(data?.accounts ?? []).filter((a) => !a.window).map((a) => (
               <p key={a.scope_uid} className="text-[11px] text-ink3">{a.scope_uid}: {a.why}</p>
             ))}
+            {(data?.accounts ?? []).some((a) => a.nested) && (
+              <p className="text-[11px] text-ink3">A scope inside another scanned scope is listed but not added to the totals: its parent's scan read it too.</p>
+            )}
           </PanelState>
           {(data?.not_recorded ?? []).length > 0 && (
             <p className="text-[11px] text-ink3 mt-2">Not recorded: {data!.not_recorded.map((x) => x.provider).join(', ')} ({data!.not_recorded[0].why}).</p>

@@ -1,5 +1,79 @@
 {
  "account": "123456789012",
+ "ai_inventory": {
+  "agentcore": {
+   "AgentCoreApiKeyProvider": {
+    "count": 0,
+    "items": [],
+    "truncated": false
+   },
+   "AgentCoreBrowser": {
+    "count": 0,
+    "items": [],
+    "truncated": false
+   },
+   "AgentCoreCodeInterpreter": {
+    "count": 0,
+    "items": [],
+    "truncated": false
+   },
+   "AgentCoreGateway": {
+    "count": 0,
+    "items": [],
+    "truncated": false
+   },
+   "AgentCoreMemory": {
+    "count": 0,
+    "items": [],
+    "truncated": false
+   },
+   "AgentCoreOauth2Provider": {
+    "count": 0,
+    "items": [],
+    "truncated": false
+   },
+   "AgentCoreRuntime": {
+    "count": 0,
+    "items": [],
+    "truncated": false
+   },
+   "AgentCoreWorkloadIdentity": {
+    "count": 0,
+    "items": [],
+    "truncated": false
+   }
+  },
+  "agents": [],
+  "agents_total": 0,
+  "agents_truncated": false,
+  "gateway_targets": [],
+  "gateway_targets_total": 0,
+  "gateway_targets_truncated": false,
+  "knowledge_bases": [],
+  "knowledge_bases_total": 0,
+  "knowledge_bases_truncated": false,
+  "listed": {
+   "agentcore": {
+    "regions": [
+     "us-east-1"
+    ],
+    "unread": {}
+   },
+   "agents": {
+    "regions": [
+     "us-east-1"
+    ],
+    "unread": {}
+   },
+   "knowledge_bases": {
+    "regions": [
+     "us-east-1"
+    ],
+    "unread": {}
+   }
+  },
+  "version": 1
+ },
  "api_inventory": {
   "entries": [],
   "not_read": [

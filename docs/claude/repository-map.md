@@ -116,6 +116,7 @@ AWS-Security-Scanner/
 │   ├── aws_aispm.py                # AI-SPM — AI execution-role blast-radius classifiers (privesc/reaches-crown/no-net-iso), pure
 │   ├── aws_cdr.py                  # CDR-lite — normalize GuardDuty/ASFF/CloudTrail detections → THREAT_ON → reachability-ranked incidents, pure
 │   ├── aws_forensics.py            # Cloud-forensics timeline — read-only CloudTrail events correlated w/ graph/findings/detections, pure
+│   ├── cnapp_ai_inventory.py       # The AI assets a scan read, kept as the payload's ai_inventory — agents (model, guardrail, KB links, action groups), knowledge bases, AgentCore, gateway targets; listed/unread per region, pure
 │   └── compliance_crosswalk.py     # Compliance breadth — NIST 800-53 → 30+ framework crosswalk loader (accuracy-gated), pure
 ├── hub/               # the hosted platform — API, auth, workspaces, connectors
 │   ├── aws_registry_connectors.py # Registry-connector config (CNAPP_REGISTRIES) — secret-ref → creds, host-qualify + host-consistency guard, enumerate→pull→side-scan orchestrator, secret mask, pure

@@ -389,6 +389,11 @@ def serialize_scanner(sc) -> dict:
         "choke_points": [c.to_dict() for c in sc.choke_points],
         "finding_catalog": sc._build_finding_catalog(),
         **({"api_inventory": apis} if isinstance(apis, dict) else {}),
+        # The AI assets an AWS scan read (engine/cnapp_ai_inventory): agents with their
+        # model, knowledge bases and tools, and the AgentCore estate. Absent on a scan
+        # that has no inventory (another cloud, or an AWS scan from before it existed).
+        **({"ai_inventory": sc._ai_inv.to_dict()}
+           if getattr(sc, "_ai_inv", None) is not None else {}),
         # Attack surface feature 3: what an AWS scan read the estate pointing OUTWARD at
         # (public DNS records, the account's Elastic IPs, the organisation's accounts).
         # Each says whether its read completed; absent when its section did not run.
@@ -1937,33 +1942,30 @@ class PlatformService(AspmService):
 
     def org_trends(self, *, workspace_id: Optional[str] = None, visible=None,
                    days: int = 7) -> dict:
-        """New, resolved and open findings and the posture change over the window, per AWS
-        account, from the lifecycle store. Only AWS scans feed that store today, so every
-        other cloud is listed as not recorded, never as no change."""
+        """New, resolved and open findings and the posture change over the window, per
+        scope of every cloud, from the lifecycle store (AWS accounts since the start; other
+        clouds' scopes since ``record_scope_lifecycle``). A scope with no scan in the window
+        says so. A scope nested under a scanned scope is listed but not added to the totals:
+        its parent's scan read it too (``_summed_scope_payloads``' rule)."""
         from hub import cnapp_dashboard as DB
         if int(days) not in self.TREND_DAYS:
             raise ValueError(f"days must be one of {list(self.TREND_DAYS)}")
         now = int(self.clock())
         since = now - int(days) * 86400
         rows, totals = [], {"new": 0, "resolved": 0, "open": 0, "scans": 0}
+        summed = {uid for uid, _, _ in self._summed_scope_payloads(workspace_id, visible)}
         for uid, prov in self._ws_scope_uids(workspace_id, visible):
-            if prov != "aws":
-                continue
             w = DB.trend_window(self.get_trend(uid), since) if self.state is not None else None
-            rows.append({"scope_uid": uid, "provider": "aws", "window": w,
+            nested = prov != "aws" and uid not in summed and self.results.get_latest(uid) is not None
+            rows.append({"scope_uid": uid, "provider": prov, "window": w, "nested": nested,
                          "why": None if w else ("this hub has no lifecycle store"
                                                 if self.state is None
                                                 else "no scan finished in the window")})
-            if w:
+            if w and not nested:
                 for k in totals:
                     totals[k] += w[k]
-        not_recorded = sorted({p for _, p in self._ws_scope_uids(workspace_id, visible)
-                               if p != "aws"})
         return {"days": int(days), "accounts": rows, "totals": totals,
-                "not_recorded": [{"provider": p, "why": "this cloud's scans do not feed the "
-                                                         "lifecycle store yet"}
-                                 for p in not_recorded],
-                "computed_at": now}
+                "not_recorded": [], "computed_at": now}
 
     def org_runtime(self, *, workspace_id: Optional[str] = None, visible=None,
                     window_hours: int = 24) -> dict:
@@ -2558,6 +2560,36 @@ class PlatformService(AspmService):
             not_evaluated=(coverage.get("not_evaluated") or {}),
             empty_inventory_covers=als.EMPTY_INVENTORY_COVERS)
         self.state.record_posture(account_id, scan_id, drift)
+        return drift
+
+    def record_scope_lifecycle(self, scope_uid: str, payload: dict, *, scan_id: str,
+                               scan_epoch: int) -> Optional[dict]:
+        """``record_lifecycle`` for an Azure, Google Cloud, Kubernetes or Oracle scope scan,
+        so its trend, new and resolved findings are kept as an AWS account's are. The
+        lifecycle store's ``account`` column is opaque, so it holds the scope uid.
+
+        Provider-neutral on purpose: a scope scan reads the whole scope, so every finding is
+        filed under one partition (``HOSTED_REGION``) and there are no global sections; no
+        "an empty listing covers these checks" map is passed, so a finding resolves only
+        when its own check ran and no longer reports it. A check the scan could not
+        evaluate is left out of the coverage, so it resolves nothing (rule 2). None when
+        this hub has no lifecycle store."""
+        if self.state is None:
+            return None
+        ts = aws_state.make_scan_ts(scan_epoch)
+        rows = [_LR(r.get("status", ""), r.get("check_id", ""), r.get("section", ""),
+                    r.get("resource", ""), r.get("message", ""), r.get("severity", ""))
+                for r in payload.get("results", [])]
+        coverage = payload.get("coverage") or {}
+        self.state.record_scan(scope_uid, scan_id, ts, payload.get("posture_score", 0.0),
+                               aws_state.severity_counts(rows), region=HOSTED_REGION,
+                               scanner_version=str(payload.get("provider") or "scope"),
+                               **({"grade": payload["posture_grade"]}
+                                  if "posture_grade" in payload else {}))
+        drift = self.state.classify_and_diff(
+            scope_uid, scan_id, ts, rows, region=HOSTED_REGION,
+            not_evaluated=(coverage.get("not_evaluated") or {}))
+        self.state.record_posture(scope_uid, scan_id, drift)
         return drift
 
     # ── results ───────────────────────────────────────────────────────────────
@@ -5500,6 +5532,9 @@ class PlatformService(AspmService):
                  "critical": sum(im["critical"] for im in last["images"]),
                  "high": sum(im["high"] for im in last["images"]),
                  "gaps": len(last.get("gaps", [])),
+                 "running": sum(1 for im in self._annotate_running(
+                     [dict(i) for i in last["images"]], workspace_id)
+                     if (im.get("running") or {}).get("state") == "running"),
                  **capped(last["notes"], 20, "notes")}
                 if last else None)
             out.append(row)
@@ -5551,13 +5586,16 @@ class PlatformService(AspmService):
         notes: List[str] = []
         gaps: List[dict] = []
         enumeration: dict = {}
+        index_digests: Dict[str, str] = {}
         results = aws_registry_connectors.scan_connector(
             rc, request=(request or self.registry_request),
             blob_get=(blob_get or self.registry_blob_get),
             secret_reader=self.secret_reader, feed=feed, epss=bundle["epss"],
             kev=bundle["kev"], exploits=bundle["exploits"], notes=notes, gaps=gaps,
-            stats=enumeration)
-        images = [aws_registry_connectors.registry_image_view(rc, ref, res) for ref, res in results]
+            stats=enumeration, index_digests=index_digests)
+        images = [aws_registry_connectors.registry_image_view(
+                      rc, ref, res, index_digest=index_digests.get(res.node_id))
+                  for ref, res in results]
         # ``complete`` is False whenever enumeration fell short (a refused or empty catalog, a
         # failed tag listing, an unreadable credential): an empty ``images`` with a gap is "we
         # could not look", never "there is nothing there".
@@ -5572,21 +5610,82 @@ class PlatformService(AspmService):
         if store is not None:
             status = store.put_scan(connector_id, self._registry_ws(rc), entry,
                                     trigger=trigger, now=now)
-        return {**entry, "status": status, "trigger": trigger}
+        return {**entry, "status": status, "trigger": trigger,
+                "images": self._annotate_running([dict(i) for i in images],
+                                                 self._registry_ws(rc))}
 
     def list_registry_connector_images(self, connector_id: Optional[str] = None, *,
                                        workspace_id: Optional[str] = None) -> List[dict]:
         """The image rows of the latest scan of the caller's workspace's registries (stored,
-        v57). Read-only — returns [] until a scan has run (never blocks on a live pull), and
-        [] for a connector id that is unknown or another tenant's."""
+        v57), each saying whether a pod in a scanned cluster runs it (``running``).
+        Read-only — returns [] until a scan has run (never blocks on a live pull), and [] for
+        a connector id that is unknown or another tenant's."""
         mine = [rc.connector_id for rc in self._registry_connectors_in_scope(workspace_id)]
         cids = [c for c in mine if c == connector_id] if connector_id else mine
         out: List[dict] = []
         for cid in cids:
             last = self._registry_last_scan(cid)
             if last:
-                out.extend(last["images"])
-        return out
+                out.extend(dict(im) for im in last["images"])
+        return self._annotate_running(out, workspace_id)
+
+    def _running_image_index(self, workspace_id: Optional[str]):
+        """(digest -> [where it runs], clusters whose running images are stored, clusters
+        scanned without them) over the workspace's scanned Kubernetes clusters."""
+        idx: Dict[str, List[dict]] = {}
+        read = unread = 0
+        for uid, prov, p in self._summed_scope_payloads(workspace_id, None):
+            if prov != "kubernetes":
+                continue
+            ri = (p.get("cluster_inventory") or {}).get("running_images")
+            if not isinstance(ri, dict):
+                unread += 1
+                continue
+            read += 1
+            for img in ri.get("images") or ():
+                idx.setdefault(img.get("digest"), []).append(
+                    {"scope_uid": uid, "ref": img.get("ref"), "pods": img.get("pods") or [],
+                     "pods_total": img.get("pods_total") or 0})
+        return idx, read, unread
+
+    def _annotate_running(self, rows: List[dict], workspace_id: Optional[str]) -> List[dict]:
+        """Mark each registry image row ``running`` (and ``deployed``) only on a digest match
+        with a pod a cluster scan read; otherwise say what is known and why, never "not
+        deployed" from an absence the hub cannot vouch for."""
+        if not rows:
+            return rows
+        idx, read, unread = self._running_image_index(workspace_id)
+        for im in rows:
+            keys = [d for d in (im.get("digest"), im.get("index_digest"))
+                    if isinstance(d, str) and d.startswith("sha256:")]
+            hits, seen = [], set()
+            for k in keys:
+                for h in idx.get(k, ()):
+                    if (h["scope_uid"], h["ref"]) not in seen:
+                        seen.add((h["scope_uid"], h["ref"]))
+                        hits.append(h)
+            if hits:
+                im["deployed"] = True
+                im["running"] = {"state": "running",
+                                 "clusters": len({h["scope_uid"] for h in hits}),
+                                 "pods": sum(h["pods_total"] for h in hits),
+                                 **capped(hits, 20, "where")}
+            elif not read:
+                im["running"] = {"state": "unknown",
+                                 "why": "no cluster scan holds the images its pods run, so "
+                                        "whether this image runs is not known"}
+            elif "index_digest" not in im:
+                im["running"] = {"state": "unknown",
+                                 "why": "this image was scanned before its index digest was "
+                                        "kept, so a multi-platform image cannot be matched: "
+                                        "scan the registry again"}
+            else:
+                im["running"] = {"state": "not_seen", "clusters_read": read,
+                                 "why": (f"no pod in the {read} scanned cluster(s) whose pods "
+                                         f"were read runs this digest"
+                                         + (f"; {unread} cluster(s) were scanned without the "
+                                            f"list of running images" if unread else ""))}
+        return rows
 
     # ── registries managed in the console (v57) ──────────────────────────────
     def _registry_store_or_refuse(self):
@@ -7677,6 +7776,7 @@ class PlatformService(AspmService):
             clusters.append((uid, facts.state, list(facts.ai.get("servers") or [])))
         return {"computed_at": self.clock(), "scopes_scanned": len(estate),
                 "assets": AI.ai_assets(estate, clusters), "findings": AI.ai_findings(estate),
+                "inventory": AI.ai_inventory(estate),
                 "check_prefixes": {p: list(v) for p, v in AI.AI_CHECK_PREFIXES.items()}}
 
     def org_ai_runtime(self, *, days: int, workspace_id: Optional[str] = None,

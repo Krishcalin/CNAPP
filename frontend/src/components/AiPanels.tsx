@@ -10,8 +10,8 @@ import { api } from '../api/client'
 import { useFetch } from '../lib/useFetch'
 import { sevColor } from '../lib/format'
 import {
-  SEVERITIES, RUNTIME_WINDOWS, cloudRows, cutNote, kindLabel, providerLabel, runtimeEmptyWhy, trendScale,
-  type AiPosture, type AiRuntime, type RuntimeRow,
+  SEVERITIES, RUNTIME_WINDOWS, cloudRows, cutNote, kindLabel, linkCount, providerLabel, runtimeEmptyWhy, trendScale,
+  type AiInventory, type AiPosture, type AiRuntime, type RuntimeRow,
 } from '../lib/aiDashboard'
 
 function Box({ title, children, note }: { title: string; children: ReactNode; note?: string | null }) {
@@ -133,6 +133,8 @@ function AiPostureBody({ p }: { p: AiPosture }) {
         </div>
       </Box>
 
+      <InventoryBoxes inv={p.inventory} />
+
       <Box title="AI assets" note={cutNote(a.assets.length, a.assets_total, a.assets_truncated, 'assets')}>
         <div className="flex flex-col gap-1 max-h-[260px] overflow-y-auto">
           {a.assets.map((x) => (
@@ -147,6 +149,84 @@ function AiPostureBody({ p }: { p: AiPosture }) {
         </div>
       </Box>
     </div>
+  )
+}
+
+// ── the stored AWS AI inventory ─────────────────────────────────────────────
+function Count({ n, why }: { n: number | null; why: string | null }) {
+  const c = linkCount(n, why)
+  return <span title={c.why} className={n === null ? 'text-ink3' : 'tabular-nums'}>{c.text}</span>
+}
+
+function InventoryBoxes({ inv }: { inv: AiInventory }) {
+  const scope = inv.scopes_with_inventory === 0
+    ? (inv.scopes_without_inventory ? `No AWS account has a stored AI inventory yet: ${inv.scopes_without_why}.` : 'No AWS account is scanned.')
+    : inv.scopes_without_inventory ? `${inv.scopes_without_inventory} AWS account(s) ${inv.scopes_without_why}.` : null
+  const unread = inv.unread.length
+    ? `Not listed: ${inv.unread.map((u) => `${u.family} in ${u.region} (${u.why})`).join('; ')}. Their counts there are unknown.` : null
+  const ac = Object.entries(inv.agentcore).filter(([, n]) => n > 0)
+  return (
+    <>
+      <Box title={`Agents · ${inv.agents_total}`} note={[cutNote(inv.agents.length, inv.agents_total, inv.agents_truncated, 'agents'), scope, unread].filter(Boolean).join(' ')}>
+        <table className="w-full text-sm">
+          <thead><tr className="text-left text-[11px] uppercase text-ink3"><th className="py-1">Agent</th><th>Model</th><th>Guardrail</th><th className="text-right">Knowledge bases</th><th className="text-right">Tools</th></tr></thead>
+          <tbody>
+            {inv.agents.map((x, i) => (
+              <tr key={i} className="border-t border-line">
+                <td className="py-1 text-[12px]">{x.name ?? 'unnamed'} <span className="text-ink3 text-[11px]">· {x.region}</span></td>
+                <td className="text-[12px] font-mono">{x.foundation_model ?? <span className="text-ink3 font-sans">not stated</span>}</td>
+                <td className="text-[12px]">{x.guardrail_id ? <span className="font-mono">{x.guardrail_id}</span> : <span style={{ color: 'var(--high)' }}>none</span>}</td>
+                <td className="text-right"><Count n={x.knowledge_bases} why={x.knowledge_bases_why} /></td>
+                <td className="text-right"><Count n={x.tools} why={x.tools_why} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {inv.agents.length === 0 && <p className="text-sm text-ink3">No Bedrock agent in the stored inventories.</p>}
+        {Object.keys(inv.by_model).length > 0 && (
+          <div className="flex flex-wrap gap-1 mt-2">{Object.entries(inv.by_model).map(([m, n]) => <Chip key={m} mono>{m} · {n}</Chip>)}</div>
+        )}
+      </Box>
+
+      <Box title={`Knowledge bases connected to agents · ${inv.knowledge_base_links_total}`}
+        note={[cutNote(inv.knowledge_base_links.length, inv.knowledge_base_links_total, inv.knowledge_base_links_truncated, 'links'), `${inv.knowledge_bases_total} knowledge base(s) stored in all.`].filter(Boolean).join(' ')}>
+        <div className="flex flex-col gap-1">
+          {inv.knowledge_base_links.map((k, i) => (
+            <div key={i} className="flex items-center gap-2 text-xs">
+              <span className="font-semibold truncate flex-1">{k.knowledge_base}</span>
+              <span className="text-ink3">used by {k.agent}</span>
+              {k.storage_type && <Chip mono>{k.storage_type}</Chip>}
+              {k.state && <span className="text-ink3">{k.state.toLowerCase()}</span>}
+            </div>
+          ))}
+          {inv.knowledge_base_links.length === 0 && <p className="text-sm text-ink3">No agent links a knowledge base, among the links that were read.</p>}
+        </div>
+      </Box>
+
+      <Box title={`Tools connected to agents · ${inv.agent_tools_total + inv.gateway_targets_total}`}
+        note={[cutNote(inv.agent_tools.length, inv.agent_tools_total, inv.agent_tools_truncated, 'action groups'),
+          cutNote(inv.gateway_targets.length, inv.gateway_targets_total, inv.gateway_targets_truncated, 'gateway targets')].filter(Boolean).join(' ') || null}>
+        <div className="flex flex-col gap-1">
+          {inv.agent_tools.map((t, i) => (
+            <div key={`a${i}`} className="flex items-center gap-2 text-xs">
+              <span className="font-semibold truncate flex-1">{t.name}</span>
+              <span className="text-ink3">{t.agent}</span>
+              <Chip>{t.executor === 'lambda' ? `Lambda ${t.lambda_function ?? ''}` : t.executor === 'custom_control' ? 'returns control' : 'executor not stated'}</Chip>
+            </div>
+          ))}
+          {inv.gateway_targets.map((t, i) => (
+            <div key={`g${i}`} className="flex items-center gap-2 text-xs">
+              <span className="font-semibold truncate flex-1">{t.name}</span>
+              <span className="text-ink3">gateway {t.gateway}</span>
+              {t.federated ? <Chip fg="var(--high)" bg="var(--highbg)">MCP server at {t.host ?? 'an unstated host'}</Chip> : <Chip>{t.kind ?? 'kind not stated'}</Chip>}
+              {t.plaintext && <Chip fg="var(--crit)" bg="var(--critbg)">http</Chip>}
+            </div>
+          ))}
+          {inv.agent_tools.length + inv.gateway_targets.length === 0 && <p className="text-sm text-ink3">No action group or gateway target among the stored inventories.</p>}
+        </div>
+        {ac.length > 0 && <div className="flex flex-wrap gap-1 mt-2">{ac.map(([k, n]) => <Chip key={k}>{k.replace('AgentCore', 'AgentCore ')} · {n}</Chip>)}</div>}
+      </Box>
+    </>
   )
 }
 

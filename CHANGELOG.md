@@ -45,6 +45,37 @@ What changes for a user:
 - **API errors.** Some error details are worded differently. A client that matches
   on the text of an error, rather than on its status code, may need to change.
 
+### Added — MCP-06 in real scans, a stored AI inventory, registry images joined to running pods, trends for every cloud
+
+- **MCP-06 now runs.** The AgentCore registry check was written and tested but never
+  called by a scan, and it used names botocore 1.43.51 does not have (`registrySummaries`,
+  `registryIdentifier`, `registryRecordSummaries`; the model says `registries`,
+  `registryId`, `registryRecords`). It is called from the AgentCore check, before its "no
+  resources" return. It FAILs only DRAFT, PENDING_APPROVAL and REJECTED records. DEPRECATED
+  and the CREATING, UPDATING and *_FAILED states are WARN: not an approval state, so the
+  record does not say whether it was reviewed. A failed read is NOT EVALUATED. Both
+  role templates grant `bedrock-agentcore:ListRegistries` and `ListRegistryRecords` (AWS
+  Service Authorization Reference: access level List). The remediation's CLI flag is
+  `--registry-id`.
+- **A stored AI inventory** (`ai_inventory` in the AWS scan payload, from
+  `engine/cnapp_ai_inventory.py`): each Bedrock agent's foundation model, status, guardrail,
+  knowledge-base links and action groups; knowledge bases with their storage type; the
+  AgentCore estate; gateway targets. It is built only from responses the scanner already
+  received. A link the scan could not read is "not read" with the reason, never an empty
+  list, and a family whose list did not answer in a region says so. The AI Security screen
+  shows agents, the knowledge bases and tools connected to them, and the models they use.
+  This is an intended AWS output change: the hub's serialized golden gains the key and
+  nothing else.
+- **Registry images joined to running pods.** A cluster scan stores the images its pods run
+  (`cluster_inventory.running_images`, by the digest each container status reports), and
+  a registry scan keeps a multi-platform image's index digest. A registry image is
+  "running" (with its pods and clusters, red when it has critical CVEs) only on a digest
+  match; otherwise it is "not seen" in the clusters read, or "unknown", with the reason.
+- **Trends for every cloud.** Azure, Google Cloud, Kubernetes and Oracle scope scans now
+  feed the lifecycle store, so the Trends panel shows new, resolved and open findings for
+  every cloud. A finding resolves only when its own check ran; a check the scan could not
+  evaluate resolves nothing. A scope nested in a scanned scope is not added to the totals.
+
 ### Added — the AI security dashboard: AI assets on every cloud, AI findings, runtime roll-ups
 
 - **The AI Security screen covers every AI check on every cloud.** It missed AGY, TPOIS,

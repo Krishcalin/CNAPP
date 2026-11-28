@@ -162,12 +162,48 @@ def test_registry_record_survives_malformed_input(bad):
 
 # ── the emitter ─────────────────────────────────────────────────────────────
 def _registry_client(status="APPROVED"):
+    """Shaped as botocore 1.43.51's bedrock-agentcore-control model: ListRegistries returns
+    ``registries``; ListRegistryRecords takes ``registryId`` and returns ``registryRecords``."""
     c = MagicMock()
-    c.list_registries.return_value = {"registrySummaries": [{"registryId": "reg-1"}]}
+    c.list_registries.return_value = {"registries": [{"registryId": "reg-1",
+                                                      "name": "tools"}]}
     c.list_registry_records.return_value = {
-        "registryRecordSummaries": [{"name": "tool-a", "recordId": "r-1",
-                                     "status": status}]}
+        "registryRecords": [{"name": "tool-a", "recordId": "r-1", "status": status}]}
     return c
+
+
+def test_the_emitter_uses_the_service_models_names():
+    import botocore.session
+    m = botocore.session.get_session().get_service_model("bedrock-agentcore-control")
+    assert "registries" in m.operation_model("ListRegistries").output_shape.members
+    rec = m.operation_model("ListRegistryRecords")
+    assert rec.input_shape.required_members == ["registryId"]
+    assert "registryRecords" in rec.output_shape.members
+    c = _registry_client("APPROVED")
+    _scanner()._emit_mcp_registry(c)
+    assert c.list_registry_records.call_args.kwargs["registryId"] == "reg-1"
+
+
+@pytest.mark.parametrize("status,verdict", [
+    ("DRAFT", "FAIL"), ("PENDING_APPROVAL", "FAIL"), ("REJECTED", "FAIL"),
+    ("APPROVED", "PASS"), ("DEPRECATED", "WARN"), ("CREATING", "WARN"),
+    ("UPDATE_FAILED", "WARN")])
+def test_only_an_unfinished_review_fails(status, verdict):
+    s = _scanner()
+    s._emit_mcp_registry(_registry_client(status))
+    assert _ids(s, "MCP-06", verdict), status
+    if verdict == "WARN":
+        assert not _ids(s, "MCP-06", "FAIL")
+
+
+def test_a_failed_read_is_not_evaluated_never_silence():
+    class _Boom:
+        def list_registries(self, **kw):
+            raise RuntimeError("ThrottlingException")
+    s = _scanner()
+    s._emit_mcp_registry(_Boom())
+    rows = [r for r in s.results if r.check_id == "MCP-06"]
+    assert rows and all(r.status == "WARN" and "NOT EVALUATED" in r.message for r in rows)
 
 
 def test_the_emitter_reports_an_unapproved_record():

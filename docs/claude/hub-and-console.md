@@ -508,12 +508,45 @@ reads no cloud and no prompt.
   - the pure parts are in `lib/aiDashboard.ts`;
   - the samples are `org_ai_posture.json` and `org_ai_runtime.json`, from
     `scripts/gen_scope_samples.py`.
-- **Not built:**
-  - **A stored AI asset list on the AWS scan:** an agent's foundation model, knowledge
-    bases, action groups and MCP targets. This would change AWS scan output (CLAUDE.md
-    rule 5).
-  - **SageMaker deployed versus not deployed:** this needs `ListEndpoints`, a new read.
-  - **Red teaming:** active probing (D20).
+- **The stored AI inventory** (`engine/cnapp_ai_inventory.py`, the AWS payload's
+  `ai_inventory`). The scanner hands it responses it already has, at five points:
+  - `GetAgent`;
+  - the action-group details;
+  - `ListAgentKnowledgeBases`;
+  - the knowledge-base listing and detail;
+  - the AgentCore summaries and the assessed gateway targets.
+
+  `listed` records, per family and region, whether the list read answered. Without that, an
+  empty family is unknown. `cnapp_ai_dashboard.ai_inventory` rolls it up. To keep another
+  AWS AI fact, add a method to `AiInventory` and call it where the scanner already holds the
+  response. A new read needs a grant (CLAUDE.md rule 14).
+- **Not built:** SageMaker deployed versus not deployed (it needs `ListEndpoints`, a new
+  read) and red teaming (active probing, D20).
+
+### Registry images joined to running pods
+
+- **The cluster side.** `engine/k8s_inventory._running_images` stores the images a cluster's
+  pods run, keyed by the `imageID` digest of each container status. It reuses
+  `k8s_runner_checks.running_images`, is bounded, and is `None` when the pods were not read.
+- **The registry side.** A registry scan keeps an image's `index_digest`, the manifest
+  list it was resolved from (`aws_registry_oci.pull_layers(index_out=...)`).
+- **The join.** `PlatformService._annotate_running` marks a row:
+  - `running`, only on a digest or index-digest match;
+  - else `not_seen`, saying how many clusters were read;
+  - else `unknown`, with the reason. That covers no cluster holding running images, and a
+    row scanned before `index_digest` existed.
+
+### Trends for every cloud
+
+`PlatformService.record_scope_lifecycle` is called after each scope scan in
+`cnapp_worker.run_scope_job`. It is `record_lifecycle` without the AWS inputs:
+- one partition (`HOSTED_REGION`);
+- no global sections;
+- no "an empty listing covers these checks" map.
+
+A finding therefore resolves only when its own check ran, and checks not evaluated are
+excluded. `org_trends` lists every cloud's scopes. A scope nested in a scanned scope is
+marked `nested` and is not summed.
 
 ### Registries managed in the console (schema v57)
 

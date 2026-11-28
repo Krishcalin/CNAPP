@@ -69,7 +69,7 @@ __all__ = [
     "target_kind", "mcp_endpoint", "endpoint_provenance", "gateway_instructions",
     "assess_target", "surface_fingerprint", "describe", "blind_spot_note",
     "listing_mode", "registry_record", "LISTING_DEFAULT", "LISTING_DYNAMIC",
-    "RECORD_APPROVED", "RECORD_REVIEWABLE",
+    "RECORD_APPROVED", "RECORD_REVIEWABLE", "RECORD_UNAPPROVED",
 ]
 
 #: The four target shapes in ``McpTargetConfiguration`` (botocore 1.40.51). Ordered as
@@ -99,10 +99,14 @@ PROV_UNKNOWN = "UNKNOWN"
 LISTING_DEFAULT = "DEFAULT"
 LISTING_DYNAMIC = "DYNAMIC"
 
-#: RegistryRecordStatus. Only APPROVED means a record cleared the review the registry
-#: exists to impose.
+#: RegistryRecordStatus (botocore 1.43.51: DRAFT, PENDING_APPROVAL, APPROVED, REJECTED,
+#: DEPRECATED, CREATING, UPDATING, CREATE_FAILED, UPDATE_FAILED). Only APPROVED means a
+#: record cleared the review the registry exists to impose.
 RECORD_APPROVED = "APPROVED"
 RECORD_REVIEWABLE = ("DRAFT", "PENDING_APPROVAL", "REJECTED", "DEPRECATED")
+#: The statuses that say the review did not complete: never submitted, still waiting, or
+#: refused. Only these FAIL MCP-06.
+RECORD_UNAPPROVED = ("DRAFT", "PENDING_APPROVAL", "REJECTED")
 
 
 def _mcp(container: Optional[dict], key: str) -> dict:
@@ -292,6 +296,8 @@ def registry_record(record: Optional[dict]) -> dict:
     module said so. There is now."""
     r = record if isinstance(record, dict) else {}
     status = r.get("status") or ""
+    name = r.get("name") or r.get("recordId")
+    unapproved = status in RECORD_UNAPPROVED
     return {
         "name": r.get("name") or r.get("recordId") or "",
         "record_id": r.get("recordId") or "",
@@ -299,13 +305,21 @@ def registry_record(record: Optional[dict]) -> dict:
         "known": bool(status),
         "approved": status == RECORD_APPROVED,
         "awaiting_review": status in RECORD_REVIEWABLE,
+        # DRAFT / PENDING_APPROVAL / REJECTED: the review did not complete. Any other
+        # status that is not APPROVED (DEPRECATED, or a CREATING / UPDATING / *_FAILED
+        # state) is not an approval verdict, so the record does not say whether it was
+        # reviewed: that is stated, never judged.
+        "unapproved": unapproved,
+        "not_stated": bool(status) and status != RECORD_APPROVED and not unapproved,
         "statement": (
-            f"AgentCore registry record {r.get('name') or r.get('recordId')} is in "
-            f"status {status} rather than APPROVED. A registry exists to put a review "
-            f"between an agent component and the agents that will use it. A record in "
-            f"{status} is either a component that nobody finished approving, or one that "
-            f"an approver turned down. In both cases the registry shows a governance "
-            f"step that did not complete"
+            f"AgentCore registry record {name} is in status {status} rather than "
+            f"APPROVED. A registry exists to put a review between an agent component and "
+            f"the agents that will use it. A record in {status} is either a component "
+            f"that nobody finished approving, or one that an approver turned down. In "
+            f"both cases the registry shows a governance step that did not complete"
+            if unapproved else
+            f"AgentCore registry record {name} is in status {status}, which is not an "
+            f"approval state, so the record does not say whether it was reviewed"
             if status and status != RECORD_APPROVED else ""),
     }
 
@@ -361,10 +375,10 @@ CHECKS = _cd.register(
        remediation=(
            "Move the record through the approval it is waiting on, or remove it if it "
            "should not be there: aws bedrock-agentcore-control get-registry-record "
-           "--registry-identifier <REG> --record-id <ID> to see why it is held, then "
+           "--registry-id <REG> --record-id <ID> to see why it is held, then "
            "aws bedrock-agentcore-control submit-registry-record-for-approval "
-           "--registry-identifier <REG> --record-id <ID> to advance it, or aws "
-           "bedrock-agentcore-control delete-registry-record --registry-identifier "
+           "--registry-id <REG> --record-id <ID> to advance it, or aws "
+           "bedrock-agentcore-control delete-registry-record --registry-id "
            "<REG> --record-id <ID> to withdraw it. A REJECTED record left in place is "
            "the one to ask about"),
        risk=(

@@ -433,9 +433,11 @@ def enumerate_catalog(host: str, creds: Optional[dict], *, request: Callable, ap
 def pull_layers(ref: str, creds: Optional[dict], *, request: Callable, blob_get: Callable,
                 max_layers: int = 200, max_image_bytes: Optional[int] = None,
                 notes: Optional[List[str]] = None, api_base: str = "",
-                realm_hosts: Optional[Iterable[str]] = None) -> Tuple[List[bytes], str]:
+                realm_hosts: Optional[Iterable[str]] = None,
+                index_out: Optional[List[str]] = None) -> Tuple[List[bytes], str]:
     """Return ``(ordered rootfs layer bytes, resolved image digest)`` for the OCI image ``ref``.
-    Resolves a manifest list to its linux/amd64 child. Config + foreign/non-distributable layers are
+    Resolves a manifest list to its linux/amd64 child; ``index_out`` (when given) receives
+    the list's own digest, which is what a running container's ``imageID`` usually names. Config + foreign/non-distributable layers are
     legitimately NOT part of a linux rootfs and are skipped.
 
     FAIL-CLOSED on anything that would leave a PARTIAL rootfs scanned as clean — because the manifest
@@ -451,6 +453,8 @@ def pull_layers(ref: str, creds: Optional[dict], *, request: Callable, blob_get:
                            realm_hosts=realm_hosts)
     man, digest = fetch_manifest(host, repository, reference, bearer, request=request, api_base=base)
     if man.get("mediaType") in _MANIFEST_LIST_TYPES or "manifests" in man:
+        if index_out is not None and digest:
+            index_out.append(digest)
         child = _select_child_digest(man)
         if not child:
             if notes is not None:
@@ -497,8 +501,11 @@ def scan_oci_image(ref: str, creds: Optional[dict], *, request: Callable, blob_g
                    feed, epss, kev, exploits=frozenset(), max_layers: int = 200,
                    max_image_bytes: Optional[int] = None, do_secrets: bool = True,
                    notes: Optional[List[str]] = None, api_base: str = "",
-                   realm_hosts: Optional[Iterable[str]] = None):
-    """Pull an OCI image from a non-AWS registry and run the SHARED rootfs+OSV scan. Never raises:
+                   realm_hosts: Optional[Iterable[str]] = None,
+                   index_digests: Optional[Dict[str, str]] = None):
+    """Pull an OCI image from a non-AWS registry and run the SHARED rootfs+OSV scan.
+    ``index_digests`` (when given) maps the result's node id to the digest of the manifest
+    list the image was resolved from, so a running container can be matched to it. Never raises:
     a pull/auth failure returns an ``ok=False`` RegistryImageResult with a note (the caller keeps
     any native findings), exactly like the ECR ``scan_registry_image`` contract. The node identity
     is where the image was pulled from — ``host[api_base]/repository`` — so two Artifactory
@@ -511,10 +518,11 @@ def scan_oci_image(ref: str, creds: Optional[dict], *, request: Callable, blob_g
     def _fail(node_id, note):
         return aws_registry_sbom.RegistryImageResult(reference, [reference], node_id, False, None, [], None, note)
 
+    index: List[str] = []
     try:
         layers, digest = pull_layers(ref, creds, request=request, blob_get=blob_get,
                                      max_layers=max_layers, max_image_bytes=max_image_bytes, notes=n,
-                                     api_base=api_base, realm_hosts=realm_hosts)
+                                     api_base=api_base, realm_hosts=realm_hosts, index_out=index)
     except (ImageFetchUnavailable, RegistryAuthError) as e:
         n.append(f"{repo_uri}:{reference} pull incomplete (fail-closed): {e}")
         return _fail(f"{repo_uri}:{reference}", f"pull-failed: {e}")
@@ -523,6 +531,8 @@ def scan_oci_image(ref: str, creds: Optional[dict], *, request: Callable, blob_g
         return _fail(f"{repo_uri}:{reference}", f"denied: {e}")
     id_digest = digest or reference
     node_id = f"{repo_uri}@{digest}" if digest else f"{repo_uri}:{reference}"
+    if index and index_digests is not None:
+        index_digests[node_id] = index[0]
     return aws_registry_sbom.scan_pulled_layers(
         layers, repo=repository, repo_uri=repo_uri, digest=id_digest, tags=[reference],
         node_id=node_id, feed=feed, epss=epss, kev=kev, exploits=exploits,

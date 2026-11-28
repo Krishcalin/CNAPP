@@ -95,6 +95,23 @@ function sevChips(im: { critical: number; high: number; vuln_count: number }) {
   )
 }
 
+function RunningChip({ im }: { im: OciImageRow }) {
+  const r = im.running
+  if (!r) return null
+  if (r.state === 'running') {
+    const toxic = im.ok && im.critical > 0
+    const where = r.where.map((w) => `${w.scope_uid}: ${w.pods.join(', ')}${w.pods_total > w.pods.length ? ` (+${w.pods_total - w.pods.length})` : ''}`).join('; ')
+    return (
+      <span title={where + (r.where_truncated ? `; ${r.where.length} of ${r.where_total} shown` : '')}>
+        <Chip fg={toxic ? 'var(--crit)' : 'var(--accent)'} bg={toxic ? 'var(--critbg)' : 'var(--accentdim)'}>
+          {toxic ? `running with ${im.critical} critical CVE${im.critical === 1 ? '' : 's'}` : 'running'} · {r.pods} pod{r.pods === 1 ? '' : 's'} in {r.clusters} cluster{r.clusters === 1 ? '' : 's'}
+        </Chip>
+      </span>
+    )
+  }
+  return <span title={r.why}><Chip fg="var(--ink3)" bg="var(--panel2)">{r.state === 'not_seen' ? 'not seen running' : 'running: unknown'}</Chip></span>
+}
+
 function ImageRow({ im, registry }: { im: OciImageRow; registry?: string }) {
   return (
     <div className="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-panel2 transition-colors text-sm flex-wrap">
@@ -104,6 +121,7 @@ function ImageRow({ im, registry }: { im: OciImageRow; registry?: string }) {
       <span className="font-mono text-[12px] text-ink3">{im.tags[0] || im.digest}</span>
       {!im.ok && <Chip fg="var(--med)" bg="var(--medbg)">not scanned{im.note ? `: ${im.note}` : ''}</Chip>}
       {im.ok && <span className="text-xs text-ink3">{im.components} pkgs</span>}
+      <RunningChip im={im} />
       <span className="ml-auto flex items-center gap-2">
         {im.scan_sources.map((s) => (
           <Chip key={s} fg="var(--ink2)" bg="var(--panel2)" mono>{s}</Chip>
@@ -230,6 +248,7 @@ function RegistryTable({ rows, onEdit, onChanged }: {
                   {ls ? (<>
                     <div>{new Date(ls.scanned_epoch * 1000).toLocaleString()}</div>
                     <div className="text-ink3">{relTime(ls.scanned_epoch)} · {ls.trigger === 'scheduled' ? 'on schedule' : 'by hand'}</div>
+                    {(ls.running ?? 0) > 0 && <div className="text-accent">{ls.running} running in a scanned cluster</div>}
                   </>) : <span className="text-ink3">never</span>}
                 </td>
                 <td className="px-4 py-3">

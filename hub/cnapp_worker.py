@@ -783,6 +783,16 @@ def run_scope_job(svc, job: dict) -> dict:
         svc.results.put(scope_uid, payload)
         _request_estate(svc, scope_uid)
         _surface_history(svc, scope_uid, job_id)
+        # The lifecycle store (trend, new and resolved findings), as after an AWS scan. A
+        # failure here never fails a scan that is already stored.
+        if callable(getattr(svc, "record_scope_lifecycle", None)):
+            try:
+                svc.record_scope_lifecycle(scope_uid, payload, scan_id=job_id,
+                                           scan_epoch=int(svc.clock()))
+            except (KeyboardInterrupt, SystemExit):
+                raise
+            except Exception:                         # noqa: BLE001
+                pass
     except (KeyboardInterrupt, SystemExit):
         raise
     except Exception as e:                            # noqa: BLE001
