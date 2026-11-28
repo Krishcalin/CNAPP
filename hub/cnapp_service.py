@@ -1919,6 +1919,22 @@ class PlatformService(AspmService):
         runners = sum(1 for uid, prov in uids if prov == "kubernetes"
                       and self._runner_last(uid) is not None)
         sources.append({"source": "runners", "connected": bool(runners), "count": runners})
+        # Registries (hub config and console) and how many hold a stored scan; and the
+        # runtime AI control's verdict lane (aidr_decisions), by accounts reporting.
+        regs = self._registry_connectors_in_scope(workspace_id) if visible is None else []
+        sources.append({"source": "registries", "connected": bool(regs), "count": len(regs),
+                        "scanned": sum(1 for rc in regs
+                                       if self._registry_last_scan(rc.connector_id)),
+                        "why": None if visible is None else
+                        "registries are workspace-wide, and your view is limited to "
+                        "visibility groups"})
+        if self.state is None:
+            ai = None
+        else:
+            ai = sum(1 for uid, prov in uids if prov == "aws"
+                     and self.state.list_aidr_decisions(uid, limit=1))
+        sources.append({"source": "ai-runtime", "connected": bool(ai), "count": ai,
+                        "why": None if ai is not None else "this hub has no verdict store"})
         return {"sources": sources, "computed_at": int(self.clock())}
 
     def org_compliance_frameworks(self, *, workspace_id: Optional[str] = None,
@@ -5687,6 +5703,32 @@ class PlatformService(AspmService):
                                             f"list of running images" if unread else ""))}
         return rows
 
+    def registry_image_vulns(self, scope_uid: str) -> dict:
+        """digest -> {"sources", "vulns"} from the latest scans of the registries in the
+        scope's workspace (each image under its platform digest and, when it was resolved
+        from a manifest list, that list's digest), for a cluster scan's attack paths
+        (engine/k8s_image_vulns). A row scanned before its vulnerabilities were kept adds
+        nothing."""
+        ws = None
+        if self.scopes is not None and callable(getattr(self.scopes, "workspace_of_scope", None)):
+            ws = self.scopes.workspace_of_scope(scope_uid)
+        out: Dict[str, dict] = {}
+        for rc in self._registry_connectors_in_scope(ws):
+            last = self._registry_last_scan(rc.connector_id)
+            for im in (last or {}).get("images") or ():
+                vulns = im.get("top_vulns")
+                if not im.get("ok") or not vulns:
+                    continue
+                for d in (im.get("digest"), im.get("index_digest")):
+                    if isinstance(d, str) and d.startswith("sha256:"):
+                        e = out.setdefault(d, {"sources": [], "vulns": []})
+                        src = f"registry:{rc.connector_id}"
+                        if src not in e["sources"]:
+                            e["sources"].append(src)
+                        known = {v.get("id") for v in e["vulns"]}
+                        e["vulns"] += [dict(v) for v in vulns if v.get("id") not in known]
+        return out
+
     # ── running images with known vulnerabilities ────────────────────────────
     def org_running_vulnerable_images(self, *, workspace_id: Optional[str] = None,
                                       top: int = 50) -> dict:
@@ -5734,7 +5776,11 @@ class PlatformService(AspmService):
                              "high": high, "pods": run.get("pods", 0),
                              "clusters": run.get("clusters", 0), "where": run.get("where"),
                              "on_attack_path": sorted(on_path),
-                             "kev_known": "kev" in im})
+                             "kev_known": "kev" in im,
+                             # what fixes it (item 5): absent on a row scanned before
+                             # fixes were kept, which the console says
+                             "fixes": im.get("fixes"), "fixes_total": im.get("fixes_total"),
+                             "fixes_truncated": im.get("fixes_truncated")})
         rows.sort(key=lambda r: (-r["kev"], -len(r["on_attack_path"]), -r["critical"],
                                  -r["high"], -r["exploit_available"], -r["pods"],
                                  str(r["repository"])))

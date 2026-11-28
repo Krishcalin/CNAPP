@@ -2231,9 +2231,23 @@ export interface RunningVulnerableImages {
     connector_id: string; registry: string; repository: string | null; tag: string | null; digest: string | null
     kev: number; exploit_available: number; critical: number; high: number; pods: number; clusters: number
     on_attack_path: string[]; kev_known: boolean
+    // per vulnerable package: the fixed versions the advisories name (listed, not
+    // compared); undefined on a row scanned before fixes were kept
+    fixes?: ImageFix[] | null; fixes_total?: number | null; fixes_truncated?: boolean | null
   }[]
   images_total: number
   images_truncated: boolean
+}
+
+export interface ImageFix {
+  package: string | null
+  installed: string | null
+  fixed_versions: string[]
+  cves: number
+  critical: number
+  high: number
+  kev: number
+  unfixed: number
 }
 
 export type ImageRunning =

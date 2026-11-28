@@ -47,7 +47,7 @@ const BAND_ORDER = [
   'OracleVnic',
   'EC2Instance', 'GceInstance', 'OracleInstance', 'LambdaFunction', 'CloudRunService', 'CloudFunction',
   'ECSFargateTask', 'ECSTaskDefinition', 'KubePod', 'GkeCluster',
-  'ECRImage', 'ECRRepository', 'SageMakerNotebook', 'BedrockAgent',
+  'ECRImage', 'KubeImage', 'ECRRepository', 'SageMakerNotebook', 'BedrockAgent',
   'AzureAIServicesAccount', 'AzureMLWorkspace', 'AzureSearchService',
   'VertexAiEndpoint', 'VertexWorkbenchInstance',
   'InstanceProfile', 'KubeServiceAccount', 'KubeUser', 'KubeGroup', 'ServicePrincipal',

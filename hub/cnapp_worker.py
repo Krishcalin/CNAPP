@@ -772,10 +772,20 @@ def run_scope_job(svc, job: dict) -> dict:
                     cluster_gap=f"the hub could not read the runner's reports "
                                 f"({type(e).__name__})")
     try:
+        image_vulns = None
+        if (k8s_runner_facts is not None
+                and callable(getattr(svc, "registry_image_vulns", None))):
+            try:
+                image_vulns = svc.registry_image_vulns(scope_uid)
+            except (KeyboardInterrupt, SystemExit):
+                raise
+            except Exception:                         # noqa: BLE001
+                image_vulns = None                    # the runner's own reads still count
         sc = plugin.scan(session, cnapp_provider.ScanRequest(scope_uid=scope_uid,
                                                              vuln_bundle=bundle,
                                                              k8s_activity=k8s_activity,
-                                                             k8s_runner=k8s_runner_facts))
+                                                             k8s_runner=k8s_runner_facts,
+                                                             image_vulns=image_vulns))
         payload = {**serialize_scanner(sc), **_net_index(sc),
                    **_scope_fields(svc, scope_uid)}
         if not store.heartbeat_scan(job_id, svc.clock()):   # reaped mid-scan: write nothing (R-30)

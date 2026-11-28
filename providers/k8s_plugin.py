@@ -147,7 +147,8 @@ class KubernetesProvider:
         # bundle here.
         runner = request.k8s_runner if request.k8s_runner is not None else k8s_runner.UNREAD
         return k8s_checks.evaluate(col, session.cluster, issuer=issuer, activity=activity,
-                                   runner=runner, vuln_bundle=request.vuln_bundle)
+                                   runner=runner, vuln_bundle=request.vuln_bundle,
+                                   image_vulns=request.image_vulns)
 
 
 PROVIDER = KubernetesProvider()

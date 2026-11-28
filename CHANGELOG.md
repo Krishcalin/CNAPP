@@ -45,6 +45,29 @@ What changes for a user:
 - **API errors.** Some error details are worded differently. A client that matches
   on the text of an error, rather than on its status code, may need to change.
 
+### Added — vulnerable images in Kubernetes attack paths, fix guidance, check-wiring guards for every cloud, coverage for registries and runtime AI
+
+- **A pod's image CVEs reach its attack paths.** A cluster scan now draws, under each pod
+  on its identity graph, the image the pod runs (joined by the digest its container status
+  reports) and that image's most exploitable CVEs: `KubePod -RUNS_IMAGE-> KubeImage
+  -HAS_VULN-> Vulnerability`. The shared correlator then scores a path whose foothold pod
+  runs a known-exploited image as exploitable and marks it KEV, by the same rule it applies
+  to cloud workloads. The CVEs come from the in-cluster runner's reads and from the hub's
+  registry scans (passed with the scan request). An image neither covers adds nothing.
+  New node kind `KubeImage`.
+- **Fix guidance.** A registry image row keeps its worst CVEs (known exploited first) and,
+  per vulnerable package, the fixed versions the advisories name: listed, not compared.
+  The running-images panel shows the top fixes.
+- **Check wiring for every cloud** (`tests/test_provider_check_wiring.py`). Every declared
+  Azure, Google Cloud, Kubernetes and Oracle check is in a dispatch table or under a named
+  emitter module, and every function in those modules is called by production code or
+  listed as test-only with what production uses instead. Three functions nothing called
+  were removed: `gcp_cdr.resolve_exact` (prepared for an Azure detection feed that does
+  not exist), `gcp_checks_compute._instance_ssh_keys` (superseded by `_ssh_keys_verdict`,
+  which GCP-VM-23 uses) and `gcp_graph.has_external_address`.
+- **Coverage strip**: registries (how many hold a scan) and the runtime AI control (accounts
+  reporting). The running-images panel now needs a registry to be shown by default.
+
 ### Added — no false clean from AgentCore, AWS-name and reachability guards, running images with known vulnerabilities
 
 - **A failed AgentCore listing is no longer a clean one.** A list read that failed for a

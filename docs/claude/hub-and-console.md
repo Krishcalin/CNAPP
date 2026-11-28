@@ -551,6 +551,43 @@ one of: a known-exploited (`kev`), critical, high or exploitable CVE.
 - **Who sees it:** a member restricted to visibility groups gets none, with the reason,
   because registries are workspace-wide.
 
+### Vulnerable images in Kubernetes attack paths
+
+`engine/k8s_image_vulns.py` (pure) draws `KubePod -RUNS_IMAGE-> KubeImage -HAS_VULN->
+Vulnerability` under the pods already on the KIEM graph. `k8s_kiem.analyze(image_vulns=...)`
+draws it before the path search, and `cnapp_correlate` reads it through
+`_iter_vuln_edges` / `is_exploitable`.
+- **Where the CVEs come from:**
+  - `from_runner`: the runner's image reports, under the same vouching conditions as its
+    image checks, matched against the scan's OSV bundle;
+  - `ScanRequest.image_vulns`: `PlatformService.registry_image_vulns`, the registries' stored
+    `top_vulns` by platform digest and index digest. The worker passes it for every cluster
+    scan.
+- **Joining images to pods:** only by the digest a container status reports.
+- **Bounds:** at most `MAX_VULNS_PER_IMAGE` edges per image, the most exploitable first.
+- **Node kind:** `KubeImage` (`image=True`), registered in all four places (CLAUDE.md
+  rule 15).
+
+### Fix guidance per image
+
+`aws_registry_connectors.top_vulns` and `fix_guidance` keep, on each registry image row:
+- the worst CVEs, known exploited first;
+- per (package, installed version): the fixed versions the advisories name, listed and never
+  compared, with the critical, high, known-exploited and unfixed counts.
+
+The running-images view carries `fixes`. A row scanned before this has none, and the
+console says so.
+
+### Check wiring for every cloud
+
+`tests/test_provider_check_wiring.py` checks two things:
+- **Declared checks are wired.** Every declared `AZ-`, `GCP-`, `K8S-` or `OCI-` check is a
+  key of a dispatch table (an upper-case dict of functions), or falls under
+  `OTHER_EMITTERS`. Each module named there must name the id or its prefix.
+- **Functions are called.** Every function in the `azure_`, `gcp_`, `k8s_` and `oracle_`
+  engine modules is referenced by production code, or listed in `TEST_ONLY` with what
+  production uses instead.
+
 ### Guards against a check that cannot work
 
 `tests/test_aws_api_names.py` holds two guards.

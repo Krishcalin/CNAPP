@@ -75,6 +75,19 @@
       "source": "runners",
       "connected": false,
       "count": 0
+    },
+    {
+      "source": "registries",
+      "connected": false,
+      "count": 0,
+      "scanned": 0,
+      "why": null
+    },
+    {
+      "source": "ai-runtime",
+      "connected": false,
+      "count": null,
+      "why": "this hub has no verdict store"
     }
   ],
   "computed_at": 1700000000

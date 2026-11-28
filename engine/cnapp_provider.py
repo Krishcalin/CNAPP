@@ -46,6 +46,10 @@ class ScanRequest:
     #: ``engine.k8s_runner.RunnerFacts``, P2.4). None: the hub holds none, the runner's
     #: checks do not run and the scan says so in a caveat. Every other plugin ignores it.
     k8s_runner: Optional[Any] = None
+    #: Kubernetes only: the hub's registry scans of the images a cluster may run, by digest
+    #: (``{digest: {"sources": [...], "vulns": [...]}}``, engine/k8s_image_vulns), so a
+    #: pod's image CVEs reach its attack paths. None: only the runner's own reads are used.
+    image_vulns: Optional[Any] = None
     #: AWS only: record what each role's trust policy says about OIDC federation on the
     #: role's graph node, for the cross-cloud stitcher (engine/cnapp_stitch). On since
     #: contract v2 (decision #7). Other plugins state their trusts unasked and ignore it.

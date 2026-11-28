@@ -1180,7 +1180,7 @@ CHECKS: Dict[str, Callable[[_Ctx], List[Row]]] = {
 
 
 def evaluate(col: Collection, cluster: ClusterInfo, *, issuer=None,
-             activity=None, runner=None, vuln_bundle=None) -> K8sScan:
+             activity=None, runner=None, vuln_bundle=None, image_vulns=None) -> K8sScan:
     """Every check over ``col``. A check whose reads did not all complete is NOT
     EVALUATED, and the coverage ledger names the refused grant where there was one.
     ``issuer`` is the cluster's OpenID issuer (``k8s_source.read_issuer``, or the issuer
@@ -1205,7 +1205,12 @@ def evaluate(col: Collection, cluster: ClusterInfo, *, issuer=None,
     ctx = _Ctx(col, cluster)
     ctx.activity = activity
     iss = as_issuer(issuer)
-    ctx.kiem = k8s_kiem.analyze(col, cluster, iss)
+    # the running images' CVEs, from the runner's reads and the hub's registry scans
+    # (``image_vulns``, by digest), drawn under the pods on the KIEM graph
+    from engine import k8s_image_vulns
+    vulns = k8s_image_vulns.merge(
+        k8s_image_vulns.from_runner(runner, col.get("pods"), vuln_bundle), image_vulns or {})
+    ctx.kiem = k8s_kiem.analyze(col, cluster, iss, image_vulns=vulns)
     cov = aws_perm_ledger.CoverageManifest(
         enumerated=sorted(col.items),
         not_enumerable={n: col.denied.get(n, why) for n, why in sorted(col.not_evaluated.items())})
