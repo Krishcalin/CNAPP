@@ -38,7 +38,7 @@
       "unauthenticated": 0
     },
     "not_recorded": {
-      "aws": "Knowledge bases, agent action groups and AgentCore gateway targets are checked (AGT-, AGY-, MCP- findings) but are not stored as assets. An agent's foundation model, its knowledge-base links and the creator of each resource are not stored. SageMaker endpoints are not read, so deployed and not-deployed models are not told apart.",
+      "aws": "Bedrock agents with their model, knowledge-base links and action groups, knowledge bases, the AgentCore estate and gateway targets are stored by scans from this version on (the AI inventory); an account scanned before that has none until its next scan. The creator of each resource is not stored. SageMaker endpoints are not read, so deployed and not-deployed models are not told apart.",
       "azure": "Only AI resources that have a managed identity are in the graph (engine/azure_graph). Model deployments are checked (AZ-AI-06) but not stored as assets. AI Foundry agents are not read.",
       "kubernetes": "Inference servers come from the in-cluster runner. A cluster with no runner report is counted as unread, not as having none."
     },
@@ -242,6 +242,28 @@
     "top_assets_total": 7,
     "top_assets_truncated": false,
     "assets_basis": "the resource names each finding lists (at most 25 per check)"
+  },
+  "inventory": {
+    "scopes_with_inventory": 0,
+    "scopes_without_inventory": 3,
+    "scopes_without_why": "scanned before the AI inventory was stored: the next scan stores it",
+    "by_model": {},
+    "knowledge_bases_total": 0,
+    "agentcore": {},
+    "unread": [],
+    "federated_targets": 0,
+    "agents": [],
+    "agents_total": 0,
+    "agents_truncated": false,
+    "knowledge_base_links": [],
+    "knowledge_base_links_total": 0,
+    "knowledge_base_links_truncated": false,
+    "agent_tools": [],
+    "agent_tools_total": 0,
+    "agent_tools_truncated": false,
+    "gateway_targets": [],
+    "gateway_targets_total": 0,
+    "gateway_targets_truncated": false
   },
   "check_prefixes": {
     "aws": [

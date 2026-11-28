@@ -47,6 +47,37 @@ export interface AiPosture {
     assets_basis: string
   }
   check_prefixes: Record<string, string[]>
+  inventory: AiInventory
+}
+
+// The stored AWS AI inventory (engine/cnapp_ai_inventory), rolled up by the hub. A link
+// the scan could not read is null with its reason, never an empty list.
+export interface AiInventory {
+  scopes_with_inventory: number
+  scopes_without_inventory: number
+  scopes_without_why: string | null
+  by_model: Record<string, number>
+  knowledge_bases_total: number
+  agentcore: Record<string, number>
+  unread: { scope_uid: string; family: string; region: string; why: string }[]
+  federated_targets: number
+  agents: { scope_uid: string; name: string | null; region: string | null; status: string | null; foundation_model: string | null; guardrail_id: string | null; knowledge_bases: number | null; knowledge_bases_why: string | null; tools: number | null; tools_why: string | null }[]
+  agents_total: number
+  agents_truncated: boolean
+  knowledge_base_links: { scope_uid: string; agent: string | null; knowledge_base: string | null; state: string | null; storage_type: string | null }[]
+  knowledge_base_links_total: number
+  knowledge_base_links_truncated: boolean
+  agent_tools: { scope_uid: string; agent: string | null; name: string | null; executor: string | null; lambda_function: string | null; state: string | null }[]
+  agent_tools_total: number
+  agent_tools_truncated: boolean
+  gateway_targets: { scope_uid: string; gateway: string | null; name: string | null; kind: string | null; federated: boolean; host: string | null; plaintext: boolean }[]
+  gateway_targets_total: number
+  gateway_targets_truncated: boolean
+}
+
+/** An agent's linked count, or "not read" with the reason (never a 0 the scan did not see). */
+export function linkCount(n: number | null, why: string | null): { text: string; why?: string } {
+  return n === null ? { text: 'not read', why: why ?? undefined } : { text: String(n) }
 }
 
 export interface RuntimeRow {

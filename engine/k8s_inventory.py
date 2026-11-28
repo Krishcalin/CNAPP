@@ -31,6 +31,10 @@ from engine import k8s_core as C
 SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW")
 NAMESPACE_CAP = 500
 WORKLOAD_CAP = 2000
+#: Running image references kept, and pods named per reference; past either the cut is
+#: declared.
+RUNNING_IMAGE_CAP = 2000
+PODS_PER_IMAGE_CAP = 50
 VERSION = 1
 
 
@@ -161,4 +165,24 @@ def inventory(collection, results: Iterable, uid: str) -> dict:
             "gaps": gaps,
             "nodes": _nodes(nodes),
             **_capped(nss, NAMESPACE_CAP, "namespaces"),
-            **_capped(wls, WORKLOAD_CAP, "workloads")}
+            **_capped(wls, WORKLOAD_CAP, "workloads"),
+            "running_images": _running_images(pods)}
+
+
+def _running_images(pods) -> Optional[dict]:
+    """The images the pods run, by the ``imageID`` each container status reports
+    (``<repository>@sha256:...``, the registry plane's image identity; parsed once, in
+    ``k8s_runner_checks.running_images``), with the pods running each. None when the pods
+    were not read: then no image is known to run or not to run."""
+    if pods is None:
+        return None
+    from engine.k8s_runner_checks import running_images
+    refs, nodigest = running_images(pods)
+    rows = [{"ref": ref, "digest": ref.split("@", 1)[1],
+             "repository": ref.split("@", 1)[0],
+             "pods": sorted(who)[:PODS_PER_IMAGE_CAP], "pods_total": len(who)}
+            for ref, who in sorted(refs.items())]
+    return {"images": rows[:RUNNING_IMAGE_CAP], "images_total": len(rows),
+            "images_truncated": len(rows) > RUNNING_IMAGE_CAP,
+            # a running container whose status names no digest cannot be matched
+            "no_digest": len(nodigest)}

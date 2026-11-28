@@ -393,7 +393,13 @@
       }
     ],
     "workloads_total": 6,
-    "workloads_truncated": false
+    "workloads_truncated": false,
+    "running_images": {
+      "images": [],
+      "images_total": 0,
+      "images_truncated": false,
+      "no_digest": 0
+    }
   },
   "inventory_why": null
 }

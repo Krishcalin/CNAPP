@@ -2120,6 +2120,7 @@ export interface RegistryConnectorRow {
     high: number
     notes: string[]
     gaps?: number          // enumeration shortfalls: an empty result with a gap is "could not look"
+    running?: number       // images a pod in a scanned cluster runs (digest match)
   } | null
 }
 
@@ -2209,7 +2210,18 @@ export interface OciImageRow {
   vuln_count: number
   critical: number
   high: number
+  // the manifest list this image was resolved from, when it was one (a pod's imageID
+  // usually names it); absent on a row scanned before it was kept
+  index_digest?: string | null
+  // whether a pod in a scanned cluster runs this image: only a digest match says
+  // "running"; otherwise the hub says what is known and why
+  running?: ImageRunning
 }
+
+export type ImageRunning =
+  | { state: 'running'; clusters: number; pods: number; where: { scope_uid: string; ref: string; pods: string[]; pods_total: number }[]; where_total: number; where_truncated: boolean }
+  | { state: 'not_seen'; clusters_read: number; why: string }
+  | { state: 'unknown'; why: string }
 
 // ── CloudRisk Score (GET /org/cloudrisk) ─────────────────────────────────────
 // engine/aws_riskscore's composite (docs/RISK_MODEL.md) over the workspace's AWS estate,

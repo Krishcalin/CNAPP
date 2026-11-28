@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { cloudRows, cutNote, kindLabel, runtimeEmptyWhy, trendScale, type AiPosture, type AiRuntime } from './aiDashboard'
+import { cloudRows, cutNote, kindLabel, linkCount, runtimeEmptyWhy, trendScale, type AiPosture, type AiRuntime } from './aiDashboard'
 import { AI_CHECK_PREFIXES, dashboardBySlug, findingInDashboard } from './dashboards'
 
 const sample = <T,>(name: string): T =>
@@ -50,5 +50,15 @@ describe('the AI Security dashboard', () => {
     }
     expect(findingInDashboard({ check_id: 'TFLOW-01', section: 'DATA' }, dashboardBySlug('data-security')!)).toBe(false)
     expect(Object.values(AI_CHECK_PREFIXES).flat()).toContain('K8S-SHAI-')
+  })
+})
+
+describe('the AI inventory', () => {
+  it('says not read, never 0, for a link the scan could not read', () => {
+    expect(linkCount(null, 'the knowledge-base links could not be read')).toEqual({ text: 'not read', why: 'the knowledge-base links could not be read' })
+    expect(linkCount(0, null)).toEqual({ text: '0' })
+    const p = sample<AiPosture>('org_ai_posture.json')
+    expect(p.inventory.scopes_with_inventory + p.inventory.scopes_without_inventory).toBeGreaterThanOrEqual(0)
+    if (p.inventory.scopes_without_inventory) expect(p.inventory.scopes_without_why).toMatch(/before the AI inventory/)
   })
 })

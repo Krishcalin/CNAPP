@@ -101,7 +101,7 @@ export const PANELS: PanelDef[] = [
   { id: 'runtime-coverage', label: 'Runtime coverage', needs: null },
   { id: 'paths-chokes', label: 'Top attack paths and choke points', needs: null },
   { id: 'compliance', label: 'Compliance by framework', needs: null },
-  { id: 'trends', label: 'Trends', needs: 'cloud:aws' },
+  { id: 'trends', label: 'Trends', needs: null },
   { id: 'posture-by-cloud', label: 'Posture by cloud', needs: null },
   { id: 'runtime-analytics', label: 'Runtime detections', needs: 'runtime' },
   { id: 'dast', label: 'DAST (imported)', needs: 'dast' },
@@ -162,10 +162,27 @@ export interface OrgComplianceFrameworks { frameworks: FrameworkRow[]; scopes_sc
 export interface TrendWindow { scans: number; new: number; resolved: number; open: number; posture_from: number | null; posture_to: number | null; first_scan_in_window: boolean }
 export interface OrgTrends {
   days: number
-  accounts: { scope_uid: string; provider: string; window: TrendWindow | null; why: string | null }[]
+  // nested: a scope under a scanned scope, listed but not added to the totals
+  accounts: { scope_uid: string; provider: string; window: TrendWindow | null; why: string | null; nested?: boolean }[]
   totals: { new: number; resolved: number; open: number; scans: number }
   not_recorded: { provider: string; why: string }[]
   computed_at: number
+}
+
+/** Per cloud: how many scopes, how many had a scan in the window, and their summed new,
+ *  resolved and open findings (a nested scope is not summed, as the hub's totals). */
+export function trendsByCloud(t: OrgTrends): { provider: string; scopes: number; scanned: number; new: number; resolved: number; open: number }[] {
+  const by = new Map<string, { provider: string; scopes: number; scanned: number; new: number; resolved: number; open: number }>()
+  for (const a of t.accounts) {
+    const r = by.get(a.provider) ?? { provider: a.provider, scopes: 0, scanned: 0, new: 0, resolved: 0, open: 0 }
+    r.scopes += 1
+    if (a.window) {
+      r.scanned += 1
+      if (!a.nested) { r.new += a.window.new; r.resolved += a.window.resolved; r.open += a.window.open }
+    }
+    by.set(a.provider, r)
+  }
+  return [...by.values()].sort((x, y) => x.provider.localeCompare(y.provider))
 }
 
 export interface OrgRuntime {

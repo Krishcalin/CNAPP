@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { arrange, move, orderedSources, panelState, sourceLine, PANELS, type OrgCoverage } from './dashboard'
+import { arrange, move, orderedSources, panelState, sourceLine, trendsByCloud, PANELS, type OrgCoverage, type OrgTrends } from './dashboard'
 
 describe('panelState', () => {
   it('tells the five states apart, never a bare "no data"', () => {
@@ -54,5 +54,21 @@ describe('coverage lines', () => {
     const o = orderedSources(c)
     expect(o[0].source).toBe('cloud:aws')
     expect(o.some((s) => s.source === 'dast')).toBe(true)
+  })
+})
+
+describe('trends by cloud', () => {
+  it('sums each cloud, leaves a nested scope out of the sums, and counts scopes with no scan', () => {
+  const w = (n: number) => ({ scans: 1, new: n, resolved: 0, open: n, posture_from: null, posture_to: null, first_scan_in_window: true })
+    const t: OrgTrends = { days: 7, computed_at: 1, totals: { new: 0, resolved: 0, open: 0, scans: 0 }, not_recorded: [], accounts: [
+      { scope_uid: 'a', provider: 'aws', window: w(2), why: null },
+      { scope_uid: 'k', provider: 'kubernetes', window: w(3), why: null },
+      { scope_uid: 'k/ns', provider: 'kubernetes', window: w(1), why: null, nested: true },
+      { scope_uid: 'z', provider: 'azure', window: null, why: 'no scan finished in the window' }] }
+    expect(trendsByCloud(t)).toEqual([
+      { provider: 'aws', scopes: 1, scanned: 1, new: 2, resolved: 0, open: 2 },
+      { provider: 'azure', scopes: 1, scanned: 0, new: 0, resolved: 0, open: 0 },
+      { provider: 'kubernetes', scopes: 2, scanned: 2, new: 3, resolved: 0, open: 3 }])
+    expect(PANELS.find((p) => p.id === 'trends')!.needs).toBeNull()
   })
 })

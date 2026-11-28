@@ -54,11 +54,12 @@ K8S_SERVER_ROLE = "model serving"
 #: Per cloud: what a scan checks but does not keep as an asset, so a count is read as what
 #: it is. Each sentence names the module that decides it.
 NOT_RECORDED = {
-    "aws": ("Knowledge bases, agent action groups and AgentCore gateway targets are checked "
-            "(AGT-, AGY-, MCP- findings) but are not stored as assets. An agent's foundation "
-            "model, its knowledge-base links and the creator of each resource are not stored. "
-            "SageMaker endpoints are not read, so deployed and not-deployed models are not "
-            "told apart."),
+    "aws": ("Bedrock agents with their model, knowledge-base links and action groups, "
+            "knowledge bases, the AgentCore estate and gateway targets are stored by scans "
+            "from this version on (the AI inventory); an account scanned before that has "
+            "none until its next scan. The creator of each resource is not stored. SageMaker "
+            "endpoints are not read, so deployed and not-deployed models are not told "
+            "apart."),
     "azure": ("Only AI resources that have a managed identity are in the graph "
               "(engine/azure_graph). Model deployments are checked (AZ-AI-06) but not stored "
               "as assets. AI Foundry agents are not read."),
@@ -144,6 +145,65 @@ def ai_assets(per_scope: Iterable[Tuple[str, str, dict]],
             "kubernetes": k8s, "not_recorded": {p: NOT_RECORDED[p] for p in providers
                                                 if p in NOT_RECORDED},
             **_top(rows, top, "assets")}
+
+
+# ── the stored AWS AI inventory (engine/cnapp_ai_inventory) ──────────────────
+def ai_inventory(per_scope: Iterable[Tuple[str, str, dict]], *, top: int = 50) -> dict:
+    """Agents with their model, knowledge bases and tools; the knowledge bases and tools
+    connected to agents; the AgentCore estate; and every region whose list read did not
+    answer. An account scanned before the inventory existed is counted apart, never as
+    having no AI."""
+    agents, kb_links, tools, targets, unread = [], [], [], [], []
+    by_model: Dict[str, int] = {}
+    agentcore: Dict[str, int] = {}
+    with_inv, without = 0, []
+    kb_total = 0
+    for uid, provider, payload in per_scope:
+        if provider != "aws":
+            continue
+        inv = (payload or {}).get("ai_inventory")
+        if not isinstance(inv, dict):
+            without.append(uid)
+            continue
+        with_inv += 1
+        kb_total += int(inv.get("knowledge_bases_total") or 0)
+        kb_by_id = {(k.get("region"), k.get("id")): k for k in inv.get("knowledge_bases") or ()}
+        for fam, l in (inv.get("listed") or {}).items():
+            for region, why in (l.get("unread") or {}).items():
+                unread.append({"scope_uid": uid, "family": fam, "region": region, "why": why})
+        for kind, c in (inv.get("agentcore") or {}).items():
+            agentcore[kind] = agentcore.get(kind, 0) + int((c or {}).get("count") or 0)
+        for a in inv.get("agents") or ():
+            model = a.get("foundation_model") or "not stated"
+            by_model[model] = by_model.get(model, 0) + 1
+            links, groups = a.get("knowledge_bases"), a.get("action_groups")
+            agents.append({"scope_uid": uid, "name": a.get("name"), "region": a.get("region"),
+                           "status": a.get("status"), "foundation_model": a.get("foundation_model"),
+                           "guardrail_id": a.get("guardrail_id"),
+                           "knowledge_bases": None if links is None else len(links),
+                           "knowledge_bases_why": a.get("knowledge_bases_why"),
+                           "tools": None if groups is None else len(groups),
+                           "tools_why": a.get("action_groups_why")})
+            for k in links or ():
+                kb = kb_by_id.get((a.get("region"), k.get("id"))) or {}
+                kb_links.append({"scope_uid": uid, "agent": a.get("name"),
+                                 "knowledge_base": kb.get("name") or k.get("id"),
+                                 "state": k.get("state"), "storage_type": kb.get("storage_type")})
+            for g in groups or ():
+                tools.append({"scope_uid": uid, "agent": a.get("name"), "name": g.get("name"),
+                              "executor": g.get("executor"),
+                              "lambda_function": g.get("lambda_function"),
+                              "state": g.get("state")})
+        for t in inv.get("gateway_targets") or ():
+            targets.append({"scope_uid": uid, **t})
+    return {"scopes_with_inventory": with_inv, "scopes_without_inventory": len(without),
+            "scopes_without_why": ("scanned before the AI inventory was stored: the next "
+                                   "scan stores it") if without else None,
+            "by_model": dict(sorted(by_model.items(), key=lambda kv: -kv[1])),
+            "knowledge_bases_total": kb_total, "agentcore": agentcore, "unread": unread,
+            "federated_targets": sum(1 for t in targets if t.get("federated")),
+            **_top(agents, top, "agents"), **_top(kb_links, top, "knowledge_base_links"),
+            **_top(tools, top, "agent_tools"), **_top(targets, top, "gateway_targets")}
 
 
 # ── findings ────────────────────────────────────────────────────────────────

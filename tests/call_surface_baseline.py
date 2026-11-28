@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from typing import Dict, Tuple
 
-#: 399 IAM actions, each mapped to the engine modules that can issue it.
+#: 401 IAM actions, each mapped to the engine modules that can issue it.
 CALL_SURFACE: Dict[str, Tuple[str, ...]] = {
     "access-analyzer:GetFindingV2": ("aws_live_scanner.py",),
     "access-analyzer:ListAnalyzers": ("aws_live_scanner.py",),
@@ -77,6 +77,8 @@ CALL_SURFACE: Dict[str, Tuple[str, ...]] = {
     "bedrock-agentcore:ListGateways": ("aws_agentcore.py",),
     "bedrock-agentcore:ListMemories": ("aws_agentcore.py",),
     "bedrock-agentcore:ListOauth2CredentialProviders": ("aws_agentcore.py",),
+    "bedrock-agentcore:ListRegistries": ("aws_live_scanner.py",),
+    "bedrock-agentcore:ListRegistryRecords": ("aws_live_scanner.py",),
     "bedrock-agentcore:ListWorkloadIdentities": ("aws_agentcore.py",),
     "bedrock:GetAgent": ("aws_live_scanner.py",),
     "bedrock:GetAgentActionGroup": ("aws_live_scanner.py",),

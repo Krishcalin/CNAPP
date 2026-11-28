@@ -5,18 +5,35 @@
       "scope_uid": "123456789012",
       "provider": "aws",
       "window": null,
+      "nested": false,
       "why": "this hub has no lifecycle store"
     },
     {
       "scope_uid": "234567890123",
       "provider": "aws",
       "window": null,
+      "nested": false,
       "why": "this hub has no lifecycle store"
     },
     {
       "scope_uid": "345678901234",
       "provider": "aws",
       "window": null,
+      "nested": false,
+      "why": "this hub has no lifecycle store"
+    },
+    {
+      "scope_uid": "azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55",
+      "provider": "azure",
+      "window": null,
+      "nested": false,
+      "why": "this hub has no lifecycle store"
+    },
+    {
+      "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+      "provider": "kubernetes",
+      "window": null,
+      "nested": false,
       "why": "this hub has no lifecycle store"
     }
   ],
@@ -26,15 +43,6 @@
     "open": 0,
     "scans": 0
   },
-  "not_recorded": [
-    {
-      "provider": "azure",
-      "why": "this cloud's scans do not feed the lifecycle store yet"
-    },
-    {
-      "provider": "kubernetes",
-      "why": "this cloud's scans do not feed the lifecycle store yet"
-    }
-  ],
+  "not_recorded": [],
   "computed_at": 1700000000
 }

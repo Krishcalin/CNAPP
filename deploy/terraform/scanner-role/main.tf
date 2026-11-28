@@ -230,6 +230,8 @@ data "aws_iam_policy_document" "extras" {
       "bedrock-agentcore:GetMemory",
       "bedrock-agentcore:ListBrowsers",
       "bedrock-agentcore:ListCodeInterpreters",
+      "bedrock-agentcore:ListRegistries",
+      "bedrock-agentcore:ListRegistryRecords",
     ]
     resources = ["*"]
   }

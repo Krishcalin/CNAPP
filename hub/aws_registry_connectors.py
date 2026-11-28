@@ -349,7 +349,8 @@ def _image_uri(node_id: str) -> str:
     return node_id
 
 
-def registry_image_view(rc: RegistryConnector, ref: str, result) -> Dict:
+def registry_image_view(rc: RegistryConnector, ref: str, result,
+                        index_digest: Optional[str] = None) -> Dict:
     """Shape one pulled OCI image (a ``aws_registry_sbom.RegistryImageResult``) into the SAME
     image-row dict the ECR ``list_registry_images`` returns, so ``SupplyChain.tsx`` renders it with
     zero UI change. ``deployed`` is always False (a non-AWS registry image has no in-account
@@ -361,6 +362,9 @@ def registry_image_view(rc: RegistryConnector, ref: str, result) -> Dict:
         "node_id": result.node_id, "repository": _repo_of(ref, rc.host),
         "image_uri": _image_uri(result.node_id),
         "digest": result.digest, "tags": list(result.tags),
+        # the manifest list this image was resolved from, when it was one: a running
+        # container's imageID usually names that digest, not the platform image's
+        "index_digest": index_digest,
         "ok": result.ok, "note": result.note,
         "deployed": False, "scan_sources": [f"oci-sidescan:{rc.type}"] if result.ok else [],
         "components": len(result.components),
@@ -386,7 +390,8 @@ def _gap(gaps: List[Dict], rc: RegistryConnector, stage: str, target: str, reaso
 def scan_connector(rc: RegistryConnector, *, request, blob_get, secret_reader: SecretReader,
                    feed, epss, kev, exploits=frozenset(),
                    notes: Optional[List[str]] = None, gaps: Optional[List[Dict]] = None,
-                   stats: Optional[Dict] = None) -> List:
+                   stats: Optional[Dict] = None,
+                   index_digests: Optional[Dict[str, str]] = None) -> List:
     """Impure BOUNDARY (all egress via the injected ``request`` / ``blob_get`` seams from
     ``aws_layer_fetch``; the credential via the injected ``secret_reader``). Resolve creds
     transiently, enumerate targets — explicit ``images``, the ``repositories`` listed, and (with
@@ -499,7 +504,8 @@ def scan_connector(rc: RegistryConnector, *, request, blob_get, secret_reader: S
         res = OCI.scan_oci_image(ref, creds, request=request, blob_get=blob_get, feed=feed,
                                  epss=epss, kev=kev, exploits=exploits,
                                  max_image_bytes=rc.max_image_bytes, notes=n,
-                                 api_base=rc.api_base, realm_hosts=realm)
+                                 api_base=rc.api_base, realm_hosts=realm,
+                                 index_digests=index_digests)
         out.append((ref, res))
     return out
 
