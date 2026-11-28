@@ -9,7 +9,7 @@ import { SeverityChip, PathBadges, PathChain, ChokeRow } from '../components/pat
 import { DriftCard } from '../components/DriftCard'
 import { OverviewInsights } from '../components/OverviewInsights'
 import { CloudRiskScore } from '../components/CloudRiskScore'
-import { CodeSecretsPanel, CompliancePanel, CoverageStrip as SourcesStrip, CustomizePanels, DastPanel, RuntimePanel, TrendsPanel } from '../components/DashboardPanels'
+import { CodeSecretsPanel, CompliancePanel, CoverageStrip as SourcesStrip, CustomizePanels, DastPanel, RunningVulnerablePanel, RuntimePanel, TrendsPanel } from '../components/DashboardPanels'
 import { AiOverviewPanel } from '../components/AiPanels'
 import { arrange, type ArrangedPanel } from '../lib/dashboard'
 import { SEVERITIES, sevColor, scoreColor, gradeColor } from '../lib/format'
@@ -353,6 +353,7 @@ function OrgView() {
           dast: <DastPanel coverage={coverage} />,
           'code-secrets': <CodeSecretsPanel />,
           'ai-security': <AiOverviewPanel />,
+          'running-vulnerable': <RunningVulnerablePanel />,
           accounts: <AccountsByPosture accounts={o.accounts} />,
         }
         return <Fragment key={p.id}>{sections[p.id] ?? null}</Fragment>

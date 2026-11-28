@@ -326,8 +326,10 @@ def resolve_creds(rc: RegistryConnector, *, secret_reader: SecretReader) -> Opti
 
 
 def _severity_counts(res) -> Dict[str, int]:
-    """CRITICAL/HIGH/total CVE counts from a SideScanResult (or zeros if the scan was not ok)."""
-    crit = high = total = 0
+    """CRITICAL/HIGH/total CVE counts from a SideScanResult (or zeros if the scan was not ok),
+    and how many are known exploited (``EnrichedMatch.kev``, from the CISA KEV catalog in the
+    vulnerability bundle) or have a public exploit (``exploit_available == "YES"``)."""
+    crit = high = total = kev = exploit = 0
     for m in (getattr(res, "vulns", None) or []):
         total += 1
         s = (getattr(m, "severity", "") or "").upper()
@@ -335,7 +337,10 @@ def _severity_counts(res) -> Dict[str, int]:
             crit += 1
         elif s == "HIGH":
             high += 1
-    return {"vuln_count": total, "critical": crit, "high": high}
+        kev += int(getattr(m, "kev", False) is True)
+        exploit += int(getattr(m, "exploit_available", None) == "YES")
+    return {"vuln_count": total, "critical": crit, "high": high, "kev": kev,
+            "exploit_available": exploit}
 
 
 def _image_uri(node_id: str) -> str:

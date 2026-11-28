@@ -72,3 +72,14 @@ describe('trends by cloud', () => {
     expect(PANELS.find((p) => p.id === 'trends')!.needs).toBeNull()
   })
 })
+
+describe('running images with known vulnerabilities', () => {
+  it('the sample says no registry is scanned rather than "none running"', () => {
+    const file = path.resolve(__dirname, '../../public/sample/org_running-vulnerable-images.json')
+    const r = JSON.parse(fs.readFileSync(file, 'utf8')) as { registries_scanned: number; images_total: number }
+    expect(r.registries_scanned).toBe(0)
+    // with no registry scanned the panel reads "not connected", never "nothing found"
+    expect(panelState({ connected: r.registries_scanned > 0, reached: true, count: r.images_total, hint: 'h' }).kind).toBe('not_connected')
+    expect(PANELS.some((p) => p.id === 'running-vulnerable')).toBe(true)
+  })
+})

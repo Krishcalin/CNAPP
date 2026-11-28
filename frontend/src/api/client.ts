@@ -11,7 +11,7 @@ import type {
   IngestedVuln, IngestDoc, IngestResult, SastFinding, VulnDbStatus,
   SbomSubject, SbomSnapshot, SbomComponent, SbomDiffData, LicenseFinding, VexStatementRow, SbomEstate,
   RegistryRepo, RegistryImage, RegistryConnectorRow, OciImageRow, RegistryScanResult,
-  RegistryRequest, PatternTestResult,
+  RegistryRequest, PatternTestResult, RunningVulnerableImages,
   CopilotAnswer, BlastRadius, Project, ProjectDetail, ControlRow, OrgAttackPaths, MitreCoverage,
   EdrCoverage, OrgEdrCoverage, RuntimeIncident, IncidentDetail, DataInventory, OrgDataInventory, DataSharing, DataMovement, PolicyRow,
   CiemView, OrgCiemView, CodeRemediationView,
@@ -1254,6 +1254,7 @@ export const api = {
   orgCodeSecrets: () => get<OrgCodeSecrets>(endpoint('/org/code-secrets', 'org_code-secrets.json')),
   // the AI security dashboard (hub/cnapp_ai_dashboard.py)
   orgAiPosture: () => get<AiPosture>(endpoint('/org/ai/posture', 'org_ai_posture.json')),
+  orgRunningVulnerableImages: () => get<RunningVulnerableImages>(endpoint('/org/running-vulnerable-images', 'org_running-vulnerable-images.json')),
   /** Sample data holds the 30-day window only; another window is refused, never relabelled. */
   orgAiRuntime: (days: number): Promise<AiRuntime> => (SAMPLE && days !== 30
     ? Promise.reject(new Error('Sample data holds the 30-day window only. A live hub serves 7, 30 and 60 days.'))

@@ -107,6 +107,7 @@ export const PANELS: PanelDef[] = [
   { id: 'dast', label: 'DAST (imported)', needs: 'dast' },
   { id: 'code-secrets', label: 'Secrets in connected code', needs: 'repositories' },
   { id: 'ai-security', label: 'AI security', needs: null },
+  { id: 'running-vulnerable', label: 'Running images with known vulnerabilities', needs: null },
   { id: 'accounts', label: 'Accounts by posture', needs: null },
 ]
 

@@ -1973,6 +1973,18 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
             return []
         return service.list_registry_connectors(workspace_id=scope.workspace_id, label=label)
 
+    @app.get("/org/running-vulnerable-images")
+    def org_running_vulnerable_images(scope: Scope = Depends(require("auditor"))):
+        # registry images a scanned cluster runs, with known vulnerabilities. A registry is
+        # not selected by any visibility group, so a restricted member is shown none and told
+        # why, as /registries does.
+        if scope.visibility is not None:
+            return {"images": [], "images_total": 0, "images_truncated": False,
+                    "registries_scanned": 0, "running_unknown": 0,
+                    "why": "registries are workspace-wide, and your view is limited to "
+                           "visibility groups"}
+        return service.org_running_vulnerable_images(workspace_id=scope.workspace_id)
+
     # ── v57: registries managed in the console (hub/cnapp_registries.py) ─────
     def _registry_admin_call(fn):
         from hub.cnapp_registries import RegistryAdminError, RegistryReadOnly

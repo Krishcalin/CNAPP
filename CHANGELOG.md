@@ -45,6 +45,29 @@ What changes for a user:
 - **API errors.** Some error details are worded differently. A client that matches
   on the text of an error, rather than on its status code, may need to change.
 
+### Added — no false clean from AgentCore, AWS-name and reachability guards, running images with known vulnerabilities
+
+- **A failed AgentCore listing is no longer a clean one.** A list read that failed for a
+  reason other than a refusal (throttling, a service error) used to count as empty, and
+  when every list failed the scan said "No AgentCore resources in this region". It now
+  says AgentCore was NOT EVALUATED in full; a refusal keeps its own message.
+- **AWS names are checked against the service model** (`tests/test_aws_api_names.py`).
+  Every AWS call in the engine (arguments, result keys read off the call, `_tokens` keys,
+  paginator names) and every AWS response a test fakes must use botocore's own names. This
+  is how MCP-06's code and its test agreed with each other and not with AWS. Not covered:
+  the `aws ...` commands in remediation text, which the AWS CLI renames and extends beyond
+  botocore.
+- **Every check a scan can emit is reached by a scan.** A scanner method that emits
+  findings must be reachable from `run` or from production code outside the class; one
+  only a test calls fails the build. Run on the code before the MCP-06 fix, it names
+  exactly `_emit_mcp_registry`.
+- **Running images with known vulnerabilities** (`GET /org/running-vulnerable-images`): the
+  registry images a pod in a scanned cluster runs that carry a known-exploited (KEV),
+  critical or high CVE, or one with a public exploit, ranked known exploited first, then a
+  pod on one of the cluster's stored attack paths. An image row now counts its KEV and
+  exploitable CVEs. A panel on the Overview and on the Registries screen. It is a view
+  over stored scans: it adds no finding and changes no score.
+
 ### Added — MCP-06 in real scans, a stored AI inventory, registry images joined to running pods, trends for every cloud
 
 - **MCP-06 now runs.** The AgentCore registry check was written and tested but never
