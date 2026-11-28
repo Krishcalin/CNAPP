@@ -2218,6 +2218,24 @@ export interface OciImageRow {
   running?: ImageRunning
 }
 
+// GET /org/running-vulnerable-images: registry images a pod in a scanned cluster runs that
+// carry a known vulnerability, ranked (known exploited first, then on an attack path). A
+// view over stored data: it adds no finding and changes no score.
+export interface RunningVulnerableImages {
+  computed_at?: number
+  registries_scanned: number
+  running_unknown: number
+  why_unknown?: string | null
+  why?: string
+  images: {
+    connector_id: string; registry: string; repository: string | null; tag: string | null; digest: string | null
+    kev: number; exploit_available: number; critical: number; high: number; pods: number; clusters: number
+    on_attack_path: string[]; kev_known: boolean
+  }[]
+  images_total: number
+  images_truncated: boolean
+}
+
 export type ImageRunning =
   | { state: 'running'; clusters: number; pods: number; where: { scope_uid: string; ref: string; pods: string[]; pods_total: number }[]; where_total: number; where_truncated: boolean }
   | { state: 'not_seen'; clusters_read: number; why: string }

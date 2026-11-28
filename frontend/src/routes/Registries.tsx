@@ -6,6 +6,7 @@ import { useFetch } from '../lib/useFetch'
 import { api } from '../api/client'
 import { relTime } from '../lib/format'
 import { Card, Loader, ErrorNote, Empty, Chip, StackBar } from '../components/ui'
+import { RunningVulnerablePanel } from '../components/DashboardPanels'
 import {
   allLabels, chipsOf, intervalLabel, INTERVALS, jfrogCloudHost, lastScanLabel, lines, patternsOf,
   type Level, type PatternChip, type Side, type Tone,
@@ -612,6 +613,7 @@ export function Registries() {
       {data && data.length > 0 && (
         <>
           <RegistriesSummary rows={data} />
+          <RunningVulnerablePanel limit={5} />
           <div className="flex items-center gap-1 border-b border-line mb-3">
             {(['registries', 'images'] as const).map((t) => (
               <button key={t} onClick={() => setTab(t)}

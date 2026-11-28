@@ -21254,7 +21254,16 @@ class AWSLiveScanner:
                                   "some AgentCore lists were refused or failed")
         else:
             self._ai_inv.listed("agentcore", self.region)
-        if denied:
+        if errored and not denied:
+            # A list that failed for a reason other than a refusal (throttling, a service
+            # error) answered nothing, so its kind's empty list is unknown, never "none".
+            # This used to fall through to "No AgentCore resources in this region" when
+            # every list failed: a false clean (CLAUDE.md rule 2).
+            self._add("WARN", "AGC-00", "AGENTCORE", "agentcore",
+                      f"AgentCore NOT EVALUATED in full: some list reads failed (not refused). "
+                      f"What was seen: {aws_agentcore.summarize(estate)}. An absence here is "
+                      f"not evidence of absence | agentcore")
+        elif denied:
             self._add("INFO", "AGC-00", "AGENTCORE", "agentcore",
                       f"AgentCore was only partly listed. Some reads were refused "
                       f"(missing {aws_agentcore.IAM_PREFIX}:List*). What was seen: "

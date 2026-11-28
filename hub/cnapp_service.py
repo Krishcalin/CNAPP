@@ -5687,6 +5687,64 @@ class PlatformService(AspmService):
                                             f"list of running images" if unread else ""))}
         return rows
 
+    # ── running images with known vulnerabilities ────────────────────────────
+    def org_running_vulnerable_images(self, *, workspace_id: Optional[str] = None,
+                                      top: int = 50) -> dict:
+        """Registry images a pod in a scanned cluster runs (``_annotate_running``: a digest
+        match) that carry a critical or high CVE, a known-exploited CVE (CISA KEV) or one
+        with a public exploit, ranked: known exploited first, then a pod on one of the
+        cluster's stored attack paths, then critical, high and pod counts.
+
+        A view over stored data, not a check: it adds no finding to a scan and does not
+        change a posture score. An image whose running state is unknown is counted apart,
+        never as not running."""
+        rows, unknown, scanned = [], 0, 0
+        paths = {}
+        for uid, prov, p in self._summed_scope_payloads(workspace_id, None):
+            if prov == "kubernetes":
+                paths[uid] = {n for ap in (p.get("attack_paths") or ())
+                              for n in (ap.get("nodes") or ())}
+        for rc in self._registry_connectors_in_scope(workspace_id):
+            last = self._registry_last_scan(rc.connector_id)
+            if not last:
+                continue
+            scanned += 1
+            for im in self._annotate_running([dict(i) for i in last["images"]], workspace_id):
+                run = im.get("running") or {}
+                if run.get("state") == "unknown":
+                    unknown += 1
+                if run.get("state") != "running" or not im.get("ok"):
+                    continue
+                kev, crit, high = (int(im.get("kev") or 0), int(im.get("critical") or 0),
+                                   int(im.get("high") or 0))
+                expl = int(im.get("exploit_available") or 0)
+                if not (kev or crit or high or expl):
+                    continue
+                on_path = []
+                for w in run.get("where") or ():
+                    native = w["scope_uid"].split("k8s.cluster.", 1)[-1]
+                    for pod in w.get("pods") or ():
+                        ns, _, name = pod.partition("/")
+                        if f"k8s:{native}:{ns}:Pod:{name}" in paths.get(w["scope_uid"], ()):
+                            on_path.append(f"{w['scope_uid']}/{pod}")
+                rows.append({"connector_id": rc.connector_id, "registry": rc.name,
+                             "repository": im.get("repository"),
+                             "tag": (im.get("tags") or [None])[0], "digest": im.get("digest"),
+                             "kev": kev, "exploit_available": expl, "critical": crit,
+                             "high": high, "pods": run.get("pods", 0),
+                             "clusters": run.get("clusters", 0), "where": run.get("where"),
+                             "on_attack_path": sorted(on_path),
+                             "kev_known": "kev" in im})
+        rows.sort(key=lambda r: (-r["kev"], -len(r["on_attack_path"]), -r["critical"],
+                                 -r["high"], -r["exploit_available"], -r["pods"],
+                                 str(r["repository"])))
+        return {"computed_at": self.clock(), "registries_scanned": scanned,
+                "running_unknown": unknown,
+                "why_unknown": ("their running state is unknown: no cluster scan holds the "
+                                "images its pods run, or the image was scanned before its "
+                                "index digest was kept") if unknown else None,
+                **capped(rows, top, "images")}
+
     # ── registries managed in the console (v57) ──────────────────────────────
     def _registry_store_or_refuse(self):
         from hub.cnapp_registries import RegistryAdminError

@@ -536,6 +536,36 @@ reads no cloud and no prompt.
   - else `unknown`, with the reason. That covers no cluster holding running images, and a
     row scanned before `index_digest` existed.
 
+### Running images with known vulnerabilities
+
+`PlatformService.org_running_vulnerable_images` (`GET /org/running-vulnerable-images`)
+lists the registry images that `_annotate_running` marks `running` and that have at least
+one of: a known-exploited (`kev`), critical, high or exploitable CVE.
+- **Counts:** `aws_registry_connectors._severity_counts` counts `EnrichedMatch.kev` and
+  `exploit_available == "YES"`.
+- **Ranking:** known exploited first, then a pod on one of the cluster's stored
+  `attack_paths` (node `k8s:<uid>:<ns>:Pod:<name>`), then critical, high and pod counts.
+- **Unknown state:** an image whose running state is unknown is counted in
+  `running_unknown`, never as not running.
+- **What it isn't:** a view, not a check. It adds no catalog finding and no score.
+- **Who sees it:** a member restricted to visibility groups gets none, with the reason,
+  because registries are workspace-wide.
+
+### Guards against a check that cannot work
+
+`tests/test_aws_api_names.py` holds two guards.
+- **Engine names.** The `aws_*` engine modules' AWS calls must use botocore's names: input
+  members for arguments, output members for result keys read off a call and for `_tokens`
+  keys, and real operations for `get_paginator`.
+- **Test fakes.** A test's fake AWS response (`fake.op.return_value = {...}`, or a fake
+  class's `def op(...): return {...}`) may only use output members. Non-AWS names that
+  collide with an operation are listed in `NOT_AWS` / `NOT_AWS_FAKES` with the reason.
+- **Reachability.** Every `AWSLiveScanner` method that calls `_add` must be reachable from
+  `run`, or from production code outside the class.
+
+The remediation text's `aws ...` commands are not covered. The AWS CLI renames and adds
+arguments botocore lacks, so checking them would need the CLI's own tables.
+
 ### Trends for every cloud
 
 `PlatformService.record_scope_lifecycle` is called after each scope scan in

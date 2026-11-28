@@ -187,6 +187,40 @@ export function RuntimePanel() {
   )
 }
 
+/** Registry images a scanned cluster runs with a known vulnerability (GET
+ *  /org/running-vulnerable-images): known exploited first, then on an attack path. */
+export function RunningVulnerablePanel({ limit = 8 }: { limit?: number }) {
+  const { data, loading, error } = useFetch(() => api.orgRunningVulnerableImages(), [])
+  const shown = (data?.images ?? []).filter((_, i) => i < limit)
+  return (
+    <Panel title="Running images with known vulnerabilities" to="/registries" cta="Registries">
+      {loading ? <Loader /> : (
+        <PanelState input={{ error, why: data?.why, connected: (data?.registries_scanned ?? 0) > 0, reached: true, count: data?.images_total,
+          hint: 'Add a registry on the Registries screen and scan it; a cluster scan says which images its pods run.',
+          emptyText: 'No image a scanned cluster runs carries a known vulnerability.' }}>
+          <div className="flex flex-col gap-1">
+            {shown.map((r) => (
+              <div key={`${r.connector_id}:${r.digest}`} className="flex items-center gap-2 text-xs flex-wrap">
+                <span className="font-semibold truncate flex-1 min-w-[160px]">{r.repository}{r.tag ? `:${r.tag}` : ''} <span className="text-ink3 font-normal">· {r.registry}</span></span>
+                {r.kev > 0 && <Chip fg="var(--crit)" bg="var(--critbg)">{r.kev} known exploited</Chip>}
+                {r.on_attack_path.length > 0 && <span title={r.on_attack_path.join(', ')}><Chip fg="var(--high)" bg="var(--highbg)">on an attack path</Chip></span>}
+                {r.critical > 0 && <span className="font-semibold" style={{ color: 'var(--crit)' }}>{r.critical} critical</span>}
+                {r.high > 0 && <span className="font-semibold" style={{ color: 'var(--high)' }}>{r.high} high</span>}
+                <span className="text-ink3">{r.pods} pod{r.pods === 1 ? '' : 's'} in {r.clusters} cluster{r.clusters === 1 ? '' : 's'}</span>
+              </div>
+            ))}
+          </div>
+          {(data?.images_total ?? 0) > shown.length && <p className="text-[12px] text-ink3 mt-1">{ofTotal(shown.length, data!.images_total)} images shown.</p>}
+        </PanelState>
+      )}
+      {(data?.running_unknown ?? 0) > 0 && (
+        <p className="text-[11px] text-ink3 mt-2">{data!.running_unknown} registry image{data!.running_unknown === 1 ? ' is' : 's are'} not counted: {data!.why_unknown}.</p>
+      )}
+      <p className="text-[11px] text-ink3 mt-1">A view over stored scans: it adds no finding and does not change a score.</p>
+    </Panel>
+  )
+}
+
 export function DastPanel({ coverage }: { coverage: OrgCoverage | null }) {
   const { data, loading, error } = useFetch(() => api.orgDast(), [])
   const conn = coverage?.sources.find((s) => s.source === 'dast')?.connected

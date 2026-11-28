@@ -29,6 +29,7 @@ Writes, under frontend/public/sample/:
   org_code-secrets.json        GET /org/code-secrets
   org_ai_posture.json          GET /org/ai/posture       AI assets and AI findings
   org_ai_runtime.json          GET /org/ai/runtime       (30 days)
+  org_running-vulnerable-images.json  GET /org/running-vulnerable-images
   scope_<uid>_summary.json     GET /scopes/{uid}/summary  } for each scope that holds a scan
   scope_<uid>_catalog.json     GET /scopes/{uid}/catalog  } (the Azure tenant and the
   scope_<uid>_paths.json       GET /scopes/{uid}/paths    } cluster); an unscanned scope
@@ -201,7 +202,8 @@ def build() -> Dict[str, object]:
                 "org_code-secrets.json": svc.org_code_secrets(),
                 # the AI security dashboard (hub/cnapp_ai_dashboard.py)
                 "org_ai_posture.json": svc.org_ai_posture(),
-                "org_ai_runtime.json": svc.org_ai_runtime(days=30)})
+                "org_ai_runtime.json": svc.org_ai_runtime(days=30),
+                "org_running-vulnerable-images.json": svc.org_running_vulnerable_images()})
     out[f"scope_{SA.CLUSTER_SCOPE}_code-remediations.json"] = \
         svc.scope_code_remediations(SA.CLUSTER_SCOPE)
     return out
