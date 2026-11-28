@@ -33,6 +33,22 @@ Moved out of `CLAUDE.md`. `CLAUDE.md` holds the rules every task needs. The EKS 
   - Adding a node kind means changing `cnapp_kinds`, `frontend/src/lib/nodes.ts`, `explorer.ts` and
     `tests/test_console_node_parity.KNOWN_KINDS` together.
 
+## Running images and their CVEs (2026-11-28)
+
+- **What a cluster runs.** The cluster inventory stores `running_images`. These are the
+  images the pods run, keyed by the `imageID` digest each container status reports
+  (`engine/k8s_inventory._running_images`). The list is bounded, and it is `None` when the
+  pods were not read. The hub joins registry images to it, and a registry image counts as
+  running only on a digest match (its platform digest or its manifest list's).
+- **CVEs on attack paths** (`engine/k8s_image_vulns.py`). Before the path search,
+  `k8s_kiem.analyze(image_vulns=...)` draws `KubePod -RUNS_IMAGE-> KubeImage -HAS_VULN->
+  Vulnerability` under every pod on the KIEM graph. A path whose foothold pod runs an image
+  with a known-exploited or exploitable CVE is then scored exploitable, and KEV when the CVE
+  is known exploited, by the shared correlator's own rule.
+  - **Where the CVEs come from:** the runner's image reads (same vouching as its image
+    checks), and the hub's registry scans (`ScanRequest.image_vulns`).
+  - **What an unknown image does:** an image neither source covers adds nothing.
+
 ## From the Phase 2 remainder
 
 - **Kubernetes adapters:** `engine/k8s_adapters.py`. A distribution-only read goes in
