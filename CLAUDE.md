@@ -47,6 +47,11 @@ The plan of record for multi-cloud work is `docs/MULTICLOUD_ROADMAP.md`.
     of `frontend/`.
 17. **Not engineering's to decide:** `docs/DECISIONS.md` D11–D13 and roadmap decisions #2, #3, #16.
 18. The primary branch is `main`.
+19. **A check that cannot run fails the build.** AWS calls and the tests' fake AWS responses
+    use botocore's own names, and every scanner method that emits a finding is reached by a
+    scan (`tests/test_aws_api_names.py`). Every declared Azure, Google Cloud, Kubernetes and
+    Oracle check is dispatched or emitted by a named module, and every function in those
+    modules is called by production code (`tests/test_provider_check_wiring.py`).
 
 ## Commands
 
@@ -73,12 +78,12 @@ npm ci && npm test && npm run lint && npm run build   # console, inside node:22-
 | Where a module lives and what it does | `docs/claude/repository-map.md` |
 | The AWS live scanner, its checks, CIS benchmarks, CLI | `docs/claude/aws-live-scanner.md` |
 | The IaC scanner | `docs/claude/iac-scanner.md` |
-| The hub, connectors, scheduling, the console | `docs/claude/hub-and-console.md` |
+| The hub, connectors, scheduling, the console, the Overview dashboard, registries, the AI dashboard | `docs/claude/hub-and-console.md` |
 | Scores, KRAs, scorecards, the guardrail gate | `docs/claude/governance.md` |
 | Shared engines, scopes, platform, compliance crosswalk | `docs/claude/multicloud-foundation.md` |
 | Azure (how to add a check, paths, CIS, onboarding) | `docs/claude/multicloud-azure.md` |
 | Google Cloud (how to add a check, graph, reads, onboarding) | `docs/claude/multicloud-gcp.md` |
-| Kubernetes (connector, checks, KIEM, adapters) | `docs/claude/multicloud-kubernetes.md` |
+| Kubernetes (connector, checks, KIEM, adapters, running-image CVEs on paths) | `docs/claude/multicloud-kubernetes.md` |
 | The cross-cloud stitcher and its console screen | `docs/claude/multicloud-crosscloud.md` |
 | Oracle Cloud (first slice: Identity reads, two checks, the API-key client) | `docs/claude/multicloud-oracle.md` |
 | What the test suite covers | `docs/claude/tests.md` |

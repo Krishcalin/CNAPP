@@ -6,7 +6,7 @@ Moved out of `CLAUDE.md`. `CLAUDE.md` holds the rules every task needs.
 
 ```bash
 pip install -r requirements-dev.txt              # boto3 is required even offline; use a venv
-python -m pytest tests/ -q -p no:randomly        # 12,500 tests (11 skip, 1 xfail), no AWS credentials needed
+python -m pytest tests/ -q -p no:randomly        # about 18,800 tests (174 skip, 1 xfail), no AWS credentials needed
 
 python tests/test_suite_ratchet.py --update      # after ADDING test functions: raise the floors
 python tests/test_aws_golden_parity.py --update  # after an INTENDED AWS output change only
@@ -19,6 +19,16 @@ Two `--update` commands are part of the workflow. Run each one only on purpose:
   goldens to make a refactor pass. A refactor that changes a golden has changed AWS behaviour.
 
 Tests use `unittest.mock` to simulate boto3 responses. Whole-estate scans use `tests/_fake_aws.py`.
+
+Guards that keep a check from looking tested while it cannot run (the MCP-06 lesson):
+- `tests/test_aws_api_names.py`: every AWS call in the `aws_*` engine modules and every AWS
+  response a test fakes uses botocore's names, and every `AWSLiveScanner` method that emits
+  a finding is reachable from `run` or from production code. Non-AWS names that share an
+  operation's name are listed with their reason.
+- `tests/test_provider_check_wiring.py`: every declared Azure, Google Cloud, Kubernetes and
+  Oracle check is a dispatch-table key or under a named emitter, and every function in
+  those modules is called by production code or listed as test-only with what production
+  uses instead.
 Coverage includes:
 - Data structures, risk scoring, compliance/remediation maps
 - _add() method auto-population of severity/compliance

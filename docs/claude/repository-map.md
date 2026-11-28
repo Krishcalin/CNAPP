@@ -116,12 +116,14 @@ AWS-Security-Scanner/
 │   ├── aws_aispm.py                # AI-SPM — AI execution-role blast-radius classifiers (privesc/reaches-crown/no-net-iso), pure
 │   ├── aws_cdr.py                  # CDR-lite — normalize GuardDuty/ASFF/CloudTrail detections → THREAT_ON → reachability-ranked incidents, pure
 │   ├── aws_forensics.py            # Cloud-forensics timeline — read-only CloudTrail events correlated w/ graph/findings/detections, pure
+│   ├── cnapp_dast.py               # Imported DAST — a ZAP Traditional JSON report parsed into findings (no query string, param, attack or evidence kept), pure
 │   ├── k8s_image_vulns.py          # A pod's running-image CVEs on the KIEM graph (KubePod-RUNS_IMAGE->KubeImage-HAS_VULN), from the runner's reads and the hub's registry scans, pure
 │   ├── cnapp_ai_inventory.py       # The AI assets a scan read, kept as the payload's ai_inventory — agents (model, guardrail, KB links, action groups), knowledge bases, AgentCore, gateway targets; listed/unread per region, pure
 │   └── compliance_crosswalk.py     # Compliance breadth — NIST 800-53 → 30+ framework crosswalk loader (accuracy-gated), pure
 ├── hub/               # the hosted platform — API, auth, workspaces, connectors
 │   ├── aws_registry_connectors.py # Registry-connector config (CNAPP_REGISTRIES) — secret-ref → creds, host-qualify + host-consistency guard, enumerate→pull→side-scan orchestrator, secret mask, pure
 │   ├── cnapp_ai_dashboard.py      # The AI security dashboard — AI check prefixes per cloud, AI assets from stored graphs + runner reports, AI findings, runtime verdict roll-ups (rules/targets/principals/trend), pure
+│   ├── cnapp_dashboard.py         # The organization dashboard — coverage per data source, compliance by framework across clouds, trends, runtime analytics, the Overview layout (v55), imported DAST (v56), secrets in connected code
 │   ├── cnapp_registries.py        # Registries managed in the console (schema v57) — stored definitions + latest scans, labels, JFrog Cloud hosts, the completed/incomplete/failed rule, when a scheduled scan is due
 │   ├── cnapp_application.py       # The application registry (schema v17) -- workspace-scoped CRUD; validation on WRITE via the aws_ownership dataclass; warnings ride with the object
 │   ├── cnapp_connectors.py        # Connector framework — route findings to Jira/Slack/PagerDuty/Splunk/ServiceDesk Plus/webhook (rules engine + delivery ledger + AR-002 baseline rules), pure

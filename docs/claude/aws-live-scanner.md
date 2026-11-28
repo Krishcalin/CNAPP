@@ -537,6 +537,22 @@ Findings can be emitted in machine formats and used to gate pipelines:
 - **Scan diff** (`--baseline prev.json`): prints NEW and RESOLVED findings vs a
   previously-saved JSON report. Findings are keyed by `(check_id, resource)`,
   FAIL/WARN only. When both are given, `--state` (DB-backed lifecycle) replaces it.
+- **The AI inventory** (`engine/cnapp_ai_inventory.py`, the payload's `ai_inventory`):
+  the scanner hands over responses it already received.
+  - **What it holds:** `GetAgent`, each agent's action groups and knowledge-base links,
+    the knowledge bases, the AgentCore summaries and the assessed gateway targets.
+  - **The `listed` rule:** `listed` says, per family and region, whether the list answered.
+    Without it, an empty family is unknown, never "none".
+  - **Golden outputs:** the hub's serialized golden carries this key.
+- **MCP-06** (AgentCore registry approval) runs from `_check_agentcore`, before its "no
+  resources" return.
+  - **API names:** botocore's (`registries`, `registryId`, `registryRecords`).
+  - **Verdicts:** DRAFT, PENDING_APPROVAL and REJECTED FAIL. DEPRECATED and the transient
+    and failed states WARN.
+  - **Grants:** `bedrock-agentcore:ListRegistries` and `ListRegistryRecords`, in both role
+    templates.
+- **AgentCore listings.** A list read that failed for a reason other than a refusal is
+  NOT EVALUATED (AGC-00 WARN), never "No AgentCore resources in this region".
 - **Persistent state** (`--state cnapp.db`): SQLite finding lifecycle across scans.
   It covers NEW/RESOLVED/REOPENED/MUTATED drift, MTTR and posture trend. `--sla-days N`
   reports findings open past the SLA. Prints a per-account drift summary.
