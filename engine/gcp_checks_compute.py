@@ -926,13 +926,6 @@ def _ssh_keys_in(items) -> Tuple[str, str]:
     return "FAIL", f"{n} SSH key(s) in metadata and OS Login not enabled"
 
 
-def _instance_ssh_keys(rec: AssetRecord) -> Tuple[str, str]:
-    md = G.prop(rec, "metadata")
-    if md is None:
-        return "WARN", "metadata not stated"
-    return _ssh_keys_in(md.get("items"))
-
-
 # ── project-wide settings, continued ──────────────────────────────────────────
 def _project_items(rec: AssetRecord):
     md = G.prop(rec, "commonInstanceMetadata")

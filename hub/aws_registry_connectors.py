@@ -343,6 +343,65 @@ def _severity_counts(res) -> Dict[str, int]:
             "exploit_available": exploit}
 
 
+#: The most vulnerabilities and fix rows an image row keeps; past either it says it was cut.
+TOP_VULNS = 20
+TOP_FIXES = 20
+_SEV_RANK = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
+
+
+def vuln_record(m) -> Dict:
+    """One ``aws_sidescan.EnrichedMatch`` as an image row keeps it: the CVE, its severity,
+    whether it is known exploited or has a public exploit, its EPSS, and the package's
+    installed and fixed versions as the advisory states them."""
+    return {"id": getattr(m, "cve", None) or getattr(m, "osv_id", None),
+            "severity": (getattr(m, "severity", "") or "").upper() or None,
+            "kev": getattr(m, "kev", False) is True,
+            "exploit_available": getattr(m, "exploit_available", None),
+            "epss": getattr(m, "epss", None),
+            "package": getattr(m, "package", None),
+            "installed": getattr(m, "installed_version", None),
+            "fixed": getattr(m, "fixed_version", None)}
+
+
+def _vuln_rank(v: Dict):
+    return (not v["kev"], v["exploit_available"] != "YES",
+            _SEV_RANK.get(v["severity"] or "", 9), -(v["epss"] or 0.0), str(v["id"]))
+
+
+def top_vulns(res) -> Dict:
+    """The image's vulnerabilities, known exploited first, then a public exploit, then
+    severity and EPSS; cut at ``TOP_VULNS`` with the cut declared."""
+    rows = sorted((vuln_record(m) for m in (getattr(res, "vulns", None) or [])), key=_vuln_rank)
+    return {"top_vulns": rows[:TOP_VULNS], "top_vulns_total": len(rows),
+            "top_vulns_truncated": len(rows) > TOP_VULNS}
+
+
+def fix_guidance(res) -> Dict:
+    """Per vulnerable package: the installed version, every fixed version the advisories
+    name (versions are listed, not compared: which one fixes all of them is the package's
+    own versioning, not decided here), and how many of its CVEs are critical, high or known
+    exploited. A package with a CVE no advisory gives a fix for says so (``unfixed``)."""
+    pk: Dict[tuple, Dict] = {}
+    for m in (getattr(res, "vulns", None) or []):
+        v = vuln_record(m)
+        key = (v["package"], v["installed"])
+        r = pk.setdefault(key, {"package": v["package"], "installed": v["installed"],
+                                "fixed_versions": set(), "cves": 0, "critical": 0, "high": 0,
+                                "kev": 0, "unfixed": 0})
+        r["cves"] += 1
+        r["critical"] += int(v["severity"] == "CRITICAL")
+        r["high"] += int(v["severity"] == "HIGH")
+        r["kev"] += int(v["kev"])
+        if v["fixed"]:
+            r["fixed_versions"].add(v["fixed"])
+        else:
+            r["unfixed"] += 1
+    rows = [{**r, "fixed_versions": sorted(r["fixed_versions"])} for r in pk.values()]
+    rows.sort(key=lambda r: (-r["kev"], -r["critical"], -r["high"], -r["cves"], str(r["package"])))
+    return {"fixes": rows[:TOP_FIXES], "fixes_total": len(rows),
+            "fixes_truncated": len(rows) > TOP_FIXES}
+
+
 def _image_uri(node_id: str) -> str:
     """The image's repository URI from its node id: the digest after ``@``, or a tag after the
     LAST segment's colon, is dropped — a ``host:port`` colon is part of the URI."""
@@ -361,7 +420,8 @@ def registry_image_view(rc: RegistryConnector, ref: str, result,
     zero UI change. ``deployed`` is always False (a non-AWS registry image has no in-account
     RUNS_IMAGE edge — it is registry-only by definition); ``scan_source`` is ``oci-sidescan:<type>``
     so the provenance chip reads honestly. CVE counts come straight off the SideScanResult."""
-    counts = _severity_counts(getattr(result, "result", None))
+    scanned = getattr(result, "result", None)
+    counts = _severity_counts(scanned)
     return {
         "connector_id": rc.connector_id, "registry_type": rc.type, "host": rc.host,
         "node_id": result.node_id, "repository": _repo_of(ref, rc.host),
@@ -375,6 +435,9 @@ def registry_image_view(rc: RegistryConnector, ref: str, result,
         "components": len(result.components),
         "subject_key": (result.doc_id or result.node_id),
         **counts,
+        # what to do about it: the worst CVEs, and per package the fixed versions
+        **(top_vulns(scanned) if result.ok else {}),
+        **(fix_guidance(scanned) if result.ok else {}),
     }
 
 

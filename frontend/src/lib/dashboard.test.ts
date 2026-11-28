@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { arrange, move, orderedSources, panelState, sourceLine, trendsByCloud, PANELS, type OrgCoverage, type OrgTrends } from './dashboard'
+import { arrange, fixLine, move, orderedSources, panelState, sourceLine, trendsByCloud, PANELS, type OrgCoverage, type OrgTrends } from './dashboard'
 
 describe('panelState', () => {
   it('tells the five states apart, never a bare "no data"', () => {
@@ -81,5 +81,19 @@ describe('running images with known vulnerabilities', () => {
     // with no registry scanned the panel reads "not connected", never "nothing found"
     expect(panelState({ connected: r.registries_scanned > 0, reached: true, count: r.images_total, hint: 'h' }).kind).toBe('not_connected')
     expect(PANELS.some((p) => p.id === 'running-vulnerable')).toBe(true)
+  })
+})
+
+describe('fix guidance and the new coverage sources', () => {
+  it('lists the fixed versions the advisories name, and says when none is named', () => {
+    expect(fixLine({ package: 'openssl', installed: '3.0.1', fixed_versions: ['3.0.7', '3.0.9'], cves: 2, unfixed: 0 }))
+      .toBe('openssl 3.0.1 → 3.0.7 or 3.0.9 (the versions the advisories name for its 2 CVEs)')
+    expect(fixLine({ package: 'zlib', installed: '1.2.11', fixed_versions: [], cves: 1, unfixed: 1 }))
+      .toBe('zlib 1.2.11: no advisory names a fixed version (1 CVE)')
+  })
+  it('names the registries and runtime AI sources', () => {
+    expect(sourceLine({ source: 'registries', connected: true, count: 3, scanned: 2 })).toBe('2 of 3 scanned')
+    expect(sourceLine({ source: 'ai-runtime', connected: true, count: 1 })).toBe('1 account reporting')
+    expect(PANELS.find((p) => p.id === 'running-vulnerable')!.needs).toBe('registries')
   })
 })

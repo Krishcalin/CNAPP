@@ -45,12 +45,15 @@ export interface OrgCoverage { sources: CoverageSource[]; computed_at: number }
 const SOURCE_LABEL: Record<string, string> = {
   'code-scanners': 'Code scanners', imports: 'SARIF / SBOM imports', repositories: 'Connected repositories',
   dast: 'DAST imports', runtime: 'Runtime detections', runners: 'In-cluster runners',
+  registries: 'Container registries', 'ai-runtime': 'Runtime AI control',
 }
 const SOURCE_HINT: Record<string, string> = {
   'code-scanners': 'Add a SonarQube, Snyk or Semgrep connector in Settings.',
   imports: 'Upload SARIF or an SBOM to an account.', repositories: 'Connect a repository on Code Fixes.',
   dast: 'Import a ZAP Traditional JSON report for a scope.', runtime: 'Send detections to the hub.',
   runners: 'Install the in-cluster runner chart.',
+  registries: 'Add a registry on the Registries screen.',
+  'ai-runtime': 'Enable the AI-runtime verdict lane and send verdicts from your AI firewall.',
 }
 
 export function sourceLabel(s: string): string {
@@ -71,6 +74,8 @@ export function sourceLine(s: CoverageSource): string {
     return `${s.covered ?? s.scanned ?? 0} of ${n} scope${n === 1 ? '' : 's'} scanned`
   }
   if (s.source === 'code-scanners') return `${s.count} connector${s.count === 1 ? '' : 's'}, ${s.enabled ?? 0} enabled`
+  if (s.source === 'registries') return `${s.scanned ?? 0} of ${s.count} scanned`
+  if (s.source === 'ai-runtime') return `${s.count} account${s.count === 1 ? '' : 's'} reporting`
   return `${s.count} connected`
 }
 
@@ -107,7 +112,7 @@ export const PANELS: PanelDef[] = [
   { id: 'dast', label: 'DAST (imported)', needs: 'dast' },
   { id: 'code-secrets', label: 'Secrets in connected code', needs: 'repositories' },
   { id: 'ai-security', label: 'AI security', needs: null },
-  { id: 'running-vulnerable', label: 'Running images with known vulnerabilities', needs: null },
+  { id: 'running-vulnerable', label: 'Running images with known vulnerabilities', needs: 'registries' },
   { id: 'accounts', label: 'Accounts by posture', needs: null },
 ]
 
@@ -184,6 +189,15 @@ export function trendsByCloud(t: OrgTrends): { provider: string; scopes: number;
     by.set(a.provider, r)
   }
   return [...by.values()].sort((x, y) => x.provider.localeCompare(y.provider))
+}
+
+/** One line of fix guidance: upgrade, with the fixed versions the advisories name, or
+ *  say that no advisory names a fix. Versions are listed, never compared. */
+export function fixLine(f: { package: string | null; installed: string | null; fixed_versions: string[]; cves: number; unfixed: number }): string {
+  const pkg = `${f.package ?? 'a package'} ${f.installed ?? ''}`.trim()
+  if (!f.fixed_versions.length) return `${pkg}: no advisory names a fixed version (${f.cves} CVE${f.cves === 1 ? '' : 's'})`
+  const tail = f.unfixed ? `; ${f.unfixed} of its CVEs have no fix named` : ''
+  return `${pkg} → ${f.fixed_versions.join(' or ')} (the versions the advisories name for its ${f.cves} CVE${f.cves === 1 ? '' : 's'}${tail})`
 }
 
 export interface OrgRuntime {

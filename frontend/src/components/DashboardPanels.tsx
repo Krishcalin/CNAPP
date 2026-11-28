@@ -8,7 +8,7 @@ import { sevColor } from '../lib/format'
 import { ofTotal } from '../lib/cap'
 import { WINDOWS } from '../lib/clusters'
 import {
-  arrange, move, orderedSources, panelState, sourceHint, sourceLabel, sourceLine, trendsByCloud,
+  arrange, fixLine, move, orderedSources, panelState, sourceHint, sourceLabel, sourceLine, trendsByCloud,
   type ArrangedPanel, type OrgCoverage, type PanelInput,
 } from '../lib/dashboard'
 
@@ -207,6 +207,12 @@ export function RunningVulnerablePanel({ limit = 8 }: { limit?: number }) {
                 {r.critical > 0 && <span className="font-semibold" style={{ color: 'var(--crit)' }}>{r.critical} critical</span>}
                 {r.high > 0 && <span className="font-semibold" style={{ color: 'var(--high)' }}>{r.high} high</span>}
                 <span className="text-ink3">{r.pods} pod{r.pods === 1 ? '' : 's'} in {r.clusters} cluster{r.clusters === 1 ? '' : 's'}</span>
+                <div className="basis-full pl-2 text-[11px] text-ink2">
+                  {r.fixes == null
+                    ? <span className="text-ink3">Fix guidance was not kept for this scan: scan the registry again.</span>
+                    : r.fixes.filter((_, i) => i < 2).map((f, i) => <div key={i}>Fix: {fixLine(f)}</div>)}
+                  {r.fixes && (r.fixes_total ?? 0) > 2 && <span className="text-ink3">{ofTotal(2, r.fixes_total!)} packages shown.</span>}
+                </div>
               </div>
             ))}
           </div>

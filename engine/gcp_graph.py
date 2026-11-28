@@ -689,10 +689,6 @@ def _instance_sas(inst: AssetRecord) -> List[Tuple[str, List[str]]]:
             for s in (G.prop(inst, "serviceAccounts") or []) if s.get("email")]
 
 
-def has_external_address(inst: AssetRecord) -> bool:
-    return any(n.families for n in instance_nics(inst))
-
-
 def address_index(inv: Mapping[str, List[AssetRecord]]) -> Dict[str, List[List[str]]]:
     """Every address a Compute Engine instance holds (internal, external, IPv6) -> the
     instance's node, one entry per interface. Firewall and proxy logs (engine/cnapp_netlog,

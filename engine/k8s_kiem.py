@@ -285,7 +285,8 @@ def _issuer_note(iss: Optional[Issuer]) -> str:
             f"condition is true: it is not established that its issuer is this cluster")
 
 
-def analyze(col: Collection, cluster: ClusterInfo, issuer=None) -> KiemAnalysis:
+def analyze(col: Collection, cluster: ClusterInfo, issuer=None,
+            image_vulns: Optional[dict] = None) -> KiemAnalysis:
     """The identity graph, its in-cluster paths to cluster-admin, and the KIEM rows. Safe
     to call with incomplete reads: it builds nothing a missing read would make up, and the
     caller marks the dependent checks NOT EVALUATED: every row here, K8S-WI-01's included,
@@ -448,6 +449,13 @@ def analyze(col: Collection, cluster: ClusterInfo, issuer=None) -> KiemAnalysis:
             out.rows["pod"] = out.rows["pod"] or [
                 ("PASS", cluster_id, "No pod runs as a service account that can reach "
                  "cluster-admin")]
+
+    # The images the pods on the graph run, with their CVEs (engine/k8s_image_vulns): a
+    # foothold whose image is exploitable makes its path exploitable. Drawn before the
+    # search so the correlator scores it.
+    if pods_ok and image_vulns:
+        from engine import k8s_image_vulns
+        k8s_image_vulns.attach(g, uid, col.get("pods") or [], image_vulns)
 
     # In-cluster paths: each workload pod holding an API token is a possible foothold (one
     # with only an exchange token cannot call the API, so it reaches no in-cluster power).
