@@ -606,6 +606,10 @@ console says so.
   period, and says when one began before it.
 - **Nuclei.** `cnapp_dast.parse_report` routes an object with `site` to ZAP and a list to
   Nuclei. The Nuclei fields are its `ResultEvent` json tags. The import route takes either.
+- **Burp.** An object with `burp_xml` (the XML export's text) goes to `parse_burp`, read from
+  the DTD Burp writes into every export. The request, response, detail, location, IP and query
+  string are dropped. A declared entity or an external DTD is refused, and so is an export
+  over 64 MB.
 - **The dashboard summary report.** `cnapp_report` `dashboard-summary` is in `ORG_ONLY`:
   - the account route answers 400;
   - a schedule with an account is refused;

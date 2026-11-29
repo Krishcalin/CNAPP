@@ -43,6 +43,7 @@ from engine import aws_checkdef as D
 from engine import (aws_deepplane, azure_directory as Dir, azure_entra as E,
                     azure_federation, azure_public_data as PD, cnapp_access as A,
                     cnapp_correlate as C, cnapp_estate, cnapp_exposure as X)
+from engine import azure_arm as ARM
 from engine.aws_graph import SecurityGraph
 from engine.azure_inventory import FIC_ACTION, QUERIES, ResourceRecord, Snapshot, normalize
 
@@ -92,13 +93,20 @@ _PATH_INPUTS = {
 #: tools, an ML job, a search indexer's skillset) is handed that identity's token without
 #: a secret, so what the identity can reach is the resource's blast radius.
 AI_KINDS = {"ai_account": "AzureAIServicesAccount", "ml_workspace": "AzureMLWorkspace",
-            "search_service": "AzureSearchService"}
+            "search_service": "AzureSearchService", "ai_project": "AzureAIFoundryProject"}
+#: A Foundry project's agent applications (engine/azure_arm ``ai_agent_applications``): a
+#: node each, with an edge to each Entra agent identity it states, so AZ-AI-13/14 judge
+#: what an agent can reach as they judge a managed identity.
+K_AGENT_APP = "AzureAgentApplication"
+K_AGENT_IDENTITY = "EntraAgentIdentity"
+#: Where an agent application states the identities it runs as (AgenticApplicationProperties).
+_AGENT_IDENTITY_FIELDS = ("agentIdentityBlueprint", "defaultInstanceIdentity")
 #: What the AI blast radius rests on: the AI families, the roles, and the targets a role
 #: reaches through (another VM's identity by run-command, a user-assigned identity by a
 #: federated-credential write). No exposure input: no ingress is claimed (AWS AIPATH-01's
 #: rule), so a gap in the NIC or NSG listings costs these checks nothing.
 _AI_INPUTS = ("role_assignments", "role_definitions", "vm", "managed_identity") + \
-    tuple(AI_KINDS)
+    tuple(AI_KINDS) + ("ai_agent_applications",)
 _PATH_INPUTS["AZ-AI-13"] = _AI_INPUTS
 _PATH_INPUTS["AZ-AI-14"] = _AI_INPUTS + ("storage", "keyvault")
 #: The identity-plane paths (#3, #6) also rest on Entra reads, so they are evaluated only
@@ -116,8 +124,44 @@ _DIR_INPUTS = {
 
 
 def _path_perms(inputs, what):
-    return tuple(D.Perm(QUERIES[q].action, f"read the {QUERIES[q].noun} {what}",
+    # an input is a Resource Graph family or a Resource Manager read (engine/azure_arm)
+    return tuple(D.Perm(QUERIES[q].action if q in QUERIES else ARM.READS[q].action,
+                        f"read the {(QUERIES[q] if q in QUERIES else ARM.READS[q]).noun} {what}",
                         provider="azure") for q in inputs)
+
+
+def _agent_identities(app: Mapping) -> List[Tuple[str, str, str]]:
+    """(principal id, identity kind, field) for each identity an agent application states
+    with a principal id, in field order, each principal once."""
+    props = (app or {}).get("properties") or {}
+    out: List[Tuple[str, str, str]] = []
+    for f in _AGENT_IDENTITY_FIELDS:
+        ident = props.get(f) if isinstance(props.get(f), dict) else {}
+        pid = _low(ident.get("principalId"))
+        if pid and pid not in {p for p, _k, _f in out}:
+            out.append((pid, str(ident.get("kind") or ""), f))
+    return out
+
+
+def _agent_apps(snap: Snapshot, inv) -> Tuple[List[Tuple[ResourceRecord, dict]],
+                                               List[Tuple[ResourceRecord, str]]]:
+    """(every agent application read, with its project) and (each project whose
+    applications are not known, with why). A project with no answer was not read: never an
+    empty list."""
+    read = "ai_agent_applications" in snap.arm
+    rows = ARM.by_parent(snap, "ai_agent_applications")
+    apps, unread = [], []
+    for proj in inv.get("ai_project", []):
+        row = rows.get(_low(proj.id))
+        if row is None:
+            unread.append((proj, "they were not read in this scan" if read else
+                           "they were not read: the session has no Resource Manager reader"))
+        elif row.get("gap"):
+            unread.append((proj, str(row["gap"])))
+        else:
+            apps += [(proj, a) for a in (row.get("items") or ())
+                     if isinstance(a, dict) and a.get("id")]
+    return apps, unread
 
 
 def _graph_perms(check, what):
@@ -313,8 +357,9 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
         id="AZ-AI-13", section="AZ-AI", severity="HIGH", compliance=_AI_ADMIN,
         remediation="az role assignment delete --assignee <PRINCIPAL_ID> --role Owner "
                     "--scope /subscriptions/<SUBSCRIPTION_ID>",
-        risk="An AI resource (an Azure OpenAI or Foundry account, a Machine Learning "
-             "workspace or an AI Search service) runs as a managed identity that can make "
+        risk="An AI resource (an Azure OpenAI or Foundry account, a Foundry project, a "
+             "Machine Learning workspace or an AI Search service) runs as a managed identity, "
+             "or a Foundry agent application runs as an Entra agent identity, that can make "
              "itself Owner of a subscription. The way is one of these: a role that writes "
              "role assignments, running code on a VM whose identity can, a federated "
              "credential written onto a privileged user-assigned identity, or an escalating "
@@ -1278,6 +1323,29 @@ def build(snap: Snapshot, directory: Optional[Dir.DirectorySnapshot] = None,
                 g.add_edge(aid, ident, "HAS_ROLE", conditioned=False, via="managed identity")
                 principals[pid] = ident
                 _privesc_edges(g, ident, pid, by_principal, admins, snap, defs, unknown, aid)
+    # A Foundry project's agent applications and the Entra agent identities they run as. A
+    # role assignment names an agent identity by its principal id like any principal's, so
+    # its edges are drawn as a managed identity's are.
+    for proj, app in _agent_apps(snap, inv)[0]:
+        props = app.get("properties") or {}
+        aid = _low(app["id"])
+        idents = _agent_identities(app)
+        g.add_node(aid, K_AGENT_APP, name=str(props.get("displayName") or app.get("name") or aid),
+                   project=_low(proj.id), ai_kind="agent_application",
+                   agents=[str(a.get("agentName")) for a in (props.get("agents") or ())
+                           if isinstance(a, dict) and a.get("agentName")][:50] or None,
+                   authorization=str((props.get("authorizationPolicy") or {}).get("type") or "")
+                   or None,
+                   enabled=props.get("isEnabled") if isinstance(props.get("isEnabled"), bool)
+                   else None,
+                   managed_identity=bool(idents))
+        for pid, kind, field_ in idents:
+            ident = f"ow:azure:principal:{pid}"
+            g.add_node(ident, "AzureManagedIdentity" if kind == "Managed" else K_AGENT_IDENTITY,
+                       principal_id=pid, identity_kind=kind or None)
+            g.add_edge(aid, ident, "HAS_ROLE", conditioned=False, via=field_)
+            principals[pid] = ident
+            _privesc_edges(g, ident, pid, by_principal, admins, snap, defs, unknown, aid)
     sp_unknown: Dict[str, str] = {}
     if directory is not None:
         _entra_edges(g, directory, snap, admins, by_principal, defs, principals, sp_unknown)
@@ -1937,7 +2005,7 @@ def _public_data_rows(pub: PD.Assessment, tenant: str):
 
 
 _AI_LABEL = {"ai_account": "AI services account", "ml_workspace": "Machine Learning workspace",
-             "search_service": "AI Search service"}
+             "search_service": "AI Search service", "ai_project": "AI Foundry project"}
 #: The control-plane capability edge into a classified store, in words.
 _AI_STORE_VERB = {"storage": "list the keys of classified storage account",
                   "keyvault": "grant itself the secrets of classified key vault"}
@@ -1953,9 +2021,22 @@ def _ai_identity_rows(g, admins, unknown: Mapping[str, str], cap_unknown, snap: 
     inv = normalize(snap)
     tenant = snap.scope_uid
     resources = [(fam, rec) for fam in AI_KINDS for rec in inv.get(fam, [])]
+    apps, unread_apps = _agent_apps(snap, inv)
     if not resources:
-        msg = "No AI services accounts, Machine Learning workspaces or AI Search services in scope"
+        msg = ("No AI services accounts, AI Foundry projects, Machine Learning workspaces or "
+               "AI Search services in scope")
         return [("INFO", "AZ-AI-13", tenant, msg), ("INFO", "AZ-AI-14", tenant, msg)]
+    # (node id, the row's resource, label, has an identity, the identity in words, the
+    # status when it has none: a resource with no managed identity is a PASS that says so;
+    # an agent application that states none is not established)
+    subjects = [(_low(rec.id), rec.id, f"{_AI_LABEL[fam]} {rec.name}", bool(_identities(rec)),
+                 "managed identity") for fam, rec in resources]
+    for proj, app in apps:
+        props = app.get("properties") or {}
+        subjects.append((_low(app["id"]), app["id"],
+                         f"agent application {props.get('displayName') or app.get('name')} "
+                         f"(project {proj.name})", bool(_agent_identities(app)),
+                         "agent identity"))
     classified: Dict[str, Tuple[ResourceRecord, dict, str]] = {}
     for fam, verb in _AI_STORE_VERB.items():
         for r in inv.get(fam, []):
@@ -1965,12 +2046,22 @@ def _ai_identity_rows(g, admins, unknown: Mapping[str, str], cap_unknown, snap: 
     graph_note = ("" if directory is not None else "; Microsoft Graph permissions are read "
                   "only on the connection's root scope")
     rows: List[Tuple[str, str, str, str]] = []
-    for fam, rec in resources:
-        aid, label = _low(rec.id), f"{_AI_LABEL[fam]} {rec.name}"
-        if not _identities(rec):
+    for proj, why in unread_apps:
+        for check in ("AZ-AI-13", "AZ-AI-14"):
+            rows.append(("WARN", check, f"{proj.id}/applications",
+                         f"NOT EVALUATED — the agent applications of AI Foundry project "
+                         f"{proj.name} are not known ({why}), so what their agent identities "
+                         f"can reach is not judged"))
+    for aid, rid, label, has_identity, noun in subjects:
+        if not has_identity:
             for check in ("AZ-AI-13", "AZ-AI-14"):
-                rows.append(("PASS", check, rec.id, f"{label} has no managed identity, so "
-                                                    f"nothing it runs is handed an Azure token"))
+                if noun == "managed identity":
+                    rows.append(("PASS", check, rid, f"{label} has no managed identity, so "
+                                                     f"nothing it runs is handed an Azure token"))
+                else:
+                    rows.append(("WARN", check, rid,
+                                 f"NOT EVALUATED — {label} states no identity with a principal "
+                                 f"ID, so what its agents run as is not established"))
             continue
         reach_a = g.reachable(aid, VOCAB.path_edges, max_hops=64)
         reach_u = g.reachable(aid, VOCAB.path_edges, max_hops=64, edge_filter=_uncond)
@@ -1978,26 +2069,26 @@ def _ai_identity_rows(g, admins, unknown: Mapping[str, str], cap_unknown, snap: 
         for a in hits:
             scope = (g.node(a) or {}).get("props", {}).get("scope", a)
             note = "" if a in reach_u else " (a hop on the route carries a condition)"
-            rows.append(("FAIL", "AZ-AI-13", rec.id,
-                         f"{label}'s managed identity can make itself Owner of {scope}{note}; "
+            rows.append(("FAIL", "AZ-AI-13", rid,
+                         f"{label}'s {noun} can make itself Owner of {scope}{note}; "
                          f"deny assignments are not read yet"))
         undecided = unknown.get(aid) or next(
             (unknown[n] for n in sorted(reach_a) if n in unknown), None)
         if not hits:
             if undecided:
-                rows.append(("WARN", "AZ-AI-13", rec.id,
-                             f"NOT EVALUATED — whether {label}'s managed identity can make "
+                rows.append(("WARN", "AZ-AI-13", rid,
+                             f"NOT EVALUATED — whether {label}'s {noun} can make "
                              f"itself Owner is not decided: {undecided}"))
             else:
-                rows.append(("PASS", "AZ-AI-13", rec.id,
-                             f"{label}'s managed identity cannot make itself Owner of any "
+                rows.append(("PASS", "AZ-AI-13", rid,
+                             f"{label}'s {noun} cannot make itself Owner of any "
                              f"subscription in scope{qualifier}{graph_note}"))
         stores = sorted(n for n in reach_a if n in classified)
         for s in stores:
             store, crown, verb = classified[s]
             note = "" if s in reach_u else " (a hop on the route carries a condition)"
-            rows.append(("FAIL", "AZ-AI-14", rec.id,
-                         f"{label}'s managed identity can {verb} {store.name} "
+            rows.append(("FAIL", "AZ-AI-14", rid,
+                         f"{label}'s {noun} can {verb} {store.name} "
                          f"({crown['sensitivity']}){note}"))
         if stores:
             continue
@@ -2006,17 +2097,17 @@ def _ai_identity_rows(g, admins, unknown: Mapping[str, str], cap_unknown, snap: 
                        for s, who in cap_unknown.get(cap, {}).items()
                        if s in classified and holders & set(who))
         if open_:
-            rows.append(("WARN", "AZ-AI-14", rec.id,
+            rows.append(("WARN", "AZ-AI-14", rid,
                          f"NOT EVALUATED — a role whose definition is not in the snapshot may "
-                         f"let {label}'s managed identity read classified "
+                         f"let {label}'s {noun} read classified "
                          f"{classified[open_[0]][0].name}; could not determine"))
         elif not classified:
-            rows.append(("PASS", "AZ-AI-14", rec.id,
-                         f"{label}'s managed identity reads no classified store: no storage "
+            rows.append(("PASS", "AZ-AI-14", rid,
+                         f"{label}'s {noun} reads no classified store: no storage "
                          f"account or key vault in scope is tagged as classified"))
         else:
-            rows.append(("PASS", "AZ-AI-14", rec.id,
-                         f"{label}'s managed identity cannot read a classified store through "
+            rows.append(("PASS", "AZ-AI-14", rid,
+                         f"{label}'s {noun} cannot read a classified store through "
                          f"the control plane (listKeys, vault access policies); data-plane "
                          f"role assignments are not modelled yet{qualifier}"))
     return rows

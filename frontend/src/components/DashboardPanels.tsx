@@ -234,7 +234,7 @@ export function DastPanel({ coverage }: { coverage: OrgCoverage | null }) {
     <Panel title="DAST (imported)">
       {loading ? <Loader /> : (
         <PanelState input={{ error, connected: conn ?? (data?.reports.length ?? 0) > 0, count: data?.findings,
-          hint: 'Import a ZAP Traditional JSON report for a scope: POST /scopes/{uid}/dast. MonitorCloud never probes an application itself.',
+          hint: 'Import a ZAP Traditional JSON report, a Nuclei JSON export or a Burp XML export for a scope: POST /scopes/{uid}/dast. MonitorCloud never probes an application itself.',
           emptyText: 'The imported reports hold no alert.' }}>
           <p className="text-xs text-ink3 mb-2">{data?.reports.length} imported report{data?.reports.length === 1 ? '' : 's'}; the latest per scope. Severity is ZAP's risk word.</p>
           <div className="flex flex-wrap gap-1.5 mb-2">

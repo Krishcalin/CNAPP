@@ -16338,6 +16338,7 @@
    "compute_projects",
    "custom_roles",
    "dataproc_clusters",
+   "dialogflow_agents",
    "disks",
    "dns_policies",
    "dns_record_sets",
@@ -16390,6 +16391,7 @@
    "target_https_proxies",
    "target_ssl_proxies",
    "url_maps",
+   "vertex_agent_engines",
    "vertex_datasets",
    "vertex_endpoints",
    "vertex_feature_stores",
@@ -16930,6 +16932,8 @@
     "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/endpoints/agent-admin",
     "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/endpoints/chat-public",
     "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/endpoints/legacy-serving",
+    "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/reasoningEngines/draft-agent",
+    "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/reasoningEngines/ops-agent",
     "//notebooks.googleapis.com/projects/acme-prod/locations/us-central1-a/instances/ds-open",
     "//notebooks.googleapis.com/projects/acme-prod/locations/us-central1-a/instances/wb-open"
    ],
@@ -16940,8 +16944,8 @@
     "PCI-DSS": "7.1.1",
     "SOC2": "CC6.3"
    },
-   "count": 5,
-   "distinct": 5,
+   "count": 7,
+   "distinct": 7,
    "evidence": [
     {
      "message": "agent-admin (Vertex AI endpoint)'s service account can make itself an administrator of gcp.project.987654321098; IAM deny policies are not read yet",
@@ -16957,6 +16961,16 @@
      "message": "NOT EVALUATED \u2014 whether legacy-serving (Vertex AI endpoint) reaches a project administrator is not decided: a model deployed on it names no service account, so it runs as a Google-managed service agent whose grants are not decided",
      "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/endpoints/legacy-serving",
      "status": "WARN"
+    },
+    {
+     "message": "NOT EVALUATED \u2014 whether draft-agent (Agent Engine agent) reaches a project administrator is not decided: it names no service account, so it runs as the Vertex AI Reasoning Engine Service Agent, whose grants are not decided",
+     "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/reasoningEngines/draft-agent",
+     "status": "WARN"
+    },
+    {
+     "message": "ops-agent (Agent Engine agent)'s service account can make itself an administrator of gcp.project.987654321098; IAM deny policies are not read yet",
+     "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/reasoningEngines/ops-agent",
+     "status": "FAIL"
     },
     {
      "message": "ds-open (Workbench instance)'s service account can make itself an administrator of gcp.project.987654321098; IAM deny policies are not read yet",
@@ -16986,6 +17000,8 @@
     "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/endpoints/agent-admin",
     "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/endpoints/chat-public",
     "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/endpoints/legacy-serving",
+    "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/reasoningEngines/draft-agent",
+    "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/reasoningEngines/ops-agent",
     "//notebooks.googleapis.com/projects/acme-prod/locations/us-central1-a/instances/ds-open",
     "//notebooks.googleapis.com/projects/acme-prod/locations/us-central1-a/instances/wb-open"
    ],
@@ -16996,8 +17012,8 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.1"
    },
-   "count": 25,
-   "distinct": 5,
+   "count": 32,
+   "distinct": 7,
    "evidence": [
     {
      "message": "agent-admin (Vertex AI endpoint)'s service account can read classified pii-analytics; IAM deny policies are not read yet",
@@ -17015,6 +17031,17 @@
      "message": "NOT EVALUATED \u2014 whether legacy-serving (Vertex AI endpoint) reads classified data is not decided: a model deployed on it names no service account, so it runs as a Google-managed service agent whose grants are not decided",
      "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/endpoints/legacy-serving",
      "status": "WARN"
+    },
+    {
+     "message": "NOT EVALUATED \u2014 whether draft-agent (Agent Engine agent) reads classified data is not decided: it names no service account, so it runs as the Vertex AI Reasoning Engine Service Agent, whose grants are not decided",
+     "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/reasoningEngines/draft-agent",
+     "status": "WARN"
+    },
+    {
+     "message": "ops-agent (Agent Engine agent)'s service account can read classified pii-analytics; IAM deny policies are not read yet",
+     "more": 5,
+     "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/reasoningEngines/ops-agent",
+     "status": "FAIL"
     },
     {
      "message": "ds-open (Workbench instance)'s service account can read classified pii-analytics; IAM deny policies are not read yet",
@@ -31013,16 +31040,17 @@
    "CAN_PRIVESC_TO": 4,
    "CAN_READ_DATA": 21,
    "EXPOSED_TO": 18,
-   "HAS_ROLE": 36,
+   "HAS_ROLE": 38,
    "HAS_VULN": 2
   },
-  "edges": 128,
+  "edges": 130,
   "node_kinds": {
    "AdminCapability": 3,
    "BigQueryDataset": 5,
    "CloudFunction": 5,
    "CloudRunService": 6,
    "CloudSqlInstance": 11,
+   "DialogflowAgent": 1,
    "GceInstance": 8,
    "GcpAnyUser": 1,
    "GcpSecret": 4,
@@ -31031,11 +31059,12 @@
    "GcsBucket": 8,
    "GkeCluster": 7,
    "InternetSource": 1,
+   "VertexAgentEngine": 3,
    "VertexAiEndpoint": 7,
    "VertexWorkbenchInstance": 6,
    "Vulnerability": 2
   },
-  "nodes": 101
+  "nodes": 105
  },
  "graph_full": {
   "directed": true,
@@ -32129,6 +32158,20 @@
     "via": "instance metadata"
    },
    {
+    "conditioned": false,
+    "kind": "HAS_ROLE",
+    "source": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/reasoningEngines/support-agent",
+    "target": "ow:gcp:sa:model-sa@acme-prod.iam.gserviceaccount.com",
+    "via": "agent service account"
+   },
+   {
+    "conditioned": false,
+    "kind": "HAS_ROLE",
+    "source": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/reasoningEngines/ops-agent",
+    "target": "ow:gcp:sa:admin-sa@acme-prod.iam.gserviceaccount.com",
+    "via": "agent service account"
+   },
+   {
     "capability": "workload identity federation",
     "conditioned": false,
     "kind": "CAN_ASSUME",
@@ -32869,6 +32912,37 @@
     "id": "//notebooks.googleapis.com/projects/acme-prod/locations/us-central1-a/instances/ds-shared",
     "kind": "VertexWorkbenchInstance",
     "name": "ds-shared",
+    "project": "987654321098"
+   },
+   {
+    "ai_kind": "vertex_agent_engine",
+    "framework": "google-adk",
+    "id": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/reasoningEngines/support-agent",
+    "kind": "VertexAgentEngine",
+    "name": "support-agent",
+    "project": "987654321098"
+   },
+   {
+    "ai_kind": "vertex_agent_engine",
+    "framework": "google-adk",
+    "id": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/reasoningEngines/ops-agent",
+    "kind": "VertexAgentEngine",
+    "name": "ops-agent",
+    "project": "987654321098"
+   },
+   {
+    "ai_kind": "vertex_agent_engine",
+    "framework": "langgraph",
+    "id": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/reasoningEngines/draft-agent",
+    "kind": "VertexAgentEngine",
+    "name": "draft-agent",
+    "project": "987654321098"
+   },
+   {
+    "ai_kind": "dialogflow_cx_agent",
+    "id": "//dialogflow.googleapis.com/projects/987654321098/locations/global/agents/help-desk",
+    "kind": "DialogflowAgent",
+    "name": "help-desk",
     "project": "987654321098"
    },
    {
@@ -39951,7 +40025,7 @@
     "PCI-DSS": "2.4",
     "SOC2": "CC6.1"
    },
-   "message": "-321 days old | api-1-snap",
+   "message": "10 days old | api-1-snap",
    "remediation_cmd": "",
    "resource": "//compute.googleapis.com/projects/acme-prod/global/snapshots/api-1-snap",
    "section": "GCP-COMPUTE",
@@ -67405,6 +67479,171 @@
     "PCI-DSS": "7.1.1",
     "SOC2": "CC6.3"
    },
+   "message": "NOT EVALUATED \u2014 whether draft-agent (Agent Engine agent) reaches a project administrator is not decided: it names no service account, so it runs as the Vertex AI Reasoning Engine Service Agent, whose grants are not decided",
+   "remediation_cmd": "",
+   "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/reasoningEngines/draft-agent",
+   "section": "GCP-AI",
+   "severity": "LOW",
+   "status": "WARN"
+  },
+  {
+   "check_id": "GCP-AI-22",
+   "compliance": {
+    "HIPAA": "164.312(a)(1)",
+    "NIST": "AC-3",
+    "PCI-DSS": "7.1.2",
+    "SOC2": "CC6.1"
+   },
+   "message": "NOT EVALUATED \u2014 whether draft-agent (Agent Engine agent) reads classified data is not decided: it names no service account, so it runs as the Vertex AI Reasoning Engine Service Agent, whose grants are not decided",
+   "remediation_cmd": "",
+   "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/reasoningEngines/draft-agent",
+   "section": "GCP-AI",
+   "severity": "LOW",
+   "status": "WARN"
+  },
+  {
+   "check_id": "GCP-AI-21",
+   "compliance": {
+    "HIPAA": "164.312(a)(1)",
+    "NIST": "AC-6",
+    "PCI-DSS": "7.1.1",
+    "SOC2": "CC6.3"
+   },
+   "message": "ops-agent (Agent Engine agent)'s service account can make itself an administrator of gcp.project.987654321098; IAM deny policies are not read yet",
+   "remediation_cmd": "gcloud projects remove-iam-policy-binding <PROJECT> --member=serviceAccount:<SA_EMAIL> --role=<ROLE>",
+   "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/reasoningEngines/ops-agent",
+   "section": "GCP-AI",
+   "severity": "HIGH",
+   "status": "FAIL"
+  },
+  {
+   "check_id": "GCP-AI-22",
+   "compliance": {
+    "HIPAA": "164.312(a)(1)",
+    "NIST": "AC-3",
+    "PCI-DSS": "7.1.2",
+    "SOC2": "CC6.1"
+   },
+   "message": "ops-agent (Agent Engine agent)'s service account can read classified pii-analytics; IAM deny policies are not read yet",
+   "remediation_cmd": "gcloud storage buckets remove-iam-policy-binding gs://<BUCKET> --member=serviceAccount:<SA_EMAIL> --role=<ROLE>",
+   "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/reasoningEngines/ops-agent",
+   "section": "GCP-AI",
+   "severity": "HIGH",
+   "status": "FAIL"
+  },
+  {
+   "check_id": "GCP-AI-22",
+   "compliance": {
+    "HIPAA": "164.312(a)(1)",
+    "NIST": "AC-3",
+    "PCI-DSS": "7.1.2",
+    "SOC2": "CC6.1"
+   },
+   "message": "ops-agent (Agent Engine agent)'s service account can read classified pii-db (a hop on the route carries a condition); IAM deny policies are not read yet",
+   "remediation_cmd": "gcloud storage buckets remove-iam-policy-binding gs://<BUCKET> --member=serviceAccount:<SA_EMAIL> --role=<ROLE>",
+   "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/reasoningEngines/ops-agent",
+   "section": "GCP-AI",
+   "severity": "HIGH",
+   "status": "FAIL"
+  },
+  {
+   "check_id": "GCP-AI-22",
+   "compliance": {
+    "HIPAA": "164.312(a)(1)",
+    "NIST": "AC-3",
+    "PCI-DSS": "7.1.2",
+    "SOC2": "CC6.1"
+   },
+   "message": "ops-agent (Agent Engine agent)'s service account can read classified dev-pii-key; IAM deny policies are not read yet",
+   "remediation_cmd": "gcloud storage buckets remove-iam-policy-binding gs://<BUCKET> --member=serviceAccount:<SA_EMAIL> --role=<ROLE>",
+   "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/reasoningEngines/ops-agent",
+   "section": "GCP-AI",
+   "severity": "HIGH",
+   "status": "FAIL"
+  },
+  {
+   "check_id": "GCP-AI-22",
+   "compliance": {
+    "HIPAA": "164.312(a)(1)",
+    "NIST": "AC-3",
+    "PCI-DSS": "7.1.2",
+    "SOC2": "CC6.1"
+   },
+   "message": "ops-agent (Agent Engine agent)'s service account can read classified acme-leak; IAM deny policies are not read yet",
+   "remediation_cmd": "gcloud storage buckets remove-iam-policy-binding gs://<BUCKET> --member=serviceAccount:<SA_EMAIL> --role=<ROLE>",
+   "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/reasoningEngines/ops-agent",
+   "section": "GCP-AI",
+   "severity": "HIGH",
+   "status": "FAIL"
+  },
+  {
+   "check_id": "GCP-AI-22",
+   "compliance": {
+    "HIPAA": "164.312(a)(1)",
+    "NIST": "AC-3",
+    "PCI-DSS": "7.1.2",
+    "SOC2": "CC6.1"
+   },
+   "message": "ops-agent (Agent Engine agent)'s service account can read classified acme-pii; IAM deny policies are not read yet",
+   "remediation_cmd": "gcloud storage buckets remove-iam-policy-binding gs://<BUCKET> --member=serviceAccount:<SA_EMAIL> --role=<ROLE>",
+   "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/reasoningEngines/ops-agent",
+   "section": "GCP-AI",
+   "severity": "HIGH",
+   "status": "FAIL"
+  },
+  {
+   "check_id": "GCP-AI-22",
+   "compliance": {
+    "HIPAA": "164.312(a)(1)",
+    "NIST": "AC-3",
+    "PCI-DSS": "7.1.2",
+    "SOC2": "CC6.1"
+   },
+   "message": "ops-agent (Agent Engine agent)'s service account can read classified dev-pii; IAM deny policies are not read yet",
+   "remediation_cmd": "gcloud storage buckets remove-iam-policy-binding gs://<BUCKET> --member=serviceAccount:<SA_EMAIL> --role=<ROLE>",
+   "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/reasoningEngines/ops-agent",
+   "section": "GCP-AI",
+   "severity": "HIGH",
+   "status": "FAIL"
+  },
+  {
+   "check_id": "GCP-AI-21",
+   "compliance": {
+    "HIPAA": "164.312(a)(1)",
+    "NIST": "AC-6",
+    "PCI-DSS": "7.1.1",
+    "SOC2": "CC6.3"
+   },
+   "message": "support-agent (Agent Engine agent)'s service account reaches no project administrator; IAM deny policies are not read yet",
+   "remediation_cmd": "",
+   "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/reasoningEngines/support-agent",
+   "section": "GCP-AI",
+   "severity": "",
+   "status": "PASS"
+  },
+  {
+   "check_id": "GCP-AI-22",
+   "compliance": {
+    "HIPAA": "164.312(a)(1)",
+    "NIST": "AC-3",
+    "PCI-DSS": "7.1.2",
+    "SOC2": "CC6.1"
+   },
+   "message": "support-agent (Agent Engine agent)'s service account reads no classified store; IAM deny policies are not read yet",
+   "remediation_cmd": "",
+   "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/reasoningEngines/support-agent",
+   "section": "GCP-AI",
+   "severity": "",
+   "status": "PASS"
+  },
+  {
+   "check_id": "GCP-AI-21",
+   "compliance": {
+    "HIPAA": "164.312(a)(1)",
+    "NIST": "AC-6",
+    "PCI-DSS": "7.1.1",
+    "SOC2": "CC6.3"
+   },
    "message": "ds-1 (Workbench instance)'s service account reaches no project administrator; IAM deny policies are not read yet",
    "remediation_cmd": "",
    "resource": "//notebooks.googleapis.com/projects/acme-prod/locations/us-central1-a/instances/ds-1",
@@ -67909,9 +68148,9 @@
   }
  ],
  "summary": {
-  "FAIL": 631,
+  "FAIL": 638,
   "INFO": 0,
-  "PASS": 1503,
-  "WARN": 158
+  "PASS": 1505,
+  "WARN": 160
  }
 }

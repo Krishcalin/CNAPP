@@ -126,6 +126,10 @@ ASSET_SCHEMAS: Dict[str, Tuple[Candidate, ...]] = {
     "aiplatform.googleapis.com/Index": (("aiplatform", "v1", "GoogleCloudAiplatformV1Index"),),
     "aiplatform.googleapis.com/Featurestore": (("aiplatform", "v1", "GoogleCloudAiplatformV1Featurestore"),),
     "aiplatform.googleapis.com/FeatureOnlineStore": (("aiplatform", "v1", "GoogleCloudAiplatformV1FeatureOnlineStore"),),
+    # Agents: Agent Engine (a ReasoningEngine) and Dialogflow CX (the asset-types page lists
+    # dialogflow.googleapis.com/Agent under the Dialogflow CX API reference: v3 Agent).
+    "aiplatform.googleapis.com/ReasoningEngine": (("aiplatform", "v1", "GoogleCloudAiplatformV1ReasoningEngine"),),
+    "dialogflow.googleapis.com/Agent": (("dialogflow", "v3", "GoogleCloudDialogflowCxV3Agent"),),
     # VM Manager (OS Config v1): Google's per-instance CVE report.
     "osconfig.googleapis.com/VulnerabilityReport": (("osconfig", "v1", "VulnerabilityReport"),),
     # VPC Service Controls (Access Context Manager v1), read as RESOURCE content.

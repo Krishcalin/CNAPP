@@ -1,0 +1,101 @@
+"""Agents on Google Cloud: Vertex AI Agent Engine (a ReasoningEngine) and Dialogflow CX.
+
+What must hold:
+
+* an Agent Engine agent is an AI asset, judged by GCP-AI-21/22 through the service account
+  its spec names (aiplatform v1 ``ReasoningEngineSpec.serviceAccount``), so an agent that
+  runs as an owner account FAILS both;
+* an agent that names no account runs as the Reasoning Engine Service Agent, and one with
+  ``identityType`` AGENT_IDENTITY runs as its own agent identity: neither is ever PASS, both
+  are NOT EVALUATED with the reason;
+* a Dialogflow CX agent is an asset with the role "agent" and no identity claimed;
+* when the agents could not be listed, GCP-AI-21/22 are NOT EVALUATED, never a clean answer
+  that left the agents out.
+"""
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
+
+import _fake_gcp as F                                                    # noqa: E402
+import _fake_gcp_ext_ai as XA                                            # noqa: E402
+from engine import gcp_graph as GG                                       # noqa: E402
+from engine import gcp_inventory as I                                    # noqa: E402
+from hub import cnapp_ai_dashboard as AD                                 # noqa: E402
+
+OWNER_SA = "owner-sa@acme-prod.iam.gserviceaccount.com"
+
+
+def _analysis(rows: dict, **assets_kw):
+    estate = {"projects": [F.project()],
+              "resource_manager_iam": [F.project_iam(("roles/owner", f"serviceAccount:{OWNER_SA}"))],
+              "service_accounts": [F.service_account(OWNER_SA)],
+              "buckets": [F.bucket("pii", labels={"data_classification": "confidential"})]}
+    estate.update(rows)
+    snap = I.collect(F.FakeAssets(estate, **assets_kw), F.SCOPE, clock=lambda: F.COLLECTED_AT)
+    return GG.analyze(snap, I.normalize(snap))
+
+
+def _rows(a, name):
+    return {(st, c): m for st, c, res, m in a.rows
+            if c in ("GCP-AI-21", "GCP-AI-22") and res.endswith("/" + name)}
+
+
+def test_an_agent_running_as_an_owner_account_fails_both():
+    a = _analysis({"vertex_agent_engines": [XA.agent_engine("ops", sa=OWNER_SA)]})
+    got = _rows(a, "ops")
+    assert set(got) == {("FAIL", "GCP-AI-21"), ("FAIL", "GCP-AI-22")}
+    assert all("Agent Engine agent" in m for m in got.values())
+    (nid,) = [n["id"] for n in a.graph.nodes(GG.K_AGENT_ENGINE)]
+    assert [e["dst"] for e in a.graph.out_edges(nid, {"HAS_ROLE"})]
+
+
+def test_an_agent_with_a_dedicated_account_that_holds_nothing_passes_only_with_the_org_read():
+    sa = "agent-sa@acme-prod.iam.gserviceaccount.com"
+    a = _analysis({"vertex_agent_engines": [XA.agent_engine("support", sa=sa)],
+                   "service_accounts": [F.service_account(OWNER_SA), F.service_account(sa)]})
+    # at project scope the organization's policy above it is not read: never a PASS
+    got = _rows(a, "support")
+    assert {s for s, _c in got} == {"WARN"} and all("above the scanned scope" in m
+                                                    for m in got.values())
+    # with the organization read (the hardened rows of the org-scope estate), it passes
+    snap = I.collect(F.FakeAssets(F.exposed_estate()), F.ORG_SCOPE,
+                     clock=lambda: F.COLLECTED_AT)
+    org = GG.analyze(snap, I.normalize(snap))
+    assert set(_rows(org, "support-agent")) == {("PASS", "GCP-AI-21"), ("PASS", "GCP-AI-22")}
+
+
+def test_no_account_and_agent_identity_are_not_evaluated_never_clean():
+    a = _analysis({"vertex_agent_engines": [XA.agent_engine("draft"),
+                                            XA.agent_engine("idy", identity="AGENT_IDENTITY")]})
+    draft, idy = _rows(a, "draft"), _rows(a, "idy")
+    assert {s for s, _c in draft} == {"WARN"} and {s for s, _c in idy} == {"WARN"}
+    assert all("NOT EVALUATED" in m and "Reasoning Engine Service Agent" in m
+               for m in draft.values())
+    assert all("NOT EVALUATED" in m and "agent identity" in m for m in idy.values())
+
+
+def test_a_dialogflow_agent_is_an_asset_with_no_identity_claimed():
+    a = _analysis({"dialogflow_agents": [XA.dialogflow_agent("help-desk")]})
+    (n,) = a.graph.nodes(GG.K_DIALOGFLOW_AGENT)
+    assert n["props"]["name"] == "help-desk" and not a.graph.out_edges(n["id"])
+    assert AD.ROLE[GG.K_DIALOGFLOW_AGENT] == AD.ROLE[GG.K_AGENT_ENGINE] == "agent"
+    # it is not judged by the blast-radius checks: no identity is claimed for it
+    assert not _rows(a, "help-desk")
+
+
+def test_unlisted_agents_make_the_blast_radius_not_evaluated():
+    a = _analysis({"vertex_agent_engines": [XA.agent_engine("ops", sa=OWNER_SA)]},
+                  deny={"vertex_agent_engines"})
+    got = [r for r in a.rows if r[1] in ("GCP-AI-21", "GCP-AI-22")]
+    assert got and all(r[0] != "PASS" and "NOT EVALUATED" in r[3] for r in got)
+
+
+def test_the_exposed_estate_carries_an_agent_fail_and_an_agent_warn():
+    snap = I.collect(F.FakeAssets(F.exposed_estate()), F.ORG_SCOPE, clock=lambda: F.COLLECTED_AT)
+    a = GG.analyze(snap, I.normalize(snap))
+    ops, draft = _rows(a, "ops-agent"), _rows(a, "draft-agent")
+    assert ("FAIL", "GCP-AI-21") in ops
+    assert {s for s, _c in draft} == {"WARN"}

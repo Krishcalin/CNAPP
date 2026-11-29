@@ -39,11 +39,19 @@ def _azure():
 
 
 def _gcp():
+    import time
+    from unittest import mock
+
     import _fake_gcp as F
     from engine import gcp_checks, gcp_inventory
-    snap = gcp_inventory.collect(F.FakeAssets(F.exposed_estate()), F.ORG_SCOPE,
-                                 clock=lambda: F.COLLECTED_AT)
-    return gcp_checks.evaluate(snap)
+    # The fixtures date their ages from the wall clock (``_days_ago``: the plugin stamps
+    # ``collected_at`` from ``time.time()``). With the collection clock frozen, the wall
+    # clock is frozen to the same instant, so an age is the fixture's (10 days), not its
+    # distance from today, and the golden does not change from one day to the next.
+    with mock.patch.object(time, "time", return_value=F.COLLECTED_AT):
+        snap = gcp_inventory.collect(F.FakeAssets(F.exposed_estate()), F.ORG_SCOPE,
+                                     clock=lambda: F.COLLECTED_AT)
+        return gcp_checks.evaluate(snap)
 
 
 def _kubernetes():

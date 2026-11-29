@@ -186,6 +186,13 @@ FAMILIES: Dict[str, Family] = {f.name: f for f in (
     _fam("vertex_feature_stores", "Vertex AI feature stores",
          "aiplatform.googleapis.com/Featurestore",
          "aiplatform.googleapis.com/FeatureOnlineStore"),
+    # Agents (the AI inventory). A Vertex AI Agent Engine agent is a ReasoningEngine, whose
+    # spec names the service account its code runs as (engine/gcp_graph, GCP-AI-21/22). A
+    # Dialogflow CX agent is listed as an asset. Their definitions only: no session, memory
+    # or conversation is read (D2).
+    _fam("vertex_agent_engines", "Vertex AI Agent Engine agents",
+         "aiplatform.googleapis.com/ReasoningEngine"),
+    _fam("dialogflow_agents", "Dialogflow CX agents", "dialogflow.googleapis.com/Agent"),
     # OS vulnerabilities on Compute Engine, agentless, from VM Manager (engine/gcp_osvuln):
     # Google's own per-instance CVE verdicts, and the installed-package inventory for
     # MonitorCloud's own OSV match. Both need the OS Config agent on the VM; an instance

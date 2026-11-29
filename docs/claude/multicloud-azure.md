@@ -100,3 +100,30 @@ Moved out of `CLAUDE.md`. `CLAUDE.md` holds the rules every task needs.
     that no resource in the scope holds FAILs, the host forms Microsoft's subdomain-takeover
     page lists. Needs `dns_zones`, `webapp`, `webapp_slots` and `storage` read whole; no DNS
     lookup (D34).
+
+
+## Foundry projects and agent applications (2026-11-29)
+
+- **Projects.** The Resource Graph query `ai_project` reads
+  `microsoft.cognitiveservices/accounts/projects` (the `resources` table indexes it). A project
+  is an AI asset (`AzureAIFoundryProject`) whose managed identity AZ-AI-13/14 follow.
+- **Agent applications.** The ARM read `ai_agent_applications` is `GET <project>/applications`
+  at 2025-12-01, the first stable Microsoft.CognitiveServices version with it. Its action is
+  `.../projects/applications/read`, which Reader carries.
+  - Each application is an `AzureAgentApplication` node.
+  - It has a `HAS_ROLE` edge to each identity it states with a principal id
+    (`agentIdentityBlueprint`, `defaultInstanceIdentity`). The identity is an
+    `EntraAgentIdentity`, or an `AzureManagedIdentity` when its kind is `Managed`.
+  - AZ-AI-13/14 judge it by reachability.
+  - An application with no principal is NOT EVALUATED. So is a project whose applications
+    were not read or failed (its row is under `<project>/applications`).
+- **Not read.** `listAgents` is a POST action Reader does not carry. Agents not published in an
+  application are data plane only.
+- **The reader.** `providers/azure_client._parent_is` accepts a child resource type: the
+  namespace and every type segment.
+- **The field guard.** `tests/test_azure_field_shapes.py` resolves every property the checks
+  read off a Resource Graph record against the Resource Manager specifications, vendored by
+  `tests/_azure_arm_refresh.py` into `tests/azure_schemas/arm.json` at a pinned commit.
+  `tests/_azure_arm_schemas.ROOTS` names each type's file and definition. `NO_SPEC` gives the
+  reason for each type no REST specification defines. The answers to Resource Manager reads
+  are not covered yet.

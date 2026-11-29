@@ -415,7 +415,8 @@
      "control": "Restrict administrative privileges",
      "failed_via": [
       "AC-3",
-      "AC-6"
+      "AC-6",
+      "AC-6(5)"
      ],
      "note": "E8 addresses access enforcement primarily for privileged access, not general access enforcement.",
      "sources": [
@@ -563,6 +564,7 @@
      "failed_via": [
       "AC-3",
       "AC-6",
+      "AC-6(5)",
       "AU-12",
       "AU-6",
       "IA-2",
@@ -604,6 +606,22 @@
       "AC-3",
       "AC-6",
       "CM-5"
+     ]
+    },
+    "T1098.003": {
+     "confidence": "high",
+     "control": "T1098.003",
+     "failed_via": [
+      "AC-6(5)"
+     ],
+     "note": "CTID's NIST 800-53 Rev 5 to ATT&CK 14.1 enterprise mapping: AC-20 mitigates cloud accounts (T1078.004), cloud services (T1021.007), external remote services (T1133), additional cloud credentials and roles (T1098.001, T1098.003) and cloud account creation (T1136.003). Cloud-matrix techniques of its 66.",
+     "sources": [
+      "https://raw.githubusercontent.com/center-for-threat-informed-defense/mappings-explorer/main/mappings/nist_800_53/attack-14.1/nist_800_53-rev5/enterprise/nist_800_53-rev5_attack-14.1-enterprise.json",
+      "https://center-for-threat-informed-defense.github.io/mappings-explorer/external/nist/"
+     ],
+     "via_nist": [
+      "AC-20",
+      "AC-6(5)"
      ]
     },
     "T1110": {
@@ -965,9 +983,9 @@
      ]
     }
    },
-   "controls_failed": 28,
+   "controls_failed": 29,
    "controls_not_evaluated": 11,
-   "controls_passed": 2,
+   "controls_passed": 1,
    "controls_total": 41,
    "derived": true,
    "failed_controls": [
@@ -978,6 +996,7 @@
     "T1078",
     "T1078.004",
     "T1098",
+    "T1098.003",
     "T1110",
     "T1133",
     "T1190",
@@ -1014,7 +1033,7 @@
     "T1554",
     "T1557.002"
    ],
-   "pass_rate": 6.7,
+   "pass_rate": 3.3,
    "via": "NIST-800-53"
   },
   "AWS-FTR": {
@@ -1098,6 +1117,21 @@
      ],
      "via_nist": [
       "AC-3"
+     ]
+    },
+    "IAM - restrict root / privileged use": {
+     "confidence": "low",
+     "control": "IAM - restrict root / privileged use",
+     "failed_via": [
+      "AC-6(5)"
+     ],
+     "note": "FTR: don't use root for daily tasks; secure root.",
+     "sources": [
+      "https://aws.amazon.com/partners/foundational-technical-review/",
+      "https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html"
+     ],
+     "via_nist": [
+      "AC-6(5)"
      ]
     },
     "IAM - strong password policy": {
@@ -1251,9 +1285,9 @@
      ]
     }
    },
-   "controls_failed": 15,
+   "controls_failed": 16,
    "controls_not_evaluated": 6,
-   "controls_passed": 2,
+   "controls_passed": 1,
    "controls_total": 23,
    "derived": true,
    "failed_controls": [
@@ -1262,6 +1296,7 @@
     "IAM - identity management",
     "IAM - least privilege",
     "IAM - least-privilege policies",
+    "IAM - restrict root / privileged use",
     "IAM - strong password policy",
     "Logging & monitoring - review/alerting",
     "Logging - enable CloudTrail",
@@ -1282,7 +1317,7 @@
     "Logging - enable CloudTrail (all regions)",
     "Security - vulnerability/patch management"
    ],
-   "pass_rate": 11.8,
+   "pass_rate": 5.9,
    "via": "NIST-800-53"
   },
   "AWS-WAF-SEC": {
@@ -1311,6 +1346,7 @@
      "confidence": "high",
      "control": "SEC 2",
      "failed_via": [
+      "AC-6(5)",
       "IA-2",
       "IA-5(1)"
      ],
@@ -1332,7 +1368,8 @@
      "control": "SEC 3",
      "failed_via": [
       "AC-3",
-      "AC-6"
+      "AC-6",
+      "AC-6(5)"
      ],
      "note": "SEC03-BP07 analyze public and cross-account access: every grant to another account is known and limited. Judged from the control text; the framework's own mapping to 800-53 was not read.",
      "sources": [
@@ -1486,6 +1523,21 @@
      "via_nist": [
       "AC-3",
       "AC-6"
+     ]
+    },
+    "IDM-06": {
+     "confidence": "low",
+     "control": "IDM-06",
+     "failed_via": [
+      "AC-6(5)"
+     ],
+     "note": "Access authorisations for privileged users.",
+     "sources": [
+      "https://www.bsi.bund.de/EN/Themen/Unternehmen-und-Organisationen/Standards-und-Zertifizierung/C5/c5_node.html",
+      "https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/CloudComputing/ComplianceControlsCatalogue/2020/C5_2020.html"
+     ],
+     "via_nist": [
+      "AC-6(5)"
      ]
     },
     "IDM-08": {
@@ -1707,13 +1759,14 @@
      ]
     }
    },
-   "controls_failed": 15,
+   "controls_failed": 16,
    "controls_not_evaluated": 4,
-   "controls_passed": 2,
+   "controls_passed": 1,
    "controls_total": 21,
    "derived": true,
    "failed_controls": [
     "IDM-01",
+    "IDM-06",
     "IDM-08",
     "IDM-09",
     "KOS - Communication security",
@@ -1736,7 +1789,7 @@
     "RB - Malware protection / integrity",
     "SSO-01"
    ],
-   "pass_rate": 11.8,
+   "pass_rate": 5.9,
    "via": "NIST-800-53"
   },
   "CCPA-CPRA": {
@@ -1752,6 +1805,7 @@
      "failed_via": [
       "AC-3",
       "AC-6",
+      "AC-6(5)",
       "AU-12",
       "AU-6",
       "AU-9",
@@ -1888,6 +1942,7 @@
      "failed_via": [
       "AC-3",
       "AC-6",
+      "AC-6(5)",
       "CM-5"
      ],
      "note": "1.15 permissions only through groups + 1.16 no full '*:*' admin + 2.1.4 S3 block public access enforce access.",
@@ -1915,6 +1970,21 @@
      ],
      "via_nist": [
       "AC-6"
+     ]
+    },
+    "1.7": {
+     "confidence": "high",
+     "control": "1.7",
+     "failed_via": [
+      "AC-6(5)"
+     ],
+     "note": "1.7 eliminate root for daily tasks + 1.16 no '*:*' admin policies = privileged-account restriction.",
+     "sources": [
+      "https://www.cisecurity.org/benchmark/amazon_web_services",
+      "https://docs.aws.amazon.com/securityhub/latest/userguide/cis-aws-foundations-benchmark.html"
+     ],
+     "via_nist": [
+      "AC-6(5)"
      ]
     },
     "1.8": {
@@ -2247,9 +2317,9 @@
      ]
     }
    },
-   "controls_failed": 25,
+   "controls_failed": 26,
    "controls_not_evaluated": 3,
-   "controls_passed": 1,
+   "controls_passed": 0,
    "controls_total": 29,
    "derived": true,
    "failed_controls": [
@@ -2257,6 +2327,7 @@
     "1.15",
     "1.16",
     "1.17",
+    "1.7",
     "1.8",
     "1.9",
     "2.1.1",
@@ -2285,7 +2356,7 @@
     "1.6",
     "3.6"
    ],
-   "pass_rate": 3.8,
+   "pass_rate": 0.0,
    "via": "NIST-800-53"
   },
   "CIS-CONTROLS-V8": {
@@ -2323,6 +2394,21 @@
      ],
      "via_nist": [
       "CP-9"
+     ]
+    },
+    "12.8": {
+     "confidence": "high",
+     "control": "12.8",
+     "failed_via": [
+      "AC-6(5)"
+     ],
+     "note": "5.4 dedicated administrator accounts + 12.8 dedicated computing resources for admin work.",
+     "sources": [
+      "https://www.cisecurity.org/insights/white-papers/cis-controls-v8-mapping-to-nist-800-53-rev-5",
+      "https://www.cisecurity.org/controls/cis-controls-list"
+     ],
+     "via_nist": [
+      "AC-6(5)"
      ]
     },
     "13.1": {
@@ -2562,7 +2648,8 @@
      "confidence": "high",
      "control": "5.4",
      "failed_via": [
-      "AC-6"
+      "AC-6",
+      "AC-6(5)"
      ],
      "note": "5.4 Restrict admin privileges to dedicated admin accounts + 6.8 RBAC = least privilege.",
      "sources": [
@@ -2714,14 +2801,15 @@
      ]
     }
    },
-   "controls_failed": 27,
+   "controls_failed": 28,
    "controls_not_evaluated": 12,
-   "controls_passed": 3,
+   "controls_passed": 2,
    "controls_total": 42,
    "derived": true,
    "failed_controls": [
     "11.2",
     "11.3",
+    "12.8",
     "13.1",
     "13.10",
     "13.2",
@@ -2763,7 +2851,7 @@
     "7.5",
     "7.6"
    ],
-   "pass_rate": 10.0,
+   "pass_rate": 6.7,
    "via": "NIST-800-53"
   },
   "CMMC-2-L2": {
@@ -2793,7 +2881,8 @@
      "confidence": "high",
      "control": "AC.L2-3.1.5",
      "failed_via": [
-      "AC-6"
+      "AC-6",
+      "AC-6(5)"
      ],
      "note": "3.1.5 Least Privilege maps AC-6.",
      "sources": [
@@ -3235,6 +3324,7 @@
      "failed_via": [
       "AC-3",
       "AC-6",
+      "AC-6(5)",
       "AU-12",
       "AU-9",
       "IA-2",
@@ -3476,6 +3566,38 @@
      ],
      "via_nist": [
       "AC-6"
+     ]
+    },
+    "IAM-09": {
+     "confidence": "high",
+     "control": "IAM-09",
+     "failed_via": [
+      "AC-6(5)"
+     ],
+     "note": "Segregation and management of privileged access roles.",
+     "sources": [
+      "https://cloudsecurityalliance.org/artifacts/cloud-controls-matrix-v4",
+      "https://cloudsecurityalliance.org/artifacts/ccm-v4-0-addendum-nist-800-53-rev-5",
+      "https://cloudsecurityalliance.org/star/"
+     ],
+     "via_nist": [
+      "AC-6(5)"
+     ]
+    },
+    "IAM-10": {
+     "confidence": "high",
+     "control": "IAM-10",
+     "failed_via": [
+      "AC-6(5)"
+     ],
+     "note": "Segregation and management of privileged access roles.",
+     "sources": [
+      "https://cloudsecurityalliance.org/artifacts/cloud-controls-matrix-v4",
+      "https://cloudsecurityalliance.org/artifacts/ccm-v4-0-addendum-nist-800-53-rev-5",
+      "https://cloudsecurityalliance.org/star/"
+     ],
+     "via_nist": [
+      "AC-6(5)"
      ]
     },
     "IAM-13": {
@@ -3737,9 +3859,9 @@
      ]
     }
    },
-   "controls_failed": 22,
+   "controls_failed": 24,
    "controls_not_evaluated": 7,
-   "controls_passed": 3,
+   "controls_passed": 1,
    "controls_total": 32,
    "derived": true,
    "failed_controls": [
@@ -3750,6 +3872,8 @@
     "CEK-19",
     "IAM-02",
     "IAM-05",
+    "IAM-09",
+    "IAM-10",
     "IAM-13",
     "IAM-14",
     "IAM-15",
@@ -3776,7 +3900,7 @@
     "STA-09",
     "TVM-07"
    ],
-   "pass_rate": 12.0,
+   "pass_rate": 4.0,
    "via": "NIST-800-53"
   },
   "EU-CRA": {
@@ -3824,6 +3948,7 @@
      "failed_via": [
       "AC-3",
       "AC-6",
+      "AC-6(5)",
       "CM-5",
       "IA-2",
       "IA-5(1)"
@@ -4051,6 +4176,7 @@
      "failed_via": [
       "AC-3",
       "AC-6",
+      "AC-6(5)",
       "AU-9",
       "CM-5",
       "CM-6",
@@ -4148,6 +4274,22 @@
      ],
      "via_nist": [
       "AC-6"
+     ]
+    },
+    "AC-6(5)": {
+     "confidence": "high",
+     "control": "AC-6(5)",
+     "failed_via": [
+      "AC-6(5)"
+     ],
+     "note": "Identical control; Moderate baseline.",
+     "sources": [
+      "https://www.fedramp.gov/rev5/baselines/",
+      "https://csrc.nist.gov/pubs/sp/800/53/b/upd1/final",
+      "https://csrc.nist.gov/projects/risk-management/about-rmf/select-step/nist-sp-800-53b"
+     ],
+     "via_nist": [
+      "AC-6(5)"
      ]
     },
     "AU-12": {
@@ -4391,14 +4533,15 @@
      ]
     }
    },
-   "controls_failed": 17,
+   "controls_failed": 18,
    "controls_not_evaluated": 14,
-   "controls_passed": 2,
+   "controls_passed": 1,
    "controls_total": 33,
    "derived": true,
    "failed_controls": [
     "AC-3",
     "AC-6",
+    "AC-6(5)",
     "AU-12",
     "AU-6",
     "AU-9",
@@ -4432,7 +4575,7 @@
     "SC-8(1)",
     "SI-7"
    ],
-   "pass_rate": 10.5,
+   "pass_rate": 5.3,
    "via": "NIST-800-53"
   },
   "GDPR": {
@@ -4501,6 +4644,7 @@
      "failed_via": [
       "AC-3",
       "AC-6",
+      "AC-6(5)",
       "AU-12",
       "AU-9",
       "CM-6",
@@ -4711,6 +4855,7 @@
      "confidence": "medium",
      "control": "164.308(a)(3)(i)",
      "failed_via": [
+      "AC-6(5)",
       "CM-5"
      ],
      "note": "Limit privileged accounts to authorized workforce members.",
@@ -4728,7 +4873,8 @@
      "confidence": "high",
      "control": "164.308(a)(4)(i)",
      "failed_via": [
-      "AC-3"
+      "AC-3",
+      "AC-6(5)"
      ],
      "note": "Technical Access Control + Information Access Management enforce authorized ePHI access.",
      "sources": [
@@ -5051,7 +5197,8 @@
      "control": "01.c",
      "failed_via": [
       "AC-3",
-      "AC-6"
+      "AC-6",
+      "AC-6(5)"
      ],
      "note": "Privilege Management + Information Access Restriction enforce authorized access.",
      "sources": [
@@ -5414,6 +5561,22 @@
       "IA-8"
      ]
     },
+    "SR 1.3": {
+     "confidence": "medium",
+     "control": "SR 1.3",
+     "failed_via": [
+      "AC-6(5)"
+     ],
+     "note": "Privileged accounts governed by authorization (SR 2.1) + account mgmt (SR 1.3).",
+     "sources": [
+      "https://webstore.iec.ch/publication/7033",
+      "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-82r3.pdf",
+      "https://opensecurityarchitecture.org/frameworks/iec-62443/"
+     ],
+     "via_nist": [
+      "AC-6(5)"
+     ]
+    },
     "SR 1.7": {
      "confidence": "high",
      "control": "SR 1.7",
@@ -5435,7 +5598,8 @@
      "control": "SR 2.1",
      "failed_via": [
       "AC-3",
-      "AC-6"
+      "AC-6",
+      "AC-6(5)"
      ],
      "note": "SR 2.1 Authorization enforcement (FR2 Use Control).",
      "sources": [
@@ -5671,13 +5835,14 @@
      ]
     }
    },
-   "controls_failed": 16,
+   "controls_failed": 17,
    "controls_not_evaluated": 3,
-   "controls_passed": 2,
+   "controls_passed": 1,
    "controls_total": 21,
    "derived": true,
    "failed_controls": [
     "SR 1.1",
+    "SR 1.3",
     "SR 1.7",
     "SR 2.1",
     "SR 2.8",
@@ -5700,7 +5865,7 @@
     "SR 1.2",
     "SR 1.5"
    ],
-   "pass_rate": 11.1,
+   "pass_rate": 5.6,
    "via": "NIST-800-53"
   },
   "ISO-22301-2019": {
@@ -5980,6 +6145,7 @@
      "control": "A.8.2",
      "failed_via": [
       "AC-6",
+      "AC-6(5)",
       "CM-5"
      ],
      "note": "NIST->A.9.2.3/9.4.4 -> A.8.2 privileged access rights, A.8.18 privileged utility programs; least privilege under A.5.15.",
@@ -6498,6 +6664,7 @@
      "control": "8.2",
      "failed_via": [
       "AC-6",
+      "AC-6(5)",
       "CM-5"
      ],
      "note": "Least privilege: privileged access rights (8.2), privileged utility programs (8.18), access control (5.15).",
@@ -7192,6 +7359,7 @@
      "control": "9.2.3",
      "failed_via": [
       "AC-6",
+      "AC-6(5)",
       "CM-5"
      ],
      "note": "Least privilege = privileged access mgmt (9.2.3), privileged utilities (9.4.4), plus CLD.12.1.5 cloud administrator operational security.",
@@ -7948,6 +8116,7 @@
      "control": "6.6.2.3",
      "failed_via": [
       "AC-6",
+      "AC-6(5)",
       "CM-5"
      ],
      "note": "Least privilege: privileged access management (6.6.2.3) + privileged utilities (6.6.4.4).",
@@ -8460,6 +8629,7 @@
      "failed_via": [
       "AC-3",
       "AC-6",
+      "AC-6(5)",
       "IA-2",
       "IA-5(1)"
      ],
@@ -8605,7 +8775,8 @@
      "confidence": "high",
      "control": "B2.c",
      "failed_via": [
-      "AC-6"
+      "AC-6",
+      "AC-6(5)"
      ],
      "note": "Least privilege maps to authorisation (B2.a) and privileged-user management (B2.c).",
      "sources": [
@@ -8975,6 +9146,7 @@
      "failed_via": [
       "AC-3",
       "AC-6",
+      "AC-6(5)",
       "IA-2",
       "IA-5(1)"
      ],
@@ -8998,6 +9170,7 @@
      "confidence": "high",
      "control": "Art 21(2)(j)",
      "failed_via": [
+      "AC-6(5)",
       "IA-2",
       "IA-5(1)"
      ],
@@ -9073,6 +9246,21 @@
      ],
      "via_nist": [
       "AC-6"
+     ]
+    },
+    "03.01.06": {
+     "confidence": "high",
+     "control": "03.01.06",
+     "failed_via": [
+      "AC-6(5)"
+     ],
+     "note": "Least Privilege \u2014 Privileged Accounts.",
+     "sources": [
+      "https://csrc.nist.gov/pubs/sp/800/171/r3/final",
+      "https://csf.tools/reference/nist-sp-800-171/r3-0/"
+     ],
+     "via_nist": [
+      "AC-6(5)"
      ]
     },
     "03.03.03": {
@@ -9262,14 +9450,15 @@
      ]
     }
    },
-   "controls_failed": 14,
+   "controls_failed": 15,
    "controls_not_evaluated": 4,
-   "controls_passed": 2,
+   "controls_passed": 1,
    "controls_total": 20,
    "derived": true,
    "failed_controls": [
     "03.01.02",
     "03.01.05",
+    "03.01.06",
     "03.03.03",
     "03.03.05",
     "03.03.08",
@@ -9290,7 +9479,7 @@
     "03.05.03",
     "03.11.02"
    ],
-   "pass_rate": 12.5,
+   "pass_rate": 6.2,
    "via": "NIST-800-53"
   },
   "NIST-800-53B-HIGH": {
@@ -9326,6 +9515,20 @@
      ],
      "via_nist": [
       "AC-6"
+     ]
+    },
+    "AC-6(5)": {
+     "confidence": "high",
+     "control": "AC-6(5)",
+     "failed_via": [
+      "AC-6(5)"
+     ],
+     "note": "Identical control; a member of the High baseline (read from NIST's OSCAL profile).",
+     "sources": [
+      "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline_profile.json"
+     ],
+     "via_nist": [
+      "AC-6(5)"
      ]
     },
     "AU-12": {
@@ -9553,14 +9756,15 @@
      ]
     }
    },
-   "controls_failed": 18,
+   "controls_failed": 19,
    "controls_not_evaluated": 9,
-   "controls_passed": 2,
+   "controls_passed": 1,
    "controls_total": 29,
    "derived": true,
    "failed_controls": [
     "AC-3",
     "AC-6",
+    "AC-6(5)",
     "AU-12",
     "AU-6",
     "AU-9",
@@ -9590,7 +9794,7 @@
     "SC-8(1)",
     "SI-7"
    ],
-   "pass_rate": 10.0,
+   "pass_rate": 5.0,
    "via": "NIST-800-53"
   },
   "NIST-AI-RMF-1.0": {
@@ -9849,7 +10053,8 @@
      "control": "PR.AA-05",
      "failed_via": [
       "AC-3",
-      "AC-6"
+      "AC-6",
+      "AC-6(5)"
      ],
      "note": "Access permissions/entitlements/authorizations defined and managed, incorporating least privilege.",
      "sources": [
@@ -10101,6 +10306,7 @@
      "failed_via": [
       "AC-3",
       "AC-6",
+      "AC-6(5)",
       "IA-2",
       "IA-5(1)"
      ],
@@ -10523,6 +10729,21 @@
       "AC-6"
      ]
     },
+    "7.2.5": {
+     "confidence": "medium",
+     "control": "7.2.5",
+     "failed_via": [
+      "AC-6(5)"
+     ],
+     "note": "System/application and administrative accounts and their elevated privileges controlled = privileged accounts.",
+     "sources": [
+      "https://www.pcisecuritystandards.org/document_library/",
+      "https://listings.pcisecuritystandards.org/documents/PCI-DSS-v3-2-1-to-v4-0-Summary-of-Changes-r1.pdf"
+     ],
+     "via_nist": [
+      "AC-6(5)"
+     ]
+    },
     "7.3.1": {
      "confidence": "high",
      "control": "7.3.1",
@@ -10599,11 +10820,26 @@
      "via_nist": [
       "IA-5(1)"
      ]
+    },
+    "8.6.1": {
+     "confidence": "medium",
+     "control": "8.6.1",
+     "failed_via": [
+      "AC-6(5)"
+     ],
+     "note": "System/application and administrative accounts and their elevated privileges controlled = privileged accounts.",
+     "sources": [
+      "https://www.pcisecuritystandards.org/document_library/",
+      "https://listings.pcisecuritystandards.org/documents/PCI-DSS-v3-2-1-to-v4-0-Summary-of-Changes-r1.pdf"
+     ],
+     "via_nist": [
+      "AC-6(5)"
+     ]
     }
    },
-   "controls_failed": 25,
+   "controls_failed": 27,
    "controls_not_evaluated": 14,
-   "controls_passed": 3,
+   "controls_passed": 1,
    "controls_total": 42,
    "derived": true,
    "failed_controls": [
@@ -10627,11 +10863,13 @@
     "6.5.3",
     "7.2.1",
     "7.2.2",
+    "7.2.5",
     "7.3.1",
     "8.2.1",
     "8.3.1",
     "8.3.6",
-    "8.3.7"
+    "8.3.7",
+    "8.6.1"
    ],
    "min_confidence": "low",
    "not_evaluated_controls": [
@@ -10650,7 +10888,7 @@
     "8.4.1",
     "8.4.2"
    ],
-   "pass_rate": 10.7,
+   "pass_rate": 3.6,
    "via": "NIST-800-53"
   },
   "PIPEDA": {
@@ -10731,6 +10969,7 @@
      "failed_via": [
       "AC-3",
       "AC-6",
+      "AC-6(5)",
       "IA-2",
       "IA-5(1)",
       "SC-12(1)",
@@ -10818,6 +11057,20 @@
       "SC-8(1)"
      ]
     },
+    "108": {
+     "confidence": "high",
+     "control": "108",
+     "failed_via": [
+      "AC-6(5)"
+     ],
+     "note": "108: no administrative rights on end-user workstations, access need-to-know and time-bound; 111: privileged access to critical systems managed through controlled systems.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "AC-6(5)"
+     ]
+    },
     "109": {
      "confidence": "high",
      "control": "109",
@@ -10851,6 +11104,20 @@
      "via_nist": [
       "IA-2",
       "IA-2(1)"
+     ]
+    },
+    "111": {
+     "confidence": "high",
+     "control": "111",
+     "failed_via": [
+      "AC-6(5)"
+     ],
+     "note": "108: no administrative rights on end-user workstations, access need-to-know and time-bound; 111: privileged access to critical systems managed through controlled systems.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13643"
+     ],
+     "via_nist": [
+      "AC-6(5)"
      ]
     },
     "143": {
@@ -11082,16 +11349,18 @@
      ]
     }
    },
-   "controls_failed": 20,
+   "controls_failed": 22,
    "controls_not_evaluated": 5,
-   "controls_passed": 4,
+   "controls_passed": 2,
    "controls_total": 29,
    "derived": true,
    "failed_controls": [
     "104",
     "106",
+    "108",
     "109",
     "110",
+    "111",
     "143",
     "153",
     "169",
@@ -11117,7 +11386,7 @@
     "151",
     "93"
    ],
-   "pass_rate": 16.7,
+   "pass_rate": 8.3,
    "via": "NIST-800-53"
   },
   "RBI-MD-ITF-2023": {
@@ -11232,6 +11501,20 @@
       "AC-6"
      ]
     },
+    "19(b)": {
+     "confidence": "medium",
+     "control": "19(b)",
+     "failed_via": [
+      "AC-6(5)"
+     ],
+     "note": "19(b): personnel with elevated system access entitlements are closely supervised; AC-6(5) restricts privileged accounts to defined personnel.",
+     "sources": [
+      "https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=12562"
+     ],
+     "via_nist": [
+      "AC-6(5)"
+     ]
+    },
     "19(c)": {
      "confidence": "medium",
      "control": "19(c)",
@@ -11307,9 +11590,9 @@
      ]
     }
    },
-   "controls_failed": 12,
+   "controls_failed": 13,
    "controls_not_evaluated": 2,
-   "controls_passed": 2,
+   "controls_passed": 1,
    "controls_total": 16,
    "derived": true,
    "failed_controls": [
@@ -11320,6 +11603,7 @@
     "15(c)",
     "16",
     "19(a)",
+    "19(b)",
     "19(c)",
     "20(b)",
     "23(d)",
@@ -11331,7 +11615,7 @@
     "17(a)",
     "26(a)"
    ],
-   "pass_rate": 14.3,
+   "pass_rate": 7.1,
    "via": "NIST-800-53"
   },
   "SWIFT-CSCF-2026": {
@@ -11362,6 +11646,7 @@
      "control": "1.2",
      "failed_via": [
       "AC-6",
+      "AC-6(5)",
       "IA-2"
      ],
      "note": "OS Privileged Account Control + Logical Access Control enforce least privilege (OSA crosswalk).",
@@ -11659,12 +11944,29 @@
       "IA-8"
      ]
     },
+    "4.1.3": {
+     "confidence": "medium",
+     "control": "4.1.3",
+     "failed_via": [
+      "AC-6(5)"
+     ],
+     "note": "Privileged-access management sits in ch.4 IAM (identity 4.1.x, access 4.2.1).",
+     "sources": [
+      "https://www.enx.com/en-US/TISAX/",
+      "https://www.vda.de/en/topics/digitization/data/information-security",
+      "https://www.itis-secure.com/blog/iso-27001-tisax-control-mapping"
+     ],
+     "via_nist": [
+      "AC-6(5)"
+     ]
+    },
     "4.2.1": {
      "confidence": "high",
      "control": "4.2.1",
      "failed_via": [
       "AC-3",
-      "AC-6"
+      "AC-6",
+      "AC-6(5)"
      ],
      "note": "Ch.4 Identity & Access Management; 4.2.1 management of access rights = access enforcement.",
      "sources": [
@@ -11803,13 +12105,14 @@
      ]
     }
    },
-   "controls_failed": 8,
+   "controls_failed": 9,
    "controls_not_evaluated": 2,
-   "controls_passed": 2,
+   "controls_passed": 1,
    "controls_total": 12,
    "derived": true,
    "failed_controls": [
     "4.1",
+    "4.1.3",
     "4.2.1",
     "5",
     "5.2.4",
@@ -11823,7 +12126,7 @@
     "1.3.4",
     "6.1.1"
    ],
-   "pass_rate": 20.0,
+   "pass_rate": 10.0,
    "via": "NIST-800-53"
   },
   "UK-CYBER-ESSENTIALS": {
@@ -11889,6 +12192,7 @@
      "failed_via": [
       "AC-3",
       "AC-6",
+      "AC-6(5)",
       "IA-2",
       "IA-5(1)"
      ],
@@ -11934,9 +12238,9 @@
  },
  "compliance_scorecard": {
   "CIS-AZURE": {
-   "controls_failed": 45,
+   "controls_failed": 46,
    "controls_not_evaluated": 44,
-   "controls_passed": 12,
+   "controls_passed": 11,
    "controls_total": 101,
    "failed_controls": [
     "2.1.1",
@@ -11945,6 +12249,7 @@
     "2.1.8",
     "2.1.9",
     "5.5",
+    "5.7",
     "6.1.1.5",
     "6.1.1.6",
     "6.1.2.1",
@@ -12031,7 +12336,7 @@
     "9.3.7",
     "9.3.9"
    ],
-   "pass_rate": 21.1
+   "pass_rate": 19.3
   },
   "HIPAA": {
    "controls_failed": 10,
@@ -12056,13 +12361,14 @@
    "pass_rate": 0.0
   },
   "NIST": {
-   "controls_failed": 18,
+   "controls_failed": 19,
    "controls_not_evaluated": 10,
-   "controls_passed": 2,
+   "controls_passed": 1,
    "controls_total": 30,
    "failed_controls": [
     "AC-3",
     "AC-6",
+    "AC-6(5)",
     "AU-12",
     "AU-6",
     "AU-9",
@@ -12092,12 +12398,12 @@
     "SC-8(1)",
     "SI-7"
    ],
-   "pass_rate": 10.0
+   "pass_rate": 5.0
   },
   "PCI-DSS": {
-   "controls_failed": 18,
+   "controls_failed": 19,
    "controls_not_evaluated": 8,
-   "controls_passed": 2,
+   "controls_passed": 1,
    "controls_total": 28,
    "failed_controls": [
     "1.3.1",
@@ -12116,6 +12422,7 @@
     "7.1.1",
     "7.1.2",
     "7.2.1",
+    "7.2.2",
     "8.2.2",
     "8.3.9"
    ],
@@ -12129,7 +12436,7 @@
     "8.3.1",
     "8.6.3"
    ],
-   "pass_rate": 10.0
+   "pass_rate": 5.0
   },
   "SOC2": {
    "controls_failed": 9,
@@ -12160,6 +12467,7 @@
    "acr",
    "activity_alerts",
    "ai_account",
+   "ai_project",
    "aks",
    "apim",
    "app_gateway",
@@ -12475,6 +12783,8 @@
   },
   {
    "affected": [
+    "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourceGroups/rg-app/providers/Microsoft.CognitiveServices/accounts/foundry-open/projects/support-bot/applications",
+    "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourceGroups/rg-app/providers/Microsoft.CognitiveServices/accounts/foundry-open/projects/sandbox/applications",
     "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourceGroups/rg-app/providers/Microsoft.CognitiveServices/accounts/foundry-open"
    ],
    "check_id": "AZ-AI-13",
@@ -12484,9 +12794,19 @@
     "PCI-DSS": "7.1.1",
     "SOC2": "CC6.3"
    },
-   "count": 1,
-   "distinct": 1,
+   "count": 3,
+   "distinct": 3,
    "evidence": [
+    {
+     "message": "NOT EVALUATED \u2014 the agent applications of AI Foundry project support-bot are not known (they were not read: the session has no Resource Manager reader), so what their agent identities can reach is not judged",
+     "resource": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourceGroups/rg-app/providers/Microsoft.CognitiveServices/accounts/foundry-open/projects/support-bot/applications",
+     "status": "WARN"
+    },
+    {
+     "message": "NOT EVALUATED \u2014 the agent applications of AI Foundry project sandbox are not known (they were not read: the session has no Resource Manager reader), so what their agent identities can reach is not judged",
+     "resource": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourceGroups/rg-app/providers/Microsoft.CognitiveServices/accounts/foundry-open/projects/sandbox/applications",
+     "status": "WARN"
+    },
     {
      "message": "AI services account foundry-open's managed identity can make itself Owner of azure.sub.0b1f6471-1bf0-4dda-aec3-111122223333; deny assignments are not read yet",
      "resource": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourceGroups/rg-app/providers/Microsoft.CognitiveServices/accounts/foundry-open",
@@ -12495,7 +12815,7 @@
    ],
    "impact": "A compromise of the AI workload's code path is a compromise of the subscription.",
    "remediation_cmd": "az role assignment delete --assignee <PRINCIPAL_ID> --role Owner --scope /subscriptions/<SUBSCRIPTION_ID>",
-   "risk": "An AI resource (an Azure OpenAI or Foundry account, a Machine Learning workspace or an AI Search service) runs as a managed identity that can make itself Owner of a subscription. The way is one of these: a role that writes role assignments, running code on a VM whose identity can, a federated credential written onto a privileged user-assigned identity, or an escalating Microsoft Graph permission. The platform gives that identity's token, without a secret, to whatever runs under the resource (an agent's tools, a job's code, an indexer's skillset). So a prompt injection that directs a tool, or a poisoned job, is one step from owning the subscription. This is a statement of capability, decided from configuration, not of an incident.",
+   "risk": "An AI resource (an Azure OpenAI or Foundry account, a Foundry project, a Machine Learning workspace or an AI Search service) runs as a managed identity, or a Foundry agent application runs as an Entra agent identity, that can make itself Owner of a subscription. The way is one of these: a role that writes role assignments, running code on a VM whose identity can, a federated credential written onto a privileged user-assigned identity, or an escalating Microsoft Graph permission. The platform gives that identity's token, without a secret, to whatever runs under the resource (an agent's tools, a job's code, an indexer's skillset). So a prompt injection that directs a tool, or a poisoned job, is one step from owning the subscription. This is a statement of capability, decided from configuration, not of an incident.",
    "section": "AZ-AI",
    "severity": "HIGH",
    "status": "FAIL",
@@ -12507,6 +12827,8 @@
   },
   {
    "affected": [
+    "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourceGroups/rg-app/providers/Microsoft.CognitiveServices/accounts/foundry-open/projects/support-bot/applications",
+    "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourceGroups/rg-app/providers/Microsoft.CognitiveServices/accounts/foundry-open/projects/sandbox/applications",
     "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourceGroups/rg-app/providers/Microsoft.CognitiveServices/accounts/foundry-open"
    ],
    "check_id": "AZ-AI-14",
@@ -12516,9 +12838,19 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.1"
    },
-   "count": 1,
-   "distinct": 1,
+   "count": 3,
+   "distinct": 3,
    "evidence": [
+    {
+     "message": "NOT EVALUATED \u2014 the agent applications of AI Foundry project support-bot are not known (they were not read: the session has no Resource Manager reader), so what their agent identities can reach is not judged",
+     "resource": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourceGroups/rg-app/providers/Microsoft.CognitiveServices/accounts/foundry-open/projects/support-bot/applications",
+     "status": "WARN"
+    },
+    {
+     "message": "NOT EVALUATED \u2014 the agent applications of AI Foundry project sandbox are not known (they were not read: the session has no Resource Manager reader), so what their agent identities can reach is not judged",
+     "resource": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourceGroups/rg-app/providers/Microsoft.CognitiveServices/accounts/foundry-open/projects/sandbox/applications",
+     "status": "WARN"
+    },
     {
      "message": "AI services account foundry-open's managed identity can grant itself the secrets of classified key vault kv-legacy (confidential)",
      "resource": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourceGroups/rg-app/providers/Microsoft.CognitiveServices/accounts/foundry-open",
@@ -13453,6 +13785,39 @@
    "steps": [
     "Associate an NSG with the subnet that allows only the traffic its workloads need.",
     "Re-scan and confirm AZ-NET-05 passes."
+   ]
+  },
+  {
+   "affected": [
+    "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333"
+   ],
+   "check_id": "AZ-RBAC-05",
+   "compliance": {
+    "CIS-AZURE": "5.7",
+    "HIPAA": "164.312(a)(1)",
+    "NIST": "AC-6(5)",
+    "PCI-DSS": "7.2.2",
+    "SOC2": "CC6.3"
+   },
+   "count": 1,
+   "distinct": 1,
+   "evidence": [
+    {
+     "message": "4 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once)",
+     "resource": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333",
+     "status": "FAIL"
+    }
+   ],
+   "impact": "Subscription ownership either depends on one account or is held by too many.",
+   "remediation_cmd": "az role assignment create --assignee <PRINCIPAL_ID> --role Owner --scope /subscriptions/<SUBSCRIPTION_ID>",
+   "risk": "The subscription has fewer than two or more than three owners. With one owner, losing that account (a departure, a lockout, a compromise) leaves nobody able to manage access. With many owners, each additional owner is another identity whose compromise gives away the whole subscription, and ownership no longer means accountability.",
+   "section": "AZ-RBAC",
+   "severity": "MEDIUM",
+   "status": "FAIL",
+   "steps": [
+    "List the owners (az role assignment list --role Owner --scope /subscriptions/<SUBSCRIPTION_ID>).",
+    "Add or remove owners until there are two or three, using groups or PIM eligibility for everyone else who occasionally needs it.",
+    "Re-scan and confirm AZ-RBAC-05 passes."
    ]
   },
   {
@@ -14728,22 +15093,23 @@
    "CAN_PRIVESC_TO": 7,
    "CAN_READ_DATA": 6,
    "EXPOSED_TO": 1,
-   "HAS_ROLE": 4
+   "HAS_ROLE": 5
   },
-  "edges": 20,
+  "edges": 21,
   "node_kinds": {
    "AdminCapability": 1,
+   "AzureAIFoundryProject": 2,
    "AzureAIServicesAccount": 2,
    "AzureKeyVault": 1,
    "AzureMLWorkspace": 2,
-   "AzureManagedIdentity": 4,
+   "AzureManagedIdentity": 5,
    "AzureNetworkInterface": 2,
    "AzureSearchService": 2,
    "AzureStorageAccount": 1,
    "AzureVM": 2,
    "InternetSource": 1
   },
-  "nodes": 18
+  "nodes": 21
  },
  "graph_full": {
   "directed": true,
@@ -14900,6 +15266,13 @@
     "source": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourcegroups/rg-app/providers/microsoft.machinelearningservices/workspaces/ml-locked",
     "target": "ow:azure:principal:pid-ml",
     "via": "managed identity"
+   },
+   {
+    "conditioned": false,
+    "kind": "HAS_ROLE",
+    "source": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourcegroups/rg-app/providers/microsoft.cognitiveservices/accounts/foundry-open/projects/support-bot",
+    "target": "ow:azure:principal:pid-proj-support",
+    "via": "managed identity"
    }
   ],
   "multigraph": false,
@@ -14992,6 +15365,23 @@
     "kind": "AzureSearchService",
     "managed_identity": false,
     "name": "srch-open"
+   },
+   {
+    "id": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourcegroups/rg-app/providers/microsoft.cognitiveservices/accounts/foundry-open/projects/support-bot",
+    "kind": "AzureAIFoundryProject",
+    "managed_identity": true,
+    "name": "support-bot"
+   },
+   {
+    "id": "ow:azure:principal:pid-proj-support",
+    "kind": "AzureManagedIdentity",
+    "principal_id": "pid-proj-support"
+   },
+   {
+    "id": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourcegroups/rg-app/providers/microsoft.cognitiveservices/accounts/foundry-open/projects/sandbox",
+    "kind": "AzureAIFoundryProject",
+    "managed_identity": false,
+    "name": "sandbox"
    },
    {
     "crown_jewel": true,
@@ -15621,6 +16011,66 @@
     "PCI-DSS": "7.1.1",
     "SOC2": "CC6.3"
    },
+   "message": "NOT EVALUATED \u2014 the agent applications of AI Foundry project support-bot are not known (they were not read: the session has no Resource Manager reader), so what their agent identities can reach is not judged",
+   "remediation_cmd": "",
+   "resource": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourceGroups/rg-app/providers/Microsoft.CognitiveServices/accounts/foundry-open/projects/support-bot/applications",
+   "section": "AZ-AI",
+   "severity": "LOW",
+   "status": "WARN"
+  },
+  {
+   "check_id": "AZ-AI-14",
+   "compliance": {
+    "HIPAA": "164.312(a)(1)",
+    "NIST": "AC-3",
+    "PCI-DSS": "7.1.2",
+    "SOC2": "CC6.1"
+   },
+   "message": "NOT EVALUATED \u2014 the agent applications of AI Foundry project support-bot are not known (they were not read: the session has no Resource Manager reader), so what their agent identities can reach is not judged",
+   "remediation_cmd": "",
+   "resource": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourceGroups/rg-app/providers/Microsoft.CognitiveServices/accounts/foundry-open/projects/support-bot/applications",
+   "section": "AZ-AI",
+   "severity": "LOW",
+   "status": "WARN"
+  },
+  {
+   "check_id": "AZ-AI-13",
+   "compliance": {
+    "HIPAA": "164.312(a)(1)",
+    "NIST": "AC-6",
+    "PCI-DSS": "7.1.1",
+    "SOC2": "CC6.3"
+   },
+   "message": "NOT EVALUATED \u2014 the agent applications of AI Foundry project sandbox are not known (they were not read: the session has no Resource Manager reader), so what their agent identities can reach is not judged",
+   "remediation_cmd": "",
+   "resource": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourceGroups/rg-app/providers/Microsoft.CognitiveServices/accounts/foundry-open/projects/sandbox/applications",
+   "section": "AZ-AI",
+   "severity": "LOW",
+   "status": "WARN"
+  },
+  {
+   "check_id": "AZ-AI-14",
+   "compliance": {
+    "HIPAA": "164.312(a)(1)",
+    "NIST": "AC-3",
+    "PCI-DSS": "7.1.2",
+    "SOC2": "CC6.1"
+   },
+   "message": "NOT EVALUATED \u2014 the agent applications of AI Foundry project sandbox are not known (they were not read: the session has no Resource Manager reader), so what their agent identities can reach is not judged",
+   "remediation_cmd": "",
+   "resource": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourceGroups/rg-app/providers/Microsoft.CognitiveServices/accounts/foundry-open/projects/sandbox/applications",
+   "section": "AZ-AI",
+   "severity": "LOW",
+   "status": "WARN"
+  },
+  {
+   "check_id": "AZ-AI-13",
+   "compliance": {
+    "HIPAA": "164.312(a)(1)",
+    "NIST": "AC-6",
+    "PCI-DSS": "7.1.1",
+    "SOC2": "CC6.3"
+   },
    "message": "AI services account foundry-good has no managed identity, so nothing it runs is handed an Azure token",
    "remediation_cmd": "",
    "resource": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourceGroups/rg-app/providers/Microsoft.CognitiveServices/accounts/foundry-good",
@@ -15789,6 +16239,66 @@
    "message": "AI Search service srch-open has no managed identity, so nothing it runs is handed an Azure token",
    "remediation_cmd": "",
    "resource": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourceGroups/rg-app/providers/Microsoft.Search/searchServices/srch-open",
+   "section": "AZ-AI",
+   "severity": "",
+   "status": "PASS"
+  },
+  {
+   "check_id": "AZ-AI-13",
+   "compliance": {
+    "HIPAA": "164.312(a)(1)",
+    "NIST": "AC-6",
+    "PCI-DSS": "7.1.1",
+    "SOC2": "CC6.3"
+   },
+   "message": "AI Foundry project support-bot's managed identity cannot make itself Owner of any subscription in scope; Microsoft Graph permissions are read only on the connection's root scope",
+   "remediation_cmd": "",
+   "resource": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourceGroups/rg-app/providers/Microsoft.CognitiveServices/accounts/foundry-open/projects/support-bot",
+   "section": "AZ-AI",
+   "severity": "",
+   "status": "PASS"
+  },
+  {
+   "check_id": "AZ-AI-14",
+   "compliance": {
+    "HIPAA": "164.312(a)(1)",
+    "NIST": "AC-3",
+    "PCI-DSS": "7.1.2",
+    "SOC2": "CC6.1"
+   },
+   "message": "AI Foundry project support-bot's managed identity cannot read a classified store through the control plane (listKeys, vault access policies); data-plane role assignments are not modelled yet",
+   "remediation_cmd": "",
+   "resource": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourceGroups/rg-app/providers/Microsoft.CognitiveServices/accounts/foundry-open/projects/support-bot",
+   "section": "AZ-AI",
+   "severity": "",
+   "status": "PASS"
+  },
+  {
+   "check_id": "AZ-AI-13",
+   "compliance": {
+    "HIPAA": "164.312(a)(1)",
+    "NIST": "AC-6",
+    "PCI-DSS": "7.1.1",
+    "SOC2": "CC6.3"
+   },
+   "message": "AI Foundry project sandbox has no managed identity, so nothing it runs is handed an Azure token",
+   "remediation_cmd": "",
+   "resource": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourceGroups/rg-app/providers/Microsoft.CognitiveServices/accounts/foundry-open/projects/sandbox",
+   "section": "AZ-AI",
+   "severity": "",
+   "status": "PASS"
+  },
+  {
+   "check_id": "AZ-AI-14",
+   "compliance": {
+    "HIPAA": "164.312(a)(1)",
+    "NIST": "AC-3",
+    "PCI-DSS": "7.1.2",
+    "SOC2": "CC6.1"
+   },
+   "message": "AI Foundry project sandbox has no managed identity, so nothing it runs is handed an Azure token",
+   "remediation_cmd": "",
+   "resource": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourceGroups/rg-app/providers/Microsoft.CognitiveServices/accounts/foundry-open/projects/sandbox",
    "section": "AZ-AI",
    "severity": "",
    "status": "PASS"
@@ -16752,12 +17262,12 @@
     "PCI-DSS": "7.2.2",
     "SOC2": "CC6.3"
    },
-   "message": "3 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once)",
-   "remediation_cmd": "",
+   "message": "4 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once)",
+   "remediation_cmd": "az role assignment create --assignee <PRINCIPAL_ID> --role Owner --scope /subscriptions/<SUBSCRIPTION_ID>",
    "resource": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333",
    "section": "AZ-RBAC",
-   "severity": "",
-   "status": "PASS"
+   "severity": "MEDIUM",
+   "status": "FAIL"
   },
   {
    "check_id": "AZ-KV-04",
@@ -17959,9 +18469,9 @@
   }
  ],
  "summary": {
-  "FAIL": 81,
+  "FAIL": 82,
   "INFO": 43,
-  "PASS": 71,
-  "WARN": 7
+  "PASS": 74,
+  "WARN": 11
  }
 }

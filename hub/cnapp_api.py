@@ -1633,11 +1633,13 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
     def import_scope_dast(scope_uid: str, body: Union[dict, list, None] = Body(None),
                           scope: Scope = Depends(scope_gate("admin"))):
         # a report the operator's own scanner wrote (D38, D20: never a probe from here):
-        # ZAP's Traditional JSON (an object) or Nuclei's JSON export (a list). The body is
-        # optional on the wire so a bodiless probe is a 400.
+        # ZAP's Traditional JSON (an object), Nuclei's JSON export (a list) or a Burp XML
+        # export ({"burp_xml": "<issues ..."}). The body is optional on the wire so a
+        # bodiless probe is a 400.
         if body is None:
-            raise HTTPException(status_code=400, detail="a ZAP Traditional JSON report or a "
-                                                        "Nuclei JSON export is required")
+            raise HTTPException(status_code=400, detail="a ZAP Traditional JSON report, a "
+                                                        "Nuclei JSON export or a Burp XML "
+                                                        "export is required")
         try:
             return service.import_dast(scope_uid, body, imported_by=scope.principal.subject,
                                        workspace_id=scope.workspace_id,

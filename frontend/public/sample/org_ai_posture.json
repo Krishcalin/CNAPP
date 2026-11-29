@@ -39,7 +39,7 @@
     },
     "not_recorded": {
       "aws": "Bedrock agents with their model, knowledge-base links and action groups, knowledge bases, the AgentCore estate and gateway targets are stored by scans from this version on (the AI inventory); an account scanned before that has none until its next scan. SageMaker models carry the endpoints that serve them, so deployed and not-deployed models are told apart. The creator of each resource is not stored.",
-      "azure": "Every Azure OpenAI / AI Foundry account, Azure ML workspace and AI Search service the inventory read is an asset; one without a managed identity is on no path. Model deployments are checked (AZ-AI-06) but not stored as assets. AI Foundry agents are not read.",
+      "azure": "Every Azure OpenAI / AI Foundry account, Foundry project, Azure ML workspace and AI Search service the inventory read is an asset; one without a managed identity is on no path. Foundry agent applications are assets, followed through the Entra agent identities they run as. Model deployments are checked (AZ-AI-06) but not stored as assets. Agents not published in an agent application, and every thread, run and message, are not read.",
       "kubernetes": "Inference servers come from the in-cluster runner. A cluster with no runner report is counted as unread, not as having none."
     },
     "assets": [

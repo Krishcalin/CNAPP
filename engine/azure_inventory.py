@@ -118,6 +118,11 @@ QUERIES: Dict[str, Query] = {q.name: q for q in (
     # service kinds share one resource type and one key-and-network model (AZ-AI-01).
     Query("ai_account", ("microsoft.cognitiveservices/accounts",),
           "Microsoft.CognitiveServices/accounts/read", "AI services accounts"),
+    # AI Foundry projects (Resource Graph's ``resources`` table indexes
+    # microsoft.cognitiveservices/accounts/projects): the parents of the agent
+    # applications (engine/azure_arm), and an AI asset whose managed identity is followed.
+    Query("ai_project", ("microsoft.cognitiveservices/accounts/projects",),
+          "Microsoft.CognitiveServices/accounts/projects/read", "AI Foundry projects"),
     # AI-SPM on Azure (engine/azure_ai.py): Azure Machine Learning workspaces (a Foundry
     # hub is one, of kind Hub) and Azure AI Search services, the vector store a RAG
     # application retrieves from. Their own properties are indexed; their contents are not

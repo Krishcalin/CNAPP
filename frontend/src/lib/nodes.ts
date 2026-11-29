@@ -73,6 +73,8 @@ const META: Record<string, NodeMeta> = {
   // AI-SPM on GCP: the AI resources whose service account the graph follows.
   VertexAiEndpoint: { icon: BrainCircuit, label: 'Vertex AI endpoint', tone: 'var(--info)' },
   VertexWorkbenchInstance: { icon: Notebook, label: 'Workbench instance', tone: 'var(--info)' },
+  VertexAgentEngine: { icon: Bot, label: 'Agent Engine agent', tone: 'var(--info)' },
+  DialogflowAgent: { icon: Bot, label: 'Dialogflow CX agent', tone: 'var(--info)' },
   // Oracle Cloud (slice 4: the access graph, engine/oracle_graph.py)
   OracleInstance: { icon: Server, label: 'Oracle Cloud instance', tone: 'var(--info)' },
   OracleVnic: { icon: Waypoints, label: 'Oracle Cloud VNIC', tone: 'var(--ink2)' },
@@ -85,6 +87,7 @@ const META: Record<string, NodeMeta> = {
   AzureLoadBalancer: { icon: Scale, label: 'Azure load balancer', tone: 'var(--info)' },
   AzureApplicationGateway: { icon: Network, label: 'Application gateway', tone: 'var(--info)' },
   AzureManagedIdentity: { icon: Fingerprint, label: 'Managed identity', tone: 'var(--accent)' },
+  EntraAgentIdentity: { icon: Fingerprint, label: 'Entra agent identity', tone: 'var(--accent)' },
   EntraServicePrincipal: { icon: Bot, label: 'Entra service principal', tone: 'var(--accent)' },
   EntraUser: { icon: UserCheck, label: 'Entra user', tone: 'var(--accent)' },
   EntraGroup: { icon: Users, label: 'Entra group', tone: 'var(--accent)' },
@@ -96,6 +99,8 @@ const META: Record<string, NodeMeta> = {
   AzureBlobContainer: { icon: FolderOpen, label: 'Blob container', tone: 'var(--gold)' },
   // AI-SPM on Azure: the AI resources whose managed identity the graph follows.
   AzureAIServicesAccount: { icon: Bot, label: 'Azure OpenAI / Foundry account', tone: 'var(--info)' },
+  AzureAIFoundryProject: { icon: FolderOpen, label: 'Foundry project', tone: 'var(--info)' },
+  AzureAgentApplication: { icon: Bot, label: 'Foundry agent application', tone: 'var(--info)' },
   AzureMLWorkspace: { icon: BrainCircuit, label: 'Machine Learning workspace', tone: 'var(--info)' },
   AzureSearchService: { icon: Search, label: 'AI Search service', tone: 'var(--info)' },
   SecurityGroup: { icon: ShieldCheck, label: 'Security group', tone: 'var(--ink2)' },

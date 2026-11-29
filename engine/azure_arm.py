@@ -86,6 +86,13 @@ _STORAGE = "2023-01-01"
 #: and RaiPolicies_List, DeploymentProperties.raiPolicyName, RaiPolicyProperties.mode /
 #: basePolicyName / contentFilters[] {name, enabled, severityThreshold, blocking, source}.
 _COGNITIVE = "2024-10-01"
+#: The first stable Microsoft.CognitiveServices version with a project's agent applications
+#: (.../stable/2025-12-01/cognitiveservices.json, AgentApplications_List: GET
+#: .../projects/{projectName}/applications, an AgentApplicationResourceArmPaginatedResult of
+#: value[] and nextLink; AgenticApplicationProperties.agents[], agentIdentityBlueprint and
+#: defaultInstanceIdentity {kind, type, principalId}, authorizationPolicy.type, isEnabled).
+#: Read from azure-rest-api-specs at 7d33abc5 (2026-11-27).
+_COGNITIVE_AGENTS = "2025-12-01"
 #: Microsoft.Network DNS, Record Sets - List By Dns Zone (GET .../dnsZones/{zone}/recordsets,
 #: a RecordSetListResult of value[] and nextLink). The version Microsoft's REST reference
 #: documents; read 2026-11-25 from learn.microsoft.com/rest/api/dns.
@@ -166,6 +173,13 @@ READS: Dict[str, ArmRead] = {r.name: r for r in (
             "/providers/Microsoft.Insights/diagnosticSettings", _INSIGHTS,
             "Microsoft.Insights/diagnosticSettings/read",
             "AI services account diagnostic settings"),
+    # A Foundry project's agent applications: the agents they publish and the Entra agent
+    # identities they run as (engine/azure_graph, AZ-AI-13/14). The definitions only: no
+    # thread, run, message or file is read (D2). The agents' own list (listAgents) is a
+    # POST action Reader does not carry, so it is not read.
+    ArmRead("ai_agent_applications", "ai_project", "/applications", _COGNITIVE_AGENTS,
+            "Microsoft.CognitiveServices/accounts/projects/applications/read",
+            "agent applications"),
 )}
 
 def _targets(read: ArmRead, snap: Snapshot,
