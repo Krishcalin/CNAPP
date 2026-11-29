@@ -1,4 +1,4 @@
-import { useMemo, useState, type ChangeEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ChangeEvent } from 'react'
 import { Link } from 'react-router'
 import {
   Target, Search, RotateCcw, ShieldAlert, Database, KeyRound, Zap,
@@ -14,7 +14,8 @@ import type {
   SurfaceAsset, SurfaceCoverage, OutsideRecord, ExternalSurface, SurfaceChange, OutsideInRow, OutsideInUpload,
 } from '../api/types'
 import { relTime } from '../lib/format'
-import { coverageGaps, emptySurfaceText } from '../lib/easm'
+import { coverageGaps, surfaceEmptyText } from '../lib/easm'
+import { NotScanned } from '../components/NotScanned'
 import { DAST_FORMATS, dastBody, dastImportedLine, type DastFormat } from '../lib/dastImport'
 import { PROVIDER_LABEL, providerOf, scopeCaption, type Provider } from '../lib/scopes'
 
@@ -126,9 +127,19 @@ function DastImportPanel({ scope }: { scope: string }) {
   )
 }
 
-function OutsideInPanel({ scope }: { scope: string }) {
+// A side panel tells the screen when its read failed, so the asset list below does not
+// end on a clean sentence the screen as a whole did not establish.
+function useReportRead(error: string | null | undefined, onRead: (error: string | null) => void) {
+  useEffect(() => {
+    onRead(error ?? null)
+    return () => onRead(null)
+  }, [error, onRead])
+}
+
+function OutsideInPanel({ scope, onRead }: { scope: string; onRead: (error: string | null) => void }) {
   const [tick, setTick] = useState(0)
-  const { data } = useFetch(() => api.outsideIn(scope), [scope, tick])
+  const { data, error } = useFetch(() => api.outsideIn(scope), [scope, tick])
+  useReportRead(error, onRead)
   const [fmt, setFmt] = useState<OutsideInUpload['format']>('nmap_xml')
   const [tool, setTool] = useState('')
   const [msg, setMsg] = useState<string | null>(null)
@@ -176,6 +187,7 @@ function OutsideInPanel({ scope }: { scope: string }) {
         </label>
       </div>
       {msg && <div className="mt-2 text-xs text-ink2">{msg}</div>}
+      {error && <div className="mt-3"><ErrorNote title="The stored outside-in results could not be read." msg={`None are shown here, which does not mean none are stored: ${error}`} /></div>}
       {data && data.observations > 0 && (
         <div className="mt-3 text-xs text-ink2">
           {data.observations} endpoint(s) observed:{' '}
@@ -607,9 +619,19 @@ function OutsideGroup({ cls, rows, org }: { cls: OutsideRecord['class']; rows: O
   )
 }
 
-function OutsideEstateSection({ scope, org }: { scope: string; org: boolean }) {
+function OutsideEstateSection({ scope, org, onRead }: { scope: string; org: boolean; onRead: (error: string | null) => void }) {
   const { data, loading, error } = useFetch(() => api.outsideEstate(), [])
-  if (loading || error || !data) return null
+  useReportRead(error, onRead)
+  if (error) {
+    return (
+      <Card className="p-4 mb-4">
+        <div className="font-bold text-ink text-sm mb-2">Points outside what MonitorCloud scans</div>
+        <ErrorNote title="The records that point outside what is scanned could not be read."
+                   msg={`None are shown here, which does not mean there are none: ${error}`} />
+      </Card>
+    )
+  }
+  if (loading || !data) return null
   // Under an account, only what that account's own records and organisation listing say.
   const records = org ? data.records : data.records.filter((r) => r.account === scope)
   const orgAccounts = org ? data.org_accounts_not_onboarded
@@ -682,6 +704,10 @@ export function AttackSurface() {
   const { data, loading, error } = useFetch(
     () => (org ? api.orgExternalSurface() : api.externalSurface(scope)), [scope])
   const [f, setF] = useState<Filters>(BLANK)
+  const [oiError, setOiError] = useState<string | null>(null)
+  const [estateError, setEstateError] = useState<string | null>(null)
+  const onOutsideIn = useCallback((e: string | null) => setOiError(e), [])
+  const onEstate = useCallback((e: string | null) => setEstateError(e), [])
 
   const assets = useMemo(() => data?.assets ?? [], [data])
   const visible = useMemo(() => assets.filter((a) => matches(a, f)), [assets, f])
@@ -691,7 +717,23 @@ export function AttackSurface() {
   if (loading) return <Loader />
   if (error) return <ErrorNote msg={error} />
   if (!data) return null
+  // A scope no scan has reached has no surface to count: five zero tiles would read as
+  // "nothing is exposed", and nothing was looked at.
+  if (!org && data.scanned === false) {
+    return (
+      <div className="p-6 md:p-8 max-w-[1440px] mx-auto">
+        <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2 mb-5">
+          <Target size={22} className="text-accent" /> Attack Surface
+        </h1>
+        <NotScanned uid={scope} what="internet-facing assets" />
+      </div>
+    )
+  }
   const c = data.counts
+  const failedReads = [
+    ...(oiError ? ['The outside-in scan results'] : []),
+    ...(estateError ? [`${oiError ? 't' : 'T'}he records that point outside what is scanned`] : []),
+  ]
 
   return (
     <div className="p-6 md:p-8 max-w-[1440px] mx-auto">
@@ -776,13 +818,13 @@ export function AttackSurface() {
       <CoverageNote cov={data.coverage} />
       <HistoryNote h={data.history} />
       <LimitedExposureNote le={data.limited_exposure} />
-      {!org && <OutsideInPanel scope={scope} />}
+      {!org && <OutsideInPanel scope={scope} onRead={onOutsideIn} />}
       {!org && <DastImportPanel scope={scope} />}
-      {(org || providerOf(scope) === 'aws') && <OutsideEstateSection scope={scope} org={org} />}
+      {(org || providerOf(scope) === 'aws') && <OutsideEstateSection scope={scope} org={org} onRead={onEstate} />}
 
       {/* assets */}
       {assets.length === 0
-        ? <Card className="p-4"><Empty icon={<Radio size={22} />}>{emptySurfaceText(data.coverage)}</Empty></Card>
+        ? <Card className="p-4"><Empty icon={<Radio size={22} />}>{surfaceEmptyText(data.coverage, failedReads)}</Empty></Card>
         : visible.length === 0
           ? <Card className="p-4"><Empty icon={<Target size={22} />}>No assets match these filters.</Empty></Card>
           : (

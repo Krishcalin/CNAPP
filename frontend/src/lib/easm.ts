@@ -402,3 +402,14 @@ export function emptySurfaceText(cov?: SurfaceCoverage): string {
   }
   return 'No internet-facing assets among what was read. This surface is incomplete (see above), so this does not mean nothing is reachable.'
 }
+
+/**
+ * The empty-list text of the Attack Surface screen, given the side reads that failed
+ * (outside-in scan results, the outside-estate records). The screen builds one view from
+ * several reads; when one of them failed, "every exposure check completed" is not what the
+ * screen as a whole established, so the clean wording is withheld and the failure named.
+ */
+export function surfaceEmptyText(cov: SurfaceCoverage | undefined, failedReads: readonly string[]): string {
+  if (failedReads.length === 0) return emptySurfaceText(cov)
+  return `No internet-facing assets among what was read. ${failedReads.join(' and ')} could not be read (see the error above), so this page is not the whole view from outside.`
+}

@@ -15,7 +15,8 @@ import { nodeMeta, shortLabel, prettyRel } from '../lib/nodes'
 import { relTime } from '../lib/format'
 import { capNote } from '../lib/cap'
 import { ageDays, patchCollection, AGE_WITHHELD, PATCH_SEVERITIES, type PatchInstance as Instance, type PatchState } from '../lib/patch'
-import { instanceDetail, seg, vulnFix } from '../lib/surfaceDetail'
+import { instanceDetail, seg, vulnFix, detailLimits, mayClaimNoFix } from '../lib/surfaceDetail'
+import { vulnCutNote } from '../lib/vulns'
 import type { GraphFull } from '../api/types'
 
 const STATE: Record<PatchState, { label: string; fg: string; bg: string; meaning: string }> = {
@@ -121,7 +122,7 @@ function Patches({ i, asOf }: { i: Instance; asOf: number }) {
               <td className="px-3 py-2.5 text-xs text-ink2">{p.classification}</td>
               <td className="px-3 py-2.5 text-xs text-ink2 whitespace-nowrap tabular-nums">
                 {asOf ? `${ageDays(p.released_epoch, asOf)} days ago`
-                  : <span title={AGE_WITHHELD}>{new Date(p.released_epoch * 1000).toISOString().slice(0, 10)}</span>}
+                  : <span title={AGE_WITHHELD}>{new Date(p.released_epoch * 1000).toISOString().split('T')[0]}</span>}
               </td>
               <td className="px-3 py-2.5 font-mono text-xs text-ink2">{p.cve || <span className="text-ink3 font-sans">no CVE named</span>}</td>
             </tr>
@@ -143,7 +144,7 @@ export function PatchInstance() {
   const paths = useFetch(() => api.paths(account), [account])
   const summary = useFetch(() => api.accountSummary(account), [account])
   const catalog = useFetch(() => api.findings(account), [account])
-  const vulns = useFetch(() => api.listVulns(account), [account])
+  const vulns = useFetch(() => api.listVulnsView(account), [account])
 
   const back = (
     <Link to={`/patch-management?scope=${encodeURIComponent(scope)}`} className="inline-flex items-center gap-1.5 text-xs font-semibold text-accent hover:underline mb-4">
@@ -172,7 +173,11 @@ export function PatchInstance() {
   }
 
   const d = instanceDetail(i.id, [i.name], paths.data ?? [], summary.data?.choke_points ?? [],
-                           catalog.data ?? [], vulns.data ?? [])
+                           catalog.data ?? [], vulns.data?.vulns ?? [])
+  // What this page could not check: the summary lists the top ten choke points only, the
+  // scan's path list may be partial, and the hub may have cut the vulnerability list.
+  const limits = detailLimits(summary.loading || summary.error ? null : summary.data)
+  const vulnsCut = vulns.data ? vulnCutNote(vulns.data, 'The vulnerabilities on this page') : null
   const assessable = i.state === 'COMPLIANT' || i.state === 'NON_COMPLIANT'
   const fixes = d.misconfigurations.filter((m) => m.entry.steps.length > 0 || m.entry.remediation_cmd)
   const fixable = d.vulnerabilities.filter((v) => !v.suppressed && vulnFix(v))
@@ -214,6 +219,7 @@ export function PatchInstance() {
           : d.vulnerabilities.length === 0
             ? <Nothing>No vulnerability is recorded on this machine by the scan's own engines or by an ingested scanner result. The CVEs its missing patches fix are listed with the patches above.</Nothing>
             : <Vulnerabilities rows={d.vulnerabilities} />}
+        {vulnsCut && <Nothing>{vulnsCut} A vulnerability on this machine may be among the rows the hub did not send.</Nothing>}
       </Section>
 
       <Section n="04" icon={<Settings2 size={14} />} title="Misconfigurations" count={catalog.error ? undefined : d.misconfigurations.length}>
@@ -228,8 +234,9 @@ export function PatchInstance() {
         {paths.loading ? <Loader />
           : paths.error ? <Unread what="Attack paths" error={paths.error} />
           : d.attacks.length === 0
-            ? <Nothing>No ranked attack path goes through this machine.</Nothing>
+            ? <Nothing>{limits.pathsPartial ? 'No attack path in the scan\u2019s list goes through this machine.' : 'No ranked attack path goes through this machine.'}</Nothing>
             : d.attacks.map((p, k) => <Attack key={k} p={p} account={account} />)}
+        {!paths.loading && !paths.error && limits.pathsNote && <Nothing>{limits.pathsNote}</Nothing>}
       </Section>
 
       <Section n="06" icon={<Wrench size={14} />} title="Resolution">
@@ -273,9 +280,11 @@ export function PatchInstance() {
             )}
           </Card>
         )}
-        {!(assessable && i.missing.length > 0) && !i.reboot_pending && d.chokes.length === 0 && fixes.length === 0 && fixable.length === 0 && (
+        {!(assessable && i.missing.length > 0) && !i.reboot_pending && d.chokes.length === 0 && fixes.length === 0 && fixable.length === 0
+          && mayClaimNoFix(limits, { summaryUnread: Boolean(summary.error), vulnsCut: vulnsCut !== null }) && (
           <Nothing>No item on this page has a recorded fix.</Nothing>
         )}
+        {limits.chokesNote && <Nothing>{limits.chokesNote}</Nothing>}
         {summary.error && <Unread what="Choke points" error={summary.error} />}
       </Section>
     </>,

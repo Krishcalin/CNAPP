@@ -8,8 +8,9 @@
  * the asset and says why each was selected.
  */
 import type {
-  AttackPath, ChokePoint, FindingCatalogEntry, IngestedVuln, SurfaceAsset,
+  AccountSummary, AttackPath, ChokePoint, FindingCatalogEntry, IngestedVuln, SurfaceAsset,
 } from '../api/types'
+import { serverCapNote } from './cap'
 
 const SEV_RANK: Record<string, number> = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3 }
 const rank = (s: string) => SEV_RANK[s] ?? 4
@@ -159,4 +160,53 @@ export function instanceDetail(
 /** The detail page of a virtual machine in the patch dataset. */
 export function instanceHref(i: { id: string; account: string }): string {
   return `/patch-management/instance?account=${encodeURIComponent(i.account)}&id=${encodeURIComponent(i.id)}`
+}
+
+// ── what a detail page could NOT check ────────────────────────────────────────
+// Both detail pages take choke points from the account summary, which lists the top ten
+// only, and attack paths from a list the engine may have cut. A page that finds nothing
+// in a cut list has not established that there is nothing.
+
+type SummaryLimits = Pick<AccountSummary, 'choke_points' | 'choke_points_total' | 'choke_points_truncated'
+  | 'attack_paths_partial' | 'caveats'>
+
+export interface DetailLimits {
+  /** the summary's choke-point list is cut, or its state is unknown (summary unread) */
+  chokesCut: boolean
+  /** the sentence to show in the Resolution section; null when the list was whole */
+  chokesNote: string | null
+  /** the scan's own ranked path list is partial */
+  pathsPartial: boolean
+  pathsNote: string | null
+}
+
+/**
+ * `summary` is the account summary, or null when it could not be read (the page shows that
+ * error itself; the choke-point check then did not happen at all).
+ */
+export function detailLimits(summary: SummaryLimits | null | undefined): DetailLimits {
+  if (!summary) return { chokesCut: true, chokesNote: null, pathsPartial: false, pathsNote: null }
+  const shown = (summary.choke_points ?? []).length
+  const more = serverCapNote(shown, summary.choke_points_total)
+  const cut = Boolean(summary.choke_points_truncated) || more !== null
+  const caveat = (summary.caveats ?? []).find((c) => /ranked attack paths/.test(c) && /partial/.test(c))
+  const partial = Boolean(summary.attack_paths_partial)
+  return {
+    chokesCut: cut,
+    chokesNote: cut
+      ? `This page checked the top ${shown} choke points only${typeof summary.choke_points_total === 'number' ? `, of ${summary.choke_points_total}` : ''}${more ? ` (${more})` : ''}. This resource may be a choke point that is not among them.`
+      : null,
+    pathsPartial: partial,
+    pathsNote: partial
+      ? `The scan's ranked attack-path list is partial, so a path that is not listed here may exist.${caveat ? ` ${caveat}` : ''}`
+      : null,
+  }
+}
+
+/**
+ * May the Resolution section say that nothing on the page has a recorded fix? Only when
+ * every list it would have drawn a fix from was read whole.
+ */
+export function mayClaimNoFix(l: DetailLimits, o: { summaryUnread: boolean; vulnsCut: boolean }): boolean {
+  return !l.chokesCut && !o.summaryUnread && !o.vulnsCut
 }
