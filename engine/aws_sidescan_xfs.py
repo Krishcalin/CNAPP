@@ -503,6 +503,11 @@ class XfsFs:
                     raise FsCorrupt(f"directory {ii.ino}: malformed free region")
                 pos += ln
                 continue
+            if pos + 9 > end:
+                # An entry head is nine bytes (inode number, name length). Eight bytes left
+                # hold a free region but not an entry: reading the length would run off the
+                # block (review finding SS-3).
+                raise FsCorrupt(f"directory {ii.ino}: truncated entry at {pos}")
             ino = _b64(buf, pos)
             nl = buf[pos + 8]
             ent = (8 + 1 + nl + (1 if self.ftype else 0) + 2 + 7) & ~7

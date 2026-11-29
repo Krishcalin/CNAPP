@@ -2090,7 +2090,13 @@ def collect_app_packages(ext: FilesystemExtractor,
             if walked >= max_files and notes is not None:
                 notes.append(f"app-package walk truncated at max_files={max_files} under "
                              f"{root} — inventory may be incomplete")
-        except Exception:
+        except Exception as e:
+            # The walk of this root stopped on an error. The manifests it had not reached
+            # are unread, which is not the same as there being none.
+            if notes is not None:
+                notes.append(f"app-package walk of {root} stopped on an error "
+                             f"({type(e).__name__}: {str(e)[:120]}) — manifests under {root} "
+                             "are PARTIALLY inventoried")
             continue
     if notes is not None and failures[0] > _MANIFEST_NOTE_CAP:
         notes.append(f"... and {failures[0] - _MANIFEST_NOTE_CAP} more manifest(s) not read "

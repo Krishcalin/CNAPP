@@ -640,3 +640,100 @@ def test_listing_cache_eviction_keeps_answers_right(monkeypatch):
     want = sorted(p for p, r in G.expected("amzn-gpt").items() if r["type"] == "file")
     assert sorted(ext.walk("/", 10 ** 6)) == want
     assert ext._dir_names <= 10 or len(ext._dirs) == 1
+
+
+# ── SS-3: an entry head cut one byte short, and any other reader exception ────
+def _xfs_data_block_dir(c):
+    """A directory of the image held in data-block (XDD3) form: (path, byte offset)."""
+    for path, node in c.ext.walk_nodes("/"):
+        if node.is_dir:
+            ii = c.fs._inode(node.ino)
+            if ii.fmt != xf.FMT_LOCAL:
+                off = c.BASE + c.fs._map(ii)[0][2] * c.fs.bs
+                if bytes(c.buf[off:off + 4]) == b"XDD3":
+                    return path, off
+    raise AssertionError("the image holds no data-block directory")
+
+
+def test_xfs_entry_head_cut_off_by_the_block_end_is_a_stated_gap():
+    """One free region up to eight bytes before the block's end, then eight bytes of an
+    entry head: the name length would be read past the block (it was an IndexError)."""
+    c = XfsCraft()
+    path, off = _xfs_data_block_dir(c)
+    size = c.fs.dirblksize
+    ln = size - 64 - 8
+    struct.pack_into(">HH", c.buf, off + 64, 0xFFFF, ln)
+    struct.pack_into(">H", c.buf, off + 64 + ln - 2, 64)
+    struct.pack_into(">Q", c.buf, off + size - 8, c.fs.rootino)
+    c.fix(off, size, 4)
+    ext = open_dev(c.dev())
+    assert ext.listdir(path) is None and not ext.complete
+    assert _gap_note(ext, "truncated entry")
+    assert ext.exists(path + "/x") is False
+    list(ext.walk("/", 10 ** 6))                       # the walk goes on past the directory
+    from engine import aws_sidescan as ss
+    ss.scan_secrets(ext, roots=(path,))                # and no caller sees an exception
+    assert ext.gap_count >= 3
+
+
+class _BrokenReader:
+    """An InodeFs whose directory parser has a bug the corruption checks do not cover."""
+    name, root_ino, uuid, label, notes = "testfs", 2, "", "", []
+
+    def node(self, ino):
+        from engine.aws_sidescan_vfs import Node
+        return Node(ino=ino, mode=0o040755, size=0, mtime=0)
+
+    def listdir(self, node):
+        return b"\x00"[5]                              # IndexError
+
+    def read(self, node, offset, length):
+        raise struct.error("unpack requires a buffer of 8 bytes")
+
+    def readlink(self, node):
+        raise ValueError("bad link")
+
+
+def test_any_reader_exception_becomes_a_gap_not_the_end_of_the_scan():
+    from engine import aws_sidescan as ss
+    ext = FsExtractor(_BrokenReader())
+    assert ext.listdir("/") is None
+    assert ext.exists("/etc/passwd") is False
+    assert ext.read_file("/etc/os-release") is None
+    assert list(ext.walk("/", 100)) == []
+    assert not ext.complete and ext.gap_count >= 4
+    assert _gap_note(ext, "PARTIAL", "testfs reader could not parse", "IndexError")
+    res = ss.sidescan_filesystem(ext, None, {}, set())
+    assert any("PARTIAL" in n for n in res.notes)
+
+
+def test_a_reader_failure_that_is_already_a_side_scan_error_is_passed_through():
+    from engine.aws_sidescan_vfs import _Guarded
+
+    class Denied(SideScanUnavailable):
+        pass
+
+    class R(_BrokenReader):
+        def listdir(self, node):
+            raise Denied("ebs:ListSnapshotBlocks denied")
+
+    with pytest.raises(Denied):
+        _Guarded(R()).listdir(None)
+    assert _Guarded(R()).root_ino == 2
+
+
+def test_an_app_package_walk_that_stops_on_an_error_is_noted():
+    from engine import aws_sidescan as ss
+
+    class Ext(ss.DictExtractor):
+        def walk(self, root, max_files):
+            if root == "/opt":
+                raise RuntimeError("boom")
+            return super().walk(root, max_files)
+
+    notes = []
+    pkgs = ss.collect_app_packages(
+        Ext({"/app/requirements.txt": b"requests==2.19.0\n"}), notes=notes)
+    assert [p.name for p in pkgs] == ["requests"]
+    assert len(notes) == 1 and "walk of /opt stopped on an error" in notes[0]
+    assert "RuntimeError" in notes[0] and "PARTIALLY" in notes[0]
