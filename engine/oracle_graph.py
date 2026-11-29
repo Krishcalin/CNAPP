@@ -34,9 +34,34 @@ THE GRAPH, from ``engine/oracle_inventory``'s reads::
   Define (cross-tenancy) are not interpreted; a root statement this module cannot read
   leaves "no route" NOT ESTABLISHED rather than PASS.
 
-``OCI-PATH-01`` is decided by reachability over this graph. The ranked paths and choke
-points come from ``engine/cnapp_estate`` and ``engine/cnapp_correlate`` with the Oracle
-vocabulary, as Azure's and Google Cloud's do. Pure: no SDK, no I/O.
+* **A compartment's administration, inherited (path #2).** A statement that allows
+  ``manage all-resources`` or ``manage policies`` in a compartment below the root, when
+  that compartment has compartments under it. Oracle's "Policy Inheritance": "Compartments
+  inherit any policies from their parent compartment", so the grant holds in every one of
+  them. Each such compartment gets its own ``AdminCapability`` node. The location is
+  resolved as "Policies and Compartment Hierarchies" writes it: a bare name is the
+  compartment the policy is attached to or one directly under it, ``A:B:C`` is a path
+  down from there, ``id <ocid>`` is the compartment itself. A location that cannot be
+  resolved is reported, never dropped.
+* **Changing a group's members (path #5).** Oracle's IAM policy reference gives
+  AddUserToGroup the permissions GROUP_UPDATE and USER_UPDATE: ``use groups`` ("also need
+  use users") and ``use users`` ("also need use groups"). A holder of both in tenancy can
+  put a user, itself included, into any group, so the graph draws holder -CAN_PRIVESC_TO->
+  each ``OracleGroup`` that administers the tenancy. The guard Oracle documents ("Let
+  group admins manage group membership") is ``where target.group.name !=
+  'Administrators'`` on both statements; ``guard_admits`` reads that form
+  (``target.group.name`` or ``target.group.id``, ``=`` or ``!=``, alone or in
+  ``any|all {...}``) and a group it excludes gets no edge. Any other ``where`` clause
+  conditions the hop.
+
+``OCI-PATH-01`` is decided by reachability over this graph, and so are ``OCI-PATH-02``
+(an internet-reachable instance, or a user whose sign-in is weak, administers a
+compartment and everything under it) and ``OCI-PATH-03`` (a user whose sign-in is weak
+can add themself to a group that administers the tenancy). A weak sign-in is what
+``OCI-IAM-01`` and ``OCI-IAM-02`` establish: a console password without MFA, or an active
+API key past its age limit; ``engine/oracle_checks`` passes those facts in. The ranked
+paths and choke points come from ``engine/cnapp_estate`` and ``engine/cnapp_correlate``
+with the Oracle vocabulary, as Azure's and Google Cloud's do. Pure: no SDK, no I/O.
 """
 from __future__ import annotations
 
@@ -62,14 +87,37 @@ _PATH_COMPLIANCE = {"PCI-DSS": "7.2.1", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.3
 #: The reads OCI-PATH-01 rests on; a gap in any leaves it NOT EVALUATED.
 PATH_INPUTS = ("regions", "instances", "vnic_attachments", "vnics", "subnets",
                "security_lists", "dynamic_groups", "policies")
+#: What decides who is in a group and whether a user's sign-in is weak.
+_USER_INPUTS = ("users", "api_keys", "groups", "group_memberships")
+#: OCI-PATH-02 has both entries (an exposed instance, a weak sign-in) and the compartment
+#: tree; OCI-PATH-03 has the users and the root compartment's policies.
+SUBTREE_INPUTS = PATH_INPUTS + ("compartments",) + _USER_INPUTS
+SELF_ADD_INPUTS = _USER_INPUTS + ("policies",)
+#: check -> the reads it rests on.
+INPUTS = {"OCI-PATH-01": PATH_INPUTS, "OCI-PATH-02": SUBTREE_INPUTS,
+          "OCI-PATH-03": SELF_ADD_INPUTS}
+#: AddUserToGroup needs a grant on both (GROUP_UPDATE and USER_UPDATE).
+MEMBERSHIP_RESOURCES = ("groups", "users")
 
 
 def admin_id(scope_uid: str) -> str:
     return f"ow:oracle:admin:{scope_uid}"
 
 
+def compartment_admin_id(scope_uid: str, compartment: str) -> str:
+    return f"{admin_id(scope_uid)}:{compartment}"
+
+
 def _perm(read: str, why: str) -> D.Perm:
     return D.Perm(READS[read].permission, why, provider="oracle")
+
+
+_USER_PERMS = (
+    _perm("users", "list the users, with whether each can use a console password and has "
+                   "MFA"),
+    _perm("api_keys", "read when each user's API keys were created"),
+    _perm("groups", "list the groups a policy statement names"),
+    _perm("group_memberships", "read which users are in each group"))
 
 
 DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
@@ -108,6 +156,63 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
                      _perm("policies", "read the policy statements that grant "
                                        "administration; without them no route is judged")),
         provider="oracle"),
+    D.CheckDef(
+        id="OCI-PATH-02", section="OCI-ATTACK-PATH", severity="HIGH",
+        compliance=_PATH_COMPLIANCE,
+        remediation="oci iam policy update --policy-id <POLICY_OCID> --statements "
+                    "file://statements.json  # name the one compartment the group works "
+                    "in, or grant less than manage all-resources on the parent",
+        risk="A policy lets a group or dynamic group manage all-resources (or manage "
+             "policies, which lets it grant itself the rest) in a compartment that has "
+             "other compartments under it. Compartments inherit their parent's policies, "
+             "so the grant reaches every compartment below, whatever the statement seems "
+             "to name. Here the holder is easy to become: an instance the internet can "
+             "reach, which signs requests as its dynamic group with no stored credential, "
+             "or a user whose sign-in is weak (a console password with no MFA, or an old "
+             "API key). Whoever takes that over administers the whole subtree.",
+        impact="Compromising one exposed instance or one weak sign-in gives control of a "
+               "compartment and every compartment under it.",
+        steps=("Decide which compartment the group really works in, and name that one in "
+               "the statement instead of its parent.",
+               "Or grant the resource types the work needs instead of manage "
+               "all-resources.",
+               "Close the entry as well: turn on MFA or rotate the old API key for the "
+               "user, or remove the instance's public IP or the 0.0.0.0/0 rule.",
+               "Re-scan and confirm OCI-PATH-02 passes."),
+        permissions=(_perm("compartments", "list the compartment tree; without it what a "
+                                           "grant is inherited by is unknown"),
+                     _perm("policies", "read the policy statements of the tenancy and each "
+                                       "compartment"),
+                     _perm("dynamic_groups", "read each dynamic group's matching rule"),
+                     _perm("instances", "list the instances that may be in a dynamic "
+                                        "group"),
+                     _perm("vnics", "read each instance's public IP and subnet"),
+                     _perm("security_lists", "read the ingress rules that decide "
+                                             "exposure")) + _USER_PERMS,
+        provider="oracle"),
+    D.CheckDef(
+        id="OCI-PATH-03", section="OCI-ATTACK-PATH", severity="HIGH",
+        compliance=_PATH_COMPLIANCE,
+        remediation="oci iam policy update --policy-id <POLICY_OCID> --statements "
+                    "file://statements.json  # add: where target.group.name != "
+                    "'Administrators' to both the use groups and the use users statement",
+        risk="A user whose sign-in is weak (a console password with no MFA, or an old API "
+             "key) is allowed to change group membership: they hold both use groups and "
+             "use users in the tenancy, which is what adding a user to a group takes. "
+             "Nothing in those statements excludes the group that administers the "
+             "tenancy, so the user can add themself to it. Whoever gets the password or "
+             "the key becomes a tenancy administrator in one request.",
+        impact="A stolen password or API key of this user is enough to administer the "
+               "tenancy.",
+        steps=("Add the condition Oracle documents to both statements: where "
+               "target.group.name != 'Administrators' (and any other group that "
+               "administers the tenancy).",
+               "Turn on MFA for the user, or rotate the old API key.",
+               "Re-scan and confirm OCI-PATH-03 passes."),
+        permissions=_USER_PERMS + (
+            _perm("policies", "read the root compartment's policy statements; without "
+                              "them no grant is judged"),),
+        provider="oracle"),
 )}
 D.register(*DEFS.values())
 
@@ -125,6 +230,8 @@ class Statement:
     #                                          ("compartment-id", ocid)
     conditioned: bool
     text: str
+    #: the where clause as written, "" when there is none
+    condition: str = ""
 
 
 _ALLOW = re.compile(
@@ -179,7 +286,7 @@ def parse_statement(text: str) -> Optional[Statement]:
                 else ("compartment-id", loc[2]) if len(loc) == 3
                 else ("compartment", loc[1]))
     return Statement(subjects, m.group("verb").lower(), m.group("res").lower(), location,
-                     bool(m.group("cond")), t)
+                     bool(m.group("cond")), t, (m.group("cond") or "").strip())
 
 
 def is_cross_tenancy(text: str) -> bool:
@@ -245,19 +352,118 @@ def _condition(cond: str, inst: Mapping) -> Optional[bool]:
     return same if op == "=" else not same
 
 
-def rule_matches(rule: str, inst: Mapping) -> Optional[bool]:
-    """Does ``inst`` match a dynamic group's rule? None when it cannot be decided."""
-    text = " ".join(str(rule or "").split())
+def _decide(text: str, one) -> Optional[bool]:
+    """One condition, or ``any|all {...}`` of them, each decided by ``one``. None when
+    it cannot be decided."""
     g = _GROUPED.match(text)
     if g is None:
-        return _condition(text, inst)
+        return one(text)
     parts = _split_conditions(g.group("body"))
     if not parts:
         return None
-    seen = [_condition(c, inst) for c in parts]
+    seen = [one(c) for c in parts]
     if g.group("q").lower() == "any":
         return True if True in seen else None if None in seen else False
     return False if False in seen else None if None in seen else True
+
+
+def rule_matches(rule: str, inst: Mapping) -> Optional[bool]:
+    """Does ``inst`` match a dynamic group's rule? None when it cannot be decided."""
+    return _decide(" ".join(str(rule or "").split()), lambda c: _condition(c, inst))
+
+
+# ── a where clause over the group a request targets ─────────────────────────────────
+_TARGET_GROUP = re.compile(r"^target\.group\.(?P<var>name|id)\s*(?P<op>!=|=)\s*"
+                           r"'(?P<val>[^']*)'$", re.IGNORECASE)
+
+
+def guard_admits(condition: str, group: Mapping) -> Optional[bool]:
+    """Does a statement's where clause admit a request that targets ``group``? True with
+    no clause. The clause Oracle documents for protecting a group is ``target.group.name
+    != 'Administrators'``; this reads ``target.group.name`` and ``target.group.id`` with
+    ``=`` or ``!=`` and a quoted value, alone or in ``any|all {...}``, matched without
+    regard to case as conditions are. None for anything else (a pattern, another
+    variable): the caller conditions the hop."""
+    text = " ".join(str(condition or "").split())
+    if not text:
+        return True
+
+    def one(cond: str) -> Optional[bool]:
+        m = _TARGET_GROUP.match(cond.strip())
+        if not m:
+            return None
+        have = str(group.get("name" if m.group("var").lower() == "name" else "id") or "")
+        same = have.lower() == m.group("val").lower()
+        return same if m.group("op") == "=" else not same
+    return _decide(text, one)
+
+
+# ── the compartment tree ────────────────────────────────────────────────────────────
+@dataclass
+class Tree:
+    """The tenancy's ACTIVE compartments: each one's name and what is directly under it."""
+    tenancy: str
+    name: Dict[str, str] = field(default_factory=dict)
+    children: Dict[str, List[str]] = field(default_factory=dict)
+
+    def below(self, compartment: str) -> List[str]:
+        """Every compartment under ``compartment``, at any depth."""
+        out, todo, seen = [], list(self.children.get(compartment, ())), {compartment}
+        while todo:
+            c = todo.pop(0)
+            if c in seen:
+                continue
+            seen.add(c)
+            out.append(c)
+            todo += self.children.get(c, ())
+        return out
+
+    def child(self, parent: str, part: str) -> Optional[str]:
+        """The compartment directly under ``parent`` that ``part`` (a name or an OCID)
+        names; None when none or more than one does."""
+        kids = self.children.get(parent, ())
+        if _OCID.match(part):
+            return part if part in kids else None
+        hits = ([c for c in kids if self.name.get(c) == part]
+                or [c for c in kids if self.name.get(c, "").lower() == part.lower()])
+        return hits[0] if len(hits) == 1 else None
+
+    def label(self, compartment: str) -> str:
+        return self.name.get(compartment) or compartment
+
+
+def compartment_tree(snap: Snapshot) -> Tree:
+    tree = Tree(snap.tenancy)
+    for c in snap.rows.get("compartments", []):
+        if not c.get("id") or str(c.get("lifecycle_state") or "").upper() != "ACTIVE":
+            continue
+        cid = str(c["id"])
+        tree.name[cid] = str(c.get("name") or cid)
+        tree.children.setdefault(str(c.get("compartment_id") or ""), []).append(cid)
+    return tree
+
+
+def resolve_location(st: Statement, attached: str, tree: Tree) -> Optional[str]:
+    """The compartment a statement of a policy attached to ``attached`` grants in, as
+    Oracle's "Policies and Compartment Hierarchies" writes a location; the tenancy's OCID
+    for ``in tenancy``. None when it is not established: a name this scan cannot find, or
+    one that both the attachment compartment and a compartment under it carry."""
+    kind, value = st.location
+    if kind == "tenancy":
+        return tree.tenancy
+    if kind == "compartment-id":
+        return value if value == tree.tenancy or value in tree.name else None
+    parts = value.split(":")
+    if len(parts) == 1:
+        own = attached != tree.tenancy and tree.name.get(attached, "").lower() == value.lower()
+        kid = tree.child(attached, value)
+        if own and kid:
+            return None
+        return attached if own else kid
+    at: Optional[str] = attached
+    for part in parts:
+        at = tree.child(at, part) if at else None
+    return at
 
 
 # ── exposure ────────────────────────────────────────────────────────────────────────
@@ -309,12 +515,180 @@ class Build:
     membership_unknown: Dict[Tuple[str, str], str] = field(default_factory=dict)
     #: root-compartment statements that could not be read as policy grammar
     unparsed: List[str] = field(default_factory=list)
+    #: the same, of the policies attached below the root
+    unparsed_below: List[str] = field(default_factory=list)
+    #: manage statements whose compartment could not be resolved
+    unresolved: List[str] = field(default_factory=list)
+    #: root statements on groups or users whose compartment could not be resolved
+    unresolved_membership: List[str] = field(default_factory=list)
+    #: the compartments whose policies were not read
+    policy_gaps: List[str] = field(default_factory=list)
+    #: the groups whose members were not read
+    member_gaps: List[str] = field(default_factory=list)
+    #: a compartment's AdminCapability node -> the compartment
+    subtrees: Dict[str, str] = field(default_factory=dict)
+    #: (holder, group) where the holder may change the members of a group named
+    #: Administrators that no read policy lets administer the tenancy
+    unconfirmed: List[Tuple[str, str]] = field(default_factory=list)
+    #: user id -> what is established about their sign-in
+    weak: Mapping[str, "Weakness"] = field(default_factory=dict)
+    tree: Tree = field(default_factory=lambda: Tree(""))
 
 
-def build(snap: Snapshot) -> Build:
+@dataclass(frozen=True)
+class Weakness:
+    """What OCI-IAM-01 and OCI-IAM-02 establish about one user's sign-in."""
+    #: established, in those checks' words ("can sign in with a console password and MFA
+    #: is not activated", "active key is 214 days old (limit 90)")
+    reasons: Tuple[str, ...] = ()
+    #: what the record or a read did not state
+    unknown: Tuple[str, ...] = ()
+
+
+_WHERE = "the policy statement has a where clause"
+
+
+def _grant_edges(snap: Snapshot, b: Build, users: Mapping, groups: Mapping,
+                 dgs: Mapping) -> None:
+    """The CAN_PRIVESC_TO edges the policies' statements make: to the tenancy's
+    administration, to a compartment's (when compartments inherit it), and to a group
+    whose members the holder may change."""
+    g, tree = b.graph, b.tree
+    by_name = {("group", str(x.get("name") or "")): gid for gid, x in groups.items()}
+    by_name.update({("dynamic-group", str(x.get("name") or "")): did for did, x in dgs.items()})
+    lower = {(k, n.lower()): v for (k, n), v in by_name.items()}
+
+    def holders_of(st: Statement) -> List[str]:
+        holders: Set[str] = set()
+        for kind, value in st.subjects:
+            if kind in ("any-group", "any-user"):
+                holders |= set(groups) | set(dgs)
+                if kind == "any-user":
+                    holders |= set(users)
+            elif kind in ("group-id", "dynamic-group-id"):
+                if value in (groups if kind == "group-id" else dgs):
+                    holders.add(value)
+            else:
+                hit = by_name.get((kind, value)) or lower.get((kind, value.lower()))
+                if hit:
+                    holders.add(hit)
+        return sorted(holders)
+
+    # (holder, target) -> the edge's props; an unconditioned statement is never replaced
+    # by a conditioned one that grants the same
+    edges: Dict[Tuple[str, str], dict] = {}
+
+    def grant(src: str, dst: str, conditioned: bool, **props) -> None:
+        have = edges.get((src, dst))
+        if have is None or (have["conditioned"] and not conditioned):
+            edges[(src, dst)] = {"conditioned": conditioned, **props,
+                                 **({"condition": _WHERE} if conditioned else {})}
+
+    # holder -> "groups" | "users" -> the statements that let it update them in tenancy
+    member: Dict[str, Dict[str, List[Tuple[Statement, str]]]] = {}
+    for row in snap.rows.get("policies", []):
+        attached = str(row.get("target"))
+        if "gap" in row:
+            b.policy_gaps.append(attached)
+            continue
+        root = attached == snap.tenancy
+        for pol in row.get("items") or ():
+            if not _live(pol):
+                continue
+            pname = str(pol.get("name") or pol.get("id") or "")
+            for text in pol.get("statements") or ():
+                st = parse_statement(text)
+                if st is None:
+                    if not is_cross_tenancy(text):
+                        (b.unparsed if root else b.unparsed_below).append(str(text))
+                    continue
+                if st.location[0] == "tenancy" and not root:
+                    continue             # only a root policy can grant "in tenancy"
+                administers = st.verb == "manage" and st.resource in ADMIN_RESOURCES
+                updates = (() if administers or st.verb not in ("use", "manage")
+                           else MEMBERSHIP_RESOURCES if st.resource == "all-resources"
+                           else (st.resource,) if st.resource in MEMBERSHIP_RESOURCES else ())
+                if not administers and not updates:
+                    continue
+                where = resolve_location(st, attached, tree)
+                if where is None:
+                    if administers:
+                        b.unresolved.append(st.text)
+                    elif root:
+                        b.unresolved_membership.append(st.text)
+                    continue
+                if where == snap.tenancy:
+                    for h in holders_of(st):
+                        if administers:
+                            grant(h, b.admin, st.conditioned,
+                                  grant=f"{st.verb} {st.resource} in tenancy", policy=pname,
+                                  statement=st.text)
+                        for res in updates:
+                            member.setdefault(h, {}).setdefault(res, []).append((st, pname))
+                    continue
+                if not administers:
+                    continue             # users and groups reside in the tenancy
+                under = tree.below(where)
+                if not under:
+                    continue             # no compartment inherits it
+                node = compartment_admin_id(snap.scope_uid, where)
+                if node not in b.subtrees:
+                    b.subtrees[node] = where
+                    g.add_node(node, "AdminCapability", scope=snap.scope_uid,
+                               name=f"administer compartment {tree.label(where)} and the "
+                                    f"{len(under)} under it",
+                               compartment=where, inherited_by=sorted(under))
+                names = sorted(tree.label(c) for c in under)
+                shown = ", ".join(names[:5]) + (f" and {len(names) - 5} more"
+                                                if len(names) > 5 else "")
+                for h in holders_of(st):
+                    grant(h, node, st.conditioned,
+                          grant=f"{st.verb} {st.resource} in compartment {tree.label(where)}, "
+                                f"which the {len(under)} compartment(s) under it inherit "
+                                f"({shown})",
+                          policy=pname, statement=st.text)
+
+    # who may change the members of a group that administers the tenancy
+    administer = {src for (src, dst) in edges if dst == b.admin and src in groups}
+    named = {gid for gid, x in groups.items()
+             if str(x.get("name") or "").lower() == "administrators"}
+    for h, by in sorted(member.items()):
+        if h in dgs:
+            continue                     # a dynamic group is no user it could add
+        if not edges.get((h, b.admin), {"conditioned": True})["conditioned"]:
+            continue                     # already administers the tenancy
+        for target in sorted(administer | named):
+            if target == h:
+                continue
+            best = None
+            for sg, pg in by.get("groups", ()):
+                ag = guard_admits(sg.condition, groups[target])
+                for su, pu in by.get("users", ()):
+                    au = guard_admits(su.condition, groups[target])
+                    if ag is False or au is False:
+                        continue
+                    cand = (ag is None or au is None, sg, pg, su, pu)
+                    if best is None or (best[0] and not cand[0]):
+                        best = cand
+            if best is None:
+                continue
+            if target not in administer:
+                b.unconfirmed.append((h, target))
+                continue
+            conditioned, sg, pg, su, pu = best
+            what = (f"{sg.verb} {sg.resource} in tenancy" if sg is su else
+                    f"{sg.verb} {sg.resource} and {su.verb} {su.resource} in tenancy")
+            grant(h, target, conditioned, grant=what, adds_member=True,
+                  policy=", ".join(sorted({pg, pu})),
+                  statement=sg.text if sg is su else f"{sg.text}; {su.text}")
+    for (src, dst), props in sorted(edges.items()):
+        g.add_edge(src, dst, "CAN_PRIVESC_TO", **props)
+
+
+def build(snap: Snapshot, weak: Optional[Mapping[str, Weakness]] = None) -> Build:
     g = SecurityGraph()
     admin = admin_id(snap.scope_uid)
-    b = Build(graph=g, admin=admin)
+    b = Build(graph=g, admin=admin, weak=dict(weak or {}), tree=compartment_tree(snap))
     g.add_node(INTERNET, "InternetSource")
     g.add_node(admin, "AdminCapability", name="administer the tenancy",
                scope=snap.scope_uid)
@@ -327,54 +701,24 @@ def build(snap: Snapshot) -> Build:
     dgs = {str(x["id"]): x for x in snap.rows.get("dynamic_groups", [])
            if x.get("id") and _live(x)}
     for uid, u in users.items():
-        g.add_node(uid, "OracleUser", name=str(u.get("name") or uid))
+        reasons = b.weak[uid].reasons if uid in b.weak else ()
+        g.add_node(uid, "OracleUser", name=str(u.get("name") or uid),
+                   **({"weak_sign_in": "; ".join(reasons)} if reasons else {}))
     for gid, x in groups.items():
         g.add_node(gid, "OracleGroup", name=str(x.get("name") or gid))
     for did, x in dgs.items():
         g.add_node(did, "OracleDynamicGroup", name=str(x.get("name") or did),
                    matching_rule=str(x.get("matching_rule") or ""))
     for row in snap.rows.get("group_memberships", []):
+        if "gap" in row and str(row.get("target")) in groups:
+            b.member_gaps.append(str(row["target"]))
         for m in row.get("items") or ():
             u, grp = str(m.get("user_id") or ""), str(m.get("group_id") or row["target"])
             if u in users and grp in groups and _live(m):
                 g.add_edge(u, grp, "HAS_ROLE")
 
-    # administration, from the root compartment's active policies
-    by_name = {("group", str(x.get("name") or "")): gid for gid, x in groups.items()}
-    by_name.update({("dynamic-group", str(x.get("name") or "")): did for did, x in dgs.items()})
-    lower = {(k, n.lower()): v for (k, n), v in by_name.items()}
-    for row in snap.rows.get("policies", []):
-        if str(row.get("target")) != snap.tenancy:
-            continue                     # only a root policy can grant "in tenancy"
-        for pol in row.get("items") or ():
-            if not _live(pol):
-                continue
-            for text in pol.get("statements") or ():
-                st = parse_statement(text)
-                if st is None:
-                    if not is_cross_tenancy(text):
-                        b.unparsed.append(str(text))
-                    continue
-                if not is_admin_grant(st):
-                    continue
-                holders: Set[str] = set()
-                for kind, value in st.subjects:
-                    if kind in ("any-group", "any-user"):
-                        holders |= set(groups) | set(dgs)
-                        if kind == "any-user":
-                            holders |= set(users)
-                    elif kind in ("group-id", "dynamic-group-id"):
-                        if value in (groups if kind == "group-id" else dgs):
-                            holders.add(value)
-                    else:
-                        hit = by_name.get((kind, value)) or lower.get((kind, value.lower()))
-                        if hit:
-                            holders.add(hit)
-                for h in sorted(holders):
-                    g.add_edge(h, admin, "CAN_PRIVESC_TO", conditioned=st.conditioned,
-                               grant=f"{st.verb} {st.resource} in tenancy",
-                               policy=str(pol.get("name") or pol.get("id") or ""),
-                               statement=st.text)
+    # administration, of the tenancy and of compartments, and who may change a group
+    _grant_edges(snap, b, users, groups, dgs)
 
     # compute, and the network in front of it
     subnets = {str(s["id"]): s for s in _items(snap, "subnets") if s.get("id")}
