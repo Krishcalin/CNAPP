@@ -1223,7 +1223,10 @@ export interface TicketRow {
   raw_status: string | null
   synced_at: number
   error: string | null
-  finding_present: boolean
+  // true: in the latest scan's catalog. false: the scan evaluated the check and it
+  // passed. null: no scan established it (finding_reason says why), which is neither.
+  finding_present: boolean | null
+  finding_reason?: string
   discrepancy: 'ticket_closed_finding_open' | 'finding_resolved_ticket_open' | null
 }
 // Scheduled report delivery (hub/cnapp_report_schedule.ReportSchedule.view()).
