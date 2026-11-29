@@ -454,7 +454,7 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
                  connectors=None, http_post: Optional[Callable] = None, hub_base: str = "",
                  connector_id_gen: Callable[[], str] = lambda: "conn-" + secrets.token_hex(6),
                  crosswalk=None, state=None, vuln_bundle=None, workspaces=None, metering=None,
-                 vulndb_refresher=None,
+                 vulndb_refresher=None, vuln_bundle_source: Optional[dict] = None,
                  threat_intel=None, threat_intel_pubkey=None,
                  threatintel_refresher=None,
                  copilot_llm: Optional[Callable] = None,
@@ -583,6 +583,9 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
         # read with no restart (the OSV cache re-keys on records identity below). Off by
         # default: no refresher → the static ``vuln_bundle`` (CNAPP_VULN_DB) path is unchanged.
         self._vulndb_refresher = vulndb_refresher
+        # What cnapp_vulndb_refresh.offline_bundle_from_env said about CNAPP_VULN_DB (None
+        # when unset): the Signatures screen shows whether the file loaded, and why not.
+        self._vuln_bundle_source = vuln_bundle_source
         self._vuln_bundle_data = (vulndb_refresher.bundle_callable
                                   if vulndb_refresher is not None else vuln_bundle)
         self._osv_feed_cache = None
@@ -4284,8 +4287,10 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
         live-fetch is not enabled, so the UI can explain how to turn it on."""
         from hub import cnapp_vulndb_refresh
         if self._vulndb_refresher is None:
-            return cnapp_vulndb_refresh.dormant_status()
-        return self._vulndb_refresher.status()
+            return cnapp_vulndb_refresh.dormant_status(self._vuln_bundle(),
+                                                       self._vuln_bundle_source)
+        return {**self._vulndb_refresher.status(),
+                "offline_bundle": self._vuln_bundle_source}
 
     def vulndb_refresh(self, *, triggered_by: str = "", feed: Optional[str] = None) -> dict:
         """Fetch the latest public feeds and hot-swap the signature DB. ``feed`` (one of

@@ -33,10 +33,22 @@ def _layer(files):
     return buf.getvalue()
 
 
+# A root filesystem whose OS the side-scan identifies and inventories, and a signature
+# bundle with one record: with both, a scan is one whose CVE match really ran (CB-1).
+_DEBIAN = b'ID=debian\nVERSION_ID="12"\n'
+_DPKG = (b"Package: openssl\nStatus: install ok installed\nVersion: 3.0.11-1\n"
+         b"Architecture: amd64\n\n")
+_OS_FILES = {"etc/os-release": _DEBIAN, "var/lib/dpkg/status": _DPKG}
+SIGNATURES = {"records": [{"id": "CVE-2099-1", "affected": [
+    {"package": {"ecosystem": "Debian:12", "name": "zlib1g"}, "versions": ["0"]}]}],
+    "epss": {}, "kev": set(), "exploits": set()}
+
+
 class _Reg:
-    """Anonymous mock registry (one image with a lodash package) for the injected seams."""
+    """Anonymous mock registry (one Debian image with a lodash package) for the injected
+    seams."""
     def __init__(self):
-        layer = _layer({"app/node_modules/lodash/package.json":
+        layer = _layer({**_OS_FILES, "app/node_modules/lodash/package.json":
                         b'{"name":"lodash","version":"4.17.20"}'})
         man = {"mediaType": _MANIFEST, "layers": [{"mediaType": _GZIP_LAYER, "digest": "sha256:L1"}]}
         self._man = (man, "sha256:img")
@@ -70,7 +82,7 @@ def _svc(connectors, *, reg=None):
         registry=r, results=InMemoryResultStore(), hub_role_arn="a", cfn_template_url="b",
         secret_writer=lambda a, v: "x", secret_reader=lambda ref: "tok",
         connectors=cc.ConnectorStore(r._be), state=aws_state.StateStore(r._be),
-        registry_connectors=connectors,
+        registry_connectors=connectors, vuln_bundle=SIGNATURES,
         registry_request=reg.request, registry_blob_get=reg.blob_get, clock=lambda: 5000)
 
 
@@ -204,3 +216,65 @@ def test_route_scan_requires_admin():
     c = _client(_svc([GHCR_CONN]), role="viewer")
     assert c.post("/registries/ghcr-main/scan").status_code == 403
     assert c.get("/registries").status_code == 200          # viewer may list
+
+
+# ── CB-1: a scan that matched nothing against any CVE is never "no known CVE" ──
+class _OsReg(_Reg):
+    """One image whose root filesystem is ``files``."""
+    def __init__(self, files):
+        super().__init__()
+        self._blob = _layer(files)
+
+
+def _svc_with(files, bundle):
+    r = AccountRegistry.open(":memory:")
+    reg = _OsReg(files)
+    return PlatformService(
+        registry=r, results=InMemoryResultStore(), hub_role_arn="a", cfn_template_url="b",
+        secret_writer=lambda a, v: "x", secret_reader=lambda ref: "tok",
+        connectors=cc.ConnectorStore(r._be), state=aws_state.StateStore(r._be),
+        registry_connectors=[GHCR_CONN], vuln_bundle=bundle,
+        registry_request=reg.request, registry_blob_get=reg.blob_get, clock=lambda: 5000)
+
+
+def test_a_scan_with_no_signatures_is_a_gap_and_no_image_is_matched():
+    svc = _svc_with(_OS_FILES, None)                   # a hub that holds no signature
+    res = svc.scan_registry_connector("ghcr-main")
+    (im,) = res["images"]
+    assert im["ok"] is True and im["vuln_count"] == 0
+    assert im["matched"] is False and "no vulnerability signatures" in im["match_note"]
+    assert res["complete"] is False and res["status"] == "incomplete"
+    assert [g["stage"] for g in res["gaps"]] == ["vulnerability-match"]
+    ls = svc.list_registry_connectors()[0]["last_scan"]
+    assert ls["status"] == "incomplete" and ls["gaps"] == 1 and ls["unmatched"] == 1
+    # the stored row says it too, so the Images tab cannot draw a green chip later
+    assert svc.list_registry_connector_images("ghcr-main")[0]["matched"] is False
+
+
+def test_an_image_whose_os_inventory_was_skipped_is_not_matched():
+    files = {"etc/os-release": b'ID=wolfi\nVERSION_ID="1"\n'}
+    svc = _svc_with(files, SIGNATURES)
+    res = svc.scan_registry_connector("ghcr-main")
+    (im,) = res["images"]
+    assert im["ok"] is True and im["vuln_count"] == 0 and im["matched"] is False
+    assert "unknown distro 'wolfi'" in im["match_note"]
+    assert res["gaps"] == [] and res["status"] == "incomplete"
+    ls = svc.list_registry_connectors()[0]["last_scan"]
+    assert ls["unmatched"] == 1 and ls["notes_total"] >= 1
+    assert any("wolfi" in n for n in ls["notes"])
+
+
+def test_an_image_that_was_inventoried_and_matched_says_so():
+    svc = _svc_with(_OS_FILES, SIGNATURES)
+    res = svc.scan_registry_connector("ghcr-main")
+    (im,) = res["images"]
+    assert im["matched"] is True and im["match_note"] == "", im
+    assert res["status"] == "completed" and res["complete"] is True
+    assert svc.list_registry_connectors()[0]["last_scan"]["unmatched"] == 0
+
+
+def test_scan_status_reads_a_row_stored_before_matched_existed_as_it_was():
+    from hub import cnapp_registries as RA
+    assert RA.scan_status({"images": [{"ok": True}], "gaps": []}) == "completed"
+    assert RA.scan_status({"images": [{"ok": True, "matched": False}], "gaps": []}) == "incomplete"
+    assert RA.match_state(False, ["x"], True) == {"matched": False, "match_note": ""}

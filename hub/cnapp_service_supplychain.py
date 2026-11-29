@@ -585,6 +585,9 @@ class SupplyChainService:
                  "critical": sum(im["critical"] for im in last["images"]),
                  "high": sum(im["high"] for im in last["images"]),
                  "gaps": len(last.get("gaps", [])),
+                 # scanned images whose packages were matched short, or not at all
+                 "unmatched": sum(1 for im in last["images"]
+                                  if im["ok"] and im.get("matched") is False),
                  "running": sum(1 for im in self._annotate_running(
                      [dict(i) for i in last["images"]], workspace_id)
                      if (im.get("running") or {}).get("state") == "running"),
@@ -649,6 +652,20 @@ class SupplyChainService:
         images = [aws_registry_connectors.registry_image_view(
                       rc, ref, res, index_digest=index_digests.get(res.node_id))
                   for ref, res in results]
+        # Never a false clean: an image is "matched" only when signatures were loaded and
+        # the engine skipped no part of its inventory. A hub holding no signature at all
+        # says so once as a gap, so the scan is not "completed" and no row reads
+        # "no known CVE" for a match that never ran.
+        from hub import cnapp_registries
+        have_signatures = len(bundle["records"]) > 0
+        for im, (_ref, res) in zip(images, results):
+            im.update(cnapp_registries.match_state(
+                bool(res.ok), getattr(getattr(res, "result", None), "notes", None),
+                have_signatures))
+        if not have_signatures:
+            gaps.append({"connector_id": connector_id, "stage": "vulnerability-match",
+                         "target": "signature database",
+                         "reason": cnapp_registries.NO_SIGNATURES})
         # ``complete`` is False whenever enumeration fell short (a refused or empty catalog, a
         # failed tag listing, an unreadable credential): an empty ``images`` with a gap is "we
         # could not look", never "there is nothing there".

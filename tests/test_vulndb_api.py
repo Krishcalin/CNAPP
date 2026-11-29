@@ -130,3 +130,91 @@ def test_every_feed_the_status_lists_can_be_refreshed_on_its_own():
 
 def test_refresh_unknown_feed_is_400():
     assert _client(_svc(True)).post("/org/vulndb/refresh?feed=bogus").status_code == 400
+
+
+# ── CNAPP_VULN_DB: the static bundle the hub's documentation names is really loaded ──
+def _bundle_file(tmp_path, data=None, name="feed.json"):
+    p = tmp_path / name
+    p.write_bytes(json.dumps(data if data is not None else {
+        "records": [{"id": "CVE-2021-1", "affected": []}], "epss": {"CVE-2021-1": 0.5},
+        "kev": ["CVE-2021-1"], "exploits": []}).encode())
+    return str(p)
+
+
+def _plain_kw():
+    reg = AccountRegistry.open(":memory:")
+    return dict(registry=reg, results=InMemoryResultStore(), hub_role_arn="a",
+                cfn_template_url="b", secret_writer=lambda a, v: "ssm://x",
+                secret_reader=lambda r: "x", workspaces=WorkspaceStore(reg._be),
+                clock=lambda: 1700000000)
+
+
+def test_cnapp_vuln_db_unset_is_no_bundle_and_no_source():
+    assert R.offline_bundle_from_env({}) == (None, None)
+
+
+def test_cnapp_vuln_db_loads_the_documented_bundle(tmp_path):
+    path = _bundle_file(tmp_path)
+    bundle, src = R.offline_bundle_from_env({"CNAPP_VULN_DB": path})
+    assert len(bundle["records"]) == 1 and bundle["kev"] == ["CVE-2021-1"]
+    assert src["loaded"] is True and src["signed"] is False and src["error"] is None
+    # a bare list of OSV records is the other form --vuln-db reads
+    path2 = _bundle_file(tmp_path, [{"id": "CVE-2021-2"}], name="list.json")
+    assert len(R.offline_bundle_from_env({"CNAPP_VULN_DB": path2})[0]["records"]) == 1
+
+
+def test_cnapp_vuln_db_that_cannot_be_read_is_no_bundle_with_the_reason(tmp_path):
+    bundle, src = R.offline_bundle_from_env({"CNAPP_VULN_DB": str(tmp_path / "absent.json")})
+    assert bundle is None and src["loaded"] is False and "could not be loaded" in src["error"]
+    bad = _bundle_file(tmp_path, 7, name="bad.json")
+    bundle, src = R.offline_bundle_from_env({"CNAPP_VULN_DB": bad})
+    assert bundle is None and "neither an object" in src["error"]
+
+
+def test_cnapp_vuln_db_is_verified_when_a_key_is_pinned(tmp_path):
+    from engine import aws_ed25519
+    seed = bytes(range(32))
+    pub = aws_ed25519.publickey(seed).hex()
+    path = _bundle_file(tmp_path)
+    env = {"CNAPP_VULN_DB": path, "CNAPP_VULNDB_PUBKEY": pub}
+    bundle, src = R.offline_bundle_from_env(env)                 # no .sig beside it
+    assert bundle is None and "REJECTED" in src["error"]
+    raw = open(path, "rb").read()
+    with open(path + ".sig", "w", encoding="utf-8") as fh:
+        fh.write(aws_ed25519.sign(seed, raw).hex())
+    bundle, src = R.offline_bundle_from_env(env)
+    assert bundle is not None and src["signed"] is True and src["error"] is None
+    bundle, src = R.offline_bundle_from_env({**env, "CNAPP_VULNDB_PUBKEY": "zz"})
+    assert bundle is None and "does not resolve" in src["error"]
+
+
+def test_cnapp_vuln_db_is_not_read_when_live_fetch_is_on(tmp_path):
+    bundle, src = R.offline_bundle_from_env(
+        {"CNAPP_VULN_DB": _bundle_file(tmp_path), "CNAPP_VULNDB_LIVE_FETCH": "1"})
+    assert bundle is None and src["loaded"] is False and "not read" in src["ignored"]
+
+
+def test_status_says_whether_the_static_bundle_holds_signatures(tmp_path):
+    bundle, src = R.offline_bundle_from_env({"CNAPP_VULN_DB": _bundle_file(tmp_path)})
+    st = _client(PlatformService(vuln_bundle=bundle, vuln_bundle_source=src,
+                                 **_plain_kw())).get("/org/vulndb/status").json()
+    assert st["enabled"] is False and st["has_signatures"] is True
+    assert st["record_count"] == 1 and st["kev_count"] == 1
+    assert st["offline_bundle"]["loaded"] is True
+    # a file that did not load: no signatures, and the reason is the status's error
+    bundle, src = R.offline_bundle_from_env({"CNAPP_VULN_DB": str(tmp_path / "nope.json")})
+    st = _client(PlatformService(vuln_bundle=bundle, vuln_bundle_source=src,
+                                 **_plain_kw())).get("/org/vulndb/status").json()
+    assert st["has_signatures"] is False and "could not be loaded" in st["last_error"]
+
+
+def test_build_service_reads_cnapp_vuln_db(tmp_path, monkeypatch):
+    from hub import cnapp_server
+    monkeypatch.setenv("CNAPP_DB_URL", "sqlite:///" + str(tmp_path / "hub.db"))
+    monkeypatch.setenv("CNAPP_VULN_DB", _bundle_file(tmp_path))
+    monkeypatch.delenv("CNAPP_VULNDB_LIVE_FETCH", raising=False)
+    monkeypatch.delenv("CNAPP_VULNDB_PUBKEY", raising=False)
+    built = cnapp_server.build_service()
+    svc = built[0] if isinstance(built, tuple) else built
+    assert len(svc._vuln_bundle()["records"]) == 1
+    assert svc.vulndb_status()["has_signatures"] is True

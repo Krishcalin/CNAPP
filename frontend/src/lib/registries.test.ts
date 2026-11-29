@@ -1,6 +1,12 @@
 import { describe, it, expect } from 'vitest'
-import { allLabels, chipsOf, intervalLabel, jfrogCloudHost, lastScanLabel, lines, patternsOf, registrySummary } from './registries'
-import type { RegistryConnectorRow } from '../api/types'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import {
+  allLabels, chipsOf, cveCell, intervalLabel, jfrogCloudHost, lastScanLabel, lines, patternsOf, registriesAccess,
+  registrySummary, RESTRICTED_REGISTRIES,
+} from './registries'
+import { SevChips } from '../routes/Registries'
+import type { OciImageRow, RegistryConnectorRow } from '../api/types'
 
 describe('patterns', () => {
   it('round-trip between the stored form and chips, wildcards kept apart from regexes', () => {
@@ -102,5 +108,78 @@ describe('registrySummary', () => {
   it('sums images over the scanned registries only', () => {
     const s = registrySummary([row({ last_scan: sc({ images: 5, ok: 4 }) }), row({ connector_id: 'b' })])
     expect([s.registries, s.scanned, s.images, s.okImages, s.unreadImages]).toEqual([2, 1, 5, 4, 1])
+  })
+})
+
+// ── review 2026-11-29, CB-1: green needs a match that ran ─────────────────────
+describe('cveCell (CB-1)', () => {
+  it('is green only when the hub states that matching happened', () => {
+    expect(cveCell({ vuln_count: 0, matched: true })).toMatchObject({ kind: 'clean', text: 'no known CVE', tone: 'ok' })
+  })
+
+  it('an image the hub could not match says so with the reason, never "no known CVE"', () => {
+    const c = cveCell({ vuln_count: 0, matched: false, match_note: "unknown distro 'wolfi' — OS package inventory skipped" })
+    expect(c.kind).toBe('unmatched')
+    expect(c.text).toBe('not matched')
+    expect(c.detail).toContain('wolfi')
+    expect(c.tone).not.toBe('ok')
+    expect(cveCell({ vuln_count: 0, matched: false }).detail).toBe('the hub did not say why')
+  })
+
+  it('a row stored before the hub recorded matching claims nothing', () => {
+    const c = cveCell({ vuln_count: 0 })
+    expect([c.kind, c.text, c.tone]).toEqual(['unmatched', 'CVE match not recorded', 'muted'])
+    expect(c.detail).toMatch(/Scan the registry again/)
+  })
+
+  it('a count from a partial match is a lower bound', () => {
+    expect(cveCell({ vuln_count: 3, matched: true }).text).toBe('3 CVE')
+    const part = cveCell({ vuln_count: 3, matched: false, match_note: 'no vulnerability signatures are loaded' })
+    expect(part.text).toBe('at least 3 CVE')
+    expect(part.detail).toBe('not fully matched: no vulnerability signatures are loaded')
+  })
+
+  it('the rendered row carries the reason and no green chip', () => {
+    const im = { connector_id: 'r', registry_type: 'ghcr', host: 'ghcr.io', node_id: 'n', repository: 'org/app',
+      image_uri: 'ghcr.io/org/app', digest: 'sha256:1', tags: ['v1'], ok: true, note: '', deployed: false,
+      scan_sources: [], components: 0, subject_key: 'n', vuln_count: 0, critical: 0, high: 0,
+      matched: false, match_note: 'no vulnerability signatures are loaded on this hub' } as OciImageRow
+    const html = renderToStaticMarkup(createElement(SevChips, { im }))
+    expect(html).toContain('not matched')
+    expect(html).toContain('no vulnerability signatures are loaded on this hub')
+    expect(html).not.toContain('no known CVE')
+    expect(renderToStaticMarkup(createElement(SevChips, { im: { ...im, matched: true, match_note: '' } }))).toContain('no known CVE')
+  })
+})
+
+describe('unmatched images in the summary and the last-scan cell (CB-1)', () => {
+  const sc = (over: Partial<NonNullable<RegistryConnectorRow['last_scan']>>) =>
+    ({ scanned_epoch: 1, status: 'completed' as const, images: 2, ok: 2, critical: 0, high: 0, notes: [], gaps: 0, ...over })
+
+  it('a zero over images that were not matched is not green, and the note says why', () => {
+    const s = registrySummary([row({ last_scan: sc({ status: 'incomplete', unmatched: 2 }) })])
+    expect([s.critical.value, s.critical.tone, s.critical.why]).toEqual([0, 'plain', 'in what was scanned'])
+    expect(s.note).toMatch(/2 scanned images were not fully matched against CVEs/)
+  })
+
+  it('the last-scan detail counts them', () => {
+    const l = lastScanLabel(row({ last_scan: sc({ status: 'incomplete', unmatched: 1, gaps: 1 }) }))
+    expect(l.detail).toBe('2 of 2 images scanned (1 part could not be read); 1 scanned image was not fully matched against CVEs.')
+  })
+})
+
+// ── CB-7: a restricted member is not told "No registry yet. Add one here" ─────
+describe('registriesAccess (CB-7)', () => {
+  it('withholds the list with the reason and hides the add button for a restricted member', () => {
+    const a = registriesAccess({ restricted: true })
+    expect(a.canAdd).toBe(false)
+    expect(a.withheld).toBe(RESTRICTED_REGISTRIES)
+    expect(a.withheld).toMatch(/workspace-wide/)
+    expect(a.withheld).toMatch(/does not mean the workspace has no registry/)
+  })
+
+  it('changes nothing for an unrestricted member, or before the hub has answered', () => {
+    expect(registriesAccess({ restricted: false })).toEqual({ canAdd: true, withheld: null })
+    expect(registriesAccess(null)).toEqual({ canAdd: true, withheld: null })
   })
 })

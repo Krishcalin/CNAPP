@@ -2247,6 +2247,12 @@ export interface RegistryConnectorRow {
     high: number
     notes: string[]
     gaps?: number          // enumeration shortfalls: an empty result with a gap is "could not look"
+    // scanned images whose packages were matched short or not at all (no signatures
+    // loaded, or the engine skipped part of the inventory); absent on an older hub
+    unmatched?: number
+    // `notes` is cut at 20 by the hub, which declares the cut
+    notes_total?: number
+    notes_truncated?: boolean
     running?: number       // images a pod in a scanned cluster runs (digest match)
   } | null
 }
@@ -2337,6 +2343,11 @@ export interface OciImageRow {
   vuln_count: number
   critical: number
   high: number
+  // true only when the hub held vulnerability signatures and the engine skipped no part
+  // of this image's inventory; false with match_note saying what was not matched; absent
+  // on a row stored before the hub recorded it (then nothing is established either way)
+  matched?: boolean
+  match_note?: string
   // the manifest list this image was resolved from, when it was one (a pod's imageID
   // usually names it); absent on a row scanned before it was kept
   index_digest?: string | null

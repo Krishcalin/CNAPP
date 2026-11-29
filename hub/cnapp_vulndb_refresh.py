@@ -493,21 +493,90 @@ class VulnDbRefresher:
                 self._store_mode, self._store_detail = "indexed", stored.path
 
 
-def dormant_status() -> dict:
+def dormant_status(bundle: Optional[dict] = None, source: Optional[dict] = None) -> dict:
     """The status a hub without live-fetch reports: the capability exists but is not enabled,
     so the UI can explain how to turn it on rather than showing a broken button. The feed
-    catalogue is still listed (greyed, zero counts) so the screen is never an empty table."""
+    catalogue is still listed (greyed, zero counts) so the screen is never an empty table.
+
+    ``bundle`` is the static bundle the hub holds (the one ``CNAPP_VULN_DB`` loaded, or the
+    one a caller constructed the service with) and ``source`` is what
+    ``offline_bundle_from_env`` said about the file. ``has_signatures`` is True only when
+    that bundle holds at least one vulnerability record: with none, no CVE is matched."""
+    b = bundle or {}
+    records = b.get("records") or b.get("osv") or []
+    src = dict(source) if source else None
     return {
         "enabled": False,
         "refreshing": False,
-        "has_signatures": False,
-        "last_error": None,
+        "has_signatures": len(records) > 0,
+        "last_error": (src or {}).get("error"),
         "fetched_at_epoch": None,
-        "record_count": 0, "epss_count": 0, "kev_count": 0,
-        "feed_sha256": None, "any_source_failed": False, "sources": [],
+        "record_count": len(records), "epss_count": len(b.get("epss") or {}),
+        "kev_count": len(b.get("kev") or ()),
+        "feed_sha256": (src or {}).get("sha256"), "any_source_failed": False, "sources": [],
         "triggered_by": "",
         "feeds": _catalog_rows(None),
+        "signed": bool((src or {}).get("signed")),
+        # None on a hub with no CNAPP_VULN_DB: {path, loaded, signed, error, ignored, sha256}
+        "offline_bundle": src,
     }
+
+
+def offline_bundle_from_env(env: Optional[dict] = None):
+    """The static signature bundle named by ``CNAPP_VULN_DB``: ``(bundle, source)``.
+
+    The file is the JSON ``scripts/overwatch_vulndb.py`` builds and the scanner's
+    ``--vuln-db`` reads: an object with ``records`` (or ``osv``), ``epss``, ``kev``,
+    ``exploits`` and optionally ``nvd`` and ``cwe``, or a bare list of OSV records. When
+    ``CNAPP_VULNDB_PUBKEY`` is set the file is loaded only if ``<path>.sig`` verifies against
+    that key (``aws_vulndb.verify_detached``, the check ``--vuln-db-pubkey`` runs); with no
+    key an unsigned file loads and is reported unsigned.
+
+    ``(None, None)`` when the setting is absent. Otherwise ``source`` always says what
+    happened: ``{path, loaded, signed, error, ignored, sha256}``. A file that cannot be
+    read, parsed or verified loads nothing and ``error`` says why (rule 2: the hub then
+    reports that it holds no signature, never an empty match). With
+    ``CNAPP_VULNDB_LIVE_FETCH`` on, the live-fetched feed is the hub's bundle and the file
+    is not read (``ignored``)."""
+    e = env if env is not None else os.environ
+    path = (e.get("CNAPP_VULN_DB") or "").strip()
+    if not path:
+        return None, None
+    src = {"path": path, "loaded": False, "signed": False, "error": None, "ignored": None,
+           "sha256": None}
+    if (e.get("CNAPP_VULNDB_LIVE_FETCH") or "").strip().lower() in ("1", "true", "yes", "on"):
+        src["ignored"] = ("CNAPP_VULNDB_LIVE_FETCH is on: the hub uses the feed it fetches, "
+                          "and CNAPP_VULN_DB is not read")
+        return None, src
+    spec = (e.get("CNAPP_VULNDB_PUBKEY") or "").strip()
+    try:
+        with open(path, "rb") as fh:
+            raw = fh.read()
+        if spec:
+            pub = aws_vulndb.resolve_pubkey(spec)
+            if pub is None or len(pub) != 32:
+                src["error"] = ("CNAPP_VULN_DB NOT loaded: CNAPP_VULNDB_PUBKEY does not "
+                                "resolve to a 32-byte Ed25519 public key")
+                return None, src
+            if not aws_vulndb.verify_detached(raw, path + ".sig", pub):
+                src["error"] = ("CNAPP_VULN_DB REJECTED: " + os.path.basename(path)
+                                + ".sig is missing or does not verify against "
+                                "CNAPP_VULNDB_PUBKEY")
+                return None, src
+        data = json.loads(raw.decode("utf-8"))
+        if isinstance(data, list):
+            data = {"records": data}
+        if not isinstance(data, dict):
+            raise ValueError("the bundle is neither an object nor a list of records")
+        bundle = aws_vulndb.assemble(
+            list(data.get("records") or data.get("osv") or []), dict(data.get("epss") or {}),
+            list(data.get("kev") or []), list(data.get("exploits") or []),
+            nvd=data.get("nvd") or {}, cwe=data.get("cwe") or {})
+    except Exception as ex:                          # noqa: BLE001
+        src["error"] = f"CNAPP_VULN_DB could not be loaded: {type(ex).__name__}: {str(ex)[:200]}"
+        return None, src
+    src.update(loaded=True, signed=bool(spec), sha256=hashlib.sha256(raw).hexdigest())
+    return bundle, src
 
 
 def from_env(env: Optional[dict] = None,
