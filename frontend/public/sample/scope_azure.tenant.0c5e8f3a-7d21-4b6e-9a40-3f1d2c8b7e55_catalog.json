@@ -75,7 +75,7 @@
         {
           "resource": "/subscriptions/00000000-0000-0007-0000-000000000005/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x9",
           "status": "FAIL",
-          "message": "vm-7x9 is reachable from the internet on tcp/22, and its managed identity can make itself Owner of azure.sub.00000000-0000-0007-0000-000000000005; deny assignments are not read yet"
+          "message": "vm-7x9 is reachable from the internet on tcp/22, and its managed identity can make itself Owner of azure.sub.00000000-0000-0007-0000-000000000005"
         }
       ],
       "provider": "azure",

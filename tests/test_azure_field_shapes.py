@@ -43,6 +43,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 
 import _azure_arm_schemas as S                                           # noqa: E402
+import _gcp_discovery as DISC                                            # noqa: E402
 import _fake_azure as F                                                  # noqa: E402
 import _gcp_fieldshape as FS                                             # noqa: E402
 from engine import azure_arm as A                                        # noqa: E402
@@ -58,6 +59,19 @@ KNOWN_DIVERGENCES: dict = {
         "2023-12-01-preview, whose SecurityContactProperties carries notificationsSources "
         "(sourceType Alert) instead, so it is used only if a response carries the older "
         "shape (engine/azure_cis._alert_mails)"),
+    # Graph types a role assignment's expanded principal as the base directoryObject; it
+    # returns the derived kind (user, servicePrincipal, group), which carries these.
+    ("graph:role_assignments", "item.principal.displayName"): (
+        "principal is typed directoryObject; the user, servicePrincipal or group Graph "
+        "returns declares displayName"),
+    ("graph:role_assignments", "item.principal.userPrincipalName"): (
+        "principal is typed directoryObject; a user principal declares userPrincipalName"),
+    # A beta property (flexible federated credentials), read when present: a credential
+    # with neither a subject nor an expression is reported unreadable, never ignored
+    # (engine/azure_federation: "not returned at every API version").
+    ("graph:app_federated_credentials", "item.claimsMatchingExpression"): (
+        "graph.beta federatedIdentityCredential declares it; v1.0 does not, and a "
+        "credential with neither field is unreadable, never clean"),
 }
 
 #: Measured on the exposed estate; raise them when the catalogue grows, never lower them.
@@ -68,6 +82,29 @@ MIN_ARM_READS = 12       # Resource Manager reads whose items the checks read
 
 #: The ledger's "type" for a Resource Manager read's items: ``arm:<read name>``.
 ARM = "arm:"
+#: ... and for a Microsoft Graph directory read's rows: ``graph:<read name>``.
+GRAPH = "graph:"
+#: Directory read -> the Microsoft Graph entity of one row (graph.v1.0.json); owners and
+#: group members are directory objects of any kind, so each kind is a candidate.
+_ANY_OBJECT = ("user", "servicePrincipal", "group", "directoryObject")
+GRAPH_ROOTS = {
+    "security_defaults": ("identitySecurityDefaultsEnforcementPolicy",),
+    "authorization_policy": ("authorizationPolicy",),
+    "conditional_access": ("conditionalAccessPolicy",),
+    "role_assignments": ("unifiedRoleAssignment",),
+    "role_eligibility": ("unifiedRoleEligibilityScheduleInstance",),
+    "applications": ("application",),
+    "graph_sp": ("servicePrincipal",),
+    "service_principals": ("servicePrincipal",),
+    "registration": ("userRegistrationDetails",),
+    "graph_grants": ("appRoleAssignment",),
+    "app_federated_credentials": ("federatedIdentityCredential",),
+    "owners": _ANY_OBJECT,
+    "group_members": _ANY_OBJECT,
+}
+#: The per-object reads, whose rows are {object_id, object_type, items}.
+_PER_OBJECT = {"app_federated_credentials", "owners", "group_members"}
+MIN_GRAPH_PATHS = 25     # directory paths the checks read over the Entra estate
 
 
 def _record(led: FS.Ledger, snap) -> None:
@@ -87,13 +124,25 @@ def _record(led: FS.Ledger, snap) -> None:
                 row["item"] = led.wrap(row["item"], ARM + name, "item", ())
 
 
+def _record_directory(led: FS.Ledger, directory) -> None:
+    """Wrap every directory row (each per-object read's items) in place."""
+    for name, rows in directory.rows.items():
+        if name in _PER_OBJECT:
+            for row in rows:
+                row["items"] = [led.wrap(i, GRAPH + name, "item", ()) for i in row.get("items") or ()]
+        else:
+            directory.rows[name] = [led.wrap(r, GRAPH + name, "item", ()) for r in rows]
+
+
 @pytest.fixture(scope="module")
 def ledger() -> FS.Ledger:
     led = FS.Ledger()
     snap = I.collect(F.FakeResourceGraph(F.exposed_estate()), F.SCOPE)
     A.collect(F.FakeArm(F.exposed_arm()), snap)
     _record(led, snap)
-    C.evaluate(snap, directory=Dir.collect(F.FakeGraph(F.entra_estate()), F.TENANT))
+    directory = Dir.collect(F.FakeGraph(F.entra_estate()), F.TENANT)
+    _record_directory(led, directory)
+    C.evaluate(snap, directory=directory)
     return led
 
 
@@ -104,7 +153,16 @@ def defs() -> dict:
 
 def _unresolved(led, defs):
     out = {}
+    graph = _graph_doc()
     for (arm_type, root, path) in sorted(led.reads):
+        if arm_type.startswith(GRAPH):
+            if any(str(seg).startswith("@") for seg in path):
+                continue                      # an OData annotation, not a property
+            cands = GRAPH_ROOTS.get(arm_type[len(GRAPH):], ())
+            verdicts = [DISC.resolve(graph, c, list(path)) for c in cands]
+            if cands and not any(v in (DISC.OK, DISC.OPAQUE) for v, _w in verdicts):
+                out[(arm_type, FS.fmt(root, path))] = f"no candidate entity declares it ({verdicts[0][1]})"
+            continue
         if arm_type.startswith(ARM):
             read = arm_type[len(ARM):]
             why = S.resolve(defs, S.arm_root_ref(read), path) if read in S.ARM_ROOTS else None
@@ -117,8 +175,21 @@ def _unresolved(led, defs):
     return out
 
 
+def _graph_doc() -> dict:
+    with open(os.path.join(HERE, "azure_schemas", "graph.v1.0.json"), encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def test_every_directory_read_names_its_entity(ledger):
+    assert set(GRAPH_ROOTS) == set(Dir.READS), set(GRAPH_ROOTS) ^ set(Dir.READS)
+    doc = _graph_doc()
+    assert all(c in doc["schemas"] for cands in GRAPH_ROOTS.values() for c in cands)
+    graph_paths = [k for k in ledger.reads if k[0].startswith(GRAPH)]
+    assert len(graph_paths) >= MIN_GRAPH_PATHS, len(graph_paths)
+
+
 def test_every_type_read_names_its_definition(ledger):
-    read = {t for t, _r, _p in ledger.reads if not t.startswith(ARM)}
+    read = {t for t, _r, _p in ledger.reads if not t.startswith((ARM, GRAPH))}
     missing = sorted(read - set(S.ROOTS) - set(S.NO_SPEC))
     assert not missing, f"Resource Graph types read with no specification declared: {missing}"
 
@@ -165,7 +236,7 @@ def test_the_recording_is_big_enough(ledger):
 #: The modules that read Resource Manager's records (the Entra modules read Microsoft
 #: Graph's objects, and azure_graph's own node properties, so they are not swept here).
 SWEPT = ("azure_checks", "azure_cis", "azure_ai", "azure_apis", "azure_dns",
-         "azure_public_data")
+         "azure_public_data", "azure_entra", "azure_directory", "azure_federation")
 #: Keys these modules use on their OWN dictionaries, which are not claims about Azure's
 #: schemas: the family, read and directory-query names a snapshot is keyed by, and the
 #: snapshot rows' keys.
@@ -173,9 +244,13 @@ INTERNAL_KEYS = set(I.QUERIES) | set(A.READS) | set(Dir.QUERIES) | {
     "gap", "item", "items",              # a Resource Manager read's row (engine/azure_arm)
     "containers", "targets",             # azure_public_data's and azure_dns's own rows
     "affected", "distinct",              # azure_checks's summary rows
-    "exposure", "tls", "waf"}            # azure_apis's per-API verdict dict
+    "exposure", "tls", "waf",            # azure_apis's per-API verdict dict
+    "gaps", "denied", "calls",           # DirectorySnapshot.from_dict's own fields
+    "fics"}                              # azure_federation's per-identity rows
 #: Literal keys read although no vendored schema declares them, each with why.
 STATIC_DIVERGENCES = {
+    "claimsMatchingExpression": KNOWN_DIVERGENCES[
+        ("graph:app_federated_credentials", "item.claimsMatchingExpression")],
     "alertNotifications": KNOWN_DIVERGENCES[
         ("arm:security_contacts", "item.properties.alertNotifications")],
 }

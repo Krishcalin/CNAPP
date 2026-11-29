@@ -33,7 +33,13 @@ SPEC = ("https://raw.githubusercontent.com/Azure/azure-rest-api-specs/"
 GRAPH = "https://graph.microsoft.com/{ver}/$metadata"
 #: signIn and directoryAudit for the audit-log rule pack; userRegistrationDetails for the
 #: MFA-registration check's directory read (tests/test_azure_field_shapes's static sweep).
-ROOTS = ["signIn", "directoryAudit", "userRegistrationDetails"]
+ROOTS = ["signIn", "directoryAudit", "userRegistrationDetails",
+         # the directory reads (engine/azure_directory): every entity a query returns
+         "identitySecurityDefaultsEnforcementPolicy", "authorizationPolicy",
+         "conditionalAccessPolicy", "unifiedRoleAssignment",
+         "unifiedRoleEligibilityScheduleInstance", "application", "servicePrincipal",
+         "appRoleAssignment", "federatedIdentityCredential", "directoryObject", "user",
+         "group"]
 _E = "{http://docs.oasis-open.org/odata/ns/edm}"
 _EDM = {"Edm.String": "string", "Edm.Boolean": "boolean", "Edm.Int32": "integer",
         "Edm.Int64": "integer", "Edm.DateTimeOffset": "string", "Edm.Guid": "string",
@@ -107,7 +113,9 @@ def graph(csdl: bytes) -> dict:
         props, el = {}, types[n]
         while el is not None:
             for p in el:
-                if p.tag == _E + "Property":
+                # a navigation property too: $expand returns it inline (roleAssignments?
+                # $expand=principal)
+                if p.tag in (_E + "Property", _E + "NavigationProperty"):
                     props.setdefault(p.get("Name"), spec(p.get("Type")))
             base = el.get("BaseType")
             el = types.get(base.split(".", 1)[1]) if base and base.startswith("graph.") else None

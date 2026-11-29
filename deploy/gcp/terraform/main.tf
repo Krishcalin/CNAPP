@@ -13,6 +13,7 @@
 #                                  organization policy and OS inventory the checks read
 #   roles/orgpolicy.policyViewer   the effective organization policy (orgpolicy.policy.get)
 #   roles/accessapproval.viewer    Access Approval settings (accessapproval.settings.get)
+#   roles/iam.denyReviewer         IAM deny policies (iam.denypolicies.list/get), org only
 # The last two answer the reads declared in engine/gcp_reads.py. Turn either off with its
 # variable: the checks that need it then say "not evaluated", never "pass".
 
@@ -32,6 +33,9 @@ locals {
   read_roles = merge(
     var.enable_org_policy_read ? { "orgpolicy.policy.get" = "roles/orgpolicy.policyViewer" } : {},
     var.enable_access_approval_read ? { "accessapproval.settings.get" = "roles/accessapproval.viewer" } : {},
+    # Deny Reviewer can be granted on an organization only: a folder or project root leaves
+    # the deny policies unread, which every path then says.
+    var.enable_deny_policy_read && var.root_scope_kind == "org" ? { "iam.denypolicies.list" = "roles/iam.denyReviewer", "iam.denypolicies.get" = "roles/iam.denyReviewer" } : {},
   )
   roles = toset(concat(["roles/cloudasset.viewer"], values(local.read_roles)))
 }

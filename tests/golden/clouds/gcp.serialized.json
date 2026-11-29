@@ -16619,12 +16619,12 @@
    "distinct": 2,
    "evidence": [
     {
-     "message": "bastion-1 is reachable from the internet (every port), and its service account can make itself an administrator of gcp.project.987654321098; IAM deny policies are not read yet",
+     "message": "bastion-1 is reachable from the internet (every port), and its service account can make itself an administrator of gcp.project.987654321098; IAM deny policies were not read",
      "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/bastion-1",
      "status": "FAIL"
     },
     {
-     "message": "legacy-1 is reachable from the internet (every port), and its service account can make itself an administrator of gcp.project.987654321098; IAM deny policies are not read yet",
+     "message": "legacy-1 is reachable from the internet (every port), and its service account can make itself an administrator of gcp.project.987654321098; IAM deny policies were not read",
      "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/legacy-1",
      "status": "FAIL"
     }
@@ -16657,12 +16657,12 @@
    "distinct": 2,
    "evidence": [
     {
-     "message": "legacy-api is reachable from the internet (unauthenticated invoke (allUsers as roles/run.invoker)), and its service account can make itself an administrator of gcp.project.987654321098; IAM deny policies are not read yet",
+     "message": "legacy-api is reachable from the internet (unauthenticated invoke (allUsers as roles/run.invoker)), and its service account can make itself an administrator of gcp.project.987654321098; IAM deny policies were not read",
      "resource": "//run.googleapis.com/projects/acme-prod/locations/us-central1/services/legacy-api",
      "status": "FAIL"
     },
     {
-     "message": "public-admin is reachable from the internet (unauthenticated invoke (allUsers as roles/run.invoker)), and its service account can make itself an administrator of gcp.project.987654321098; IAM deny policies are not read yet",
+     "message": "public-admin is reachable from the internet (unauthenticated invoke (allUsers as roles/run.invoker)), and its service account can make itself an administrator of gcp.project.987654321098; IAM deny policies were not read",
      "resource": "//run.googleapis.com/projects/acme-prod/locations/us-central1/services/public-admin",
      "status": "FAIL"
     }
@@ -16732,7 +16732,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "github-any trusts the shared issuer token.actions.githubusercontent.com with no attribute condition, and a service account bound to its pool can make itself an administrator of gcp.project.987654321098; IAM deny policies are not read yet",
+     "message": "github-any trusts the shared issuer token.actions.githubusercontent.com with no attribute condition, and a service account bound to its pool can make itself an administrator of gcp.project.987654321098; IAM deny policies were not read",
      "resource": "//iam.googleapis.com/projects/987654321098/locations/global/workloadIdentityPools/ci-pool/providers/github-any",
      "status": "FAIL"
     }
@@ -16948,12 +16948,12 @@
    "distinct": 7,
    "evidence": [
     {
-     "message": "agent-admin (Vertex AI endpoint)'s service account can make itself an administrator of gcp.project.987654321098; IAM deny policies are not read yet",
+     "message": "agent-admin (Vertex AI endpoint)'s service account can make itself an administrator of gcp.project.987654321098; IAM deny policies were not read",
      "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/endpoints/agent-admin",
      "status": "FAIL"
     },
     {
-     "message": "chat-public (Vertex AI endpoint)'s service account can make itself an administrator of gcp.project.987654321098; IAM deny policies are not read yet",
+     "message": "chat-public (Vertex AI endpoint)'s service account can make itself an administrator of gcp.project.987654321098; IAM deny policies were not read",
      "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/endpoints/chat-public",
      "status": "FAIL"
     },
@@ -16968,17 +16968,17 @@
      "status": "WARN"
     },
     {
-     "message": "ops-agent (Agent Engine agent)'s service account can make itself an administrator of gcp.project.987654321098; IAM deny policies are not read yet",
+     "message": "ops-agent (Agent Engine agent)'s service account can make itself an administrator of gcp.project.987654321098; IAM deny policies were not read",
      "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/reasoningEngines/ops-agent",
      "status": "FAIL"
     },
     {
-     "message": "ds-open (Workbench instance)'s service account can make itself an administrator of gcp.project.987654321098; IAM deny policies are not read yet",
+     "message": "ds-open (Workbench instance)'s service account can make itself an administrator of gcp.project.987654321098; IAM deny policies were not read",
      "resource": "//notebooks.googleapis.com/projects/acme-prod/locations/us-central1-a/instances/ds-open",
      "status": "FAIL"
     },
     {
-     "message": "wb-open (Workbench instance)'s service account can make itself an administrator of gcp.project.987654321098; IAM deny policies are not read yet",
+     "message": "wb-open (Workbench instance)'s service account can make itself an administrator of gcp.project.987654321098; IAM deny policies were not read",
      "resource": "//notebooks.googleapis.com/projects/acme-prod/locations/us-central1-a/instances/wb-open",
      "status": "FAIL"
     }
@@ -17016,13 +17016,13 @@
    "distinct": 7,
    "evidence": [
     {
-     "message": "agent-admin (Vertex AI endpoint)'s service account can read classified pii-analytics; IAM deny policies are not read yet",
+     "message": "agent-admin (Vertex AI endpoint)'s service account can read classified pii-analytics; IAM deny policies were not read",
      "more": 5,
      "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/endpoints/agent-admin",
      "status": "FAIL"
     },
     {
-     "message": "chat-public (Vertex AI endpoint)'s service account can read classified pii-analytics; IAM deny policies are not read yet",
+     "message": "chat-public (Vertex AI endpoint)'s service account can read classified pii-analytics; IAM deny policies were not read",
      "more": 5,
      "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/endpoints/chat-public",
      "status": "FAIL"
@@ -17038,19 +17038,19 @@
      "status": "WARN"
     },
     {
-     "message": "ops-agent (Agent Engine agent)'s service account can read classified pii-analytics; IAM deny policies are not read yet",
+     "message": "ops-agent (Agent Engine agent)'s service account can read classified pii-analytics; IAM deny policies were not read",
      "more": 5,
      "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/reasoningEngines/ops-agent",
      "status": "FAIL"
     },
     {
-     "message": "ds-open (Workbench instance)'s service account can read classified pii-analytics; IAM deny policies are not read yet",
+     "message": "ds-open (Workbench instance)'s service account can read classified pii-analytics; IAM deny policies were not read",
      "more": 5,
      "resource": "//notebooks.googleapis.com/projects/acme-prod/locations/us-central1-a/instances/ds-open",
      "status": "FAIL"
     },
     {
-     "message": "wb-open (Workbench instance)'s service account can read classified pii-analytics; IAM deny policies are not read yet",
+     "message": "wb-open (Workbench instance)'s service account can read classified pii-analytics; IAM deny policies were not read",
      "more": 5,
      "resource": "//notebooks.googleapis.com/projects/acme-prod/locations/us-central1-a/instances/wb-open",
      "status": "FAIL"
@@ -18012,22 +18012,22 @@
    "distinct": 4,
    "evidence": [
     {
-     "message": "classified pii-analytics can be read by the service account of legacy-1, which is reachable from the internet; IAM deny policies are not read yet",
+     "message": "classified pii-analytics can be read by the service account of legacy-1, which is reachable from the internet; IAM deny policies were not read",
      "resource": "//bigquery.googleapis.com/projects/acme-prod/datasets/pii-analytics",
      "status": "FAIL"
     },
     {
-     "message": "classified dev-pii-key can be read by the service account of legacy-1, which is reachable from the internet; IAM deny policies are not read yet",
+     "message": "classified dev-pii-key can be read by the service account of legacy-1, which is reachable from the internet; IAM deny policies were not read",
      "resource": "//secretmanager.googleapis.com/projects/111111111111/secrets/dev-pii-key",
      "status": "FAIL"
     },
     {
-     "message": "classified acme-pii can be read by anyone: allUsers or allAuthenticatedUsers holds a reader role on the hierarchy; IAM deny policies are not read yet",
+     "message": "classified acme-pii can be read by anyone: allUsers or allAuthenticatedUsers holds a reader role on the hierarchy; IAM deny policies were not read",
      "resource": "//storage.googleapis.com/acme-pii",
      "status": "FAIL"
     },
     {
-     "message": "classified dev-pii can be read by anyone: allUsers or allAuthenticatedUsers holds a reader role on the hierarchy; IAM deny policies are not read yet",
+     "message": "classified dev-pii can be read by anyone: allUsers or allAuthenticatedUsers holds a reader role on the hierarchy; IAM deny policies were not read",
      "resource": "//storage.googleapis.com/dev-pii",
      "status": "FAIL"
     }
@@ -18060,12 +18060,12 @@
    "distinct": 2,
    "evidence": [
     {
-     "message": "legacy is reachable from the internet (a public control plane with no authorized networks), and its service account can make itself an administrator of gcp.project.987654321098 (a hop on the path carries a condition); IAM deny policies are not read yet",
+     "message": "legacy is reachable from the internet (a public control plane with no authorized networks), and its service account can make itself an administrator of gcp.project.987654321098 (a hop on the path carries a condition); IAM deny policies were not read",
      "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/legacy",
      "status": "FAIL"
     },
     {
-     "message": "public-cp is reachable from the internet (a public control plane with no authorized networks), and its service account can make itself an administrator of gcp.project.987654321098 (a hop on the path carries a condition); IAM deny policies are not read yet",
+     "message": "public-cp is reachable from the internet (a public control plane with no authorized networks), and its service account can make itself an administrator of gcp.project.987654321098 (a hop on the path carries a condition); IAM deny policies were not read",
      "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/public-cp",
      "status": "FAIL"
     }
@@ -67063,7 +67063,7 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.6"
    },
-   "message": "bastion-1 is reachable from the internet (every port), and its service account can make itself an administrator of gcp.project.987654321098; IAM deny policies are not read yet",
+   "message": "bastion-1 is reachable from the internet (every port), and its service account can make itself an administrator of gcp.project.987654321098; IAM deny policies were not read",
    "remediation_cmd": "gcloud projects remove-iam-policy-binding <PROJECT> --member=serviceAccount:<SA> --role=<ROLE>",
    "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/bastion-1",
    "section": "GCP-PATHS",
@@ -67078,7 +67078,7 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.6"
    },
-   "message": "legacy-1 is reachable from the internet (every port), and its service account can make itself an administrator of gcp.project.987654321098; IAM deny policies are not read yet",
+   "message": "legacy-1 is reachable from the internet (every port), and its service account can make itself an administrator of gcp.project.987654321098; IAM deny policies were not read",
    "remediation_cmd": "gcloud projects remove-iam-policy-binding <PROJECT> --member=serviceAccount:<SA> --role=<ROLE>",
    "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/legacy-1",
    "section": "GCP-PATHS",
@@ -67123,7 +67123,7 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.6"
    },
-   "message": "legacy-api is reachable from the internet (unauthenticated invoke (allUsers as roles/run.invoker)), and its service account can make itself an administrator of gcp.project.987654321098; IAM deny policies are not read yet",
+   "message": "legacy-api is reachable from the internet (unauthenticated invoke (allUsers as roles/run.invoker)), and its service account can make itself an administrator of gcp.project.987654321098; IAM deny policies were not read",
    "remediation_cmd": "gcloud run services remove-iam-policy-binding <SERVICE> --region=<REGION> --member=allUsers --role=roles/run.invoker",
    "resource": "//run.googleapis.com/projects/acme-prod/locations/us-central1/services/legacy-api",
    "section": "GCP-PATHS",
@@ -67138,7 +67138,7 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.6"
    },
-   "message": "public-admin is reachable from the internet (unauthenticated invoke (allUsers as roles/run.invoker)), and its service account can make itself an administrator of gcp.project.987654321098; IAM deny policies are not read yet",
+   "message": "public-admin is reachable from the internet (unauthenticated invoke (allUsers as roles/run.invoker)), and its service account can make itself an administrator of gcp.project.987654321098; IAM deny policies were not read",
    "remediation_cmd": "gcloud run services remove-iam-policy-binding <SERVICE> --region=<REGION> --member=allUsers --role=roles/run.invoker",
    "resource": "//run.googleapis.com/projects/acme-prod/locations/us-central1/services/public-admin",
    "section": "GCP-PATHS",
@@ -67168,7 +67168,7 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.6"
    },
-   "message": "legacy is reachable from the internet (a public control plane with no authorized networks), and its service account can make itself an administrator of gcp.project.987654321098 (a hop on the path carries a condition); IAM deny policies are not read yet",
+   "message": "legacy is reachable from the internet (a public control plane with no authorized networks), and its service account can make itself an administrator of gcp.project.987654321098 (a hop on the path carries a condition); IAM deny policies were not read",
    "remediation_cmd": "gcloud container clusters update <CLUSTER> --location=<LOCATION> --enable-master-authorized-networks --master-authorized-networks=<CIDRS>",
    "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/legacy",
    "section": "GCP-PATHS",
@@ -67183,7 +67183,7 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.6"
    },
-   "message": "public-cp is reachable from the internet (a public control plane with no authorized networks), and its service account can make itself an administrator of gcp.project.987654321098 (a hop on the path carries a condition); IAM deny policies are not read yet",
+   "message": "public-cp is reachable from the internet (a public control plane with no authorized networks), and its service account can make itself an administrator of gcp.project.987654321098 (a hop on the path carries a condition); IAM deny policies were not read",
    "remediation_cmd": "gcloud container clusters update <CLUSTER> --location=<LOCATION> --enable-master-authorized-networks --master-authorized-networks=<CIDRS>",
    "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/public-cp",
    "section": "GCP-PATHS",
@@ -67213,7 +67213,7 @@
     "PCI-DSS": "7.2.1",
     "SOC2": "CC6.1"
    },
-   "message": "classified pii-analytics can be read by the service account of legacy-1, which is reachable from the internet; IAM deny policies are not read yet",
+   "message": "classified pii-analytics can be read by the service account of legacy-1, which is reachable from the internet; IAM deny policies were not read",
    "remediation_cmd": "gcloud projects remove-iam-policy-binding <PROJECT> --member=serviceAccount:<SA> --role=roles/storage.objectViewer",
    "resource": "//bigquery.googleapis.com/projects/acme-prod/datasets/pii-analytics",
    "section": "GCP-PATHS",
@@ -67228,7 +67228,7 @@
     "PCI-DSS": "7.2.1",
     "SOC2": "CC6.1"
    },
-   "message": "classified dev-pii-key can be read by the service account of legacy-1, which is reachable from the internet; IAM deny policies are not read yet",
+   "message": "classified dev-pii-key can be read by the service account of legacy-1, which is reachable from the internet; IAM deny policies were not read",
    "remediation_cmd": "gcloud projects remove-iam-policy-binding <PROJECT> --member=serviceAccount:<SA> --role=roles/storage.objectViewer",
    "resource": "//secretmanager.googleapis.com/projects/111111111111/secrets/dev-pii-key",
    "section": "GCP-PATHS",
@@ -67243,7 +67243,7 @@
     "PCI-DSS": "7.2.1",
     "SOC2": "CC6.1"
    },
-   "message": "classified acme-pii can be read by anyone: allUsers or allAuthenticatedUsers holds a reader role on the hierarchy; IAM deny policies are not read yet",
+   "message": "classified acme-pii can be read by anyone: allUsers or allAuthenticatedUsers holds a reader role on the hierarchy; IAM deny policies were not read",
    "remediation_cmd": "gcloud projects remove-iam-policy-binding <PROJECT> --member=serviceAccount:<SA> --role=roles/storage.objectViewer",
    "resource": "//storage.googleapis.com/acme-pii",
    "section": "GCP-PATHS",
@@ -67258,7 +67258,7 @@
     "PCI-DSS": "7.2.1",
     "SOC2": "CC6.1"
    },
-   "message": "classified dev-pii can be read by anyone: allUsers or allAuthenticatedUsers holds a reader role on the hierarchy; IAM deny policies are not read yet",
+   "message": "classified dev-pii can be read by anyone: allUsers or allAuthenticatedUsers holds a reader role on the hierarchy; IAM deny policies were not read",
    "remediation_cmd": "gcloud projects remove-iam-policy-binding <PROJECT> --member=serviceAccount:<SA> --role=roles/storage.objectViewer",
    "resource": "//storage.googleapis.com/dev-pii",
    "section": "GCP-PATHS",
@@ -67348,7 +67348,7 @@
     "PCI-DSS": "7.1.1",
     "SOC2": "CC6.3"
    },
-   "message": "agent-admin (Vertex AI endpoint)'s service account can make itself an administrator of gcp.project.987654321098; IAM deny policies are not read yet",
+   "message": "agent-admin (Vertex AI endpoint)'s service account can make itself an administrator of gcp.project.987654321098; IAM deny policies were not read",
    "remediation_cmd": "gcloud projects remove-iam-policy-binding <PROJECT> --member=serviceAccount:<SA_EMAIL> --role=<ROLE>",
    "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/endpoints/agent-admin",
    "section": "GCP-AI",
@@ -67363,7 +67363,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.1"
    },
-   "message": "agent-admin (Vertex AI endpoint)'s service account can read classified pii-analytics; IAM deny policies are not read yet",
+   "message": "agent-admin (Vertex AI endpoint)'s service account can read classified pii-analytics; IAM deny policies were not read",
    "remediation_cmd": "gcloud storage buckets remove-iam-policy-binding gs://<BUCKET> --member=serviceAccount:<SA_EMAIL> --role=<ROLE>",
    "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/endpoints/agent-admin",
    "section": "GCP-AI",
@@ -67378,7 +67378,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.1"
    },
-   "message": "agent-admin (Vertex AI endpoint)'s service account can read classified pii-db (a hop on the route carries a condition); IAM deny policies are not read yet",
+   "message": "agent-admin (Vertex AI endpoint)'s service account can read classified pii-db (a hop on the route carries a condition); IAM deny policies were not read",
    "remediation_cmd": "gcloud storage buckets remove-iam-policy-binding gs://<BUCKET> --member=serviceAccount:<SA_EMAIL> --role=<ROLE>",
    "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/endpoints/agent-admin",
    "section": "GCP-AI",
@@ -67393,7 +67393,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.1"
    },
-   "message": "agent-admin (Vertex AI endpoint)'s service account can read classified dev-pii-key; IAM deny policies are not read yet",
+   "message": "agent-admin (Vertex AI endpoint)'s service account can read classified dev-pii-key; IAM deny policies were not read",
    "remediation_cmd": "gcloud storage buckets remove-iam-policy-binding gs://<BUCKET> --member=serviceAccount:<SA_EMAIL> --role=<ROLE>",
    "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/endpoints/agent-admin",
    "section": "GCP-AI",
@@ -67408,7 +67408,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.1"
    },
-   "message": "agent-admin (Vertex AI endpoint)'s service account can read classified acme-leak; IAM deny policies are not read yet",
+   "message": "agent-admin (Vertex AI endpoint)'s service account can read classified acme-leak; IAM deny policies were not read",
    "remediation_cmd": "gcloud storage buckets remove-iam-policy-binding gs://<BUCKET> --member=serviceAccount:<SA_EMAIL> --role=<ROLE>",
    "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/endpoints/agent-admin",
    "section": "GCP-AI",
@@ -67423,7 +67423,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.1"
    },
-   "message": "agent-admin (Vertex AI endpoint)'s service account can read classified acme-pii; IAM deny policies are not read yet",
+   "message": "agent-admin (Vertex AI endpoint)'s service account can read classified acme-pii; IAM deny policies were not read",
    "remediation_cmd": "gcloud storage buckets remove-iam-policy-binding gs://<BUCKET> --member=serviceAccount:<SA_EMAIL> --role=<ROLE>",
    "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/endpoints/agent-admin",
    "section": "GCP-AI",
@@ -67438,7 +67438,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.1"
    },
-   "message": "agent-admin (Vertex AI endpoint)'s service account can read classified dev-pii; IAM deny policies are not read yet",
+   "message": "agent-admin (Vertex AI endpoint)'s service account can read classified dev-pii; IAM deny policies were not read",
    "remediation_cmd": "gcloud storage buckets remove-iam-policy-binding gs://<BUCKET> --member=serviceAccount:<SA_EMAIL> --role=<ROLE>",
    "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/endpoints/agent-admin",
    "section": "GCP-AI",
@@ -67453,7 +67453,7 @@
     "PCI-DSS": "7.1.1",
     "SOC2": "CC6.3"
    },
-   "message": "chat-public (Vertex AI endpoint)'s service account can make itself an administrator of gcp.project.987654321098; IAM deny policies are not read yet",
+   "message": "chat-public (Vertex AI endpoint)'s service account can make itself an administrator of gcp.project.987654321098; IAM deny policies were not read",
    "remediation_cmd": "gcloud projects remove-iam-policy-binding <PROJECT> --member=serviceAccount:<SA_EMAIL> --role=<ROLE>",
    "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/endpoints/chat-public",
    "section": "GCP-AI",
@@ -67468,7 +67468,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.1"
    },
-   "message": "chat-public (Vertex AI endpoint)'s service account can read classified pii-analytics; IAM deny policies are not read yet",
+   "message": "chat-public (Vertex AI endpoint)'s service account can read classified pii-analytics; IAM deny policies were not read",
    "remediation_cmd": "gcloud storage buckets remove-iam-policy-binding gs://<BUCKET> --member=serviceAccount:<SA_EMAIL> --role=<ROLE>",
    "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/endpoints/chat-public",
    "section": "GCP-AI",
@@ -67483,7 +67483,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.1"
    },
-   "message": "chat-public (Vertex AI endpoint)'s service account can read classified pii-db (a hop on the route carries a condition); IAM deny policies are not read yet",
+   "message": "chat-public (Vertex AI endpoint)'s service account can read classified pii-db (a hop on the route carries a condition); IAM deny policies were not read",
    "remediation_cmd": "gcloud storage buckets remove-iam-policy-binding gs://<BUCKET> --member=serviceAccount:<SA_EMAIL> --role=<ROLE>",
    "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/endpoints/chat-public",
    "section": "GCP-AI",
@@ -67498,7 +67498,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.1"
    },
-   "message": "chat-public (Vertex AI endpoint)'s service account can read classified dev-pii-key; IAM deny policies are not read yet",
+   "message": "chat-public (Vertex AI endpoint)'s service account can read classified dev-pii-key; IAM deny policies were not read",
    "remediation_cmd": "gcloud storage buckets remove-iam-policy-binding gs://<BUCKET> --member=serviceAccount:<SA_EMAIL> --role=<ROLE>",
    "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/endpoints/chat-public",
    "section": "GCP-AI",
@@ -67513,7 +67513,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.1"
    },
-   "message": "chat-public (Vertex AI endpoint)'s service account can read classified acme-leak; IAM deny policies are not read yet",
+   "message": "chat-public (Vertex AI endpoint)'s service account can read classified acme-leak; IAM deny policies were not read",
    "remediation_cmd": "gcloud storage buckets remove-iam-policy-binding gs://<BUCKET> --member=serviceAccount:<SA_EMAIL> --role=<ROLE>",
    "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/endpoints/chat-public",
    "section": "GCP-AI",
@@ -67528,7 +67528,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.1"
    },
-   "message": "chat-public (Vertex AI endpoint)'s service account can read classified acme-pii; IAM deny policies are not read yet",
+   "message": "chat-public (Vertex AI endpoint)'s service account can read classified acme-pii; IAM deny policies were not read",
    "remediation_cmd": "gcloud storage buckets remove-iam-policy-binding gs://<BUCKET> --member=serviceAccount:<SA_EMAIL> --role=<ROLE>",
    "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/endpoints/chat-public",
    "section": "GCP-AI",
@@ -67543,7 +67543,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.1"
    },
-   "message": "chat-public (Vertex AI endpoint)'s service account can read classified dev-pii; IAM deny policies are not read yet",
+   "message": "chat-public (Vertex AI endpoint)'s service account can read classified dev-pii; IAM deny policies were not read",
    "remediation_cmd": "gcloud storage buckets remove-iam-policy-binding gs://<BUCKET> --member=serviceAccount:<SA_EMAIL> --role=<ROLE>",
    "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/endpoints/chat-public",
    "section": "GCP-AI",
@@ -67648,7 +67648,7 @@
     "PCI-DSS": "7.1.1",
     "SOC2": "CC6.3"
    },
-   "message": "ranker (Vertex AI endpoint)'s service account reaches no project administrator; IAM deny policies are not read yet",
+   "message": "ranker (Vertex AI endpoint)'s service account reaches no project administrator; IAM deny policies were not read",
    "remediation_cmd": "",
    "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/endpoints/ranker",
    "section": "GCP-AI",
@@ -67663,7 +67663,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.1"
    },
-   "message": "ranker (Vertex AI endpoint)'s service account reads no classified store; IAM deny policies are not read yet",
+   "message": "ranker (Vertex AI endpoint)'s service account reads no classified store; IAM deny policies were not read",
    "remediation_cmd": "",
    "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/endpoints/ranker",
    "section": "GCP-AI",
@@ -67738,7 +67738,7 @@
     "PCI-DSS": "7.1.1",
     "SOC2": "CC6.3"
    },
-   "message": "ops-agent (Agent Engine agent)'s service account can make itself an administrator of gcp.project.987654321098; IAM deny policies are not read yet",
+   "message": "ops-agent (Agent Engine agent)'s service account can make itself an administrator of gcp.project.987654321098; IAM deny policies were not read",
    "remediation_cmd": "gcloud projects remove-iam-policy-binding <PROJECT> --member=serviceAccount:<SA_EMAIL> --role=<ROLE>",
    "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/reasoningEngines/ops-agent",
    "section": "GCP-AI",
@@ -67753,7 +67753,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.1"
    },
-   "message": "ops-agent (Agent Engine agent)'s service account can read classified pii-analytics; IAM deny policies are not read yet",
+   "message": "ops-agent (Agent Engine agent)'s service account can read classified pii-analytics; IAM deny policies were not read",
    "remediation_cmd": "gcloud storage buckets remove-iam-policy-binding gs://<BUCKET> --member=serviceAccount:<SA_EMAIL> --role=<ROLE>",
    "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/reasoningEngines/ops-agent",
    "section": "GCP-AI",
@@ -67768,7 +67768,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.1"
    },
-   "message": "ops-agent (Agent Engine agent)'s service account can read classified pii-db (a hop on the route carries a condition); IAM deny policies are not read yet",
+   "message": "ops-agent (Agent Engine agent)'s service account can read classified pii-db (a hop on the route carries a condition); IAM deny policies were not read",
    "remediation_cmd": "gcloud storage buckets remove-iam-policy-binding gs://<BUCKET> --member=serviceAccount:<SA_EMAIL> --role=<ROLE>",
    "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/reasoningEngines/ops-agent",
    "section": "GCP-AI",
@@ -67783,7 +67783,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.1"
    },
-   "message": "ops-agent (Agent Engine agent)'s service account can read classified dev-pii-key; IAM deny policies are not read yet",
+   "message": "ops-agent (Agent Engine agent)'s service account can read classified dev-pii-key; IAM deny policies were not read",
    "remediation_cmd": "gcloud storage buckets remove-iam-policy-binding gs://<BUCKET> --member=serviceAccount:<SA_EMAIL> --role=<ROLE>",
    "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/reasoningEngines/ops-agent",
    "section": "GCP-AI",
@@ -67798,7 +67798,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.1"
    },
-   "message": "ops-agent (Agent Engine agent)'s service account can read classified acme-leak; IAM deny policies are not read yet",
+   "message": "ops-agent (Agent Engine agent)'s service account can read classified acme-leak; IAM deny policies were not read",
    "remediation_cmd": "gcloud storage buckets remove-iam-policy-binding gs://<BUCKET> --member=serviceAccount:<SA_EMAIL> --role=<ROLE>",
    "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/reasoningEngines/ops-agent",
    "section": "GCP-AI",
@@ -67813,7 +67813,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.1"
    },
-   "message": "ops-agent (Agent Engine agent)'s service account can read classified acme-pii; IAM deny policies are not read yet",
+   "message": "ops-agent (Agent Engine agent)'s service account can read classified acme-pii; IAM deny policies were not read",
    "remediation_cmd": "gcloud storage buckets remove-iam-policy-binding gs://<BUCKET> --member=serviceAccount:<SA_EMAIL> --role=<ROLE>",
    "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/reasoningEngines/ops-agent",
    "section": "GCP-AI",
@@ -67828,7 +67828,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.1"
    },
-   "message": "ops-agent (Agent Engine agent)'s service account can read classified dev-pii; IAM deny policies are not read yet",
+   "message": "ops-agent (Agent Engine agent)'s service account can read classified dev-pii; IAM deny policies were not read",
    "remediation_cmd": "gcloud storage buckets remove-iam-policy-binding gs://<BUCKET> --member=serviceAccount:<SA_EMAIL> --role=<ROLE>",
    "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/reasoningEngines/ops-agent",
    "section": "GCP-AI",
@@ -67843,7 +67843,7 @@
     "PCI-DSS": "7.1.1",
     "SOC2": "CC6.3"
    },
-   "message": "support-agent (Agent Engine agent)'s service account reaches no project administrator; IAM deny policies are not read yet",
+   "message": "support-agent (Agent Engine agent)'s service account reaches no project administrator; IAM deny policies were not read",
    "remediation_cmd": "",
    "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/reasoningEngines/support-agent",
    "section": "GCP-AI",
@@ -67858,7 +67858,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.1"
    },
-   "message": "support-agent (Agent Engine agent)'s service account reads no classified store; IAM deny policies are not read yet",
+   "message": "support-agent (Agent Engine agent)'s service account reads no classified store; IAM deny policies were not read",
    "remediation_cmd": "",
    "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/reasoningEngines/support-agent",
    "section": "GCP-AI",
@@ -67873,7 +67873,7 @@
     "PCI-DSS": "7.1.1",
     "SOC2": "CC6.3"
    },
-   "message": "ds-1 (Workbench instance)'s service account reaches no project administrator; IAM deny policies are not read yet",
+   "message": "ds-1 (Workbench instance)'s service account reaches no project administrator; IAM deny policies were not read",
    "remediation_cmd": "",
    "resource": "//notebooks.googleapis.com/projects/acme-prod/locations/us-central1-a/instances/ds-1",
    "section": "GCP-AI",
@@ -67888,7 +67888,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.1"
    },
-   "message": "ds-1 (Workbench instance)'s service account reads no classified store; IAM deny policies are not read yet",
+   "message": "ds-1 (Workbench instance)'s service account reads no classified store; IAM deny policies were not read",
    "remediation_cmd": "",
    "resource": "//notebooks.googleapis.com/projects/acme-prod/locations/us-central1-a/instances/ds-1",
    "section": "GCP-AI",
@@ -67903,7 +67903,7 @@
     "PCI-DSS": "7.1.1",
     "SOC2": "CC6.3"
    },
-   "message": "ds-locked (Workbench instance)'s service account reaches no project administrator; IAM deny policies are not read yet",
+   "message": "ds-locked (Workbench instance)'s service account reaches no project administrator; IAM deny policies were not read",
    "remediation_cmd": "",
    "resource": "//notebooks.googleapis.com/projects/acme-prod/locations/us-central1-a/instances/ds-locked",
    "section": "GCP-AI",
@@ -67918,7 +67918,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.1"
    },
-   "message": "ds-locked (Workbench instance)'s service account reads no classified store; IAM deny policies are not read yet",
+   "message": "ds-locked (Workbench instance)'s service account reads no classified store; IAM deny policies were not read",
    "remediation_cmd": "",
    "resource": "//notebooks.googleapis.com/projects/acme-prod/locations/us-central1-a/instances/ds-locked",
    "section": "GCP-AI",
@@ -67933,7 +67933,7 @@
     "PCI-DSS": "7.1.1",
     "SOC2": "CC6.3"
    },
-   "message": "ds-open (Workbench instance)'s service account can make itself an administrator of gcp.project.987654321098; IAM deny policies are not read yet",
+   "message": "ds-open (Workbench instance)'s service account can make itself an administrator of gcp.project.987654321098; IAM deny policies were not read",
    "remediation_cmd": "gcloud projects remove-iam-policy-binding <PROJECT> --member=serviceAccount:<SA_EMAIL> --role=<ROLE>",
    "resource": "//notebooks.googleapis.com/projects/acme-prod/locations/us-central1-a/instances/ds-open",
    "section": "GCP-AI",
@@ -67948,7 +67948,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.1"
    },
-   "message": "ds-open (Workbench instance)'s service account can read classified pii-analytics; IAM deny policies are not read yet",
+   "message": "ds-open (Workbench instance)'s service account can read classified pii-analytics; IAM deny policies were not read",
    "remediation_cmd": "gcloud storage buckets remove-iam-policy-binding gs://<BUCKET> --member=serviceAccount:<SA_EMAIL> --role=<ROLE>",
    "resource": "//notebooks.googleapis.com/projects/acme-prod/locations/us-central1-a/instances/ds-open",
    "section": "GCP-AI",
@@ -67963,7 +67963,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.1"
    },
-   "message": "ds-open (Workbench instance)'s service account can read classified pii-db (a hop on the route carries a condition); IAM deny policies are not read yet",
+   "message": "ds-open (Workbench instance)'s service account can read classified pii-db (a hop on the route carries a condition); IAM deny policies were not read",
    "remediation_cmd": "gcloud storage buckets remove-iam-policy-binding gs://<BUCKET> --member=serviceAccount:<SA_EMAIL> --role=<ROLE>",
    "resource": "//notebooks.googleapis.com/projects/acme-prod/locations/us-central1-a/instances/ds-open",
    "section": "GCP-AI",
@@ -67978,7 +67978,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.1"
    },
-   "message": "ds-open (Workbench instance)'s service account can read classified dev-pii-key; IAM deny policies are not read yet",
+   "message": "ds-open (Workbench instance)'s service account can read classified dev-pii-key; IAM deny policies were not read",
    "remediation_cmd": "gcloud storage buckets remove-iam-policy-binding gs://<BUCKET> --member=serviceAccount:<SA_EMAIL> --role=<ROLE>",
    "resource": "//notebooks.googleapis.com/projects/acme-prod/locations/us-central1-a/instances/ds-open",
    "section": "GCP-AI",
@@ -67993,7 +67993,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.1"
    },
-   "message": "ds-open (Workbench instance)'s service account can read classified acme-leak; IAM deny policies are not read yet",
+   "message": "ds-open (Workbench instance)'s service account can read classified acme-leak; IAM deny policies were not read",
    "remediation_cmd": "gcloud storage buckets remove-iam-policy-binding gs://<BUCKET> --member=serviceAccount:<SA_EMAIL> --role=<ROLE>",
    "resource": "//notebooks.googleapis.com/projects/acme-prod/locations/us-central1-a/instances/ds-open",
    "section": "GCP-AI",
@@ -68008,7 +68008,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.1"
    },
-   "message": "ds-open (Workbench instance)'s service account can read classified acme-pii; IAM deny policies are not read yet",
+   "message": "ds-open (Workbench instance)'s service account can read classified acme-pii; IAM deny policies were not read",
    "remediation_cmd": "gcloud storage buckets remove-iam-policy-binding gs://<BUCKET> --member=serviceAccount:<SA_EMAIL> --role=<ROLE>",
    "resource": "//notebooks.googleapis.com/projects/acme-prod/locations/us-central1-a/instances/ds-open",
    "section": "GCP-AI",
@@ -68023,7 +68023,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.1"
    },
-   "message": "ds-open (Workbench instance)'s service account can read classified dev-pii; IAM deny policies are not read yet",
+   "message": "ds-open (Workbench instance)'s service account can read classified dev-pii; IAM deny policies were not read",
    "remediation_cmd": "gcloud storage buckets remove-iam-policy-binding gs://<BUCKET> --member=serviceAccount:<SA_EMAIL> --role=<ROLE>",
    "resource": "//notebooks.googleapis.com/projects/acme-prod/locations/us-central1-a/instances/ds-open",
    "section": "GCP-AI",
@@ -68038,7 +68038,7 @@
     "PCI-DSS": "7.1.1",
     "SOC2": "CC6.3"
    },
-   "message": "ds-shared (Workbench instance)'s service account reaches no project administrator; IAM deny policies are not read yet",
+   "message": "ds-shared (Workbench instance)'s service account reaches no project administrator; IAM deny policies were not read",
    "remediation_cmd": "",
    "resource": "//notebooks.googleapis.com/projects/acme-prod/locations/us-central1-a/instances/ds-shared",
    "section": "GCP-AI",
@@ -68053,7 +68053,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.1"
    },
-   "message": "ds-shared (Workbench instance)'s service account reads no classified store; IAM deny policies are not read yet",
+   "message": "ds-shared (Workbench instance)'s service account reads no classified store; IAM deny policies were not read",
    "remediation_cmd": "",
    "resource": "//notebooks.googleapis.com/projects/acme-prod/locations/us-central1-a/instances/ds-shared",
    "section": "GCP-AI",
@@ -68068,7 +68068,7 @@
     "PCI-DSS": "7.1.1",
     "SOC2": "CC6.3"
    },
-   "message": "wb-locked (Workbench instance)'s service account reaches no project administrator; IAM deny policies are not read yet",
+   "message": "wb-locked (Workbench instance)'s service account reaches no project administrator; IAM deny policies were not read",
    "remediation_cmd": "",
    "resource": "//notebooks.googleapis.com/projects/acme-prod/locations/us-central1-a/instances/wb-locked",
    "section": "GCP-AI",
@@ -68083,7 +68083,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.1"
    },
-   "message": "wb-locked (Workbench instance)'s service account reads no classified store; IAM deny policies are not read yet",
+   "message": "wb-locked (Workbench instance)'s service account reads no classified store; IAM deny policies were not read",
    "remediation_cmd": "",
    "resource": "//notebooks.googleapis.com/projects/acme-prod/locations/us-central1-a/instances/wb-locked",
    "section": "GCP-AI",
@@ -68098,7 +68098,7 @@
     "PCI-DSS": "7.1.1",
     "SOC2": "CC6.3"
    },
-   "message": "wb-open (Workbench instance)'s service account can make itself an administrator of gcp.project.987654321098; IAM deny policies are not read yet",
+   "message": "wb-open (Workbench instance)'s service account can make itself an administrator of gcp.project.987654321098; IAM deny policies were not read",
    "remediation_cmd": "gcloud projects remove-iam-policy-binding <PROJECT> --member=serviceAccount:<SA_EMAIL> --role=<ROLE>",
    "resource": "//notebooks.googleapis.com/projects/acme-prod/locations/us-central1-a/instances/wb-open",
    "section": "GCP-AI",
@@ -68113,7 +68113,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.1"
    },
-   "message": "wb-open (Workbench instance)'s service account can read classified pii-analytics; IAM deny policies are not read yet",
+   "message": "wb-open (Workbench instance)'s service account can read classified pii-analytics; IAM deny policies were not read",
    "remediation_cmd": "gcloud storage buckets remove-iam-policy-binding gs://<BUCKET> --member=serviceAccount:<SA_EMAIL> --role=<ROLE>",
    "resource": "//notebooks.googleapis.com/projects/acme-prod/locations/us-central1-a/instances/wb-open",
    "section": "GCP-AI",
@@ -68128,7 +68128,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.1"
    },
-   "message": "wb-open (Workbench instance)'s service account can read classified pii-db (a hop on the route carries a condition); IAM deny policies are not read yet",
+   "message": "wb-open (Workbench instance)'s service account can read classified pii-db (a hop on the route carries a condition); IAM deny policies were not read",
    "remediation_cmd": "gcloud storage buckets remove-iam-policy-binding gs://<BUCKET> --member=serviceAccount:<SA_EMAIL> --role=<ROLE>",
    "resource": "//notebooks.googleapis.com/projects/acme-prod/locations/us-central1-a/instances/wb-open",
    "section": "GCP-AI",
@@ -68143,7 +68143,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.1"
    },
-   "message": "wb-open (Workbench instance)'s service account can read classified dev-pii-key; IAM deny policies are not read yet",
+   "message": "wb-open (Workbench instance)'s service account can read classified dev-pii-key; IAM deny policies were not read",
    "remediation_cmd": "gcloud storage buckets remove-iam-policy-binding gs://<BUCKET> --member=serviceAccount:<SA_EMAIL> --role=<ROLE>",
    "resource": "//notebooks.googleapis.com/projects/acme-prod/locations/us-central1-a/instances/wb-open",
    "section": "GCP-AI",
@@ -68158,7 +68158,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.1"
    },
-   "message": "wb-open (Workbench instance)'s service account can read classified acme-leak; IAM deny policies are not read yet",
+   "message": "wb-open (Workbench instance)'s service account can read classified acme-leak; IAM deny policies were not read",
    "remediation_cmd": "gcloud storage buckets remove-iam-policy-binding gs://<BUCKET> --member=serviceAccount:<SA_EMAIL> --role=<ROLE>",
    "resource": "//notebooks.googleapis.com/projects/acme-prod/locations/us-central1-a/instances/wb-open",
    "section": "GCP-AI",
@@ -68173,7 +68173,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.1"
    },
-   "message": "wb-open (Workbench instance)'s service account can read classified acme-pii; IAM deny policies are not read yet",
+   "message": "wb-open (Workbench instance)'s service account can read classified acme-pii; IAM deny policies were not read",
    "remediation_cmd": "gcloud storage buckets remove-iam-policy-binding gs://<BUCKET> --member=serviceAccount:<SA_EMAIL> --role=<ROLE>",
    "resource": "//notebooks.googleapis.com/projects/acme-prod/locations/us-central1-a/instances/wb-open",
    "section": "GCP-AI",
@@ -68188,7 +68188,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.1"
    },
-   "message": "wb-open (Workbench instance)'s service account can read classified dev-pii; IAM deny policies are not read yet",
+   "message": "wb-open (Workbench instance)'s service account can read classified dev-pii; IAM deny policies were not read",
    "remediation_cmd": "gcloud storage buckets remove-iam-policy-binding gs://<BUCKET> --member=serviceAccount:<SA_EMAIL> --role=<ROLE>",
    "resource": "//notebooks.googleapis.com/projects/acme-prod/locations/us-central1-a/instances/wb-open",
    "section": "GCP-AI",
@@ -68248,7 +68248,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.3"
    },
-   "message": "github-any trusts the shared issuer token.actions.githubusercontent.com with no attribute condition, and a service account bound to its pool can make itself an administrator of gcp.project.987654321098; IAM deny policies are not read yet",
+   "message": "github-any trusts the shared issuer token.actions.githubusercontent.com with no attribute condition, and a service account bound to its pool can make itself an administrator of gcp.project.987654321098; IAM deny policies were not read",
    "remediation_cmd": "gcloud iam workload-identity-pools providers update-oidc <PROVIDER> --workload-identity-pool=<POOL> --location=global --attribute-condition=\"assertion.repository_owner=='<ORG>'\"",
    "resource": "//iam.googleapis.com/projects/987654321098/locations/global/workloadIdentityPools/ci-pool/providers/github-any",
    "section": "GCP-PATHS",

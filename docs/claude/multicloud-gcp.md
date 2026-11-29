@@ -346,3 +346,21 @@ Moved out of `CLAUDE.md`. `CLAUDE.md` holds the rules every task needs.
   - gcloud has no command group for Agent Engine or Dialogflow CX, so each fix names the gcloud
     step that exists (`kms keys create`, `secrets create`, `logging buckets update`) and the
     API field.
+
+
+## IAM deny policies and agent identities (2026-11-29)
+
+- **Deny policies.** `gcp_reads` declares `deny_policies` (list) and `deny_policy` (get, since
+  the listing omits the rules). They run at every project and every folder and organization
+  above it (`deny_attachments`).
+  - `gcp_graph.deny_outcome` decides the deny layer of the edges built from IAM bindings. A
+    rule must deny every permission that grants the capability (`_DENY_NAMES`, Google's
+    deny-policy form) to the principal (`_deny_principals`) or to everyone, with no
+    exception covering it.
+  - Edges the deny layer is not decided for keep it unreadable.
+  - `deny_note` replaces the old "not read yet" text.
+  - The grant is `roles/iam.denyReviewer`, on an organization root only.
+- **Agent identities.** `agent_identity` draws an Agent Engine agent's own identity
+  (`GcpAgentIdentity`) with the holdings of `principal://EFFECTIVE_IDENTITY` and of
+  `principalSet://<trust domain>/*`. A grant to an attribute-based set keeps the agent not
+  decided.

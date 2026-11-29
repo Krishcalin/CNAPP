@@ -45,6 +45,38 @@ What changes for a user:
 - **API errors.** Some error details are worded differently. A client that matches
   on the text of an error, rather than on its status code, may need to change.
 
+### Added — deny assignments and IAM deny policies, data-plane roles, PIM activation rules, eligible group roles, agent identities, the Azure guard on Microsoft Graph
+
+- **Azure deny assignments** (Microsoft.Authorization denyAssignments, 2022-04-01, under
+  Reader). A deny that names the principal or everyone, excludes it not, and denies
+  role-assignment writes drops the escalation edge; a conditioned one conditions it. A deny
+  aimed at a group whose members are not known, or deny assignments not read, never drop an
+  edge, and a FAIL says when they were not read.
+- **Google Cloud IAM deny policies** (iam v2: list, then get each, at every project and every
+  folder and organization above it; `roles/iam.denyReviewer`, which Google grants on an
+  organization only). A rule removes a capability only when it denies every permission that
+  grants it, in the deny-policy form Google lists; a condition conditions; a set the
+  principal may belong to, or anything unread, never drops an edge. New host:
+  `iam.googleapis.com`.
+- **Azure data-plane roles.** Storage Blob Data Reader, Contributor and Owner read a storage
+  account's blobs, and Key Vault Secrets User, Officer and Administrator read an RBAC-mode
+  vault's secrets (`blob_read`, `kv_secret_read`, matched on dataActions; the built-in GUIDs
+  from Microsoft's role definitions). An ABAC condition conditions the edge. AZ-AI-14 and the
+  store paths follow them.
+- **PIM activation rules** (roleManagementPolicyAssignments, 2020-10-01): an eligible edge
+  says what activating the role needs (approval, MFA, justification, a ticket, an
+  authentication context), from Microsoft's rule ids.
+- **Eligible group roles** reach the group's members, whose membership is read with the
+  directory.
+- **Fix**: an eligible assignment made an UNCONDITIONED capability edge (listKeys, run
+  command); every edge an eligible role makes is now conditioned.
+- **Agent Engine agent identities**: an agent that runs as its own identity is followed
+  through the roles granted to `principal://EFFECTIVE_IDENTITY` and to its trust domain's
+  `principalSet://.../*`. A grant to an attribute-based set keeps it not decided.
+- **The Azure field guard reaches Microsoft Graph**: every directory read's rows resolve
+  against Graph's own entities (navigation properties included), and the static sweep
+  covers the Entra modules. Three recorded divergences, each with why.
+
 ### Added — PIM eligibility, Foundry agent deployments, agent checks, the Azure guard's full reach, DAST import and estate coverage in the console, the D4 REST guard
 
 - **PIM-eligible roles (Azure and Entra).** Azure role eligibility is read per subscription

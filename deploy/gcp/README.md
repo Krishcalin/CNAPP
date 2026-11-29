@@ -53,6 +53,7 @@ administrator for the account to act as.
 | `roles/cloudasset.viewer` | the root you connect | Cloud Asset Inventory: resources (including, for the attack surface, each Cloud DNS zone's record sets), IAM policies, organization policies, OS inventory |
 | `roles/orgpolicy.policyViewer` | the root you connect | The effective organization policy (`orgpolicy.policy.get`). Off with `enable_org_policy_read = false` |
 | `roles/accessapproval.viewer` | the root you connect | Access Approval settings (`accessapproval.settings.get`). Off with `enable_access_approval_read = false` |
+| `roles/iam.denyReviewer` | the organization, when that is the root | IAM deny policies (`iam.denypolicies.list`, `iam.denypolicies.get`). Google grants it on an organization only, so a folder or project root leaves them unread, and every path says so. Off with `enable_deny_policy_read = false` |
 | `roles/iam.workloadIdentityUser` | the scanner account only | Lets the hub's one subject act as the scanner account |
 
 The last two read roles answer the reads declared in

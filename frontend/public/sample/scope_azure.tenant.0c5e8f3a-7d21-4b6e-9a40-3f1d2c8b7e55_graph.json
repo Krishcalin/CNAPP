@@ -1244,9 +1244,7 @@
         "roles": [
           "c0ffee00-0000-4000-8000-00000000b001"
         ],
-        "unreadable": [
-          "deny-assignments"
-        ],
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x9",
         "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000005",
         "kind": "CAN_PRIVESC_TO"
@@ -1277,9 +1275,7 @@
         "roles": [
           "18d7d88d-d35e-4fb5-a5c3-7773c20a72d9"
         ],
-        "unreadable": [
-          "deny-assignments"
-        ],
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x20",
         "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000000c",
         "kind": "CAN_PRIVESC_TO"
@@ -1303,9 +1299,7 @@
         "roles": [
           "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
         ],
-        "unreadable": [
-          "deny-assignments"
-        ],
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x23",
         "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000000d",
         "kind": "CAN_PRIVESC_TO"
@@ -1336,9 +1330,7 @@
         "roles": [
           "c0ffee00-0000-4000-8000-00000000b001"
         ],
-        "unreadable": [
-          "deny-assignments"
-        ],
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x31",
         "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000010",
         "kind": "CAN_PRIVESC_TO"
@@ -1369,9 +1361,7 @@
         "roles": [
           "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
         ],
-        "unreadable": [
-          "deny-assignments"
-        ],
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x38",
         "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000013",
         "kind": "CAN_PRIVESC_TO"
@@ -1423,9 +1413,7 @@
         "roles": [
           "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
         ],
-        "unreadable": [
-          "deny-assignments"
-        ],
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x56",
         "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000001d",
         "kind": "CAN_PRIVESC_TO"
@@ -1449,9 +1437,7 @@
         "roles": [
           "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
         ],
-        "unreadable": [
-          "deny-assignments"
-        ],
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x70",
         "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000024",
         "kind": "CAN_PRIVESC_TO"
@@ -1482,9 +1468,7 @@
         "roles": [
           "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
         ],
-        "unreadable": [
-          "deny-assignments"
-        ],
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x75",
         "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000026",
         "kind": "CAN_PRIVESC_TO"
@@ -1529,9 +1513,7 @@
         "roles": [
           "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
         ],
-        "unreadable": [
-          "deny-assignments"
-        ],
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x85",
         "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000029",
         "kind": "CAN_PRIVESC_TO"
@@ -1548,9 +1530,7 @@
         "roles": [
           "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
         ],
-        "unreadable": [
-          "deny-assignments"
-        ],
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x1",
         "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000001",
         "kind": "CAN_PRIVESC_TO"
@@ -1560,9 +1540,7 @@
         "roles": [
           "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
         ],
-        "unreadable": [
-          "deny-assignments"
-        ],
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x3o",
         "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000002",
         "kind": "CAN_PRIVESC_TO"
@@ -1579,9 +1557,7 @@
         "roles": [
           "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
         ],
-        "unreadable": [
-          "deny-assignments"
-        ],
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x16",
         "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000009",
         "kind": "CAN_PRIVESC_TO"
@@ -1591,9 +1567,7 @@
         "roles": [
           "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
         ],
-        "unreadable": [
-          "deny-assignments"
-        ],
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x35o",
         "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000012",
         "kind": "CAN_PRIVESC_TO"
@@ -1610,9 +1584,7 @@
         "roles": [
           "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
         ],
-        "unreadable": [
-          "deny-assignments"
-        ],
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x49",
         "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000019",
         "kind": "CAN_PRIVESC_TO"
@@ -1622,9 +1594,7 @@
         "roles": [
           "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
         ],
-        "unreadable": [
-          "deny-assignments"
-        ],
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x60",
         "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000001f",
         "kind": "CAN_PRIVESC_TO"
@@ -1634,9 +1604,7 @@
         "roles": [
           "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
         ],
-        "unreadable": [
-          "deny-assignments"
-        ],
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x64",
         "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000021",
         "kind": "CAN_PRIVESC_TO"
@@ -1646,9 +1614,7 @@
         "roles": [
           "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
         ],
-        "unreadable": [
-          "deny-assignments"
-        ],
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x68",
         "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000023",
         "kind": "CAN_PRIVESC_TO"
@@ -1658,9 +1624,7 @@
         "roles": [
           "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
         ],
-        "unreadable": [
-          "deny-assignments"
-        ],
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x78",
         "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000027",
         "kind": "CAN_PRIVESC_TO"
