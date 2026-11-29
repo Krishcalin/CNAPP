@@ -14,7 +14,7 @@ import { useFetch } from '../lib/useFetch'
 import { Card, CopyField } from './ui'
 import { shortLabel } from '../lib/nodes'
 import {
-  factText, findProof, proofHeadline, requiresText, strengthTone, verifyNote, STRENGTH_LABEL,
+  factText, findProof, hopReasons, proofHeadline, requiresText, strengthTone, verifyNote, STRENGTH_LABEL,
 } from '../lib/pathProof'
 import type { AttackPath, HopProof, PathProofs } from '../api/types'
 
@@ -37,8 +37,9 @@ const Label = ({ children }: { children: React.ReactNode }) => (
   <div className="text-[12px] font-bold uppercase tracking-wide text-ink3 mb-1.5">{children}</div>
 )
 
-function Hop({ h, n }: { h: HopProof; n: number }) {
+function Hop({ h, n, withReasons = false }: { h: HopProof; n: number; withReasons?: boolean }) {
   const note = verifyNote(h)
+  const reasons = withReasons ? hopReasons(h) : []
   const border = TONE[strengthTone(h.strength)].color
   return (
     <div className="rounded-xl border border-line bg-panel p-4 flex flex-col gap-3" style={{ borderLeftWidth: 3, borderLeftColor: h.known ? border : 'var(--line2)', borderLeftStyle: h.known ? 'solid' : 'dashed' }}>
@@ -116,6 +117,15 @@ function Hop({ h, n }: { h: HopProof; n: number }) {
         </div>
       )}
 
+      {reasons.length > 0 && (
+        <div>
+          <Label>{h.strength === 'conditioned' ? 'Why it is conditional' : 'What the scan could not read here'}</Label>
+          <ul className="flex flex-col gap-1">
+            {reasons.map((r) => <li key={r} className="text-[12px] text-ink2 flex items-start gap-1.5"><TriangleAlert size={12} className="shrink-0 mt-0.5" style={{ color: 'var(--med)' }} />{r}</li>)}
+          </ul>
+        </div>
+      )}
+
       {h.limits.length > 0 && (
         <div>
           <Label>What this does not establish</Label>
@@ -128,17 +138,23 @@ function Hop({ h, n }: { h: HopProof; n: number }) {
   )
 }
 
-/** `account` is the AWS account the path belongs to, or null when it has none to ask. */
-export function PathProof({ path, account }: { path: AttackPath; account: string | null }) {
+/**
+ * `account` is the AWS account the path belongs to; `scope` any other cloud's scope, whose
+ * proof the hub works out with that cloud's own rules. Neither: nothing to ask.
+ */
+export function PathProof({ path, account, scope = null }: { path: AttackPath; account: string | null; scope?: string | null }) {
   const { data, loading, error } = useFetch<PathProofs | null>(
-    () => (account ? api.pathProofs(account) : Promise.resolve(null)), [account])
+    () => (account ? api.pathProofs(account) : scope ? api.scopePathProofs(scope) : Promise.resolve(null)),
+    [account, scope])
   const proof = data ? findProof(data.paths, path) : null
   return (
     <Card dataTour="path-proof" className="p-5">
       <div className="text-sm font-bold text-ink mb-1">Proof of this path</div>
-      <p className="text-[12px] text-ink3 mb-3">For each hop: what the scan read, how strong the evidence is, and how to read it again. Every command is a describe, get or list call.</p>
-      {!account ? (
-        <div className="text-sm text-ink3">Proof for each hop exists only for AWS accounts at present. This path belongs to another kind of scope, so no proof is shown.</div>
+      <p className="text-[12px] text-ink3 mb-3">For each hop: what the scan read, how strong the evidence is, and how to read it again. Every command only reads: a describe, get, show or list call.</p>
+      {!account && !scope ? (
+        <div className="text-sm text-ink3">This path names no account or scope, so there is no stored scan to prove it from, and no proof is shown.</div>
+      ) : data?.scanned === false ? (
+        <div className="text-sm text-ink3">No scan has reached this scope, so there is nothing to prove the path from. That says nothing about the path itself.</div>
       ) : loading ? <div className="text-sm text-ink3">Loading…</div>
         : error ? <div className="text-sm" style={{ color: 'var(--crit)' }}><b>The proof could not be read.</b> <span className="text-ink2">{error}</span></div>
           : !proof ? (
@@ -158,7 +174,7 @@ export function PathProof({ path, account }: { path: AttackPath; account: string
                 <span>Hover over a label to see what it means.</span>
               </div>
               <div className="flex flex-col gap-2.5">
-                {proof.hops.map((h, i) => <Hop key={`${h.from}${h.to}${i}`} h={h} n={i + 1} />)}
+                {proof.hops.map((h, i) => <Hop key={`${h.from}${h.to}${i}`} h={h} n={i + 1} withReasons={!account} />)}
               </div>
               <div className="mt-3 rounded-lg border border-line px-3 py-2.5">
                 <Label>Why the end of the path matters</Label>

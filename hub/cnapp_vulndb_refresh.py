@@ -164,6 +164,8 @@ class VulnDbRefresher:
         # the persisted feed, engine/cnapp_vulnstore) or "memory" (parsed whole), and why.
         self._store_mode: Optional[str] = None
         self._store_detail: str = ""
+        #: the index file the warm start opened (a Windows generation, or the index)
+        self._indexed_path: str = ""
         self._pin, self._signing_key_pub, self._key_error = self._resolve_keys(pubkey)
         # Signing is configured (a seed or a pinned key): a persisted feed must then verify
         # before it is loaded, so nothing on disk is trusted on the strength of a file write.
@@ -434,7 +436,7 @@ class VulnDbRefresher:
                 self._store_mode = "memory"
             else:
                 self._store_mode = "indexed"
-                self._store_detail = cnapp_vulnstore.index_path(self._out_path)
+                self._store_detail = self._indexed_path or cnapp_vulnstore.index_path(self._out_path)
             self._current = feed
             self._signed = self._verify_required
             self._feed_sha256 = sha256
@@ -480,6 +482,7 @@ class VulnDbRefresher:
             self._store_detail = (f"the feed could not be indexed "
                                   f"({type(e).__name__}: {str(e)[:160]})")
             return None, None
+        self._indexed_path = stored.path              # a Windows generation, or the index
         return stored.bundle, stored.source_sha256
 
     def _index_current(self, held) -> None:

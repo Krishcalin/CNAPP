@@ -18942,7 +18942,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "Cloud Logging and interaction logging on, and no security settings (redaction, retention) are named; per-parameter redaction not read: the session has no API read source (grant roles/dialogflow.reader and scan through the hub) | open-desk",
+     "message": "Cloud Logging and interaction logging on, and no security settings (redaction, retention) are named; per-parameter redaction not read: the session has no API read source (grant roles/dialogflow.reader and scan through the hub); consent-based redaction is off | open-desk",
      "resource": "//dialogflow.googleapis.com/projects/987654321098/locations/global/agents/open-desk",
      "status": "FAIL"
     }
@@ -31159,14 +31159,14 @@
  ],
  "graph": {
   "edge_kinds": {
-   "CAN_ASSUME": 47,
-   "CAN_PRIVESC_TO": 4,
-   "CAN_READ_DATA": 21,
+   "CAN_ASSUME": 82,
+   "CAN_PRIVESC_TO": 10,
+   "CAN_READ_DATA": 28,
    "EXPOSED_TO": 17,
    "HAS_ROLE": 38,
    "HAS_VULN": 2
   },
-  "edges": 129,
+  "edges": 177,
   "node_kinds": {
    "AdminCapability": 3,
    "BigQueryDataset": 5,
@@ -31178,6 +31178,7 @@
    "GcpAnyUser": 1,
    "GcpSecret": 4,
    "GcpServiceAccount": 25,
+   "GcpUser": 6,
    "GcpWorkloadIdentityProvider": 2,
    "GcsBucket": 8,
    "GkeCluster": 7,
@@ -31187,7 +31188,7 @@
    "VertexWorkbenchInstance": 6,
    "Vulnerability": 2
   },
-  "nodes": 106
+  "nodes": 112
  },
  "graph_full": {
   "directed": true,
@@ -31592,6 +31593,9 @@
     "target": "//cloudsql.googleapis.com/projects/acme-prod/instances/pii-db",
     "unreadable": [
      "deny-policies"
+    ],
+    "why_conditioned": [
+     "the role lets it connect to the Cloud SQL instance (cloudsql.instances.connect); reading the data also needs a database login"
     ]
    },
    {
@@ -31712,6 +31716,9 @@
     "target": "//cloudsql.googleapis.com/projects/acme-prod/instances/pii-db",
     "unreadable": [
      "deny-policies"
+    ],
+    "why_conditioned": [
+     "the role lets it connect to the Cloud SQL instance (cloudsql.instances.connect); reading the data also needs a database login"
     ]
    },
    {
@@ -31842,6 +31849,9 @@
     "target": "//cloudsql.googleapis.com/projects/acme-prod/instances/pii-db",
     "unreadable": [
      "deny-policies"
+    ],
+    "why_conditioned": [
+     "the role lets it connect to the Cloud SQL instance (cloudsql.instances.connect); reading the data also needs a database login"
     ]
    },
    {
@@ -31962,6 +31972,9 @@
     "target": "//cloudsql.googleapis.com/projects/acme-prod/instances/pii-db",
     "unreadable": [
      "deny-policies"
+    ],
+    "why_conditioned": [
+     "the role lets it connect to the Cloud SQL instance (cloudsql.instances.connect); reading the data also needs a database login"
     ]
    },
    {
@@ -32012,6 +32025,493 @@
     "target": "ow:gcp:sa:222222222222@cloudservices.gserviceaccount.com",
     "unreadable": [
      "deny-policies"
+    ]
+   },
+   {
+    "capability": "admin",
+    "conditioned": false,
+    "kind": "CAN_PRIVESC_TO",
+    "source": "ow:gcp:user:a@acme.com",
+    "target": "ow:gcp:admin:gcp.project.222222222222",
+    "unreadable": [
+     "deny-policies"
+    ]
+   },
+   {
+    "capability": "act_as+deploy",
+    "conditioned": false,
+    "kind": "CAN_ASSUME",
+    "source": "ow:gcp:user:a@acme.com",
+    "target": "ow:gcp:sa:222222222222-compute@developer.gserviceaccount.com",
+    "unreadable": [
+     "deny-policies"
+    ]
+   },
+   {
+    "capability": "act_as+deploy",
+    "conditioned": false,
+    "kind": "CAN_ASSUME",
+    "source": "ow:gcp:user:a@acme.com",
+    "target": "ow:gcp:sa:deploy-admin@acme-sandbox.iam.gserviceaccount.com",
+    "unreadable": [
+     "deny-policies"
+    ]
+   },
+   {
+    "capability": "act_as+deploy",
+    "conditioned": false,
+    "kind": "CAN_ASSUME",
+    "source": "ow:gcp:user:a@acme.com",
+    "target": "ow:gcp:sa:old-batch@acme-sandbox.iam.gserviceaccount.com",
+    "unreadable": [
+     "deny-policies"
+    ]
+   },
+   {
+    "capability": "act_as+deploy",
+    "conditioned": false,
+    "kind": "CAN_ASSUME",
+    "source": "ow:gcp:user:a@acme.com",
+    "target": "ow:gcp:sa:orphan@acme-sandbox.iam.gserviceaccount.com",
+    "unreadable": [
+     "deny-policies"
+    ]
+   },
+   {
+    "capability": "build",
+    "conditioned": false,
+    "kind": "CAN_ASSUME",
+    "source": "ow:gcp:user:a@acme.com",
+    "target": "ow:gcp:sa:222222222222@cloudbuild.gserviceaccount.com",
+    "unreadable": [
+     "deny-policies"
+    ]
+   },
+   {
+    "capability": "dm",
+    "conditioned": false,
+    "kind": "CAN_ASSUME",
+    "source": "ow:gcp:user:a@acme.com",
+    "target": "ow:gcp:sa:222222222222@cloudservices.gserviceaccount.com",
+    "unreadable": [
+     "deny-policies"
+    ]
+   },
+   {
+    "capability": "admin",
+    "conditioned": false,
+    "kind": "CAN_PRIVESC_TO",
+    "source": "ow:gcp:user:b@acme.com",
+    "target": "ow:gcp:admin:gcp.project.222222222222",
+    "unreadable": [
+     "deny-policies"
+    ]
+   },
+   {
+    "capability": "act_as+deploy",
+    "conditioned": false,
+    "kind": "CAN_ASSUME",
+    "source": "ow:gcp:user:b@acme.com",
+    "target": "ow:gcp:sa:222222222222-compute@developer.gserviceaccount.com",
+    "unreadable": [
+     "deny-policies"
+    ]
+   },
+   {
+    "capability": "act_as+deploy",
+    "conditioned": false,
+    "kind": "CAN_ASSUME",
+    "source": "ow:gcp:user:b@acme.com",
+    "target": "ow:gcp:sa:deploy-admin@acme-sandbox.iam.gserviceaccount.com",
+    "unreadable": [
+     "deny-policies"
+    ]
+   },
+   {
+    "capability": "act_as+deploy",
+    "conditioned": false,
+    "kind": "CAN_ASSUME",
+    "source": "ow:gcp:user:b@acme.com",
+    "target": "ow:gcp:sa:old-batch@acme-sandbox.iam.gserviceaccount.com",
+    "unreadable": [
+     "deny-policies"
+    ]
+   },
+   {
+    "capability": "act_as+deploy",
+    "conditioned": false,
+    "kind": "CAN_ASSUME",
+    "source": "ow:gcp:user:b@acme.com",
+    "target": "ow:gcp:sa:orphan@acme-sandbox.iam.gserviceaccount.com",
+    "unreadable": [
+     "deny-policies"
+    ]
+   },
+   {
+    "capability": "build",
+    "conditioned": false,
+    "kind": "CAN_ASSUME",
+    "source": "ow:gcp:user:b@acme.com",
+    "target": "ow:gcp:sa:222222222222@cloudbuild.gserviceaccount.com",
+    "unreadable": [
+     "deny-policies"
+    ]
+   },
+   {
+    "capability": "dm",
+    "conditioned": false,
+    "kind": "CAN_ASSUME",
+    "source": "ow:gcp:user:b@acme.com",
+    "target": "ow:gcp:sa:222222222222@cloudservices.gserviceaccount.com",
+    "unreadable": [
+     "deny-policies"
+    ]
+   },
+   {
+    "capability": "admin",
+    "conditioned": false,
+    "kind": "CAN_PRIVESC_TO",
+    "source": "ow:gcp:user:d@acme.com",
+    "target": "ow:gcp:admin:gcp.project.222222222222",
+    "unreadable": [
+     "deny-policies"
+    ]
+   },
+   {
+    "capability": "act_as+deploy",
+    "conditioned": false,
+    "kind": "CAN_ASSUME",
+    "source": "ow:gcp:user:d@acme.com",
+    "target": "ow:gcp:sa:222222222222-compute@developer.gserviceaccount.com",
+    "unreadable": [
+     "deny-policies"
+    ]
+   },
+   {
+    "capability": "act_as+deploy",
+    "conditioned": false,
+    "kind": "CAN_ASSUME",
+    "source": "ow:gcp:user:d@acme.com",
+    "target": "ow:gcp:sa:deploy-admin@acme-sandbox.iam.gserviceaccount.com",
+    "unreadable": [
+     "deny-policies"
+    ]
+   },
+   {
+    "capability": "act_as+deploy",
+    "conditioned": false,
+    "kind": "CAN_ASSUME",
+    "source": "ow:gcp:user:d@acme.com",
+    "target": "ow:gcp:sa:old-batch@acme-sandbox.iam.gserviceaccount.com",
+    "unreadable": [
+     "deny-policies"
+    ]
+   },
+   {
+    "capability": "act_as+deploy",
+    "conditioned": false,
+    "kind": "CAN_ASSUME",
+    "source": "ow:gcp:user:d@acme.com",
+    "target": "ow:gcp:sa:orphan@acme-sandbox.iam.gserviceaccount.com",
+    "unreadable": [
+     "deny-policies"
+    ]
+   },
+   {
+    "capability": "build",
+    "conditioned": false,
+    "kind": "CAN_ASSUME",
+    "source": "ow:gcp:user:d@acme.com",
+    "target": "ow:gcp:sa:222222222222@cloudbuild.gserviceaccount.com",
+    "unreadable": [
+     "deny-policies"
+    ]
+   },
+   {
+    "capability": "dm",
+    "conditioned": false,
+    "kind": "CAN_ASSUME",
+    "source": "ow:gcp:user:d@acme.com",
+    "target": "ow:gcp:sa:222222222222@cloudservices.gserviceaccount.com",
+    "unreadable": [
+     "deny-policies"
+    ]
+   },
+   {
+    "capability": "read_bq",
+    "conditioned": true,
+    "ingress": "no ingress rule admits user:owner@acme.com from outside",
+    "kind": "CAN_READ_DATA",
+    "perimeter": "accessPolicies/123456/servicePerimeters/prod",
+    "source": "ow:gcp:user:owner@acme.com",
+    "target": "//bigquery.googleapis.com/projects/acme-prod/datasets/pii-analytics",
+    "unreadable": [
+     "deny-policies"
+    ]
+   },
+   {
+    "capability": "admin",
+    "conditioned": false,
+    "kind": "CAN_PRIVESC_TO",
+    "source": "ow:gcp:user:someone@gmail.com",
+    "target": "ow:gcp:admin:gcp.project.111111111111",
+    "unreadable": [
+     "deny-policies"
+    ]
+   },
+   {
+    "capability": "build",
+    "conditioned": false,
+    "kind": "CAN_ASSUME",
+    "source": "ow:gcp:user:someone@gmail.com",
+    "target": "ow:gcp:sa:111111111111@cloudbuild.gserviceaccount.com",
+    "unreadable": [
+     "deny-policies"
+    ]
+   },
+   {
+    "capability": "dm",
+    "conditioned": false,
+    "kind": "CAN_ASSUME",
+    "source": "ow:gcp:user:someone@gmail.com",
+    "target": "ow:gcp:sa:111111111111@cloudservices.gserviceaccount.com",
+    "unreadable": [
+     "deny-policies"
+    ]
+   },
+   {
+    "capability": "read_objects",
+    "conditioned": false,
+    "kind": "CAN_READ_DATA",
+    "source": "ow:gcp:user:someone@gmail.com",
+    "target": "//storage.googleapis.com/dev-pii",
+    "unreadable": [
+     "deny-policies"
+    ]
+   },
+   {
+    "capability": "read_objects",
+    "conditioned": false,
+    "kind": "CAN_READ_DATA",
+    "source": "ow:gcp:user:someone@gmail.com",
+    "target": "//storage.googleapis.com/acme-leak",
+    "unreadable": [
+     "deny-policies"
+    ]
+   },
+   {
+    "capability": "read_secret",
+    "conditioned": false,
+    "kind": "CAN_READ_DATA",
+    "source": "ow:gcp:user:someone@gmail.com",
+    "target": "//secretmanager.googleapis.com/projects/111111111111/secrets/dev-pii-key",
+    "unreadable": [
+     "deny-policies"
+    ]
+   },
+   {
+    "capability": "admin",
+    "conditioned": false,
+    "kind": "CAN_PRIVESC_TO",
+    "source": "ow:gcp:user:someone@gmail.com",
+    "target": "ow:gcp:admin:gcp.project.222222222222",
+    "unreadable": [
+     "deny-policies"
+    ]
+   },
+   {
+    "capability": "act_as+deploy",
+    "conditioned": false,
+    "kind": "CAN_ASSUME",
+    "source": "ow:gcp:user:someone@gmail.com",
+    "target": "ow:gcp:sa:222222222222-compute@developer.gserviceaccount.com",
+    "unreadable": [
+     "deny-policies"
+    ]
+   },
+   {
+    "capability": "act_as+deploy",
+    "conditioned": false,
+    "kind": "CAN_ASSUME",
+    "source": "ow:gcp:user:someone@gmail.com",
+    "target": "ow:gcp:sa:deploy-admin@acme-sandbox.iam.gserviceaccount.com",
+    "unreadable": [
+     "deny-policies"
+    ]
+   },
+   {
+    "capability": "act_as+deploy",
+    "conditioned": false,
+    "kind": "CAN_ASSUME",
+    "source": "ow:gcp:user:someone@gmail.com",
+    "target": "ow:gcp:sa:old-batch@acme-sandbox.iam.gserviceaccount.com",
+    "unreadable": [
+     "deny-policies"
+    ]
+   },
+   {
+    "capability": "act_as+deploy",
+    "conditioned": false,
+    "kind": "CAN_ASSUME",
+    "source": "ow:gcp:user:someone@gmail.com",
+    "target": "ow:gcp:sa:orphan@acme-sandbox.iam.gserviceaccount.com",
+    "unreadable": [
+     "deny-policies"
+    ]
+   },
+   {
+    "capability": "build",
+    "conditioned": false,
+    "kind": "CAN_ASSUME",
+    "source": "ow:gcp:user:someone@gmail.com",
+    "target": "ow:gcp:sa:222222222222@cloudbuild.gserviceaccount.com",
+    "unreadable": [
+     "deny-policies"
+    ]
+   },
+   {
+    "capability": "dm",
+    "conditioned": false,
+    "kind": "CAN_ASSUME",
+    "source": "ow:gcp:user:someone@gmail.com",
+    "target": "ow:gcp:sa:222222222222@cloudservices.gserviceaccount.com",
+    "unreadable": [
+     "deny-policies"
+    ]
+   },
+   {
+    "capability": "admin",
+    "conditioned": false,
+    "kind": "CAN_PRIVESC_TO",
+    "source": "ow:gcp:user:someone@gmail.com",
+    "target": "ow:gcp:admin:gcp.project.987654321098",
+    "unreadable": [
+     "deny-policies"
+    ]
+   },
+   {
+    "capability": "act_as+deploy",
+    "conditioned": false,
+    "kind": "CAN_ASSUME",
+    "source": "ow:gcp:user:someone@gmail.com",
+    "target": "ow:gcp:sa:987654321098-compute@developer.gserviceaccount.com",
+    "unreadable": [
+     "deny-policies"
+    ]
+   },
+   {
+    "capability": "act_as+deploy",
+    "conditioned": false,
+    "kind": "CAN_ASSUME",
+    "source": "ow:gcp:user:someone@gmail.com",
+    "target": "ow:gcp:sa:admin-sa@acme-prod.iam.gserviceaccount.com",
+    "unreadable": [
+     "deny-policies"
+    ]
+   },
+   {
+    "capability": "act_as+deploy",
+    "conditioned": false,
+    "kind": "CAN_ASSUME",
+    "source": "ow:gcp:user:someone@gmail.com",
+    "target": "ow:gcp:sa:app-sa@acme-prod.iam.gserviceaccount.com",
+    "unreadable": [
+     "deny-policies"
+    ]
+   },
+   {
+    "capability": "act_as+deploy",
+    "conditioned": false,
+    "kind": "CAN_ASSUME",
+    "source": "ow:gcp:user:someone@gmail.com",
+    "target": "ow:gcp:sa:ci-deploy@acme-prod.iam.gserviceaccount.com",
+    "unreadable": [
+     "deny-policies"
+    ]
+   },
+   {
+    "capability": "act_as+deploy",
+    "conditioned": false,
+    "kind": "CAN_ASSUME",
+    "source": "ow:gcp:user:someone@gmail.com",
+    "target": "ow:gcp:sa:deployer-sa@acme-prod.iam.gserviceaccount.com",
+    "unreadable": [
+     "deny-policies"
+    ]
+   },
+   {
+    "capability": "act_as+deploy",
+    "conditioned": false,
+    "kind": "CAN_ASSUME",
+    "source": "ow:gcp:user:someone@gmail.com",
+    "target": "ow:gcp:sa:nodes-admin@acme-prod.iam.gserviceaccount.com",
+    "unreadable": [
+     "deny-policies"
+    ]
+   },
+   {
+    "capability": "act_as+deploy",
+    "conditioned": false,
+    "kind": "CAN_ASSUME",
+    "source": "ow:gcp:user:someone@gmail.com",
+    "target": "ow:gcp:sa:web-sa@acme-prod.iam.gserviceaccount.com",
+    "unreadable": [
+     "deny-policies"
+    ]
+   },
+   {
+    "capability": "build",
+    "conditioned": false,
+    "kind": "CAN_ASSUME",
+    "source": "ow:gcp:user:someone@gmail.com",
+    "target": "ow:gcp:sa:987654321098@cloudbuild.gserviceaccount.com",
+    "unreadable": [
+     "deny-policies"
+    ]
+   },
+   {
+    "capability": "dm",
+    "conditioned": false,
+    "kind": "CAN_ASSUME",
+    "source": "ow:gcp:user:someone@gmail.com",
+    "target": "ow:gcp:sa:987654321098@cloudservices.gserviceaccount.com",
+    "unreadable": [
+     "deny-policies"
+    ]
+   },
+   {
+    "capability": "read_objects",
+    "conditioned": false,
+    "kind": "CAN_READ_DATA",
+    "source": "ow:gcp:user:someone@gmail.com",
+    "target": "//storage.googleapis.com/acme-pii",
+    "unreadable": [
+     "deny-policies"
+    ]
+   },
+   {
+    "capability": "read_bq",
+    "conditioned": true,
+    "ingress": "no ingress rule admits user:someone@gmail.com from outside",
+    "kind": "CAN_READ_DATA",
+    "perimeter": "accessPolicies/123456/servicePerimeters/prod",
+    "source": "ow:gcp:user:someone@gmail.com",
+    "target": "//bigquery.googleapis.com/projects/acme-prod/datasets/pii-analytics",
+    "unreadable": [
+     "deny-policies"
+    ]
+   },
+   {
+    "capability": "read_sql",
+    "conditioned": true,
+    "kind": "CAN_READ_DATA",
+    "source": "ow:gcp:user:someone@gmail.com",
+    "target": "//cloudsql.googleapis.com/projects/acme-prod/instances/pii-db",
+    "unreadable": [
+     "deny-policies"
+    ],
+    "why_conditioned": [
+     "the role lets it connect to the Cloud SQL instance (cloudsql.instances.connect); reading the data also needs a database login"
     ]
    },
    {
@@ -32305,6 +32805,9 @@
     "target": "ow:gcp:sa:ci-deploy@acme-prod.iam.gserviceaccount.com",
     "unreadable": [
      "deny-policies"
+    ],
+    "why_conditioned": [
+     "the provider admits nobody this scan can name"
     ]
    },
    {
@@ -32340,7 +32843,7 @@
    {
     "capability": "read_bq",
     "conditioned": true,
-    "ingress": "no ingress rule admits unauthenticated requests from outside; a perimeter bridge is not read",
+    "ingress": "no ingress rule admits unauthenticated requests from outside",
     "kind": "CAN_READ_DATA",
     "perimeter": "accessPolicies/123456/servicePerimeters/prod",
     "source": "ow:gcp:anyone",
@@ -32780,6 +33283,42 @@
     "kind": "GcpServiceAccount",
     "listed": false,
     "project": "987654321098"
+   },
+   {
+    "email": "a@acme.com",
+    "id": "ow:gcp:user:a@acme.com",
+    "kind": "GcpUser",
+    "name": "a@acme.com"
+   },
+   {
+    "email": "b@acme.com",
+    "id": "ow:gcp:user:b@acme.com",
+    "kind": "GcpUser",
+    "name": "b@acme.com"
+   },
+   {
+    "email": "d@acme.com",
+    "id": "ow:gcp:user:d@acme.com",
+    "kind": "GcpUser",
+    "name": "d@acme.com"
+   },
+   {
+    "email": "dev@acme.com",
+    "id": "ow:gcp:user:dev@acme.com",
+    "kind": "GcpUser",
+    "name": "dev@acme.com"
+   },
+   {
+    "email": "owner@acme.com",
+    "id": "ow:gcp:user:owner@acme.com",
+    "kind": "GcpUser",
+    "name": "owner@acme.com"
+   },
+   {
+    "email": "someone@gmail.com",
+    "id": "ow:gcp:user:someone@gmail.com",
+    "kind": "GcpUser",
+    "name": "someone@gmail.com"
    },
    {
     "id": "//run.googleapis.com/projects/acme-prod/locations/us-central1/services/api",
@@ -62380,7 +62919,7 @@
     "PCI-DSS": "2.2",
     "SOC2": "CC7.1"
    },
-   "message": "Cloud Logging on, with security settings redact-pii; per-parameter redaction not read: the session has no API read source (grant roles/dialogflow.reader and scan through the hub) | help-desk",
+   "message": "Cloud Logging on, with security settings redact-pii; per-parameter redaction not read: the session has no API read source (grant roles/dialogflow.reader and scan through the hub); consent-based redaction is off | help-desk",
    "remediation_cmd": "",
    "resource": "//dialogflow.googleapis.com/projects/987654321098/locations/global/agents/help-desk",
    "section": "GCP-AI",
@@ -62395,7 +62934,7 @@
     "PCI-DSS": "2.2",
     "SOC2": "CC7.1"
    },
-   "message": "Cloud Logging and interaction logging on, and no security settings (redaction, retention) are named; per-parameter redaction not read: the session has no API read source (grant roles/dialogflow.reader and scan through the hub) | open-desk",
+   "message": "Cloud Logging and interaction logging on, and no security settings (redaction, retention) are named; per-parameter redaction not read: the session has no API read source (grant roles/dialogflow.reader and scan through the hub); consent-based redaction is off | open-desk",
    "remediation_cmd": "gcloud logging buckets update _Default --location=global --retention-days=<DAYS>, then set the agent's securitySettings to a SecuritySettings with redaction and retention (agents.patch, updateMask=securitySettings)",
    "resource": "//dialogflow.googleapis.com/projects/987654321098/locations/global/agents/open-desk",
    "section": "GCP-AI",

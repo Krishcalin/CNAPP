@@ -91,10 +91,10 @@ Use **MonitorCloud** to audit a running AWS estate. It covers CIS/compliance pos
 agentless workload vulnerabilities, and the ranked attack paths + choke points. Use the **IaC scanner** to find
 misconfigurations in CloudFormation templates and Terraform files before deployment.
 
-> **Multi-cloud is in progress.** MonitorCloud scans AWS today. The plan of record extends it to Azure, Google
-> Cloud, Oracle Cloud, Alibaba Cloud and Kubernetes without losing AWS depth:
-> [`docs/MULTICLOUD_ROADMAP.md`](docs/MULTICLOUD_ROADMAP.md). The status is under
-> [Multi-cloud roadmap](#multi-cloud-roadmap).
+> **Multi-cloud.** MonitorCloud scans AWS, Azure, Google Cloud and Kubernetes today, and Oracle Cloud in its
+> first slices. Alibaba Cloud is not started. AWS keeps its depth: the other clouds are built beside it, never
+> ported from it. The plan of record is [`docs/MULTICLOUD_ROADMAP.md`](docs/MULTICLOUD_ROADMAP.md), and the status
+> is under [Multi-cloud roadmap](#multi-cloud-roadmap).
 
 ---
 
@@ -1092,6 +1092,17 @@ Azure China and Alibaba China follow only on customer demand.
 | Phase 2 · Google Cloud + cross-cloud | Built and merged. The Google Cloud provider (posture checks across compute, storage, IAM, networking, GKE, data, AI and logging, its attack-path graph, and onboarding by Workload Identity Federation or a service-account key that is marked degraded) and the cross-cloud stitcher, which joins identities one cloud trusts in another. See [`docs/claude/multicloud-gcp.md`](docs/claude/multicloud-gcp.md) and [`docs/claude/multicloud-crosscloud.md`](docs/claude/multicloud-crosscloud.md). |
 | Phase 3 · Oracle Cloud | In progress: three slices built (Identity reads and checks, console onboarding and validation sandboxes, Cloud Guard, the outward view, named missing grants, and Oracle attack paths). Decision D36 (the `use network-security-groups` verb) is open. See [`docs/claude/multicloud-oracle.md`](docs/claude/multicloud-oracle.md). |
 | Phase 4 · Alibaba International | In progress: the first slice is built (the RAM users of one account, read through an assumed scanner role with an ExternalId, and two checks: a console user with no MFA device, and an active AccessKey pair older than 90 days). The only sign-in that works today is the hub's own AccessKey pair, which is rated degraded; the keyless methods are refused until a token source exists. The China site is refused. See [`docs/claude/multicloud-alibaba.md`](docs/claude/multicloud-alibaba.md). |
+
+**Shared by every cloud's attack paths** (as of 2026-11-29):
+- **Deny layers.** Azure deny assignments and Google Cloud IAM deny policies drop or condition an edge they cover.
+  A layer that could not be read never drops one, and the hop says so.
+- **Perimeters.** Google Cloud VPC Service Controls ingress rules and perimeter bridges decide whether a store
+  inside a perimeter can be read from outside it.
+- **Why a hop is conditional.** Each conditional edge stores its reason (an eligible role and its activation, a
+  role condition, an unread layer, an ingress verdict, an Oracle route or policy condition), and the console
+  shows it on the path.
+- **Per-hop proof.** For every cloud, each hop says what was read, how firmly, and which read-only commands read
+  it again (`engine/cnapp_pathproof_clouds.py` beside the AWS rules).
 
 **Guarantees carried to every cloud:**
 - **Read-only on targets.** Content reads go through separate, opt-in identities.

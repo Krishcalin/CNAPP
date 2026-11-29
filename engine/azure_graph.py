@@ -1174,6 +1174,15 @@ _CAP_ACTIONS = {
 #: definition, within the scopes the definition is assignable at: an admin route, but a
 #: conditioned one, since it rests on that assignability.
 _DEFINE_ROLES = "microsoft.authorization/roledefinitions/write"
+
+#: Why an edge is conditioned, in words (``why_conditioned`` on the edge).
+WHY_ABAC = ("the role assignment carries a condition (Azure ABAC), which the scan does not "
+            "evaluate")
+WHY_DEFINE_ROLES = ("it reaches administrator only by rewriting a role definition "
+                    "(roleDefinitions/write), within the scopes that definition is assignable "
+                    "at")
+WHY_DENY_CONDITION = ("an Azure deny assignment covers it with a condition, which the scan does "
+                      "not evaluate")
 #: The data-plane capabilities, matched on a role's dataActions (Microsoft's built-in role
 #: definitions: Storage Blob Data Reader's blobs/read, Key Vault Secrets User's
 #: secrets/getSecret/action). A key vault honours them only in RBAC-authorization mode.
@@ -1337,6 +1346,7 @@ def _privesc_edges(g: SecurityGraph, ident: str, pid: str, by_principal, admins,
     for sub, admin in admins.items():
         ancestors = snap.ancestors.get(sub, [])
         granting, conditioned, unreadable, eligible = [], [], [], []
+        whys: Set[str] = set()
         for ra in assignments:
             p = ra.properties or {}
             if not _covers(p.get("scope"), sub, ancestors):
@@ -1350,10 +1360,13 @@ def _privesc_edges(g: SecurityGraph, ident: str, pid: str, by_principal, admins,
             elif can:
                 if ra.type == ELIGIBLE_TYPE:
                     eligible.append(guid)
+                if p.get("condition"):
+                    whys.add(WHY_ABAC)
                 (conditioned if p.get("condition") or ra.type == ELIGIBLE_TYPE
                  else granting).append(guid)
             elif _role_grants(defs.get(guid), (_DEFINE_ROLES,)):
                 conditioned.append(guid)
+                whys.add(WHY_DEFINE_ROLES)
         if unreadable and not granting:
             unknown[blame] = (f"its identity holds role(s) {', '.join(sorted(unreadable))} "
                               f"whose definition is not in the snapshot")
@@ -1369,6 +1382,11 @@ def _privesc_edges(g: SecurityGraph, ident: str, pid: str, by_principal, admins,
                          "activation": "; ".join(
                              f"{g_}: {activation_text(_activation(snap, sub, g_))}"
                              for g_ in sorted(set(eligible)))}
+            reasons = sorted(whys) if not granting else []
+            if "deny-assignments" in verdict.conditioned_by:
+                reasons.append(WHY_DENY_CONDITION)
+            if verdict.verdict == A.CONDITIONED and reasons:
+                extra["why_conditioned"] = reasons
             g.add_edge(ident, admin, "CAN_PRIVESC_TO",
                        conditioned=verdict.verdict == A.CONDITIONED,
                        roles=sorted(set(granting + conditioned)),
@@ -1457,10 +1475,16 @@ def _capability_edges(g: SecurityGraph, inv, by_principal, principals: Dict[str,
                         if kind:
                             g.add_node(rid, kind, name=rec.name,
                                        **({"crown_jewel": True} if crown else {}))
+                        reasons = ([WHY_ABAC] if cap in _DATA_CAPS and p.get("condition")
+                                   else []) + ([WHY_DENY_CONDITION]
+                                               if "deny-assignments" in verdict.conditioned_by
+                                               else [])
                         g.add_edge(ident, rid, edge,
                                    conditioned=verdict.verdict == A.CONDITIONED, capability=cap,
                                    unreadable=list(verdict.layers_unreadable),
-                                   **({"eligible": True} if eligible else {}))
+                                   **({"eligible": True} if eligible else {}),
+                                   **({"why_conditioned": reasons}
+                                      if verdict.verdict == A.CONDITIONED and reasons else {}))
                     elif can is None:
                         undetermined[cap].setdefault(rid, {}).setdefault(ident, guid)
     for cap in _RESOURCE_CAPS:

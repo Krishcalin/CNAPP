@@ -777,3 +777,38 @@ def test_a_large_result_is_kept_once_and_small_ones_stay_within_the_budget(tmp_p
     assert set(store._large) == {2}
     assert feed.query("Debian:12", "openssl") == first                # still the same answer
     stored.close()
+
+
+# ── Windows: an index a reader holds open cannot be renamed over ─────────────────────────
+def test_the_candidates_are_the_newest_generation_first_then_the_index(tmp_path):
+    path = str(tmp_path / "v.json")
+    final = V.index_path(path)
+    for name in (final, final + ".g2", final + ".g10", final + ".gx", final + ".lock"):
+        open(name, "wb").close()
+    assert V.index_candidates(path) == [final + ".g10", final + ".g2", final]
+
+
+def test_a_held_index_is_renamed_over_on_posix_and_published_beside_it_on_windows(tmp_path):
+    path = _write(tmp_path)
+    old = V.load(path)                                       # a reader holds the index open
+    smaller = dict(_bundle(), records=_bundle()["records"][:1])
+    tmp = path + ".tmp"
+    open(tmp, "wb").write(_canonical(smaller))
+    os.replace(tmp, path)
+    fresh = V.load(path)
+    assert len(fresh.bundle["records"]) == 1
+    assert len(old.bundle["records"]) == len(_bundle()["records"])     # still its own file
+    if os.name == "nt":
+        assert fresh.path == V.index_path(path) + ".g1"
+    else:
+        assert fresh.path == V.index_path(path)
+        assert not any(".g" in n.rsplit("sqlite", 1)[-1] for n in os.listdir(tmp_path))
+    old.close()
+    fresh.close()
+    # the next build, with no reader left, prunes every superseded file
+    open(tmp, "wb").write(_canonical(_bundle()))
+    os.replace(tmp, path)
+    again = V.load(path)
+    names = sorted(n for n in os.listdir(tmp_path) if ".index.sqlite" in n and not n.endswith(".lock"))
+    assert names == [os.path.basename(again.path)]
+    again.close()

@@ -95,6 +95,15 @@ _ALIBABA = dict(token=("sts.aliyuncs.com", "sts.{region}.aliyuncs.com"),
                 directory=("ram.aliyuncs.com",))
 
 #: provider -> its environments; the first is the default.
+#: The Dialogflow CX agent regions Google's region page lists ("Agent region ID"), each
+#: served from <region>-dialogflow.googleapis.com; ``global`` is dialogflow.googleapis.com.
+DIALOGFLOW_REGIONS = (
+    "us-central1", "northamerica-northeast1", "us-east1", "us-west1", "us",
+    "europe-west1", "europe-west2", "europe-west3", "europe-west4", "europe-west6",
+    "australia-southeast1", "asia-northeast1", "asia-south1", "asia-southeast1",
+    "asia-southeast2",
+)
+
 ENVIRONMENTS: Dict[str, Tuple[Environment, ...]] = {
     "azure": (
         Environment("azure", "public", "commercial",
@@ -118,7 +127,8 @@ ENVIRONMENTS: Dict[str, Tuple[Environment, ...]] = {
                     token=("sts.googleapis.com", "iamcredentials.googleapis.com"),
                     inventory=("cloudasset.googleapis.com", "orgpolicy.googleapis.com",
                                "accessapproval.googleapis.com", "iam.googleapis.com",
-                               "dialogflow.googleapis.com"),
+                               "dialogflow.googleapis.com")
+                    + tuple(f"{r}-dialogflow.googleapis.com" for r in DIALOGFLOW_REGIONS),
                     directory=("admin.googleapis.com",),
                     note="IAM policy is read through Cloud Asset Inventory. "
                          "iamcredentials is reached only when the connection "
@@ -127,7 +137,8 @@ ENVIRONMENTS: Dict[str, Tuple[Environment, ...]] = {
                          "organization policy, Access Approval settings), and iam the "
                          "IAM deny policies (granted on an organization only). dialogflow "
                          "answers a global Dialogflow CX agent's intents, entity types, "
-                         "flows and pages, read only for an agent that logs. admin is the "
+                         "flows and pages, and <region>-dialogflow a regional agent's, read "
+                         "only for an agent that logs. admin is the "
                          "Workspace directory, reached only when a connection opts in "
                          "with a Workspace customer id and an admin subject."),
     ),

@@ -38,6 +38,7 @@ import {
 } from 'lucide-react'
 import { nodeMeta, shortLabel, nodeKindOf, prettyRel, hopTactic } from '../lib/nodes'
 import { buildPathModel, sentenceFor } from '../lib/pathmodel'
+import { conditionsByHop, type HopCondition } from '../lib/hopReasons'
 import { factorTable } from '../lib/riskfactors'
 import type { Axis, Origin, FactorRow } from '../lib/riskfactors'
 import type { PathModel, EvidenceItem } from '../lib/pathmodel'
@@ -155,7 +156,7 @@ function MoreNode({ data }: NodeProps) {
 }
 
 // ── hop edge: the relationship AND the basis ────────────────────────────────
-interface HopEdgeData { rel: string; basis: string; ports: string; known: boolean; [k: string]: unknown }
+interface HopEdgeData { rel: string; basis: string; ports: string; known: boolean; conditional: boolean; [k: string]: unknown }
 
 function HopEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data }: EdgeProps) {
   const d = (data ?? {}) as HopEdgeData
@@ -182,6 +183,12 @@ function HopEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targe
             ? <div className="font-mono text-[11px] text-ink2 leading-tight mt-0.5 break-words">{d.basis}</div>
             : <div className="text-[11px] text-ink3 italic mt-0.5">basis not recorded</div>}
           {d.ports && <div className="font-mono text-[11px] text-ink3 mt-0.5">ports {d.ports}</div>}
+          {d.conditional && (
+            <div className="text-[10px] font-semibold mt-1 rounded px-1 py-0.5 inline-block"
+              style={{ background: 'var(--medbg)', color: 'var(--med)' }}>
+              conditional · see the step below
+            </div>
+          )}
           {tactic && (
             <div className="text-[10px] font-semibold mt-1 rounded px-1 py-0.5 inline-block"
               style={{ background: 'var(--accentdim)', color: 'var(--accent)' }}>
@@ -201,10 +208,11 @@ const edgeTypes = { hop: HopEdge }
 const MAX_EVIDENCE = 3
 
 function Canvas({
-  path, model, step, onStep, onFocusNode,
+  path, model, conds, step, onStep, onFocusNode,
 }: {
   path: AttackPath
   model: PathModel
+  conds: (HopCondition | null)[]
   step: number
   onStep: (i: number) => void
   onFocusNode?: (nid: string) => void
@@ -257,13 +265,14 @@ function Canvas({
     model.hops.forEach((h, i) => {
       es.push({
         id: `hop:${i}`, source: h.from, target: h.to, type: 'hop',
-        data: { rel: h.rel, basis: h.basis, ports: h.ports, known: h.known } satisfies HopEdgeData,
+        data: { rel: h.rel, basis: h.basis, ports: h.ports, known: h.known,
+          conditional: conds[i]?.conditioned === true } satisfies HopEdgeData,
         animated: i === step,
         style: { opacity: step < 0 || i === step ? 1 : 0.45 },
       })
     })
     return { nodes: ns, edges: es }
-  }, [path, model, step, onFocusNode])
+  }, [path, model, conds, step, onFocusNode])
 
   // Keep the active hop in view as the reader steps through the narrative.
   useEffect(() => {
@@ -315,9 +324,10 @@ function Toolbar() {
 }
 
 // ── narrative ───────────────────────────────────────────────────────────────
-function Narrative({ hops, step, onStep }: { hops: PathModel['hops']; step: number; onStep: (i: number) => void }) {
+function Narrative({ hops, conds, step, onStep }: { hops: PathModel['hops']; conds: (HopCondition | null)[]; step: number; onStep: (i: number) => void }) {
   const h = hops[step]
   if (!h) return null
+  const c = h.known ? conds[step] : null
   const tactic = hopTactic(h.rel)
   return (
     <div className="border-t border-line bg-panel px-5 py-3 flex items-start gap-4">
@@ -341,6 +351,14 @@ function Narrative({ hops, step, onStep }: { hops: PathModel['hops']; step: numb
         {!h.known && (
           <span className="ml-2 text-[12px] text-ink3 italic">
             (this hop is not an edge the stored graph declares)
+          </span>
+        )}
+        {c && c.reasons.length > 0 && (
+          <span className="block mt-1.5">
+            <span className="text-[12px] font-semibold" style={{ color: c.conditioned ? 'var(--med)' : 'var(--ink3)' }}>
+              {c.conditioned ? 'Why this hop is conditional' : 'What the scan could not read here'}
+            </span>
+            {c.reasons.map((r) => <span key={r} className="block text-[12px] text-ink2">{r}</span>)}
           </span>
         )}
       </p>
@@ -455,6 +473,7 @@ export function AttackPathCanvas({
   onFocusNode?: (nid: string) => void
 }) {
   const model = useModel(path, graph, catalog)
+  const conds = useMemo(() => conditionsByHop(path, graph), [path, graph])
   const table = useMemo(() => factorTable(path), [path])
   const [step, setStep] = useState(0)
 
@@ -499,7 +518,7 @@ export function AttackPathCanvas({
       <div className="flex-1 flex min-h-0">
         <div className="flex-1 relative min-w-0">
           <ReactFlowProvider>
-            <Canvas path={path} model={model} step={step} onStep={setStep} onFocusNode={onFocusNode} />
+            <Canvas path={path} model={model} conds={conds} step={step} onStep={setStep} onFocusNode={onFocusNode} />
             <Toolbar />
           </ReactFlowProvider>
         </div>
@@ -559,7 +578,7 @@ export function AttackPathCanvas({
         </aside>
       </div>
 
-      <Narrative hops={model.hops} step={step} onStep={setStep} />
+      <Narrative hops={model.hops} conds={conds} step={step} onStep={setStep} />
     </div>
   )
 }

@@ -41,6 +41,13 @@ builds a new file and renames it over the old one, so a reader in another proces
 reading the file it opened. Builders in several processes take one advisory file lock, so a
 worker waits for the hub's build instead of repeating it.
 
+Windows refuses to rename over a file a reader holds open (SQLite opens it without delete
+sharing). There the new index is published beside the old one under a generation name,
+``<index>.g<n>``, and ``open_index`` opens whichever candidate vouches for the bundle file.
+A superseded file is deleted once no reader holds it. On POSIX the rename always succeeds,
+so no generation file is ever written there. The build lock is ``fcntl.flock`` on POSIX and
+``msvcrt.locking`` on Windows, on the same ``.lock`` file.
+
 Pure data plumbing: standard library only, no network primitive, no subprocess.
 """
 from __future__ import annotations
@@ -60,10 +67,14 @@ from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 from engine import aws_sidescan as S
 
-try:                                    # advisory locks exist on POSIX only
+try:                                    # advisory locks: fcntl on POSIX, msvcrt on Windows
     import fcntl
 except ImportError:                     # pragma: no cover - Windows
     fcntl = None
+try:
+    import msvcrt
+except ImportError:                     # pragma: no cover - POSIX
+    msvcrt = None
 
 #: Bumped whenever the tables or what they hold change. An index of another schema is rebuilt.
 SCHEMA = 1
@@ -98,6 +109,42 @@ class StaleSource(Exception):
 
 def index_path(json_path: str) -> str:
     return json_path + INDEX_SUFFIX
+
+
+_GENERATION = ".g"
+
+
+def _generations(final: str) -> List[Tuple[int, str]]:
+    """(n, path) of every ``<final>.g<n>`` beside ``final``, newest first."""
+    folder, base = os.path.split(os.path.abspath(final))
+    out = []
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return []
+    for name in names:
+        tail = name[len(base) + len(_GENERATION):] if name.startswith(base + _GENERATION) else ""
+        if tail.isdigit():
+            out.append((int(tail), os.path.join(folder, name)))
+    return sorted(out, reverse=True)
+
+
+def index_candidates(json_path: str) -> List[str]:
+    """Every index file that may hold ``json_path``'s index, newest first: the Windows
+    generations, then the index under its own name."""
+    final = index_path(json_path)
+    return [p for _n, p in _generations(final)] + [final]
+
+
+def _prune(final: str, keep: str) -> None:
+    """Delete every candidate but ``keep`` that no reader holds. On Windows a held file
+    refuses the delete, and it is left for a later build to remove."""
+    for p in [p for _n, p in _generations(final)] + [final]:
+        if os.path.abspath(p) != os.path.abspath(keep):
+            try:
+                os.remove(p)
+            except OSError:
+                pass
 
 
 def _dumps(obj) -> str:
@@ -479,7 +526,18 @@ def build_index(json_path: str, canonical_sha256: Optional[str] = None) -> None:
                                             and sha256 == canonical_sha256)})
             writer = None
         _fsync_path(tmp)
-        os.replace(tmp, final)
+        published = final
+        try:
+            os.replace(tmp, final)
+        except PermissionError:
+            if os.name != "nt":
+                raise
+            # A reader holds the old index open, and Windows will not rename over it:
+            # publish under the next generation name instead.
+            gens = _generations(final)
+            published = f"{final}{_GENERATION}{(gens[0][0] + 1) if gens else 1}"
+            os.replace(tmp, published)
+        _prune(final, published)
         try:
             _fsync_path(os.path.dirname(os.path.abspath(final)))
         except OSError:
@@ -798,8 +856,20 @@ def open_index(json_path: str, expect_sha256: Optional[str] = None
                ) -> Tuple[Optional[StoredBundle], str]:
     """Open the index of ``json_path`` when it is whole and was built from that very file.
     Answers ``(bundle, "")`` or ``(None, reason)``. Never answers an index it cannot vouch
-    for, and never raises for one: the caller rebuilds, or parses the JSON whole."""
-    path = index_path(json_path)
+    for, and never raises for one: the caller rebuilds, or parses the JSON whole. Each
+    candidate (``index_candidates``) is tried, newest first; the reason given is the one
+    for the index under its own name."""
+    why = ""
+    for path in index_candidates(json_path):
+        stored, reason = _open_one(json_path, path, expect_sha256)
+        if stored is not None:
+            return stored, ""
+        why = reason
+    return None, why
+
+
+def _open_one(json_path: str, path: str, expect_sha256: Optional[str]
+              ) -> Tuple[Optional[StoredBundle], str]:
     conn = None
     try:
         src = os.stat(json_path)
@@ -859,20 +929,36 @@ class _BuildLock:
         self._fd = None
 
     def __enter__(self):
-        if fcntl is not None:
-            try:
-                self._fd = os.open(self._path, os.O_CREAT | os.O_RDWR, 0o644)
+        if fcntl is None and msvcrt is None:
+            return self
+        try:
+            self._fd = os.open(self._path, os.O_CREAT | os.O_RDWR, 0o644)
+            if fcntl is not None:
                 fcntl.flock(self._fd, fcntl.LOCK_EX)
-            except OSError:
-                if self._fd is not None:
-                    os.close(self._fd)
-                self._fd = None
+            else:
+                # LK_LOCK retries for about ten seconds and then raises; a build can take
+                # longer, so wait until the holder is done (a process that dies releases it)
+                while True:
+                    try:
+                        os.lseek(self._fd, 0, os.SEEK_SET)
+                        msvcrt.locking(self._fd, msvcrt.LK_LOCK, 1)
+                        break
+                    except OSError:
+                        continue
+        except OSError:
+            if self._fd is not None:
+                os.close(self._fd)
+            self._fd = None
         return self
 
     def __exit__(self, *exc):
         if self._fd is not None:
             try:
-                fcntl.flock(self._fd, fcntl.LOCK_UN)
+                if fcntl is not None:
+                    fcntl.flock(self._fd, fcntl.LOCK_UN)
+                else:
+                    os.lseek(self._fd, 0, os.SEEK_SET)
+                    msvcrt.locking(self._fd, msvcrt.LK_UNLCK, 1)
             finally:
                 os.close(self._fd)
         return False

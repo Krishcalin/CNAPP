@@ -553,6 +553,8 @@ _SCOPE_IDENTIFIERS = (
     "https://www.googleapis.com/auth/cloud-platform.read-only",   # providers/gcp_client.READ_SCOPE
     # providers/gcp_client.DIRECTORY_SCOPE: the Workspace directory read, opt-in per connection
     "https://www.googleapis.com/auth/admin.directory.user.readonly",
+    # providers/gcp_client.GROUP_MEMBER_SCOPE: the group membership check, same opt-in
+    "https://www.googleapis.com/auth/admin.directory.group.member.readonly",
     # hub/cnapp_connectors._SENTINEL_SCOPES (AccuKnox parity P0.2): the Azure Monitor Logs
     # Ingestion API scope per sovereign cloud, sent in the body of the Entra token request.
     # The token authority comes from engine/cnapp_endpoints; the ingestion host is the

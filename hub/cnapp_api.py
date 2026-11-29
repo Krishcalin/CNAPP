@@ -1714,6 +1714,25 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
     def scope_paths(scope_uid: str):
         return service.scope_paths(scope_uid)
 
+    @app.post("/scopes/{scope_uid}/paths/whatif", dependencies=[Depends(scope_gate("auditor"))])
+    def scope_path_whatif(scope_uid: str, body: Optional[WhatIfReq] = None):
+        """Any scope's twin of /accounts/{id}/paths/whatif. A POST because it carries a
+        body, not because it writes: nothing is stored and nothing outside the hub is
+        called. A request with no change, or a change the graph cannot take, is a 400."""
+        from engine import cnapp_whatif
+        try:
+            out = service.scope_path_whatif(scope_uid, (body.changes if body else []))
+        except cnapp_whatif.ChangeError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        if out is None:
+            raise HTTPException(status_code=404, detail="no scan results for this scope")
+        return out
+
+    @app.get("/scopes/{scope_uid}/paths/proof", dependencies=[Depends(scope_gate("auditor"))])
+    def scope_path_proofs(scope_uid: str):
+        # any scope's twin of /accounts/{id}/paths/proof: each cloud's own proof rules
+        return service.scope_path_proofs(scope_uid)
+
     @app.get("/scopes/{scope_uid}/graph", dependencies=[Depends(scope_gate("auditor"))])
     def scope_graph(scope_uid: str):
         return service.scope_graph(scope_uid)

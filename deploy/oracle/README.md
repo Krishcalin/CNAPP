@@ -24,7 +24,10 @@ VNIC whose subnet's security lists admit 0.0.0.0/0), which dynamic groups each i
 in (their matching rules), and which groups and dynamic groups a root-compartment policy
 lets `manage all-resources` or `manage policies` in tenancy. `OCI-PATH-01` is decided on
 that graph, and its attack paths and choke points are ranked like the other clouds'. The
-route table is not read, so an exposed hop is marked as carrying a condition.
+subnet's route table is read too (`inspect route-tables`, `inspect internet-gateways`). An
+exposed hop has no condition when the subnet routes 0.0.0.0/0 or ::/0 to an enabled internet
+gateway. It is not drawn when the subnet routes none. It carries a condition when the routes
+could not be read or only a narrower range is routed.
 
 The same graph decides two more paths, from the same reads (no new statement to apply):
 

@@ -1,0 +1,651 @@
+{
+  "account": "123456789012",
+  "graph_held": true,
+  "strengths": [
+    {
+      "id": "unknown",
+      "meaning": "The stored graph holds no edge for this hop."
+    },
+    {
+      "id": "assumed",
+      "meaning": "Modelled, not read: the scan read a condition that makes this step possible, and did not observe the step itself."
+    },
+    {
+      "id": "unverified",
+      "meaning": "Derived from configuration the scanner itself marks as not confirmed."
+    },
+    {
+      "id": "conditioned",
+      "meaning": "Holds only if an attacker can satisfy a policy or trust condition."
+    },
+    {
+      "id": "established",
+      "meaning": "Read from configuration, with no condition recorded on it."
+    },
+    {
+      "id": "observed",
+      "meaning": "Read from configuration, and traffic matching it was seen in flow logs."
+    }
+  ],
+  "paths": [
+    {
+      "entry": "internet",
+      "terminal": "arn:aws:rds:us-east-1:123456789012:db:customers-db",
+      "nodes": [
+        "internet",
+        "lb/arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/prod-api-alb/6d0e12",
+        "arn:aws:ec2:us-east-1:123456789012:instance/i-0app01server",
+        "arn:aws:iam::123456789012:instance-profile/prod-app-profile",
+        "arn:aws:iam::123456789012:role/prod-app-server-role",
+        "arn:aws:rds:us-east-1:123456789012:db:customers-db"
+      ],
+      "hops": [
+        {
+          "from": "internet",
+          "to": "lb/arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/prod-api-alb/6d0e12",
+          "kind": "EXPOSED_TO",
+          "known": true,
+          "strength": "established",
+          "strength_reason": "Read from configuration, with no condition recorded on it.",
+          "basis": "l7-elbv2",
+          "facts": [
+            {
+              "name": "basis",
+              "value": "l7-elbv2"
+            },
+            {
+              "name": "ports",
+              "value": "443"
+            }
+          ],
+          "claim": "Load balancer 6d0e12 is internet-facing and listens on 443.",
+          "reads": [
+            "elbv2.DescribeLoadBalancers",
+            "elbv2.DescribeListeners",
+            "elbv2.DescribeRules"
+          ],
+          "verify": [
+            {
+              "operation": "elbv2.DescribeLoadBalancers",
+              "members": [
+                "LoadBalancerArns"
+              ],
+              "command": "aws elbv2 describe-load-balancers --load-balancer-arns arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/prod-api-alb/6d0e12 --region us-east-1",
+              "region_unstated": false
+            },
+            {
+              "operation": "elbv2.DescribeListeners",
+              "members": [
+                "LoadBalancerArn"
+              ],
+              "command": "aws elbv2 describe-listeners --load-balancer-arn arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/prod-api-alb/6d0e12 --region us-east-1",
+              "region_unstated": false
+            }
+          ],
+          "verify_withheld": 0,
+          "limits": [
+            "A web application firewall in front of the listener is not part of this hop."
+          ],
+          "rule_written": true,
+          "escalation_rules": [],
+          "depends_on": []
+        },
+        {
+          "from": "lb/arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/prod-api-alb/6d0e12",
+          "to": "arn:aws:ec2:us-east-1:123456789012:instance/i-0app01server",
+          "kind": "TARGETS",
+          "known": true,
+          "strength": "established",
+          "strength_reason": "Read from configuration, with no condition recorded on it.",
+          "basis": "l7-elbv2",
+          "facts": [
+            {
+              "name": "basis",
+              "value": "l7-elbv2"
+            },
+            {
+              "name": "target_type",
+              "value": "instance"
+            }
+          ],
+          "claim": "Load balancer 6d0e12 forwards to i-0app01server (instance).",
+          "reads": [
+            "elbv2.DescribeTargetGroups",
+            "elbv2.DescribeTargetHealth"
+          ],
+          "verify": [
+            {
+              "operation": "elbv2.DescribeTargetGroups",
+              "members": [
+                "LoadBalancerArn"
+              ],
+              "command": "aws elbv2 describe-target-groups --load-balancer-arn arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/prod-api-alb/6d0e12 --region us-east-1",
+              "region_unstated": false
+            }
+          ],
+          "verify_withheld": 0,
+          "limits": [
+            "Target health at this moment is not part of the stored edge."
+          ],
+          "rule_written": true,
+          "escalation_rules": [],
+          "depends_on": []
+        },
+        {
+          "from": "arn:aws:ec2:us-east-1:123456789012:instance/i-0app01server",
+          "to": "arn:aws:iam::123456789012:instance-profile/prod-app-profile",
+          "kind": "HAS_INSTANCE_PROFILE",
+          "known": true,
+          "strength": "established",
+          "strength_reason": "Read from configuration, with no condition recorded on it.",
+          "basis": null,
+          "facts": [],
+          "claim": "Instance i-0app01server runs with instance profile prod-app-profile.",
+          "reads": [
+            "ec2.DescribeInstances"
+          ],
+          "verify": [
+            {
+              "operation": "ec2.DescribeInstances",
+              "members": [
+                "InstanceIds"
+              ],
+              "command": "aws ec2 describe-instances --instance-ids i-0app01server",
+              "region_unstated": true
+            }
+          ],
+          "verify_withheld": 0,
+          "limits": [
+            "Whether a process on the instance can reach the metadata service is not read.",
+            "Run the commands in the region the resource is in: the graph does not record it, and without --region the CLI uses your default region."
+          ],
+          "rule_written": true,
+          "escalation_rules": [],
+          "depends_on": []
+        },
+        {
+          "from": "arn:aws:iam::123456789012:instance-profile/prod-app-profile",
+          "to": "arn:aws:iam::123456789012:role/prod-app-server-role",
+          "kind": "HAS_ROLE",
+          "known": true,
+          "strength": "established",
+          "strength_reason": "Read from configuration, with no condition recorded on it.",
+          "basis": null,
+          "facts": [],
+          "claim": "Instance profile prod-app-profile carries role prod-app-server-role.",
+          "reads": [
+            "iam.GetAccountAuthorizationDetails"
+          ],
+          "verify": [
+            {
+              "operation": "iam.GetInstanceProfile",
+              "members": [
+                "InstanceProfileName"
+              ],
+              "command": "aws iam get-instance-profile --instance-profile-name prod-app-profile",
+              "region_unstated": false
+            }
+          ],
+          "verify_withheld": 0,
+          "limits": [],
+          "rule_written": true,
+          "escalation_rules": [],
+          "depends_on": []
+        },
+        {
+          "from": "arn:aws:iam::123456789012:role/prod-app-server-role",
+          "to": "arn:aws:rds:us-east-1:123456789012:db:customers-db",
+          "kind": "CAN_READ_DATA",
+          "known": true,
+          "strength": "established",
+          "strength_reason": "Read from configuration, with no condition recorded on it.",
+          "basis": "identity-policy",
+          "facts": [
+            {
+              "name": "basis",
+              "value": "identity-policy"
+            },
+            {
+              "name": "conditioned",
+              "value": false
+            }
+          ],
+          "claim": "The identity policies of prod-app-server-role allow reading RDSInstance customers-db.",
+          "reads": [
+            "iam.GetAccountAuthorizationDetails"
+          ],
+          "verify": [
+            {
+              "operation": "iam.ListAttachedRolePolicies",
+              "members": [
+                "RoleName"
+              ],
+              "command": "aws iam list-attached-role-policies --role-name prod-app-server-role",
+              "region_unstated": false
+            },
+            {
+              "operation": "iam.ListRolePolicies",
+              "members": [
+                "RoleName"
+              ],
+              "command": "aws iam list-role-policies --role-name prod-app-server-role",
+              "region_unstated": false
+            }
+          ],
+          "verify_withheld": 0,
+          "limits": [
+            "The grant is matched on the read actions of the store's kind. The store's own access controls (database users, a key policy, network rules) are not part of this hop, which is why the scanner marks it for verification."
+          ],
+          "rule_written": true,
+          "escalation_rules": [],
+          "depends_on": []
+        }
+      ],
+      "counts": {
+        "unknown": 0,
+        "assumed": 0,
+        "unverified": 0,
+        "conditioned": 0,
+        "established": 5,
+        "observed": 0
+      },
+      "hops_total": 5,
+      "hops_firm": 5,
+      "hops_with_rule": 5,
+      "hops_with_gap": 0,
+      "weakest_hop": 0,
+      "weakest_strength": "established",
+      "terminal_basis": {
+        "node": "arn:aws:rds:us-east-1:123456789012:db:customers-db",
+        "kind": "RDSInstance",
+        "basis": "crown_jewel",
+        "data_categories": [],
+        "contents_established": false,
+        "statement": "The scan marked this resource as a crown jewel. The graph records the mark, not a classification of what the resource holds."
+      },
+      "graph_held": true
+    },
+    {
+      "entry": "internet",
+      "terminal": "arn:aws:dynamodb:us-east-1:123456789012:table/payments-ledger",
+      "nodes": [
+        "internet",
+        "lb/arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/prod-api-alb/6d0e12",
+        "arn:aws:ec2:us-east-1:123456789012:instance/i-0app01server",
+        "arn:aws:iam::123456789012:instance-profile/prod-app-profile",
+        "arn:aws:iam::123456789012:role/prod-app-server-role",
+        "arn:aws:dynamodb:us-east-1:123456789012:table/payments-ledger"
+      ],
+      "hops": [
+        {
+          "from": "internet",
+          "to": "lb/arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/prod-api-alb/6d0e12",
+          "kind": "EXPOSED_TO",
+          "known": true,
+          "strength": "established",
+          "strength_reason": "Read from configuration, with no condition recorded on it.",
+          "basis": "l7-elbv2",
+          "facts": [
+            {
+              "name": "basis",
+              "value": "l7-elbv2"
+            },
+            {
+              "name": "ports",
+              "value": "443"
+            }
+          ],
+          "claim": "Load balancer 6d0e12 is internet-facing and listens on 443.",
+          "reads": [
+            "elbv2.DescribeLoadBalancers",
+            "elbv2.DescribeListeners",
+            "elbv2.DescribeRules"
+          ],
+          "verify": [
+            {
+              "operation": "elbv2.DescribeLoadBalancers",
+              "members": [
+                "LoadBalancerArns"
+              ],
+              "command": "aws elbv2 describe-load-balancers --load-balancer-arns arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/prod-api-alb/6d0e12 --region us-east-1",
+              "region_unstated": false
+            },
+            {
+              "operation": "elbv2.DescribeListeners",
+              "members": [
+                "LoadBalancerArn"
+              ],
+              "command": "aws elbv2 describe-listeners --load-balancer-arn arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/prod-api-alb/6d0e12 --region us-east-1",
+              "region_unstated": false
+            }
+          ],
+          "verify_withheld": 0,
+          "limits": [
+            "A web application firewall in front of the listener is not part of this hop."
+          ],
+          "rule_written": true,
+          "escalation_rules": [],
+          "depends_on": []
+        },
+        {
+          "from": "lb/arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/prod-api-alb/6d0e12",
+          "to": "arn:aws:ec2:us-east-1:123456789012:instance/i-0app01server",
+          "kind": "TARGETS",
+          "known": true,
+          "strength": "established",
+          "strength_reason": "Read from configuration, with no condition recorded on it.",
+          "basis": "l7-elbv2",
+          "facts": [
+            {
+              "name": "basis",
+              "value": "l7-elbv2"
+            },
+            {
+              "name": "target_type",
+              "value": "instance"
+            }
+          ],
+          "claim": "Load balancer 6d0e12 forwards to i-0app01server (instance).",
+          "reads": [
+            "elbv2.DescribeTargetGroups",
+            "elbv2.DescribeTargetHealth"
+          ],
+          "verify": [
+            {
+              "operation": "elbv2.DescribeTargetGroups",
+              "members": [
+                "LoadBalancerArn"
+              ],
+              "command": "aws elbv2 describe-target-groups --load-balancer-arn arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/prod-api-alb/6d0e12 --region us-east-1",
+              "region_unstated": false
+            }
+          ],
+          "verify_withheld": 0,
+          "limits": [
+            "Target health at this moment is not part of the stored edge."
+          ],
+          "rule_written": true,
+          "escalation_rules": [],
+          "depends_on": []
+        },
+        {
+          "from": "arn:aws:ec2:us-east-1:123456789012:instance/i-0app01server",
+          "to": "arn:aws:iam::123456789012:instance-profile/prod-app-profile",
+          "kind": "HAS_INSTANCE_PROFILE",
+          "known": true,
+          "strength": "established",
+          "strength_reason": "Read from configuration, with no condition recorded on it.",
+          "basis": null,
+          "facts": [],
+          "claim": "Instance i-0app01server runs with instance profile prod-app-profile.",
+          "reads": [
+            "ec2.DescribeInstances"
+          ],
+          "verify": [
+            {
+              "operation": "ec2.DescribeInstances",
+              "members": [
+                "InstanceIds"
+              ],
+              "command": "aws ec2 describe-instances --instance-ids i-0app01server",
+              "region_unstated": true
+            }
+          ],
+          "verify_withheld": 0,
+          "limits": [
+            "Whether a process on the instance can reach the metadata service is not read.",
+            "Run the commands in the region the resource is in: the graph does not record it, and without --region the CLI uses your default region."
+          ],
+          "rule_written": true,
+          "escalation_rules": [],
+          "depends_on": []
+        },
+        {
+          "from": "arn:aws:iam::123456789012:instance-profile/prod-app-profile",
+          "to": "arn:aws:iam::123456789012:role/prod-app-server-role",
+          "kind": "HAS_ROLE",
+          "known": true,
+          "strength": "established",
+          "strength_reason": "Read from configuration, with no condition recorded on it.",
+          "basis": null,
+          "facts": [],
+          "claim": "Instance profile prod-app-profile carries role prod-app-server-role.",
+          "reads": [
+            "iam.GetAccountAuthorizationDetails"
+          ],
+          "verify": [
+            {
+              "operation": "iam.GetInstanceProfile",
+              "members": [
+                "InstanceProfileName"
+              ],
+              "command": "aws iam get-instance-profile --instance-profile-name prod-app-profile",
+              "region_unstated": false
+            }
+          ],
+          "verify_withheld": 0,
+          "limits": [],
+          "rule_written": true,
+          "escalation_rules": [],
+          "depends_on": []
+        },
+        {
+          "from": "arn:aws:iam::123456789012:role/prod-app-server-role",
+          "to": "arn:aws:dynamodb:us-east-1:123456789012:table/payments-ledger",
+          "kind": "CAN_READ_DATA",
+          "known": true,
+          "strength": "established",
+          "strength_reason": "Read from configuration, with no condition recorded on it.",
+          "basis": "identity-policy",
+          "facts": [
+            {
+              "name": "basis",
+              "value": "identity-policy"
+            },
+            {
+              "name": "conditioned",
+              "value": false
+            }
+          ],
+          "claim": "The identity policies of prod-app-server-role allow reading DynamoDBTable payments-ledger.",
+          "reads": [
+            "iam.GetAccountAuthorizationDetails"
+          ],
+          "verify": [
+            {
+              "operation": "iam.ListAttachedRolePolicies",
+              "members": [
+                "RoleName"
+              ],
+              "command": "aws iam list-attached-role-policies --role-name prod-app-server-role",
+              "region_unstated": false
+            },
+            {
+              "operation": "iam.ListRolePolicies",
+              "members": [
+                "RoleName"
+              ],
+              "command": "aws iam list-role-policies --role-name prod-app-server-role",
+              "region_unstated": false
+            }
+          ],
+          "verify_withheld": 0,
+          "limits": [
+            "The grant is matched on the read actions of the store's kind. The store's own access controls (database users, a key policy, network rules) are not part of this hop, which is why the scanner marks it for verification."
+          ],
+          "rule_written": true,
+          "escalation_rules": [],
+          "depends_on": []
+        }
+      ],
+      "counts": {
+        "unknown": 0,
+        "assumed": 0,
+        "unverified": 0,
+        "conditioned": 0,
+        "established": 5,
+        "observed": 0
+      },
+      "hops_total": 5,
+      "hops_firm": 5,
+      "hops_with_rule": 5,
+      "hops_with_gap": 0,
+      "weakest_hop": 0,
+      "weakest_strength": "established",
+      "terminal_basis": {
+        "node": "arn:aws:dynamodb:us-east-1:123456789012:table/payments-ledger",
+        "kind": "DynamoDBTable",
+        "basis": "crown_jewel",
+        "data_categories": [],
+        "contents_established": false,
+        "statement": "The scan marked this resource as a crown jewel. The graph records the mark, not a classification of what the resource holds."
+      },
+      "graph_held": true
+    },
+    {
+      "entry": "internet",
+      "terminal": "capability:admin:123456789012",
+      "nodes": [
+        "internet",
+        "arn:aws:iam::123456789012:user/ci-deploy",
+        "capability:admin:123456789012"
+      ],
+      "hops": [
+        {
+          "from": "internet",
+          "to": "arn:aws:iam::123456789012:user/ci-deploy",
+          "kind": "EXPOSED_TO",
+          "known": true,
+          "strength": "assumed",
+          "strength_reason": "The scanner labels this edge 'exposed-secret'. Modelled, not read: the scan read a condition that makes this step possible, and did not observe the step itself.",
+          "basis": "static-credential",
+          "facts": [
+            {
+              "name": "basis",
+              "value": "static-credential"
+            },
+            {
+              "name": "confidence",
+              "value": "exposed-secret"
+            }
+          ],
+          "claim": "User ci-deploy holds an active long-lived access key that is unrotated or unused, and the path treats that key as the way in.",
+          "reads": [
+            "iam.GetCredentialReport"
+          ],
+          "verify": [
+            {
+              "operation": "iam.ListAccessKeys",
+              "members": [
+                "UserName"
+              ],
+              "command": "aws iam list-access-keys --user-name ci-deploy",
+              "region_unstated": false
+            }
+          ],
+          "verify_withheld": 0,
+          "limits": [
+            "The scan does not know that this key has leaked. The hop stands for the standing risk of a long-lived key, not for an exposure that was observed."
+          ],
+          "rule_written": true,
+          "escalation_rules": [],
+          "depends_on": []
+        },
+        {
+          "from": "arn:aws:iam::123456789012:user/ci-deploy",
+          "to": "capability:admin:123456789012",
+          "kind": "CAN_PRIVESC_TO",
+          "known": true,
+          "strength": "established",
+          "strength_reason": "Read from configuration, with no condition recorded on it.",
+          "basis": null,
+          "facts": [
+            {
+              "name": "conditioned",
+              "value": false
+            },
+            {
+              "name": "rules",
+              "value": [
+                "IAMPE-01"
+              ]
+            }
+          ],
+          "claim": "ci-deploy can reach administrator in this account: its effective permissions satisfy 1 privilege-escalation rule (IAMPE-01).",
+          "reads": [
+            "iam.GetAccountAuthorizationDetails",
+            "organizations.DescribeOrganization",
+            "organizations.ListParents",
+            "organizations.ListPoliciesForTarget"
+          ],
+          "verify": [
+            {
+              "operation": "iam.ListAttachedUserPolicies",
+              "members": [
+                "UserName"
+              ],
+              "command": "aws iam list-attached-user-policies --user-name ci-deploy",
+              "region_unstated": false
+            },
+            {
+              "operation": "iam.ListUserPolicies",
+              "members": [
+                "UserName"
+              ],
+              "command": "aws iam list-user-policies --user-name ci-deploy",
+              "region_unstated": false
+            },
+            {
+              "operation": "iam.ListGroupsForUser",
+              "members": [
+                "UserName"
+              ],
+              "command": "aws iam list-groups-for-user --user-name ci-deploy",
+              "region_unstated": false
+            }
+          ],
+          "verify_withheld": 0,
+          "limits": [
+            "The edge does not record whether the organization's service control policies could be read. A scan that cannot read them evaluates without that layer.",
+            "Session policies applied when the role is assumed are not part of this read."
+          ],
+          "rule_written": true,
+          "escalation_rules": [
+            {
+              "id": "IAMPE-01",
+              "name": "Modify a managed policy version",
+              "description": "Can create a new default version of an attached managed policy and grant itself admin",
+              "requires": [
+                [
+                  "iam:CreatePolicyVersion"
+                ]
+              ]
+            }
+          ],
+          "depends_on": []
+        }
+      ],
+      "counts": {
+        "unknown": 0,
+        "assumed": 1,
+        "unverified": 0,
+        "conditioned": 0,
+        "established": 1,
+        "observed": 0
+      },
+      "hops_total": 2,
+      "hops_firm": 1,
+      "hops_with_rule": 2,
+      "hops_with_gap": 0,
+      "weakest_hop": 0,
+      "weakest_strength": "assumed",
+      "terminal_basis": {
+        "node": "capability:admin:123456789012",
+        "kind": "AdminCapability",
+        "basis": "synthetic",
+        "statement": "This is not a resource. It stands for holding administrator-equivalent permissions, and a path reaches it through a privilege-escalation hop."
+      },
+      "graph_held": true
+    }
+  ]
+}

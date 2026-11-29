@@ -74,7 +74,7 @@ def test_a_rule_for_another_service_or_project_admits_nothing_here():
 OUTSIDER = "outsider@acme-dev.iam.gserviceaccount.com"
 
 
-def _outsider_read(*rules, identities=None):
+def _outsider_read(*rules, identities=None, extra=()):
     estate = F.hardened_estate()
     estate["projects"].append(F.project(F.DEV, F.DEV_ID))
     estate["bq_datasets"] = [XR.classified_dataset("pii")]
@@ -82,7 +82,8 @@ def _outsider_read(*rules, identities=None):
     estate["resource_manager_iam"] = [F.project_iam(
         ("roles/bigquery.dataViewer", f"serviceAccount:{OUTSIDER}"))]
     estate["service_perimeters"] = [XR.perimeter(XR.PROD_PERIMETER, [F.PROJECT],
-                                                 ["bigquery.googleapis.com"], ingress=rules)]
+                                                 ["bigquery.googleapis.com"], ingress=rules),
+                                    *extra]
     snap = I.collect(F.FakeAssets(estate), F.ORG_SCOPE, clock=lambda: F.COLLECTED_AT)
     b = GG.build(snap, I.normalize(snap))
     (e,) = [e for e in b.graph.edges("CAN_READ_DATA")
@@ -103,7 +104,9 @@ def test_a_rule_that_admits_the_identity_from_anywhere_unconditions_the_read():
 
 def test_no_admitting_rule_keeps_it_conditioned_and_says_why_never_drops_it():
     p = _outsider_read()
-    assert p["conditioned"] is True and "a perimeter bridge is not read" in p["ingress"]
+    assert p["conditioned"] is True
+    assert ("its home project is in no service perimeter, so no perimeter bridge can connect it"
+            in p["ingress"])
     assert f"no ingress rule admits serviceAccount:{OUTSIDER}" in p["ingress"]
     # a user-account rule does not admit a service account
     assert _outsider_read(XR.ingress_rule(identity="ANY_USER_ACCOUNT"))["conditioned"] is True
@@ -111,7 +114,7 @@ def test_no_admitting_rule_keeps_it_conditioned_and_says_why_never_drops_it():
 
 def test_a_group_or_an_access_level_leaves_it_conditioned():
     p = _outsider_read(_named("group:data-readers@acme.com"))
-    assert p["conditioned"] is True and "members are not read" in p["ingress"]
+    assert p["conditioned"] is True and "covers users only" in p["ingress"]
     p = _outsider_read(XR.ingress_rule(identity="ANY_SERVICE_ACCOUNT",
                                        level="accessPolicies/1/accessLevels/corp"))
     assert p["conditioned"] is True and "only from access level" in p["ingress"]
@@ -133,8 +136,84 @@ def _public_read(*rules):
 def test_the_public_is_judged_as_unauthenticated_requests_never_as_a_member():
     p = _public_read()
     assert p["conditioned"] is True
-    assert p["ingress"] == ("no ingress rule admits unauthenticated requests from outside; "
-                            "a perimeter bridge is not read")
+    # the public has no project, so no bridge note
+    assert p["ingress"] == "no ingress rule admits unauthenticated requests from outside"
     # a user-account rule is not taken to admit the public: still conditioned, not dropped
     assert _public_read(XR.ingress_rule(identity="ANY_USER_ACCOUNT"))["conditioned"] is True
     assert _public_read(XR.ingress_rule())["conditioned"] is False
+
+
+DEV_PERIMETER = f"{XR.POLICY}/servicePerimeters/dev"
+BRIDGE = f"{XR.POLICY}/servicePerimeters/prod-dev-bridge"
+
+
+def test_an_enforced_bridge_between_the_two_perimeters_unconditions_the_read():
+    dev = XR.perimeter(DEV_PERIMETER, [F.DEV], ["bigquery.googleapis.com"])
+    p = _outsider_read(extra=(dev, XR.perimeter(BRIDGE, [F.PROJECT, F.DEV], [], bridge=True)))
+    assert p["conditioned"] is False and p["bridge"] == BRIDGE and "ingress" not in p
+    # a dry-run bridge connects nothing
+    p = _outsider_read(extra=(dev, XR.perimeter(BRIDGE, [F.PROJECT, F.DEV], [], bridge=True,
+                                                enforced=False)))
+    assert p["conditioned"] is True
+    assert f"no perimeter bridge connects its home project to project {F.PROJECT}" in p["ingress"]
+
+
+def test_a_bridge_is_not_a_perimeter_and_cannot_hold_a_project_outside_every_perimeter():
+    # the outsider's project is only in a bridge: Google requires a regular perimeter first
+    p = _outsider_read(extra=(XR.perimeter(BRIDGE, [F.PROJECT, F.DEV], [], bridge=True),))
+    assert p["conditioned"] is True and "its home project is in no service perimeter" in p["ingress"]
+
+
+CAROL = "carol@acme.com"
+GROUP = "data-readers@acme.com"
+
+
+def _user_read(*rules, reads=None):
+    """A Workspace user granted the dataset's project role from outside the perimeter, with
+    ``reads`` as the recorded group membership rows (None: the read did not run)."""
+    estate = F.hardened_estate()
+    estate["bq_datasets"] = [XR.classified_dataset("pii")]
+    estate["resource_manager_iam"] = [F.project_iam(("roles/bigquery.dataViewer", f"user:{CAROL}"))]
+    estate["service_perimeters"] = [XR.perimeter(XR.PROD_PERIMETER, [F.PROJECT],
+                                                 ["bigquery.googleapis.com"], ingress=rules)]
+    snap = I.collect(F.FakeAssets(estate), F.ORG_SCOPE, clock=lambda: F.COLLECTED_AT)
+    if reads is not None:
+        snap.reads["workspace_group_member"] = reads
+    b = GG.build(snap, I.normalize(snap))
+    (e,) = [e for e in b.graph.edges("CAN_READ_DATA") if CAROL in e["src"] and e["dst"] == PII]
+    return e["props"]
+
+
+def test_a_group_that_holds_the_user_admits_her_as_if_named():
+    rule = _named(f"group:{GROUP}")
+    yes = [{"target": f"{GROUP}/{CAROL}", "item": {"isMember": True}}]
+    assert _user_read(rule, reads=yes)["conditioned"] is False
+    # not a member: the rule admits nothing of hers, so no ingress rule admits her
+    no = [{"target": f"{GROUP}/{CAROL}", "item": {"isMember": False}}]
+    p = _user_read(rule, reads=no)
+    assert p["conditioned"] is True and f"no ingress rule admits user:{CAROL}" in p["ingress"]
+
+
+def test_an_unread_group_membership_stays_conditioned_and_says_why():
+    rule = _named(f"group:{GROUP}")
+    p = _user_read(rule)
+    assert p["conditioned"] is True and "has not opted in to the Workspace directory read" in p["ingress"]
+    refused = [{"target": f"{GROUP}/{CAROL}", "gap": "the read was refused (x)"}]
+    p = _user_read(rule, reads=refused)
+    assert "its membership could not be read (group:data-readers@acme.com: the read was refused (x))" in p["ingress"]
+
+
+def test_the_membership_targets_are_the_named_groups_and_the_bound_users():
+    from engine import gcp_reads as R
+    estate = F.hardened_estate()
+    estate["resource_manager_iam"] = [F.project_iam(("roles/viewer", f"user:{CAROL}"))]
+    estate["service_perimeters"] = [XR.perimeter(XR.PROD_PERIMETER, [F.PROJECT], ["bigquery.googleapis.com"],
+                                                 ingress=[_named(f"group:{GROUP}")])]
+    snap = I.collect(F.FakeAssets(estate), F.ORG_SCOPE, clock=lambda: F.COLLECTED_AT)
+    targets = R.group_member_targets(I.normalize(snap))
+    assert {"group": GROUP, "member": CAROL} in targets
+    assert all(t["group"] == GROUP for t in targets)
+    # no group named anywhere: nothing to ask
+    estate["service_perimeters"] = [XR.perimeter(XR.PROD_PERIMETER, [F.PROJECT], ["bigquery.googleapis.com"])]
+    snap = I.collect(F.FakeAssets(estate), F.ORG_SCOPE, clock=lambda: F.COLLECTED_AT)
+    assert R.group_member_targets(I.normalize(snap)) == []

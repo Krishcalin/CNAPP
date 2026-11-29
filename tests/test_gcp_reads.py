@@ -34,7 +34,9 @@ def _snap(estate=None, scope=F.SCOPE):
 def test_every_declared_read_names_a_read_permission_and_its_parameters():
     for name, read in R.READS.items():
         assert read.name == name and read.role in ("inventory", "directory")
-        assert read.permission.rsplit(".", 1)[1] in ("get", "list")
+        # members.hasMember answers a yes or no about one membership: a read
+        assert read.permission.rsplit(".", 1)[1] in ("get", "list") or (
+            read.role == "directory" and read.permission.endswith(".hasMember"))
         for p in read.params:
             assert "{%s}" % p in read.path or any("{%s}" % p in v for v in read.query.values()), (name, p)
     assert "iam.disableServiceAccountKeyCreation" in R.CONSTRAINT_NAMES

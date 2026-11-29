@@ -1,11 +1,28 @@
 import { describe, expect, it } from 'vitest'
-import { factText, findProof, proofHeadline, requiresText, strengthTone, verifyNote } from './pathProof'
+import { factText, findProof, hopReasons, proofHeadline, requiresText, strengthTone, verifyNote } from './pathProof'
 import type { PathProof } from '../api/types'
 
 const proof = (nodes: string[], over: Partial<PathProof> = {}): PathProof => ({
   entry: nodes[0], terminal: nodes[nodes.length - 1], nodes, hops: [], counts: {},
   hops_total: 0, hops_firm: 0, hops_with_rule: 0, weakest_hop: null, weakest_strength: null,
   terminal_basis: { node: '', kind: null, basis: null, statement: '' }, graph_held: true, ...over,
+})
+
+describe('hopReasons', () => {
+  const hop = (strength: string, facts: { name: string; value: unknown }[]) =>
+    ({ from: 'a', to: 'b', kind: 'CAN_READ_DATA', strength, facts })
+  it("reads the edge's stored reasons back from the hop's facts", () => {
+    expect(hopReasons(hop('conditioned', [{ name: 'conditioned', value: true },
+      { name: 'why_conditioned', value: ['every binding that grants it carries an IAM condition, which the scan does not evaluate'] }])))
+      .toEqual(['Conditional: every binding that grants it carries an IAM condition, which the scan does not evaluate.'])
+    expect(hopReasons(hop('unverified', [{ name: 'unreadable', value: ['deny-policies'] }])))
+      .toEqual(['Not read: IAM deny policies, so a deny there is not ruled out.'])
+  })
+  it('says a conditional hop stored no reason, and says nothing for a firm one', () => {
+    expect(hopReasons(hop('conditioned', [{ name: 'conditioned', value: true }])))
+      .toEqual(['The scan marked this hop conditional but stored no reason on it.'])
+    expect(hopReasons(hop('established', [{ name: 'conditioned', value: false }]))).toEqual([])
+  })
 })
 
 describe('findProof', () => {

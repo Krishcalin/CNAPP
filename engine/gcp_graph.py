@@ -100,6 +100,8 @@ K_SA = "GcpServiceAccount"
 K_WIF = "GcpWorkloadIdentityProvider"
 K_FEDERATED = "GcpFederatedPrincipal"
 K_WORKFORCE = "GcpWorkforceGroup"
+#: A Google account (a Workspace or Cloud Identity user) that holds a role.
+K_USER = "GcpUser"
 K_ANYONE = "GcpAnyUser"
 K_BUCKET = "GcsBucket"
 K_DATASET = "BigQueryDataset"
@@ -141,6 +143,10 @@ def admin_node(project: str) -> str:
 
 
 ANYONE = "ow:gcp:anyone"
+
+
+def user_node(email: str) -> str:
+    return f"ow:gcp:user:{str(email or '').strip().lower()}"
 
 
 def federated_node(member: str) -> str:
@@ -659,6 +665,18 @@ PERMISSION_CAPS: Dict[str, str] = {
     "storage.objects.get": READ_OBJECTS, "bigquery.tables.getData": READ_BQ,
     "secretmanager.versions.access": READ_SECRET, "cloudsql.instances.connect": READ_SQL,
 }
+
+#: Why a capability edge is conditioned, in words (``why_conditioned`` on the edge).
+WHY_IAM_CONDITION = ("every binding that grants it carries an IAM condition, which the scan "
+                     "does not evaluate")
+WHY_SQL_LOGIN = ("the role lets it connect to the Cloud SQL instance (cloudsql.instances."
+                 "connect); reading the data also needs a database login")
+WHY_ROLE_EDIT = ("it reaches administrator only by rewriting a custom role "
+                 "(iam.roles.update), not by granting a role directly")
+WHY_ORGPOLICY = ("it reaches administrator only by setting organization policies "
+                 "(orgpolicy.policy.set), not by granting a role directly")
+WHY_DENY_CONDITION = ("an IAM deny policy covers it with a denial condition, which the scan "
+                      "does not evaluate")
 
 _ALL_CAPS = frozenset({ADMIN, IMPERSONATE, KEY, ACT_AS, DEPLOY, BUILD, DM, READ_OBJECTS, READ_BQ,
                        READ_SECRET, READ_SQL})
@@ -1869,9 +1887,47 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
     # open, conditioned or refused by them; an outside identity's read is unconditioned
     # only when a rule admits it from anywhere, and otherwise conditioned, never dropped.
     perims = GOV.perimeters_by_project(inv.get("service_perimeters", []))
+    bridges = GOV.bridges_by_project(inv.get("service_perimeters", []))
+
+    def bridge_between(home: str, project: str) -> str:
+        """An enforced bridge holding both projects, or "". Google: a project must belong
+        to a service perimeter before a bridge can connect it."""
+        if not home or not project or not perims.get(home):
+            return ""
+        return next(iter(sorted(bridges.get(home, set()) & bridges.get(project, set()))), "")
+
+    def bridge_note(home: str, project: str) -> str:
+        if not home:
+            return "the identity's home project is not known, so a perimeter bridge is not established"
+        if not perims.get(home):
+            return ("its home project is in no service perimeter, so no perimeter bridge can "
+                    "connect it (Google: a project must belong to a service perimeter first)")
+        return f"no perimeter bridge connects its home project to project {project}"
     ingress = GOV.perimeter_ingress(inv.get("service_perimeters", []))
     ingress_note: Dict[str, str] = {}
     perimeter_closed: Dict[str, Tuple[str, str]] = {}
+
+    def group_admits(groups: Sequence[str], member: str) -> Tuple[str, str]:
+        """Does one of ``groups`` (IAM v1 ``group:`` members) hold ``member``? "yes" with
+        the group, "no", or "unknown" with why, from engine/gcp_reads
+        workspace_group_member (members.hasMember: direct or nested)."""
+        if not member.startswith("user:"):
+            return "unknown", ("Google's group membership check (members.hasMember) covers "
+                               "users only")
+        rows = (getattr(snap, "reads", None) or {}).get("workspace_group_member")
+        if rows is None:
+            return "unknown", ("its members are not read (the connection has not opted in to "
+                               "the Workspace directory read)")
+        user, gaps = member[len("user:"):], []
+        for grp in groups:
+            row = next((r for r in rows if r.get("target") == f"{grp[len('group:'):]}/{user}"), None)
+            if row is None or "item" not in row:
+                gaps.append(f"{grp}: {(row or {}).get('gap') or 'no answer recorded'}")
+            elif (row["item"] or {}).get("isMember") is True:
+                return "yes", grp
+        if gaps:
+            return "unknown", "its membership could not be read (" + "; ".join(gaps) + ")"
+        return "no", ""
 
     def ingress_verdict(perim: str, project: str, service: str,
                         member: Optional[str] = None) -> Tuple[str, str]:
@@ -1889,6 +1945,8 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
         # there admits its members, whose membership is not read: conditioned.
         held = {f"projects/{project}"} | set(snap.ancestors.get(project, []))
         who = member or "unauthenticated requests"
+        group_why = ""
+        named_groups: List[str] = []
         best, why = "closed", (f"no ingress rule admits {who} from outside" if member else
                                "no ingress rule admits unauthenticated requests from outside")
         for pol in ingress.get(perim, []):
@@ -1903,9 +1961,14 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
             elif not (kind == "ANY_IDENTITY" or member in named
                       or (kind == "ANY_SERVICE_ACCOUNT" and member.startswith("serviceAccount:"))
                       or (kind == "ANY_USER_ACCOUNT" and member.startswith("user:"))):
-                if not any(i.startswith("group:") for i in named):
+                named_groups = sorted(i for i in named if i.startswith("group:"))
+                if not named_groups:
                     continue
-                via_group = True
+                answer, about = group_admits(named_groups, member)
+                if answer == "no":
+                    continue
+                via_group = answer != "yes"
+                group_why = about
             levels = [str(s.get("accessLevel")) for s in frm.get("sources") or ()
                       if isinstance(s, Mapping) and s.get("accessLevel")]
             if not levels:
@@ -1924,7 +1987,7 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
                 str((m or {}).get("method") or "") == "*" for m in o.get("methodSelectors") or ())
                 for o in ops)
             if via_group:
-                best, why = "cond", (f"{title} admits a group whose members are not read, "
+                best, why = "cond", (f"{title} admits {', '.join(named_groups)}: {group_why}, "
                                      f"so whether it admits {who} is not established")
                 continue
             if "*" in levels and whole:
@@ -2068,7 +2131,10 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
     cap_roles: Dict[Tuple[str, str, Optional[str]], Dict[str, Set[str]]] = {}
 
     def add_cap_edge(src: str, dst: str, kind: str, conditioned: bool, *,
-                     deny_by: Optional[tuple] = None, **props) -> None:
+                     deny_by: Optional[tuple] = None, why: Sequence[str] = (),
+                     **props) -> None:
+        # why: the sentences that say why ``conditioned`` holds; with a conditional deny,
+        # they are stored on the edge as ``why_conditioned``
         # deny_by: (the member, the project[, the roles that grant it, or {cap: roles}])
         # when the edge comes from an IAM binding; the deny-policies layer is then decided
         # from what was read, otherwise unreadable
@@ -2083,20 +2149,30 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
                                 customs=customs)
         verdict = A.decide(_layers(A.ALLOWS_COND if conditioned else A.ALLOWS, deny))
         if verdict.verdict != A.DROP:
+            reasons = list(why) if conditioned else []
+            if "deny-policies" in verdict.conditioned_by:
+                reasons.append(WHY_DENY_CONDITION)
             g.add_edge(src, dst, kind, conditioned=verdict.verdict == A.CONDITIONED,
-                       unreadable=list(verdict.layers_unreadable), **props)
+                       unreadable=list(verdict.layers_unreadable), **props,
+                       **({"why_conditioned": reasons}
+                          if verdict.verdict == A.CONDITIONED and reasons else {}))
 
     def read_edge(ident: str, store: str, conditioned: bool, cap: str,
-                  deny_by: Optional[Tuple[str, Optional[str]]] = None) -> None:
+                  deny_by: Optional[Tuple[str, Optional[str]]] = None,
+                  why: Sequence[str] = ()) -> None:
         """CAN_READ_DATA. When the store sits inside an enforced perimeter that restricts
         its service and the identity's home project is outside it, the read needs an
         ingress rule: one that admits the identity from any origin to the service makes it
-        unconditioned; otherwise it stays conditioned, with why. It is never dropped here:
-        a perimeter bridge, which is not read, may still connect the two projects."""
+        unconditioned, and so does an enforced perimeter bridge that holds both projects;
+        otherwise it stays conditioned, with why. It is never dropped here: a service
+        account can be used from a workload in another project, so its home project is not
+        proof of where a request comes from."""
+        why_grant = tuple(why)
         perim = store_perimeter.get(store, "")
         home = str(((g.node(ident) or {}).get("props") or {}).get("project") or "")
         outside = bool(perim) and perim not in perims.get(home, {})
         why = ""
+        bridged: Dict[str, str] = {}
         if outside:
             member = deny_by[0] if deny_by else None
             project = str(((g.node(store) or {}).get("props") or {}).get("project") or "")
@@ -2106,13 +2182,19 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
             verdict, why = (ingress_verdict(perim, project, service) if member == PUBLIC
                             else ingress_verdict(perim, project, service, member) if member
                             else ("cond", "the identity's member is not known here"))
+            # the public and a person have no project, so no bridge can connect them
+            projectless = member == PUBLIC or str(member or "").startswith("user:")
+            bridge = "" if verdict == "open" or projectless else bridge_between(home, project)
             if verdict == "open":
                 outside = False
-            elif verdict == "closed":
-                why += "; a perimeter bridge is not read"
+            elif bridge:
+                outside = False
+                bridged = {"perimeter": perim, "bridge": bridge}
+            elif verdict == "closed" and not projectless:
+                why += "; " + bridge_note(home, project)
         add_cap_edge(ident, store, "CAN_READ_DATA", conditioned or outside, capability=cap,
-                     deny_by=deny_by,
-                     **({"perimeter": perim, "ingress": why} if outside else {}))
+                     deny_by=deny_by, why=why_grant if conditioned else (),
+                     **({"perimeter": perim, "ingress": why} if outside else bridged))
 
     def identity_edges(ident: str, member: str, project: str, label: str) -> None:
         """Every edge out of an identity (``member``, drawn as ``ident``) for one project."""
@@ -2127,11 +2209,15 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
         if admin:
             if ADMIN in caps:
                 add_cap_edge(ident, admin, "CAN_PRIVESC_TO", caps[ADMIN], capability=ADMIN,
-                             deny_by=by)
+                             deny_by=by, why=(WHY_IAM_CONDITION,))
             elif ROLE_EDIT in caps or ORGPOLICY in caps:
+                edit = ROLE_EDIT in caps
                 add_cap_edge(ident, admin, "CAN_PRIVESC_TO", True,
-                             capability=ROLE_EDIT if ROLE_EDIT in caps else ORGPOLICY,
-                             deny_by=by)
+                             capability=ROLE_EDIT if edit else ORGPOLICY,
+                             deny_by=by,
+                             why=((WHY_ROLE_EDIT,) if edit else (WHY_ORGPOLICY,))
+                             + ((WHY_IAM_CONDITION,) if caps[ROLE_EDIT if edit else ORGPOLICY]
+                                else ()))
         # impersonation of every account in the project
         targets = sas_by_project.get(project, set()) - {member_email(member)}
         blocked = key_creation_blocked(snap, inv.get("org_policies", []), project)
@@ -2142,11 +2228,11 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
                 continue         # the constraint is a ceiling that provably removes it
             for t in sorted(targets):
                 add_cap_edge(ident, sa_node(t), "CAN_ASSUME", caps[cap], capability=cap,
-                             deny_by=by)
+                             deny_by=by, why=(WHY_IAM_CONDITION,))
         if ACT_AS in caps and DEPLOY in caps:
             for t in sorted(targets):
                 add_cap_edge(ident, sa_node(t), "CAN_ASSUME", caps[ACT_AS] or caps[DEPLOY],
-                             capability="act_as+deploy", deny_by=by)
+                             capability="act_as+deploy", deny_by=by, why=(WHY_IAM_CONDITION,))
         if BUILD in caps:
             # The legacy Cloud Build account is a Google-managed service agent named by the
             # project NUMBER: it never appears in the account listing, so it is derived, not
@@ -2156,18 +2242,22 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
             if t != member_email(member):
                 cb = service_account(t, project)
                 node(cb, K_SA, google_managed=True)
-                add_cap_edge(ident, cb, "CAN_ASSUME", caps[BUILD], capability=BUILD, deny_by=by)
+                add_cap_edge(ident, cb, "CAN_ASSUME", caps[BUILD], capability=BUILD, deny_by=by,
+                             why=(WHY_IAM_CONDITION,))
         if DM in caps:
             t = f"{project}@cloudservices.gserviceaccount.com"
             node(sa_node(t), K_SA, email=t, project=project, google_managed=True)
-            add_cap_edge(ident, sa_node(t), "CAN_ASSUME", caps[DM], capability=DM)
+            add_cap_edge(ident, sa_node(t), "CAN_ASSUME", caps[DM], capability=DM,
+                         why=(WHY_IAM_CONDITION,))
         # classified data in the project
         for kind, cap in _READS.items():
             if cap not in caps:
                 continue
             for store in stores_by_project.get((project, kind), []):
                 if store in crowns:
-                    read_edge(ident, store, caps[cap] or kind == K_SQL, cap, deny_by=by)
+                    read_edge(ident, store, caps[cap] or kind == K_SQL, cap, deny_by=by,
+                              why=((WHY_IAM_CONDITION,) if caps[cap] else ())
+                              + ((WHY_SQL_LOGIN,) if kind == K_SQL else ()))
 
     def resource_edges(ident: str, member: str, *, skip_service_accounts: bool = False) -> None:
         """Edges from resource-level bindings: impersonation of one account, reads of one
@@ -2268,6 +2358,22 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
                 drawn.add((sa_node(email), p))
                 identity_edges(sa_node(email), member, p, f"service account {email}")
         resource_edges(sa_node(email), member)
+
+    # Google accounts that hold a role: identities, drawn with the holdings the snapshot
+    # shows for them. A person's sign-in is not an entry here, so they start no ranked
+    # path; their edges say what each person can reach, and a read from outside a perimeter
+    # is decided by the ingress rules for THAT user (a group a rule names is checked with
+    # engine/gcp_reads workspace_group_member when the connection opts in).
+    for member in sorted(set(hier) | set(res)):
+        if not member.startswith("user:"):
+            continue
+        email = member_email(member)
+        if not email:
+            continue
+        uid = node(user_node(email), K_USER, email=email, name=email)
+        for p in snap.projects:
+            identity_edges(uid, member, p, f"user {email}")
+        resource_edges(uid, member)
 
     # ── workloads ──
     exposed: Dict[str, str] = {}
@@ -2454,6 +2560,12 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
                     # so: the stitcher lifts it once it has drawn who does come through.
                     add_cap_edge(nid, ident, "CAN_ASSUME", cond or not why,
                                  capability="workload identity federation",
+                                 why=(((WHY_IAM_CONDITION,) if m == pool_member and cond else
+                                       ("the binding admits only the pool identities with one "
+                                        "attribute or subject, which the scan cannot show "
+                                        "anyone holds",) if cond else ())
+                                      + (() if why else
+                                         ("the provider admits nobody this scan can name",))),
                                  **({} if why or cond else {"gate": "provider"}))
 
     # ── workload identity pool members bound DIRECTLY (direct resource access) ──
@@ -2490,6 +2602,11 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
             # conditioned edge is drawn for the record and starts no path.
             add_cap_edge(prov_nid, ident, "CAN_ASSUME", prov_nid not in wif_entries or not whole,
                          capability="workload identity federation", binding="direct",
+                         why=((() if whole else
+                               (f"the member is narrowed to {narrowing}, a condition the scan "
+                                f"cannot show anyone meets",))
+                              + (() if prov_nid in wif_entries else
+                                 ("the provider admits nobody this scan can name",))),
                          **({} if whole else {"narrowed_by": narrowing}),
                          **({"gate": "provider"} if whole and prov_nid not in wif_entries
                             else {}))

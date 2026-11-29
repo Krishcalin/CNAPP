@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { edgeReasons, hopConditions } from './hopReasons'
+import { conditionsByHop, edgeReasons, hopConditions } from './hopReasons'
 import type { GEdge, GraphFull } from '../api/types'
 
 const graph = (edges: GEdge[]): GraphFull => ({ directed: true, multigraph: true, nodes: [], edges })
@@ -27,6 +27,13 @@ describe('edgeReasons', () => {
     expect(edgeReasons(e('vm', 'sa', 'HAS_ROLE', { scopes_ceiling: true }))[0]).toMatch(/access scopes/)
     expect(edgeReasons(e('internet', 'b', 'EXPOSED_TO', { public_access_prevention: 'not read' })))
       .toEqual(['Public access prevention: not read.'])
+  })
+  it('words the stored reasons a hop is conditional', () => {
+    expect(edgeReasons(e('a', 'b', 'CAN_PRIVESC_TO', { conditioned: true,
+      why_conditioned: ['the role assignment carries a condition (Azure ABAC), which the scan does not evaluate'] })))
+      .toEqual(['Conditional: the role assignment carries a condition (Azure ABAC), which the scan does not evaluate.'])
+    expect(edgeReasons(e('internet', 'pod', 'EXPOSED_TO', { conditioned: true, why: 'exposed only by a host name' })))
+      .toEqual(['Why: exposed only by a host name.'])
   })
   it('names the deny layers that were not read', () => {
     expect(edgeReasons(e('a', 'b', 'CAN_PRIVESC_TO', { unreadable: ['deny-assignments'] })))
@@ -60,6 +67,9 @@ describe('hopConditions', () => {
   it('says when a conditioned hop stores no reason, never a blank', () => {
     const out = hopConditions({ edges: [['a', 'b', 'K']] }, graph([e('a', 'b', 'K', { conditioned: true })]))
     expect(out[0].reasons).toEqual(['The scan marked this hop conditional but stored no reason on it.'])
+  })
+  it('gives one entry per hop, in path order, for the canvas', () => {
+    expect(conditionsByHop(path, g).map((h) => h?.from ?? null)).toEqual([null, 'vm', 'sa', 'admin'])
   })
   it('reports every hop unknown when no graph loaded', () => {
     expect(hopConditions({ edges: [['a', 'b', 'K']] }, null)[0].known).toBe(false)

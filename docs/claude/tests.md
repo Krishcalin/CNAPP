@@ -6,7 +6,7 @@ Moved out of `CLAUDE.md`. `CLAUDE.md` holds the rules every task needs.
 
 ```bash
 pip install -r requirements-dev.txt              # boto3 is required even offline; use a venv
-python -m pytest tests/ -q -p no:randomly        # about 18,900 tests (174 skip, 1 xfail), no AWS credentials needed
+python -m pytest tests/ -q -p no:randomly        # about 19,300 tests (175 skip, 1 xfail), no AWS credentials needed
 python -m pytest tests/ -q -p no:randomly -n auto   # in parallel: about 21 minutes on 8 cores
 
 python tests/test_suite_ratchet.py --update      # after ADDING test functions: raise the floors

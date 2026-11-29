@@ -11,7 +11,6 @@ import { AttackPathCanvas } from '../components/AttackPathCanvas'
 import { BlastRadius } from '../components/BlastRadius'
 import { PathProof } from '../components/PathProof'
 import { PathWhatIf } from '../components/PathWhatIf'
-import { HopConditions } from '../components/HopConditions'
 import { sevColor } from '../lib/format'
 import { shortLabel } from '../lib/nodes'
 import { useDeepLinkPanel, pathId, matchPath } from '../lib/deeplink'
@@ -158,12 +157,12 @@ function PathDetail({ p, chokes, account, scopeUid, onClose, onFocusNode, onExpa
             <p className="text-sm text-ink2 mt-4 leading-relaxed">{p.rationale}</p>
           </Card>
 
-          {/* what was read to believe each hop, and how to re-read it (AWS); why a hop is
-              conditional, from the stored graph edges (every other cloud) */}
-          {account ? <PathProof path={p} account={account} /> : <HopConditions path={p} scope={scopeUid} />}
+          {/* what was read to believe each hop, and how to re-read it; for every other
+              cloud, each hop also says why it is conditional (its edge's stored reasons) */}
+          {account ? <PathProof path={p} account={account} /> : <PathProof path={p} account={null} scope={scopeUid} />}
 
           {/* what removing a hop or a choke point would sever, on a copy of the graph */}
-          <PathWhatIf path={p} chokes={chokes} account={account} />
+          <PathWhatIf path={p} chokes={chokes} account={account} scope={account ? null : scopeUid} />
 
           {p.driving_findings?.length > 0 && (
             <div>

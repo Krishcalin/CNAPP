@@ -595,7 +595,9 @@ def _grant_edges(snap: Snapshot, b: Build, users: Mapping, groups: Mapping,
         have = edges.get((src, dst))
         if have is None or (have["conditioned"] and not conditioned):
             edges[(src, dst)] = {"conditioned": conditioned, **props,
-                                 **({"condition": _WHERE} if conditioned else {})}
+                                 **({"condition": _WHERE, "why_conditioned": [
+                                     _WHERE + ", which the scan does not evaluate"]}
+                                    if conditioned else {})}
 
     # holder -> "groups" | "users" -> the statements that let it update them in tenancy
     member: Dict[str, Dict[str, List[Tuple[Statement, str]]]] = {}
@@ -1070,6 +1072,37 @@ def self_add_rows(snap: Snapshot, b: Build) -> List[Row]:
         rows.append(("PASS", snap.tenancy, "No user with a weak sign-in can add themself "
                                            "to a group that administers the tenancy"))
     return rows
+
+
+def search_ends(g: SecurityGraph) -> Tuple[Set[str], Set[str]]:
+    """(entries, terminals) of the path search, read from a stored graph alone: what
+    ``analyze`` uses when every path check was decided. The what-if search
+    (``engine/cnapp_whatif_scopes``) starts from these. The internet is an entry, and so
+    is each user whose weak sign-in OCI-PATH-02 or OCI-PATH-03 fails on. A check the scan
+    left NOT EVALUATED is not known from the graph, so its entries and terminals are
+    included here and the stored paths can then be fewer than a rebuilt search finds."""
+    priv = {"CAN_PRIVESC_TO"}
+    caps = [n for n in g.nodes("AdminCapability")]
+    subtrees = {n["id"] for n in caps if (n.get("props") or {}).get("compartment")}
+    tenancy = {n["id"] for n in caps} - subtrees
+    top = {e["src"] for a in tenancy for e in _in_edges(g, a, priv) if _uncond(e)}
+    sources: Set[str] = {INTERNET}
+    for n in g.nodes("OracleUser"):
+        uid = n["id"]
+        if not (n.get("props") or {}).get("weak_sign_in"):
+            continue
+        holders = set(_user_holders(g, uid))
+        if top & holders:
+            continue                     # already administers the tenancy: neither check's
+        for h in holders:
+            for e in g.out_edges(h, priv):
+                dst = e["dst"]
+                if dst in subtrees or (
+                        e["props"].get("adds_member") and dst not in holders
+                        and any(a["dst"] in tenancy for a in g.out_edges(dst, priv))):
+                    sources.add(uid)
+    admins = {a for a in tenancy | subtrees if _in_edges(g, a, priv)}
+    return sources, admins
 
 
 #: check -> its rows over a built graph.

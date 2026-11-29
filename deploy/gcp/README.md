@@ -44,7 +44,14 @@ never returns it. The connection is marked as using a long-lived secret. Rotate 
 A key connection can also turn on the Google Workspace directory read (2-step
 verification and super administrators). It is off unless you choose it. It needs
 domain-wide delegation for the scanner account, the Workspace customer id, and an
-administrator for the account to act as.
+administrator for the account to act as. Authorise these scopes for the scanner account's
+client id in the Admin console (Security > API controls > Domain-wide delegation):
+
+- `https://www.googleapis.com/auth/admin.directory.user.readonly`: the users read;
+- `https://www.googleapis.com/auth/admin.directory.group.member.readonly`: whether a user
+  is a member of a group a VPC Service Controls ingress rule names (`members.hasMember`).
+  It is requested on its own token, so leaving it out stops only that check. Each ingress
+  decision it would settle then stays conditioned and says the membership was not read.
 
 ## What is granted
 
@@ -54,7 +61,7 @@ administrator for the account to act as.
 | `roles/orgpolicy.policyViewer` | the root you connect | The effective organization policy (`orgpolicy.policy.get`). Off with `enable_org_policy_read = false` |
 | `roles/accessapproval.viewer` | the root you connect | Access Approval settings (`accessapproval.settings.get`). Off with `enable_access_approval_read = false` |
 | `roles/iam.denyReviewer` | the organization, when that is the root | IAM deny policies (`iam.denypolicies.list`, `iam.denypolicies.get`). Google grants it on an organization only, so a folder or project root leaves them unread, and every path says so. Off with `enable_deny_policy_read = false` |
-| `roles/dialogflow.reader` | the root you connect | A Dialogflow CX agent's intents, entity types, flows and pages (`dialogflow.intents.list`, `dialogflow.entityTypes.list`, `dialogflow.flows.list`, `dialogflow.pages.list`), read only for a global agent that logs conversations, for which parameters are redacted. Training phrases are not read. The role also carries `dialogflow.agents.export`, which the scanner never sends. Off with `enable_dialogflow_read = false` |
+| `roles/dialogflow.reader` | the root you connect | A Dialogflow CX agent's intents, entity types, flows and pages (`dialogflow.intents.list`, `dialogflow.entityTypes.list`, `dialogflow.flows.list`, `dialogflow.pages.list`), read only for an agent that logs conversations, for which parameters are redacted. A global agent is read from `dialogflow.googleapis.com`, a regional one from `<region>-dialogflow.googleapis.com` (the regions Google's Dialogflow region page lists). Training phrases are not read. The role also carries `dialogflow.agents.export`, which the scanner never sends. Off with `enable_dialogflow_read = false` |
 | `roles/iam.workloadIdentityUser` | the scanner account only | Lets the hub's one subject act as the scanner account |
 
 Every read role after Cloud Asset Inventory answers a read declared in

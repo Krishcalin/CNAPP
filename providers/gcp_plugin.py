@@ -27,6 +27,8 @@ class GcpSession:
     #: an admin subject in its trust binding, on a service-account key credential).
     workspace: Optional[Any] = None
     workspace_customer: str = ""
+    #: The Workspace group membership check, under the same opt-in, on its own scope.
+    workspace_groups: Optional[Any] = None
 
 
 def open_session(connection: Mapping[str, Any], secret_reader: Callable[[str], str], *,
@@ -69,11 +71,14 @@ def open_session(connection: Mapping[str, Any], secret_reader: Callable[[str], s
     # key credential. Anything less leaves the read unrun and its checks saying so.
     customer = str(trust.get("workspace_customer_id") or "")
     subject = str(trust.get("workspace_admin_subject") or "")
+    groups = None
     if workspace is None and customer and subject and method == "service_account_key":
         workspace = gcp_client.workspace_source(cred, env, subject, bucket=bucket)
+        groups = gcp_client.workspace_groups_source(cred, env, subject, bucket=bucket)
     return GcpSession(environment=env, scope_uid=scope_uid, assets=assets,
                       service_account_email=expected, reads=reads, workspace=workspace,
-                      workspace_customer=customer if workspace is not None else "")
+                      workspace_customer=customer if workspace is not None else "",
+                      workspace_groups=groups)
 
 
 class GcpProvider:
@@ -124,6 +129,7 @@ class GcpProvider:
         # The declared reads beyond CAI (the effective organization policy, Access Approval,
         # the opted-in Workspace directory), recorded on the snapshot for the checks.
         gcp_reads.collect_all(session.reads, snap, workspace=session.workspace,
+                              groups=getattr(session, "workspace_groups", None),
                               customer=session.workspace_customer)
         # The hub's vulnerability bundle (OSV / EPSS / KEV), indexed once per scan, for the
         # own OS-inventory match and the known-exploited verdict (engine/gcp_osvuln).

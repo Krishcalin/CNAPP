@@ -29,6 +29,8 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Mapping, Optional, Protocol, Sequence, Tuple
 
 from engine import gcp_checks_ai as AI
+from engine import gcp_checks_governance as GOV
+from engine.cnapp_endpoints import DIALOGFLOW_REGIONS
 from engine import gcp_checks_org as ORG
 from engine.cnapp_collect import ReadDenied, ReadThrottled, ReadUnavailable
 from engine.gcp_inventory import AssetRecord, Snapshot, normalize
@@ -58,6 +60,9 @@ class ApiRead:
     listing: bool = False
     items_key: str = ""
     query: Mapping[str, str] = field(default_factory=dict)
+    #: the parameter that names a REGIONAL host: its value ``v`` sends the read to the
+    #: registered host ``v-<host_prefix>``, and ``global`` to ``<host_prefix>`` itself
+    regional: str = ""
 
 
 #: Every constraint the organization-policy checks judge, under every name (twins
@@ -75,8 +80,13 @@ _ATTACHMENT = (r"^cloudresourcemanager\.googleapis\.com/(projects|folders|organi
 #: A Dialogflow CX agent's project (a number or an id) and an agent's or flow's id.
 _GCP_PROJECT = r"^([0-9]{1,20}|[a-z][a-z0-9-]{4,28}[a-z0-9])$"
 _CX_ID = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
-_CX = "/v3/projects/{project}/locations/global/agents/{agent}"
-_CX_PARAMS = {"project": _GCP_PROJECT, "agent": _CX_ID}
+_CX = "/v3/projects/{project}/locations/{location}/agents/{agent}"
+#: global, or a region Google's Dialogflow region page lists
+CX_LOCATIONS = ("global",) + DIALOGFLOW_REGIONS
+_EMAIL = r"^[A-Za-z0-9._%+'-]{1,64}@[A-Za-z0-9.-]{1,253}$"
+_CX_PARAMS = {"project": _GCP_PROJECT,
+              "location": "^(" + "|".join(re.escape(x) for x in CX_LOCATIONS) + ")$",
+              "agent": _CX_ID}
 
 READS: Dict[str, ApiRead] = {r.name: r for r in (
     ApiRead("effective_org_policy", "orgpolicy", "inventory",
@@ -99,20 +109,30 @@ READS: Dict[str, ApiRead] = {r.name: r for r in (
             "iam.denypolicies.get", "IAM deny policy"),
     # A Dialogflow CX agent's intents, entity types, flows and each flow's pages: the
     # redact flag of every intent and form parameter and of every developer entity type
-    # (GCP-AI-25). Global agents only: Google serves every other location from
-    # [region-id]-dialogflow.googleapis.com, a host the environment does not register.
+    # (GCP-AI-25). Google serves a global agent from dialogflow.googleapis.com and every
+    # other region from [region-id]-dialogflow.googleapis.com (``regional``).
     # INTENT_VIEW_PARTIAL leaves the training phrases out, so they are never read.
     ApiRead("dialogflow_intents", "dialogflow", "inventory", _CX + "/intents", _CX_PARAMS,
             "dialogflow.intents.list", "Dialogflow CX intents", listing=True,
-            items_key="intents", query={"intentView": "INTENT_VIEW_PARTIAL"}),
+            items_key="intents", query={"intentView": "INTENT_VIEW_PARTIAL"},
+            regional="location"),
     ApiRead("dialogflow_entity_types", "dialogflow", "inventory", _CX + "/entityTypes",
             _CX_PARAMS, "dialogflow.entityTypes.list", "Dialogflow CX entity types",
-            listing=True, items_key="entityTypes"),
+            listing=True, items_key="entityTypes", regional="location"),
     ApiRead("dialogflow_flows", "dialogflow", "inventory", _CX + "/flows", _CX_PARAMS,
-            "dialogflow.flows.list", "Dialogflow CX flows", listing=True, items_key="flows"),
+            "dialogflow.flows.list", "Dialogflow CX flows", listing=True, items_key="flows",
+            regional="location"),
     ApiRead("dialogflow_pages", "dialogflow", "inventory", _CX + "/flows/{flow}/pages",
             {**_CX_PARAMS, "flow": _CX_ID}, "dialogflow.pages.list", "Dialogflow CX pages",
-            listing=True, items_key="pages"),
+            listing=True, items_key="pages", regional="location"),
+    # Whether a Workspace user is a member, direct or nested, of a group a VPC Service
+    # Controls ingress rule names (Directory API members.hasMember; it "Checks whether the
+    # given user is a member of the group"). Its own credential and scope
+    # (admin.directory.group.member.readonly), so the users read never depends on it.
+    ApiRead("workspace_group_member", "admin", "directory",
+            "/admin/directory/v1/groups/{group}/hasMember/{member}",
+            {"group": _EMAIL, "member": _EMAIL}, "admin.directory.members.hasMember",
+            "Workspace group membership"),
     ApiRead("workspace_users", "admin", "directory", "/admin/directory/v1/users",
             {"customer": r"^(my_customer|C[0-9a-z]{6,})$"},
             "admin.directory.users.list", "Workspace users", listing=True, items_key="users",
@@ -251,12 +271,13 @@ def collect_deny_policies(source: ReadSource, snap: Snapshot) -> None:
 
 # ── a Dialogflow CX agent's parameters ───────────────────────────────────────────────
 def dialogflow_targets(inv: Mapping[str, List[AssetRecord]]) -> List[Dict[str, str]]:
-    """The global agents that log conversations: the only ones GCP-AI-25 says more about."""
+    """The agents that log conversations, in global or a listed region: the only ones
+    GCP-AI-25 says more about."""
     out = []
     for rec in inv.get("dialogflow_agents", []):
         got = AI.cx_agent(rec)
-        if got and got[1] == "global" and AI.cx_logging_on(rec):
-            out.append({"project": got[0], "agent": got[2]})
+        if got and got[1] in CX_LOCATIONS and AI.cx_logging_on(rec):
+            out.append({"project": got[0], "location": got[1], "agent": got[2]})
     return out
 
 
@@ -284,18 +305,19 @@ def _slim(name: str, item: Mapping) -> dict:
 
 def collect_dialogflow(source: ReadSource, snap: Snapshot,
                        inv: Optional[Mapping[str, List[AssetRecord]]] = None) -> None:
-    """Each logging global agent's intents, entity types and flows, then each flow's pages."""
+    """Each logging agent's intents, entity types and flows, then each flow's pages."""
     inv = normalize(snap) if inv is None else inv
     targets = dialogflow_targets(inv)
     for name in ("dialogflow_intents", "dialogflow_entity_types", "dialogflow_flows"):
         _run(source, snap, name, targets)
     pages = []
     for row in snap.reads.get("dialogflow_flows", []):
-        project, _, agent = str(row["target"]).partition("/")
+        project, location, agent = (str(row["target"]).split("/", 2) + ["", ""])[:3]
         for flow in row.get("items") or ():
             fid = str((flow or {}).get("name") or "").rsplit("/", 1)[-1]
             if fid:
-                pages.append({"project": project, "agent": agent, "flow": fid})
+                pages.append({"project": project, "location": location, "agent": agent,
+                              "flow": fid})
     _run(source, snap, "dialogflow_pages", pages)
     for name in ("dialogflow_intents", "dialogflow_entity_types", "dialogflow_flows",
                  "dialogflow_pages"):
@@ -304,15 +326,41 @@ def collect_dialogflow(source: ReadSource, snap: Snapshot,
                 row["items"] = [_slim(name, i) for i in row["items"] or () if isinstance(i, Mapping)]
 
 
+# ── the groups an ingress rule names ─────────────────────────────────────────────────
+def group_member_targets(inv: Mapping[str, List[AssetRecord]]) -> List[Dict[str, str]]:
+    """(group, user) for every group an enforced ingress rule names and every user an IAM
+    binding in the snapshot holds: the only pairs an ingress decision can ask about."""
+    groups = sorted({str(i)[len("group:"):]
+                     for pols in GOV.perimeter_ingress(inv.get("service_perimeters", [])).values()
+                     for pol in pols
+                     for i in ((pol.get("ingressFrom") or {}).get("identities") or ())
+                     if str(i).startswith("group:")})
+    if not groups:
+        return []
+    users = sorted({str(m)[len("user:"):]
+                    for recs in inv.values() for r in recs
+                    for b in ((getattr(r, "iam", None) or {}).get("bindings") or ())
+                    for m in (b.get("members") or ()) if str(m).startswith("user:")})
+    return [{"group": g, "member": u} for g in groups for u in users]
+
+
+def collect_group_members(source: ReadSource, snap: Snapshot,
+                          inv: Optional[Mapping[str, List[AssetRecord]]] = None) -> None:
+    inv = normalize(snap) if inv is None else inv
+    _run(source, snap, "workspace_group_member", group_member_targets(inv))
+
+
 def collect_workspace_users(source: ReadSource, snap: Snapshot, customer: str) -> None:
     _run(source, snap, "workspace_users", [{"customer": customer}])
 
 
 def collect_all(source: Optional[ReadSource], snap: Snapshot, *,
-                workspace: Optional[ReadSource] = None, customer: str = "") -> None:
+                workspace: Optional[ReadSource] = None, customer: str = "",
+                groups: Optional[ReadSource] = None) -> None:
     """Every declared read the session can make. No ``source`` leaves the reads unrun (their
     checks then say so); the Workspace read runs only with a ``workspace`` source and a
-    customer id (the connection's opt-in)."""
+    customer id (the connection's opt-in), and the group membership read only with a
+    ``groups`` source under the same opt-in."""
     if source is not None:
         inv = normalize(snap)
         collect_effective_policies(source, snap, inv)
@@ -321,6 +369,8 @@ def collect_all(source: Optional[ReadSource], snap: Snapshot, *,
         collect_dialogflow(source, snap, inv)
     if workspace is not None and customer:
         collect_workspace_users(workspace, snap, customer)
+    if groups is not None and customer:
+        collect_group_members(groups, snap)
 
 
 # ── what the checks read back ────────────────────────────────────────────────────────

@@ -282,6 +282,71 @@ What changes for a user:
 - **API errors.** Some error details are worded differently. A client that matches
   on the text of an error, rather than on its status code, may need to change.
 
+### Added — test a fix on every cloud, one proof card per path, Google users, the vulnerability index on Windows
+
+- **Test a fix on every cloud.** `POST /scopes/{scope_uid}/paths/whatif` reruns each cloud's
+  own path search on a copy of the stored graph (`engine/cnapp_whatif_scopes.py`). On each
+  cloud's golden estate it reproduces the stored paths exactly. A Kubernetes path starts at
+  a pod holding a token, and the "can it still be reached" walk starts there.
+- **One proof card per path.** A non-AWS path's proof lists, in each hop, why it is
+  conditional, read back from the hop's own facts. The separate reasons card is gone.
+- **Wider proof coverage.**
+  - Kubernetes: pod exposure, pods running as a service account, image vulnerabilities.
+  - Azure: public blob containers, load balancer and gateway fronts, and Entra directory
+    hops (roles, Graph permissions, owners, group membership).
+  - Google Cloud: federated, workforce and user identities.
+  - Oracle: group membership.
+  - Three more commands, each checked against the vendor's reference: `az network lb
+    show`, `az network application-gateway show`, `oci iam group list-users`.
+- **Proofs in sample mode.** The sample generator saves each sample account's and scope's
+  proof, computed by the real hub.
+- **Google users.** Every `user:` member that holds a role is drawn as a `GcpUser` with its
+  role edges. No ranked path or finding changes. A group named in an ingress rule is now
+  checked for the user (`members.hasMember`), under the Workspace opt-in, on its own scope.
+- **The vulnerability index on Windows.** Windows refuses to rename over an index a reader
+  holds open; the new index is then published beside it (`<index>.g<n>`), and the reader
+  opens whichever one vouches for the bundle. The build lock uses `msvcrt` on Windows. POSIX
+  behaviour is unchanged.
+- **A guard on dead references.** `tests/test_doc_references.py` fails when a document names
+  a file, module or name that does not exist. Two dead references are fixed.
+
+### Changed — the documents describe what the product does today
+
+- The README no longer says MonitorCloud scans AWS only. It names the clouds it scans, and what their attack paths
+  now share.
+- `docs/claude/hub-and-console.md` names the console files behind the Work Queue, the coverage gate, Test a fix,
+  the on-path marks, the Remediation wording, and the Kubernetes and Oracle onboarding forms.
+- `docs/claude/multicloud-gcp.md` describes `engine/gcp_dns.py`. `docs/claude/tests.md` gives the current test count.
+
+### Added — why every conditional hop is conditional, per-hop proof for every cloud, perimeter bridges, regional Dialogflow agents
+
+- **Why a hop is conditional, stored.** Every conditional Google Cloud, Azure and Oracle
+  edge now records why (`why_conditioned`): an IAM or Azure ABAC condition on the grant,
+  a role that reaches administrator only by editing a role or an organization policy, a
+  Cloud SQL read that also needs a database login, a workload identity binding narrowed
+  to an attribute or subject, a deny with a condition, or an Oracle policy `where`
+  clause. The console words them, and Kubernetes' own `why`.
+- **Per-hop proof for Azure, Google Cloud, Oracle and Kubernetes.** The proof of a path
+  (what was read for each hop, how firmly, and read-only commands to read it again) now
+  covers every cloud, through a rule table per cloud
+  (`engine/cnapp_pathproof_clouds.py`). Every command was checked against the vendor's
+  command reference. A hop with no rule shows its facts and is not counted as firm. New
+  route: `GET /scopes/{scope_uid}/paths/proof`.
+- **Reasons on the full-screen path.** The canvas marks a conditional hop, and the
+  step-by-step story lists its reasons.
+- **Perimeter bridges.** An enforced perimeter bridge that holds the identity's home
+  project and the store's project makes the read unconditioned. Otherwise the reason is
+  stated: the home project is in no perimeter (Google: a project must belong to one
+  before a bridge can connect it), or no bridge connects the two. A bridge is no longer
+  counted as a perimeter around a project.
+- **Regional Dialogflow agents.** An agent in any region Google's Dialogflow region page
+  lists is read from `<region>-dialogflow.googleapis.com` (15 hosts, in NETWORK.md).
+- **Consent-based redaction.** GCP-AI-25 says whether the agent's consent-based redaction
+  is on.
+- **The stale-text guard reads the documents too:** docs/claude, every deploy README,
+  CLAUDE.md and NETWORK.md. Four stale lines are fixed (Oracle routes, Google deny
+  policies, ingress rules).
+
 ### Fixed — the console findings the 2026-11-22 review left open (C-7, C-8, C-9, C-12, C-15, C-22)
 
 Each was checked against the current tree first. The follow-up review had already fixed

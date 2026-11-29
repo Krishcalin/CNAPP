@@ -1039,10 +1039,11 @@ over. Each is computed at read time from what a scan already stored, except wher
 
 ## Why a hop is conditional (2026-11-29)
 
-The path panel of a non-AWS path shows `components/HopConditions.tsx` in place of the
-AWS-only proof. It loads the scope's graph and calls `lib/hopReasons.hopConditions`. That
-function matches each hop to its stored edge (by source, target and kind, as `pathmodel`
-does) and words the fields that edge stores:
+`lib/hopReasons.edgeReasons` words the fields an edge stores. The path panel of a non-AWS
+path shows them inside each hop of the proof (`lib/pathProof.hopReasons`, which reads the
+edge back from the hop's facts), and the full-screen canvas through
+`lib/hopReasons.conditionsByHop`, which matches each hop to its stored edge (by source,
+target and kind, as `pathmodel` does). The fields:
 - `eligible_roles`, `eligible` and `activation` (Azure PIM);
 - `unreadable` (the deny layers that were not read);
 - `perimeter` and `ingress` (VPC Service Controls), and `public_access_prevention`;
@@ -1197,3 +1198,38 @@ screens says "entire estate".
 is shown as an error in its panel, and the empty-list sentence then does not claim that
 every exposure check completed (`lib/easm.ts: surfaceEmptyText`). A scope no scan has
 reached shows `NotScanned` instead of five zero tiles.
+
+## Per-hop proof for every cloud (2026-11-29)
+
+`engine/cnapp_pathproof_clouds.RULES_BY_PROVIDER` is the rule table for Azure, Google
+Cloud, Oracle and Kubernetes, in `cnapp_pathproof.RULES`' shape. `prove_paths(...,
+rules=)` runs it.
+- **The rules:** claims come from the edge's own properties, and reads use the collectors'
+  own read names. Commands are only those in
+  `tests/test_cnapp_pathproof_clouds.VERIFIED`, each checked against the vendor's
+  reference.
+- **The hub:** `PlatformService.path_proofs` uses the scope's provider's table;
+  `GET /scopes/{scope_uid}/paths/proof` serves it under the scope head.
+- **The console:** `PathProof` takes a `scope`, and a non-AWS path's hops each list why
+  they are conditional. In sample mode the proof is the generator's
+  `scope_<uid>_paths-proof.json` or `account_<id>_paths-proof.json`, computed by the real
+  hub over the sample estate.
+- **The canvas:** `conditionsByHop` (one entry per hop) marks a conditional hop and lists
+  its reasons in the narrative.
+
+
+## Console files for the queue, the gate and what-if (2026-11-29)
+
+The hub side of each is described above. The console side:
+- **Work Queue:** `routes/WorkQueue.tsx` and `lib/workQueue.ts` (GET /org/workqueue). It filters the hub's order
+  and never re-sorts it.
+- **Coverage gate:** `lib/coverageGate.ts` (GET /org/coverage-gate). It words the hub's verdict and decides
+  nothing.
+- **Test a fix:** `components/PathWhatIf.tsx` and `lib/whatIf.ts` (POST /accounts/{id}/paths/whatif).
+- **On an attack path:** `lib/onpath.ts`. A resource is on a path only when a finding on it drives a path of its
+  own account and the resource is one of that path's nodes (review C-15).
+- **Remediation wording:** `lib/remediationCoverage.ts`. "Top 10 of 47" over a capped list, and no "nothing to
+  remediate" without a scan (review C-12).
+- **Onboarding forms:** `components/KubernetesOnboarding.tsx` with `lib/k8sOnboarding.ts`, and
+  `lib/oracleOnboarding.ts` beside `components/OracleOnboarding.tsx`. Each mirrors the hub's own connection checks,
+  and the hub checks again.
