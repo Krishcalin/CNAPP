@@ -190,13 +190,39 @@ def _sso_required() -> HTTPException:
                    "single sign-on."})
 
 
-def add_auth_routes(api, store, workspaces, *, password_login_allowed=None):
+#: The one refusal a workspace admin gets for a username they may not create, whatever
+#: the reason: it holds a role in a workspace they do not administer, it is a platform
+#: admin or a break-glass name, or the account already exists. Three different answers
+#: told them which names exist on the instance and which of those hold a role somewhere
+#: (review 2026-11-29, AU-9).
+USERNAME_NOT_AVAILABLE = "that username is not available here. Ask a platform superadmin."
+
+#: Why a row of ``GET /auth/users`` carries a name and a role and nothing else.
+ACCOUNT_WITHHELD = ("this account is not this workspace's alone, so its details are "
+                    "shown to a platform superadmin only")
+
+
+def add_auth_routes(api, store, workspaces, *, password_login_allowed=None,
+                    sso_policy=None):
     """Mount `/auth/login`, `/auth/logout`, `/auth/me` and `/auth/password` on the API
     sub-app (so they serve at `/api/auth/...`).
 
     ``password_login_allowed`` is the single sign-on policy (``cnapp_sso``), asked once a
     password and its second factor are proven. None means password sign-in is open to
-    every local account, which is what a hub without SSO has always done."""
+    every local account, which is what a hub without SSO has always done.
+
+    ``sso_policy`` returns that policy as a dict (``SsoService.get_policy``); its
+    ``break_glass`` names are the accounts only a platform superadmin may manage. None
+    means the hub has no single sign-on and so no such accounts."""
+    def _break_glass(username: str) -> bool:
+        """Whether ``username`` is on the break-glass list, required or not: the list is
+        kept while the requirement is off, and the accounts on it are the ones that will
+        hold a password when it is turned back on."""
+        if sso_policy is None:
+            return False
+        names = (sso_policy() or {}).get("break_glass") or []
+        return (username or "").strip().lower() in {str(n).lower() for n in names}
+
     def _principal(cookie: Optional[str]) -> Principal:
         username = store.resolve_session(
             aws_authn.split_cookie(cookie or "", SESSION_COOKIE) or "")
@@ -284,6 +310,15 @@ def add_auth_routes(api, store, workspaces, *, password_login_allowed=None):
         if workspaces.is_platform_admin(uname):
             raise HTTPException(status_code=403,
                                 detail="requires platform superadmin")
+        # A break-glass account is one of the few that keeps a password when single
+        # sign-on is required. It is named by a superadmin for the whole hub, and a
+        # reset is its password: a workspace admin who came in through the identity
+        # provider would hold a way in that outlives their removal there (review
+        # 2026-11-29, AU-7). The same reply as for a platform admin, so the list is not
+        # readable through this route by anyone who could not already guess it.
+        if _break_glass(uname):
+            raise HTTPException(status_code=403,
+                                detail="requires platform superadmin")
         # The account is instance-wide, so whoever controls its password controls
         # EVERY workspace it belongs to. Resetting a user who is also a member of
         # a workspace this admin does not administer would hand that workspace
@@ -318,6 +353,22 @@ def add_auth_routes(api, store, workspaces, *, password_login_allowed=None):
             # every other tenant). A platform superadmin sees everyone.
             if not principal.is_superadmin and uname not in roles:
                 continue
+            # ... and of those, the account's own fields (display name, status, when it
+            # was created and last signed in) only when the account is this admin's to
+            # manage. Membership alone was the test, and a workspace admin grants
+            # membership to any name they type: adding the platform superadmin or
+            # another tenant's user to their own workspace listed that account's
+            # details (review 2026-11-29, AU-9). The rule is the one a password reset
+            # uses, so what an admin can read about an account and what they can do to
+            # it do not drift apart. The reason travels with the row: a console that
+            # drew the missing fields as blanks would be showing "never signed in".
+            if not principal.is_superadmin and (
+                    workspaces.is_platform_admin(uname) or _break_glass(uname) or any(
+                        not _administers(principal, ws)
+                        for ws in workspaces.principal_memberships(uname))):
+                out.append({"username": user.get("username"), "role": roles.get(uname),
+                            "withheld": ACCOUNT_WITHHELD})
+                continue
             row = dict(user)
             row["role"] = roles.get(uname)
             out.append(row)
@@ -348,6 +399,16 @@ def add_auth_routes(api, store, workspaces, *, password_login_allowed=None):
         display_name = str(body.get("display_name") or "").strip()
         if not username:
             raise HTTPException(status_code=400, detail="a username is required")
+        try:
+            # Before anything is looked up, so the reply to a malformed name says
+            # nothing about which names exist.
+            cnapp_authn.check_new_username(username)
+        except cnapp_authn.InvalidUsername as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        except cnapp_authn.ReservedUsername as exc:
+            # 409 as before the pattern existed: the name is well formed for single
+            # sign-on, and taken by it. The text is the same for every caller.
+            raise HTTPException(status_code=409, detail=str(exc))
         if role not in cnapp_workspace.ASSIGNABLE_ROLES:
             raise HTTPException(
                 status_code=400,
@@ -361,16 +422,25 @@ def add_auth_routes(api, store, workspaces, *, password_login_allowed=None):
         # the create-side twin of the reset check in _require_can_manage_user).
         if not actor.is_superadmin:
             held = workspaces.principal_memberships(username)
-            if workspaces.is_platform_admin(username) or any(
+            # A break-glass name with no account yet is the same hand-over: the list
+            # can name one while single sign-on is not required (AU-7).
+            if workspaces.is_platform_admin(username) or _break_glass(username) or any(
                     not _administers(actor, ws) for ws in held):
-                raise HTTPException(
-                    status_code=409,
-                    detail="that username is not available here. Ask a platform superadmin.")
+                raise HTTPException(status_code=409, detail=USERNAME_NOT_AVAILABLE)
+            # ONE answer for "taken", too. "already exists on this instance" beside
+            # "not available here" sorted every name a workspace admin tried into
+            # "no account", "an account with no role" and "an account with a role
+            # somewhere else" (AU-9). A superadmin sees the whole directory and keeps
+            # the specific message below.
+            if store.get_user(username) is not None:
+                raise HTTPException(status_code=409, detail=USERNAME_NOT_AVAILABLE)
         password = cnapp_authn.issue_initial_password()
         try:
             store.create_new_user(username, password, display_name=display_name)
         except ValueError as exc:
-            raise HTTPException(status_code=409, detail=str(exc))
+            raise HTTPException(
+                status_code=409,
+                detail=str(exc) if actor.is_superadmin else USERNAME_NOT_AVAILABLE)
 
         try:
             workspaces.add_member(workspace_id, username, role=role,
@@ -420,8 +490,24 @@ def add_auth_routes(api, store, workspaces, *, password_login_allowed=None):
             # sign in to undo it.
             raise HTTPException(status_code=400,
                                 detail="you cannot disable your own account")
-        if store.get_user(username) is None:
+        user = store.get_user(username)
+        if user is None:
             raise HTTPException(status_code=404, detail="no such user")
+        # RE-ENABLING IS A SUPERADMIN'S. The store records that an account is disabled
+        # and not who disabled it, and a workspace admin makes any account a member of
+        # their workspace by typing its name. So a workspace admin could add an account
+        # the platform superadmin had disabled and removed, and switch it back on with
+        # the password its owner already knew (review 2026-11-29, AU-6). Until the
+        # disabling party is recorded, the only rule that cannot undo a superadmin's
+        # decision is that a workspace admin does not undo anyone's. Disabling stays
+        # theirs: it only ever takes access away.
+        if (status == "active" and user.get("status") != "active"
+                and not actor.is_superadmin):
+            raise HTTPException(
+                status_code=403,
+                detail="only a platform superadmin can re-enable an account. This hub "
+                       "does not record who disabled it, so it cannot tell your own "
+                       "decision from theirs.")
         store.set_status(username, status)
         return {"username": username.strip().lower(), "status": status}
 
@@ -588,7 +674,8 @@ def add_auth_routes(api, store, workspaces, *, password_login_allowed=None):
         return store.begin_totp_enrolment(p.subject)
 
     @api.post("/auth/totp/confirm")
-    def totp_confirm(cookie: Optional[str] = Header(default=None, alias="Cookie"),
+    def totp_confirm(request: Request,
+                     cookie: Optional[str] = Header(default=None, alias="Cookie"),
                      body: dict = Body(...)):
         """Prove the app is generating matching codes, then switch the factor on and
         return recovery codes. They are shown ONCE — only fingerprints are stored, so
@@ -599,7 +686,13 @@ def add_auth_routes(api, store, workspaces, *, password_login_allowed=None):
         require_own_password(store, p.subject, "setting up an authenticator")
         try:
             codes = store.confirm_totp_enrolment(p.subject,
-                                                 str(body.get("totp_code") or ""))
+                                                 str(body.get("totp_code") or ""),
+                                                 source=_client_source(request))
+        except cnapp_authn.AlreadyEnrolled:
+            # The reply /auth/totp/begin gives. No code was looked at (AU-8).
+            raise HTTPException(status_code=409, detail="already enrolled")
+        except cnapp_authn.Throttled as exc:
+            raise _throttled(exc)
         except cnapp_authn.AuthError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
         return {"enabled": True, "recovery_codes": codes}
@@ -618,13 +711,17 @@ def add_auth_routes(api, store, workspaces, *, password_login_allowed=None):
         if not p.subject:
             raise HTTPException(status_code=401, detail="not authenticated")
         try:
-            store.authenticate(p.subject, str(body.get("password") or ""),
-                               totp_code=str(body.get("totp_code") or ""),
-                               source=_client_source(request))
+            proof = store.authenticate(p.subject, str(body.get("password") or ""),
+                                       totp_code=str(body.get("totp_code") or ""),
+                                       source=_client_source(request))
         except cnapp_authn.Throttled as exc:
             raise _throttled(exc)
         except (cnapp_authn.AuthError, cnapp_authn.SecondFactorRequired):
             raise HTTPException(status_code=403,
                                 detail="password and current code are required")
+        # authenticate() opens a session, because proving a credential is what a
+        # sign-in is. Its token goes to nobody here, so the session is closed again
+        # instead of being left for twelve hours as a row no one can present.
+        store.close_session(proof)
         store.disable_totp(p.subject)
         return {"enabled": False}

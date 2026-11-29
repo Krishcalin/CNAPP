@@ -39,7 +39,9 @@ password that has since been changed.
 """
 from __future__ import annotations
 
+import hashlib
 import os
+import re
 import time
 from typing import Any, Callable, Dict, Iterable, List, Optional
 
@@ -80,6 +82,11 @@ class SecondFactorRequired(Exception):
     raised the password has already been proven, so it tells nothing to anyone who
     could not already log in. `AuthError` stays undifferentiated.
     """
+
+
+class AlreadyEnrolled(AuthError):
+    """A second factor is already on for the account: there is no enrolment to confirm.
+    Turning it off (``/auth/totp/disable``, which asks for both factors) comes first."""
 
 
 class Throttled(Exception):
@@ -139,8 +146,59 @@ LOCK_MAX_SECONDS = 4 * 3600
 STRIKE_MEMORY_SECONDS = 24 * 3600
 
 
+#: A sign-in name longer than this is throttled under a digest of itself. The name is
+#: whatever the request body said, up to the body limit, and each failure wrote it into
+#: the throttle table as a key. Names are never refused for their length here: an
+#: account created before ``check_new_username`` may hold a long one and must still be
+#: able to sign in, and be throttled, like any other.
+MAX_THROTTLE_NAME_CHARS = 128
+
+
 def _user_key(username: str) -> str:
-    return "user:" + (username or "").strip().lower()
+    name = (username or "").strip().lower()
+    if len(name) > MAX_THROTTLE_NAME_CHARS:
+        name = "#" + hashlib.sha256(name.encode("utf-8", "surrogatepass")).hexdigest()
+    return "user:" + name
+
+
+# ── usernames ─────────────────────────────────────────────────────────────────
+#: What a NEW local account may be called: 1 to 64 characters, lower-case ASCII letters
+#: and digits, with ``. _ @ + -`` after the first. Enough for an email address or a
+#: short handle. Before this the create route took anything: spaces and tabs, 5,000
+#: characters, a path such as ``../x``, and a Cyrillic "о" that reads as the Latin one
+#: in ``root`` (review 2026-11-29, AU-10).
+#:
+#: ONLY ON CREATE. Sign-in, the bootstrap administrator and every lookup take a name as
+#: it is, so an account that already exists under another name keeps working. Single
+#: sign-on accounts are created by ``create_sso_user`` under ``SSO_USERNAME_PREFIX``,
+#: whose colon this pattern does not admit, so the two name spaces cannot meet.
+NEW_USERNAME = re.compile(r"[a-z0-9][a-z0-9._@+-]{0,63}")
+
+
+class InvalidUsername(ValueError):
+    """The name asked for a new account is not one an account may have."""
+
+
+class ReservedUsername(ValueError):
+    """The name asked for a new account belongs to single sign-on."""
+
+
+def check_new_username(username: str) -> str:
+    """``username`` normalised (trimmed, lower-cased) if a new account may hold it.
+    Raises ``ReservedUsername`` for a single sign-on name and ``InvalidUsername``, saying
+    what is allowed, for any other the pattern does not admit."""
+    name = (username or "").strip().lower()
+    if name.startswith(SSO_USERNAME_PREFIX):
+        # Reserved for single sign-on. A local account holding an SSO-shaped name
+        # would be a password into whatever role that identity is later mapped to.
+        raise ReservedUsername(
+            f"usernames starting {SSO_USERNAME_PREFIX!r} are reserved for single "
+            "sign-on accounts")
+    if not NEW_USERNAME.fullmatch(name):
+        raise InvalidUsername(
+            "a username is 1 to 64 characters: lower-case letters and digits, and "
+            "after the first character also . _ @ + and -")
+    return name
 
 
 def _source_key(source: Optional[str]) -> Optional[str]:
@@ -191,12 +249,7 @@ class UserStore:
         username = (username or "").strip().lower()
         if not username:
             raise ValueError("username is required")
-        if username.startswith(SSO_USERNAME_PREFIX):
-            # Reserved for single sign-on. A local account holding an SSO-shaped name
-            # would be a password into whatever role that identity is later mapped to.
-            raise ValueError(
-                f"usernames starting {SSO_USERNAME_PREFIX!r} are reserved for single "
-                "sign-on accounts")
+        username = check_new_username(username)
         if self.get_user(username) is not None:
             raise ValueError(
                 f"{username!r} already exists on this instance. Usernames are "
@@ -509,16 +562,33 @@ class UserStore:
                 "formatted_secret": aws_totp.format_secret(secret),
                 "uri": uri, "qr_svg": qr}
 
-    def confirm_totp_enrolment(self, username, code):
+    def confirm_totp_enrolment(self, username, code, *, source: Optional[str] = None):
         """Verify a code from the pending secret, switch the factor on, and return
         freshly-minted recovery codes. They are shown ONCE -- only fingerprints are
-        stored, so they can never be re-displayed, only replaced."""
+        stored, so they can never be re-displayed, only replaced.
+
+        ONLY A PENDING ENROLMENT CAN BE CONFIRMED. On an account whose factor was
+        already on, this checked the code against the LIVE secret with a session and
+        nothing else: no password, no limit on attempts. So a borrowed session could
+        guess the six digits at the speed of the endpoint, and a hit replaced the
+        owner's recovery codes with ten the guesser was shown (review 2026-11-29, AU-8).
+        An enrolled account now raises ``AlreadyEnrolled`` before any code is looked at.
+
+        A wrong code counts as a failed sign-in for the account and the client
+        (``note_failure``), and a locked account or client is refused before the code is
+        looked at, like every other place a code can be tried. A right one does not
+        clear the count: it proves the holder of a session can read a secret they were
+        just shown, which is not what a sign-in proves."""
         st = self.totp_state(username)
         if st is None:
             raise AuthError("no enrolment in progress")
+        if st.get("enabled"):
+            raise AlreadyEnrolled("already enrolled")
+        self.check_throttle(username, source)
         counter = aws_totp.verify(st["secret"], code,
                                   after_counter=int(st.get("last_counter", -1)))
         if counter is None:
+            self.note_failure(username, source)
             raise AuthError("that code is not valid")
         now = self._now()
         self._be.execute(

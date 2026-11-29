@@ -75,7 +75,8 @@ class Hub:
             now=self.clock)
         api = FastAPI()
         cnapp_authn_api.add_auth_routes(api, self.users, self.ws,
-                                        password_login_allowed=self.sso.password_login_allowed)
+                                        password_login_allowed=self.sso.password_login_allowed,
+                                        sso_policy=self.sso.get_policy)
         cnapp_sso_api.add_sso_routes(api, self.users, self.ws, self.sso)
         self.api = api
         self.app = FastAPI()
@@ -1027,6 +1028,95 @@ def test_sso_sign_in_still_works_when_passwords_are_restricted(hub):
     hub.configure()
     _require_sso(hub, "root")
     assert _signed_in(hub.sign_in()[0])
+
+
+def _break_glass_in_a_workspace(hub):
+    """SSO required; break-glass = root and bg-ops, a local account whose only role is
+    in ws-a. Alice signs in through the provider as ws-a's admin. Returns her client."""
+    hub.configure(mappings=(("ow-admins", "ws-a", "admin"),))
+    for name in ("bg-ops", "colleague"):
+        hub.users.create_user(name, PW)
+        hub.ws.add_member("ws-a", name, role="auditor", added_by="root", now_epoch=T0)
+    assert _require_sso(hub, "root", "bg-ops").status_code == 200
+    cb, alice = hub.sign_in()
+    assert _signed_in(cb)
+    assert alice.get("/api/auth/me").json()["memberships"] == {"ws-a": "admin"}
+    return alice
+
+
+def test_a_workspace_admin_cannot_reset_or_disable_a_break_glass_account(hub):
+    """AU-7. A reset is the account's password, and a break-glass account keeps password
+    sign-in while everyone else is held to the identity provider: a workspace admin who
+    reset one held a way in that survived their own removal at the provider."""
+    alice = _break_glass_in_a_workspace(hub)
+    before = hub.users.get_user("bg-ops")["password_hash"]
+    r = alice.post("/api/auth/users/bg-ops/password", json={"workspace_id": "ws-a"})
+    assert r.status_code == 403 and r.json()["detail"] == "requires platform superadmin"
+    assert hub.users.get_user("bg-ops")["password_hash"] == before
+    r = alice.post("/api/auth/users/bg-ops/status",
+                   json={"workspace_id": "ws-a", "status": "disabled"})
+    assert r.status_code == 403
+    assert hub.users.get_user("bg-ops")["status"] == "active"
+    assert hub.password_login(hub.client(), "bg-ops").status_code == 200
+    # nor are its details listed, and the row does not say it is break-glass
+    rows = {u["username"]: u for u in
+            alice.get("/api/auth/users", params={"workspace_id": "ws-a"}).json()}
+    assert set(rows["bg-ops"]) == {"username", "role", "withheld"}
+    assert "break" not in rows["bg-ops"]["withheld"]
+
+
+def test_a_workspace_admin_cannot_create_an_account_under_a_break_glass_name(hub):
+    """The list can name an account that does not exist yet while single sign-on is not
+    required. Whoever creates it receives its password."""
+    hub.configure(mappings=(("ow-admins", "ws-a", "admin"),))
+    r = hub.admin.put("/api/admin/sso/policy",
+                      json={"sso_required": False, "break_glass": ["root", "future-bg"]})
+    assert r.status_code == 200, r.text
+    _, alice = hub.sign_in()
+    r = alice.post("/api/auth/users", json={"workspace_id": "ws-a", "username": "future-bg",
+                                            "role": "auditor"})
+    assert r.status_code == 409 and "password" not in r.json()
+    assert r.json()["detail"] == cnapp_authn_api.USERNAME_NOT_AVAILABLE
+    assert hub.users.get_user("future-bg") is None
+    assert hub.admin.post("/api/auth/users", json={
+        "workspace_id": "ws-a", "username": "future-bg", "role": "auditor"}).status_code == 201
+
+
+def test_break_glass_accounts_stay_manageable_by_a_superadmin_and_others_by_their_admin(hub):
+    """The legitimate cases: the superadmin resets and disables a break-glass account,
+    and the workspace admin (an SSO account) still manages an ordinary colleague."""
+    alice = _break_glass_in_a_workspace(hub)
+    r = alice.post("/api/auth/users/colleague/password", json={"workspace_id": "ws-a"})
+    assert r.status_code == 200 and r.json()["password"], r.text
+    assert alice.post("/api/auth/users/colleague/status",
+                      json={"workspace_id": "ws-a", "status": "disabled"}).status_code == 200
+    r = hub.admin.post("/api/auth/users/bg-ops/password", json={"workspace_id": "ws-a"})
+    assert r.status_code == 200 and r.json()["password"], r.text
+    assert hub.admin.post("/api/auth/users/bg-ops/status",
+                          json={"workspace_id": "ws-a", "status": "disabled"}).status_code == 200
+    assert hub.admin.post("/api/auth/users/bg-ops/status",
+                          json={"workspace_id": "ws-a", "status": "active"}).status_code == 200
+
+
+def test_without_single_sign_on_there_are_no_break_glass_accounts():
+    """``add_auth_routes`` without a policy (a hub with local accounts only, and every
+    test hub that mounts the auth routes alone) manages accounts as before."""
+    from store import cnapp_backend as B
+    import tempfile
+    be = B.backend_for(f"sqlite:///{tempfile.mkdtemp()}/plain.db", check_same_thread=False)
+    users, ws = cnapp_authn.UserStore(be), cnapp_workspace.WorkspaceStore(be)
+    ws.create_workspace("ws-a", name="a", now_epoch=T0)
+    for name, role in (("anna", "admin"), ("bg-ops", "auditor")):
+        users.create_user(name, PW)
+        ws.add_member("ws-a", name, role=role, added_by="root", now_epoch=T0)
+    api = FastAPI()
+    cnapp_authn_api.add_auth_routes(api, users, ws)
+    app = FastAPI()
+    app.mount("/api", api)
+    anna = TestClient(app)
+    assert Hub.password_login(anna, "anna").status_code == 200
+    assert anna.post("/api/auth/users/bg-ops/password",
+                     json={"workspace_id": "ws-a"}).status_code == 200
 
 
 # ── the shipped entry point ──────────────────────────────────────────────────

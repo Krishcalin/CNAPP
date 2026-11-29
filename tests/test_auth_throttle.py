@@ -423,3 +423,34 @@ def test_rotating_the_forged_part_of_the_header_does_not_escape_the_throttle(cli
     r = client.post("/api/auth/login", json={"username": "admin", "password": GOOD},
                     headers={"X-Forwarded-For": "198.51.100.20"})
     assert r.status_code == 200, r.text
+
+
+def test_a_very_long_sign_in_name_is_not_stored_as_a_throttle_key():
+    """The name is whatever the body said, up to the body limit, and every failure wrote
+    it into the throttle table. A long one is now keyed by its digest: still throttled,
+    still distinct from every other name, and a few dozen bytes."""
+    store = _store(Clock())
+    long_a, long_b = "a" * 200_000, "a" * 199_999 + "b"
+    for _ in range(cnapp_authn.MAX_FAILURES_PER_USER):
+        _fail(store, long_a)
+    keys = [dict(r)["key"] for r in store._be.query_all("SELECT key FROM app_auth_throttle")]
+    assert keys and max(len(k) for k in keys) < 100, max(len(k) for k in keys)
+    with pytest.raises(cnapp_authn.Throttled):
+        store.authenticate(long_a, GOOD)
+    with pytest.raises(cnapp_authn.AuthError):
+        store.authenticate(long_b, GOOD)               # another name: its own count
+
+
+def test_an_account_with_a_long_name_still_signs_in_and_is_still_throttled():
+    """Names are not refused for their length at sign-in: an account made before new
+    usernames were limited to 64 characters may hold a long one."""
+    store = _store(Clock())
+    name = "legacy-" + "x" * 300
+    store.create_user(name, GOOD)
+    assert store.authenticate(name, GOOD)
+    assert store.authenticate(name.upper(), GOOD)      # still matched case-insensitively
+    _lock(store, name)
+    with pytest.raises(cnapp_authn.Throttled):
+        store.authenticate(name, GOOD)
+    store.clear_failures(name)
+    assert store.authenticate(name, GOOD)
