@@ -25,6 +25,17 @@ provider, licence, record count, freshness and provenance - and ``refresh(only={
 update just one of them (the small KEV catalog refreshes in a second; the heavy OSV archives
 need not be re-pulled to do it). This mirrors the per-feed "Update" control the console shows.
 
+How the feed is held
+--------------------
+A persisted feed is read through an on-disk index (``engine/cnapp_vulnstore``) built beside
+the JSON, so the OSV records and the NVD map stay on disk and are read per query. The whole
+feed parsed into memory is about four times its size on disk, in the hub and in every worker.
+``status()["store"]`` says which of the two a hub is doing and, for "memory", why. The feed is
+held in memory when there is no ``out_path``, when the index cannot be built or read, when
+the JSON has a shape the index does not hold, and on a hub that verifies its feed against a
+pinned key (the signature covers the JSON, not the index). In none of these is an unreadable
+index read as an empty feed.
+
 This module imports NO network primitive itself; the socket lives in aws_vulnfeed_fetch (the
 allowlisted egress file). The fetcher is injected, so tests exercise the orchestrator with a
 fake fetch and touch no network.
@@ -41,6 +52,7 @@ from typing import Callable, Optional
 from engine import aws_ed25519
 from engine import aws_vulndb
 from engine import aws_vulnfeed_fetch
+from engine import cnapp_vulnstore
 
 
 # -- the feed catalogue: static facts about each public feed, grouped for the console ----------
@@ -148,6 +160,10 @@ class VulnDbRefresher:
         # It used to be ``bool(sign_key_hex)``, which reported a tampered, unverified or
         # never-signed feed as signed (review R-35).
         self._signed = False
+        # How the bundle is held: "indexed" (read on demand from the SQLite index beside
+        # the persisted feed, engine/cnapp_vulnstore) or "memory" (parsed whole), and why.
+        self._store_mode: Optional[str] = None
+        self._store_detail: str = ""
         self._pin, self._signing_key_pub, self._key_error = self._resolve_keys(pubkey)
         # Signing is configured (a seed or a pinned key): a persisted feed must then verify
         # before it is loaded, so nothing on disk is trusted on the strength of a file write.
@@ -224,6 +240,10 @@ class VulnDbRefresher:
                 # signed only if _persist says so, and its failure is the error the UI shows.
                 self._signed = False
                 self._last_error = self._persist() if self._out_path else None
+                held = self._current
+            # Outside the lock (it reads the feed back from disk): hand the records to the
+            # index, so the hub does not hold the whole feed in memory until its next start.
+            self._index_current(held)
             return self.status()
         except Exception as e:
             with self._lock:
@@ -261,10 +281,16 @@ class VulnDbRefresher:
             _pick("osv"), _pick("epss"), _pick("kev"), cur.get("exploits", []),
             nvd=_pick("nvd"), cwe=_pick("cwe"))
         self._current = merged
+        indexed = getattr(merged.get("records"), "stored", False)
+        self._store_mode = "indexed" if indexed else "memory"
+        self._store_detail = "refreshed; the new feed is not indexed yet"
         self._last_applied = set(applied)
-        data = json.dumps(merged, sort_keys=True, separators=(",", ":"),
-                          ensure_ascii=True).encode("utf-8")
-        self._feed_sha256 = hashlib.sha256(data).hexdigest()
+        # The digest of the canonical form, taken a piece at a time: the same bytes
+        # json.dumps gives, without a second copy of the feed in memory.
+        digest = hashlib.sha256()
+        for chunk in cnapp_vulnstore.canonical_chunks(merged):
+            digest.update(chunk)
+        self._feed_sha256 = digest.hexdigest()
         self._fetched_at = int(manifest.get("fetched_at_epoch") or self._clock() or 0) \
             if applied else (self._fetched_at or int(manifest.get("fetched_at_epoch") or self._clock()))
         self._sources_detail = list(manifest.get("sources", []))
@@ -304,6 +330,10 @@ class VulnDbRefresher:
                 "sources": list(self._sources_detail),
                 "triggered_by": self._triggered_by,
                 "feeds": _catalog_rows(self._feeds),
+                # None while no bundle is held. "memory" on a hub that could have used the
+                # index says why it did not.
+                "store": ({"mode": self._store_mode, "detail": self._store_detail}
+                          if self._current is not None and self._store_mode else None),
             }
 
     # -- persistence (optional) ----------------------------------------------------
@@ -316,11 +346,20 @@ class VulnDbRefresher:
         signing failure still does not fail the refresh (the bundle in memory is fresh), but it
         is reported rather than swallowed, ``signed`` stays False, and no stale ``.sig`` is left
         beside the new feed."""
-        data = json.dumps(self._current, sort_keys=True, separators=(",", ":"),
-                          ensure_ascii=True).encode("utf-8")
         tmp = self._out_path + ".tmp"
-        with open(tmp, "wb") as fh:
-            fh.write(data)
+        data = b""
+        if self._sign_key_hex:
+            # Signing needs the bytes whole. A hub that signs holds its feed in memory.
+            data = json.dumps(self._current, sort_keys=True, separators=(",", ":"),
+                              ensure_ascii=True).encode("utf-8")
+            with open(tmp, "wb") as fh:
+                fh.write(data)
+        else:
+            # The same bytes, written a piece at a time (and read from the index where the
+            # records are held there), so persisting needs no second copy of the feed.
+            with open(tmp, "wb") as fh:
+                for chunk in cnapp_vulnstore.canonical_chunks(self._current):
+                    fh.write(chunk)
         os.replace(tmp, self._out_path)              # atomic swap (never a half-written feed)
         sig_path = self._out_path + ".sig"
         if not self._sign_key_hex:
@@ -359,25 +398,33 @@ class VulnDbRefresher:
         if not self._out_path or not os.path.exists(self._out_path):
             return
         try:
-            with open(self._out_path, "rb") as fh:
-                raw = fh.read()
-            if self._verify_required:
-                if self._pin is None:
-                    self._last_error = ("persisted feed NOT loaded: it cannot be verified ("
-                                        + (self._key_error or "no usable public key") + ")")
+            feed, sha256 = self._open_indexed()
+            if feed is None:
+                with open(self._out_path, "rb") as fh:
+                    raw = fh.read()
+                if self._verify_required:
+                    if self._pin is None:
+                        self._last_error = ("persisted feed NOT loaded: it cannot be verified ("
+                                            + (self._key_error or "no usable public key") + ")")
+                        return
+                    if not aws_vulndb.verify_detached(raw, self._out_path + ".sig", self._pin):
+                        self._last_error = (
+                            "persisted feed REJECTED: " + os.path.basename(self._out_path)
+                            + ".sig is missing or does not verify against the pinned Ed25519 "
+                            "key; refresh the signatures to rebuild it")
+                        return
+                feed = json.loads(raw.decode("utf-8"))
+                if not isinstance(feed, dict):
                     return
-                if not aws_vulndb.verify_detached(raw, self._out_path + ".sig", self._pin):
-                    self._last_error = (
-                        "persisted feed REJECTED: " + os.path.basename(self._out_path)
-                        + ".sig is missing or does not verify against the pinned Ed25519 key; "
-                        "refresh the signatures to rebuild it")
-                    return
-            feed = json.loads(raw.decode("utf-8"))
-            if not isinstance(feed, dict):
-                return
+                sha256 = hashlib.sha256(raw).hexdigest()
+                del raw
+                self._store_mode = "memory"
+            else:
+                self._store_mode = "indexed"
+                self._store_detail = cnapp_vulnstore.index_path(self._out_path)
             self._current = feed
             self._signed = self._verify_required
-            self._feed_sha256 = hashlib.sha256(raw).hexdigest()
+            self._feed_sha256 = sha256
             fetched_at = int(os.path.getmtime(self._out_path))
             mpath = self._out_path + ".manifest.json"
             if os.path.exists(mpath):
@@ -399,6 +446,51 @@ class VulnDbRefresher:
                 }
         except Exception as e:
             self._last_error = f"could not load persisted feed: {str(e)[:200]}"
+
+    def _open_indexed(self):
+        """The persisted feed through its on-disk index (``engine/cnapp_vulnstore``), built
+        from the JSON on the first start that finds none: ``(feed, sha256)``, or
+        ``(None, None)`` when the feed must be parsed whole instead. Never raises, and never
+        answers an empty feed for one it could not index (rule 2): any failure is the
+        whole-file load in ``_load_persisted``, with everything that load reports.
+
+        A hub that verifies its feed (R-35) does not use the index. The signature covers the
+        JSON bytes, not a file derived from them, so that hub keeps the feed it verified in
+        memory."""
+        if self._verify_required:
+            self._store_detail = ("the feed is verified against a pinned key, and the index "
+                                  "is not signed")
+            return None, None
+        try:
+            stored = cnapp_vulnstore.load(self._out_path)
+        except Exception as e:                       # noqa: BLE001
+            self._store_detail = (f"the feed could not be indexed "
+                                  f"({type(e).__name__}: {str(e)[:160]})")
+            return None, None
+        return stored.bundle, stored.source_sha256
+
+    def _index_current(self, held) -> None:
+        """After a refresh persisted ``held``: index the file just written and hold the feed
+        through the index instead. The swap happens only when the index was built from the
+        very bytes this refresh hashed and ``held`` is still the current feed. Otherwise the
+        feed stays in memory, which is correct and only larger."""
+        if held is None or not self._out_path or self._verify_required:
+            return
+        with self._lock:
+            sha256 = self._feed_sha256
+        try:
+            stored = cnapp_vulnstore.load(self._out_path, expect_sha256=sha256,
+                                          canonical=True)
+        except Exception as e:                       # noqa: BLE001
+            with self._lock:
+                if self._current is held:
+                    self._store_detail = (f"the refreshed feed could not be indexed "
+                                          f"({type(e).__name__}: {str(e)[:160]})")
+            return
+        with self._lock:
+            if self._current is held and stored.source_sha256 == self._feed_sha256:
+                self._current = stored.bundle
+                self._store_mode, self._store_detail = "indexed", stored.path
 
 
 def dormant_status() -> dict:

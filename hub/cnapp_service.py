@@ -4680,6 +4680,10 @@ class PlatformService(AspmService):
         only = {feed} if feed else None
         before = self._held_kev()
         status = self._vulndb_refresher.refresh(triggered_by=triggered_by, only=only)
+        # The tables built over the feed held before the refresh are keyed on that feed.
+        # They are rebuilt at the next read; dropped here so they do not keep it in memory.
+        self._osv_feed_cache = None
+        self._osv_by_cve_cache = None
         # attack surface feature 9: a CVE that just joined KEV, on something a stored
         # scan already proved internet-reachable, is news now, not at the next scan
         try:
@@ -6159,6 +6163,12 @@ class PlatformService(AspmService):
         once per signature database (keyed on the records list, like ``_osv_feed``)."""
         records = bundle["records"]
         cache = getattr(self, "_osv_by_cve_cache", None)
+        stored = getattr(records, "alias_index", None)
+        if callable(stored) and (cache is None or cache[0] is not records):
+            # Records held in the on-disk index (engine/cnapp_vulnstore) answer this table
+            # themselves: the same records in the same order, read per CVE.
+            cache = (records, stored())
+            self._osv_by_cve_cache = cache
         if cache is None or cache[0] is not records:
             idx: Dict[str, List[dict]] = {}
             for rec in records:

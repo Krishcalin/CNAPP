@@ -537,6 +537,9 @@ def _feed(vuln_bundle):
 
 def _covered_ecosystems(feed) -> set:
     """The ecosystems the bundle holds any advisory for (canonical keys)."""
+    held = getattr(feed.osv, "ecosystems", None)     # a feed read from the on-disk index
+    if callable(held):
+        return set(held())
     by_name = getattr(feed.osv, "_by_name", None) or {}
     return {eco for eco, _name in by_name}
 

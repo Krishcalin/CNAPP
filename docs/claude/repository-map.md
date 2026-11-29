@@ -103,6 +103,7 @@ AWS-Security-Scanner/
 │   ├── aws_effperm.py              # Effective-permissions solver — identity∩boundary∩SCP, deny-wins, pure (stdlib)
 │   ├── aws_unused.py               # CIEM unused-access/right-sizing — Access-Analyzer+SLAD, dormancy down-rank, pure
 │   ├── aws_sidescan.py             # Agentless CWPP core — inventory parsers + dpkg/rpm/apk vercmp + OSV match + secrets + HAS_VULN edges, pure
+│   ├── cnapp_vulnstore.py          # On-disk SQLite index of the hub's vulnerability bundle — records + NVD read per query, built atomically from the persisted JSON, never an empty bundle for an unreadable index, pure (stdlib)
 │   ├── aws_sidescan_ebs.py         # EBS Direct-API block plane — plan/delta/checksum/sparse-reassembly/cleanup, pure (live I/O deferred)
 │   ├── aws_sidescan_fs.py          # Userspace fs extractor — GPT/MBR partition reader + root-fs selection (pure); DissectExtractor seam, never-false-clean (ext4/xfs parse = Linux-CI follow-on)
 │   ├── aws_ed25519.py              # Vendored pure-stdlib Ed25519 (RFC 8032) — signs/verifies the offline vuln-feed bundle, no new dep
@@ -143,6 +144,7 @@ AWS-Security-Scanner/
 │   ├── test_unused.py       # 21 unit tests (dormancy/factor/right-sizing/down-rank/collection)
 │   ├── test_phase5_integration.py # 17 tests (ceiling prunes edges end-to-end + defect regressions)
 │   ├── test_sidescan.py     # dpkg/rpm/apk vercmp matrix, parsers, OSV match, secrets, edges, detect_fs
+│   ├── test_vulnstore.py    # bundle index: differential vs the whole-file parse, damaged/half-written index, upgrade from JSON, shared-volume readers
 │   ├── test_sidescan_ebs.py # block plane + live snapshot runner + provenance-guarded cleanup
 │   ├── test_remediate.py    # 22 tests (plan prioritization, codegen, exports, fix-key, determinism)
 │   ├── test_codetocloud.py  # 24 tests (TF/CFN parse, tiered matcher, false-match regressions)

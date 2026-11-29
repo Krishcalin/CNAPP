@@ -74,11 +74,16 @@ def feed_from_bundle(bundle) -> Optional[VulnFeed]:
     if not bundle or not any(bundle.get(k) for k in ("records", "osv", "kev", "epss", "exploits", "nvd")):
         return None
     records = bundle.get("records") or bundle.get("osv") or []
-    return VulnFeed(osv=S.OSVFeed.from_records(list(records)) if records else None,
+    # Records and an NVD map read from the hub's on-disk index (engine/cnapp_vulnstore) are
+    # read-only views. They are used as they are: copying one reads all of it into memory.
+    nvd = bundle.get("nvd") or {}
+    if not getattr(records, "stored", False):
+        records = list(records)
+    return VulnFeed(osv=S.OSVFeed.from_records(records) if records else None,
                     epss=dict(bundle.get("epss") or {}),
                     kev=frozenset(bundle.get("kev") or ()),
                     exploits=frozenset(bundle.get("exploits") or ()),
-                    nvd=dict(bundle.get("nvd") or {}))
+                    nvd=nvd if getattr(nvd, "stored", False) else dict(nvd))
 
 
 # ── the OS inventory ─────────────────────────────────────────────────────────────────

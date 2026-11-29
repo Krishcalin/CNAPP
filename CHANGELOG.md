@@ -39,6 +39,40 @@ What changes for a user:
   change once.
 - AWS, Azure and Kubernetes output is unchanged.
 
+### Changed — the vulnerability feed is read from disk, not held in memory
+
+A hub that persists its live-fetched vulnerability feed (`CNAPP_VULNDB_OUT`) used to
+parse the whole JSON file at every start, in the hub and in each worker. Measured on a
+1.54 GB feed (434,489 advisories): about 5.8 GiB of memory per process and about a
+minute before the hub answered.
+
+- **An index beside the feed** (`engine/cnapp_vulnstore.py`). The hub builds
+  `<feed>.index.sqlite` from the JSON on the first start and after each refresh. The
+  advisories and the NVD map stay on disk and are read per query. EPSS, KEV, exploits
+  and CWE names are small and stay in memory. Measured on the same feed: 83 MB after a
+  start that takes 0.3 seconds, and about 400 MB after a scan asks for the largest
+  package (the Debian kernel, 15,202 advisories). The first start builds the index in
+  about 56 seconds, with a peak of about 310 MB.
+- **The JSON file is still the file of record.** An existing feed needs no migration.
+  Deleting the index only makes the next start build it again. The index is about
+  700 MB for that feed; a `.lock` file sits beside it so that the hub and a worker
+  that start together build it once.
+- **Never an empty feed for an unreadable index.** The index is written under a
+  temporary name and renamed when it is complete. An index that is missing, cut short,
+  unfinished, of another version or built from another feed file is not used: the hub
+  builds it again, or parses the JSON whole as before. A read error after the index is
+  open is an error, never "no advisory".
+- **Results are the same.** Package matches, the CVE lookup of imported findings, the
+  CVE detail page and the persisted bytes of a refreshed feed are compared with the
+  whole-file path in `tests/test_vulnstore.py`.
+- **`GET /org/vulndb/status` carries `store`**: `{"mode": "indexed" | "memory", "detail"}`.
+  `memory` says why the index is not used.
+- **Not changed:** a hub that verifies its feed against a pinned key, or signs it
+  (`CNAPP_VULNDB_SIGN_KEY`), still holds the feed in memory, because the signature
+  covers the JSON and not the index. So does a hub whose feed volume is read-only.
+- A refresh of one feed (for example KEV) now writes the feed and builds the index
+  again: 76 to 118 seconds on that feed, at under 450 MB.
+
 ### Changed — plain English in the product and its documents
 
 The text a person reads is now written in short, plain sentences with no idioms,

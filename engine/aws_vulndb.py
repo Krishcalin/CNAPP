@@ -251,7 +251,10 @@ def assemble(records: list, epss: dict, kev: list, exploits: list,
              nvd: dict = None, cwe: dict = None) -> dict:
     return {"records": records, "epss": epss, "kev": sorted(set(kev)),
             "exploits": sorted(set(exploits)),
-            "nvd": dict(nvd or {}), "cwe": dict(cwe or {})}
+            # A map read from the on-disk index (engine/cnapp_vulnstore) is kept as it is:
+            # copying it would read every entry into memory.
+            "nvd": nvd if getattr(nvd, "stored", False) else dict(nvd or {}),
+            "cwe": dict(cwe or {})}
 
 
 # ── provenance: the ONE detached-signature check every feed loader uses ───────────────────

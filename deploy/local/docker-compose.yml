@@ -60,6 +60,10 @@ services:
       # Persist the live-fetched DB to a named volume so it SURVIVES a restart and the app
       # warm-starts it on boot (otherwise the signature DB is in-memory only and a recreate
       # clears it). This is the CNAPP_VULNDB_OUT knob this file's header documents.
+      # Beside it the hub keeps overwatch-vulndb.json.index.sqlite (and a .lock file): an
+      # index it builds from the JSON on the first start and after each refresh, so the
+      # advisories are read from disk per query and not held in memory. The JSON stays the
+      # file of record; deleting the index only makes the next start rebuild it.
       CNAPP_VULNDB_OUT: /data/overwatch-vulndb.json
       # Opt INTO live threat intelligence (D33) for local use: the Threat Intel screen then
       # follows a MISP feed instead of only the pack shipped with the release. The feed
