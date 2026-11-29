@@ -459,7 +459,7 @@ def test_a_failed_build_leaves_no_index(tmp_path, monkeypatch):
 
 def test_a_bundle_replaced_during_the_build_is_not_indexed(tmp_path, monkeypatch):
     path = _write(tmp_path)
-    monkeypatch.setattr(V._Writer, "start_records", lambda self: os.utime(path, ns=(5, 5)))
+    monkeypatch.setattr(V._Writer, "begin_records", lambda self: os.utime(path, ns=(5, 5)))
     with pytest.raises(V.StaleSource):
         V.build_index(path)
     assert not os.path.exists(V.index_path(path))

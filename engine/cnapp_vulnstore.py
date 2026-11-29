@@ -251,14 +251,14 @@ def _walk(reader: _Reader, sink) -> None:
         if key == "records":
             if c != "[":
                 raise Unsupported("'records' is not a list")
-            sink.start_records()
+            sink.begin_records()
             for _m in reader.members("]"):
                 rec, text = reader.value()
                 sink.record(rec, text)
         elif key == "nvd":
             if c != "{":
                 raise Unsupported("'nvd' is not an object")
-            sink.start_nvd()
+            sink.begin_nvd()
             for _m in reader.members("}"):
                 cve = reader.key()
                 obj, text = reader.value()
@@ -363,7 +363,7 @@ class _Writer:
         self._pending = 0
 
     # A top-level key given twice: json.loads keeps the last value, so the first is dropped.
-    def start_records(self) -> None:
+    def begin_records(self) -> None:
         if self._seen("records"):
             self._flush()
             for t in ("records", "by_name", "by_purl", "by_alias", "cve_first"):
@@ -371,7 +371,7 @@ class _Writer:
             self.nrec = 0
             self.ecos = set()
 
-    def start_nvd(self) -> None:
+    def begin_nvd(self) -> None:
         if self._seen("nvd"):
             self._flush()
             self.conn.execute("DELETE FROM nvd")

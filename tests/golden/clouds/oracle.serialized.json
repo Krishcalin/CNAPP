@@ -7142,7 +7142,7 @@
      "status": "FAIL"
     },
     {
-     "message": "not established: the record does not say whether the user can use a console password | unknown",
+     "message": "NOT EVALUATED \u2014 not established: the record does not say whether the user can use a console password | unknown",
      "resource": "ocid1.user.oc1..unknown",
      "status": "WARN"
     }
@@ -7250,7 +7250,7 @@
      "status": "FAIL"
     },
     {
-     "message": "not established: the bucket states no known public access type (None) | odd",
+     "message": "NOT EVALUATED \u2014 not established: the bucket states no known public access type (None) | odd",
      "resource": "ocid1.bucket.oc1..odd",
      "status": "WARN"
     }
@@ -7284,7 +7284,7 @@
    "distinct": 2,
    "evidence": [
     {
-     "message": "not established: the key states no creation time | bob",
+     "message": "NOT EVALUATED \u2014 not established: the key states no creation time | bob",
      "resource": "ocid1.tenancy.oc1..aaaaaaaatenancy0001/ocid1.user.oc1..bob/aa:bb:04",
      "status": "WARN"
     },
@@ -7597,7 +7597,7 @@
     "PCI-DSS": "8.3.1",
     "SOC2": "CC6.1"
    },
-   "message": "not established: the record does not say whether the user can use a console password | unknown",
+   "message": "NOT EVALUATED \u2014 not established: the record does not say whether the user can use a console password | unknown",
    "remediation_cmd": "",
    "resource": "ocid1.user.oc1..unknown",
    "section": "OCI-IAM",
@@ -7612,7 +7612,7 @@
     "PCI-DSS": "8.3.9",
     "SOC2": "CC6.1"
    },
-   "message": "not established: the key states no creation time | bob",
+   "message": "NOT EVALUATED \u2014 not established: the key states no creation time | bob",
    "remediation_cmd": "",
    "resource": "ocid1.tenancy.oc1..aaaaaaaatenancy0001/ocid1.user.oc1..bob/aa:bb:04",
    "section": "OCI-IAM",
@@ -7807,7 +7807,7 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.1"
    },
-   "message": "not established: the bucket states no known public access type (None) | odd",
+   "message": "NOT EVALUATED \u2014 not established: the bucket states no known public access type (None) | odd",
    "remediation_cmd": "",
    "resource": "ocid1.bucket.oc1..odd",
    "section": "OCI-STORAGE",

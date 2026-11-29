@@ -16122,12 +16122,11 @@
  },
  "compliance_scorecard": {
   "CIS-GCP": {
-   "controls_failed": 82,
-   "controls_not_evaluated": 0,
+   "controls_failed": 79,
+   "controls_not_evaluated": 3,
    "controls_passed": 0,
    "controls_total": 82,
    "failed_controls": [
-    "1.1.2",
     "1.1.4",
     "1.10",
     "1.11",
@@ -16138,7 +16137,6 @@
     "1.17",
     "1.18",
     "1.2",
-    "1.3",
     "1.5",
     "1.6",
     "1.7",
@@ -16150,7 +16148,6 @@
     "2.12",
     "2.13",
     "2.14",
-    "2.16",
     "2.17",
     "2.3",
     "2.4",
@@ -16210,7 +16207,11 @@
     "7.3",
     "8.1"
    ],
-   "not_evaluated_controls": [],
+   "not_evaluated_controls": [
+    "1.1.2",
+    "1.3",
+    "2.16"
+   ],
    "pass_rate": 0.0
   },
   "HIPAA": {
@@ -17929,7 +17930,7 @@
    "distinct": 3,
    "evidence": [
     {
-     "message": "not established: Cloud Asset Inventory listed no record set for the zone | acme-logged.example.com",
+     "message": "NOT EVALUATED \u2014 not established: Cloud Asset Inventory listed no record set for the zone | acme-logged.example.com",
      "resource": "//dns.googleapis.com/projects/acme-prod/managedZones/acme-logged",
      "status": "WARN"
     },
@@ -17939,7 +17940,7 @@
      "status": "FAIL"
     },
     {
-     "message": "not established: Cloud Asset Inventory listed no record set for the zone | quiet.example.com",
+     "message": "NOT EVALUATED \u2014 not established: Cloud Asset Inventory listed no record set for the zone | quiet.example.com",
      "resource": "//dns.googleapis.com/projects/acme-prod/managedZones/quiet",
      "status": "WARN"
     }
@@ -17977,7 +17978,7 @@
      "status": "FAIL"
     },
     {
-     "message": "resourcemanager.allowedExportDestinations is set nowhere this scan can see; Google's managed default restricts it unless an ancestor overrides it, and no policy under this name is visible to this scan; the effective policy is not established | project 222222222222",
+     "message": "NOT EVALUATED \u2014 resourcemanager.allowedExportDestinations is set nowhere this scan can see; Google's managed default restricts it unless an ancestor overrides it, and no policy under this name is visible to this scan; the effective policy is not established | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -18502,12 +18503,12 @@
    "distinct": 3,
    "evidence": [
     {
-     "message": "properties.networkInterfaces not stated | web-tpl",
+     "message": "NOT EVALUATED \u2014 properties.networkInterfaces not stated | web-tpl",
      "resource": "//compute.googleapis.com/projects/acme-prod/global/instanceTemplates/web-tpl",
      "status": "WARN"
     },
     {
-     "message": "properties.networkInterfaces not stated | legacy-tpl",
+     "message": "NOT EVALUATED \u2014 properties.networkInterfaces not stated | legacy-tpl",
      "resource": "//compute.googleapis.com/projects/acme-prod/global/instanceTemplates/legacy-tpl",
      "status": "WARN"
     },
@@ -18638,7 +18639,7 @@
      "status": "WARN"
     },
     {
-     "message": "installed-package CVEs not established: VM Manager reports an OS inventory but no vulnerability report, and the own OSV match did not run (no OSV records in the hub's vulnerability bundle, or an OS it cannot match)",
+     "message": "NOT EVALUATED \u2014 installed-package CVEs not established: VM Manager reports an OS inventory but no vulnerability report, and the own OSV match did not run (no OSV records in the hub's vulnerability bundle, or an OS it cannot match)",
      "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/inv-only-1",
      "status": "WARN"
     }
@@ -18749,22 +18750,22 @@
    "distinct": 5,
    "evidence": [
     {
-     "message": "proxy-mode not stated (the platform default applies) | ds-1",
+     "message": "NOT EVALUATED \u2014 proxy-mode not stated (the platform default applies) | ds-1",
      "resource": "//notebooks.googleapis.com/projects/acme-prod/locations/us-central1-a/instances/ds-1",
      "status": "WARN"
     },
     {
-     "message": "access mode not stated (a Workbench instance's owners are input-only and are not returned by the API) | wb-locked",
+     "message": "NOT EVALUATED \u2014 access mode not stated (a Workbench instance's owners are input-only and are not returned by the API) | wb-locked",
      "resource": "//notebooks.googleapis.com/projects/acme-prod/locations/us-central1-a/instances/wb-locked",
      "status": "WARN"
     },
     {
-     "message": "proxy-mode not stated (the platform default applies) | ds-open",
+     "message": "NOT EVALUATED \u2014 proxy-mode not stated (the platform default applies) | ds-open",
      "resource": "//notebooks.googleapis.com/projects/acme-prod/locations/us-central1-a/instances/ds-open",
      "status": "WARN"
     },
     {
-     "message": "access mode not stated (a Workbench instance's owners are input-only and are not returned by the API) | wb-open",
+     "message": "NOT EVALUATED \u2014 access mode not stated (a Workbench instance's owners are input-only and are not returned by the API) | wb-open",
      "resource": "//notebooks.googleapis.com/projects/acme-prod/locations/us-central1-a/instances/wb-open",
      "status": "WARN"
     },
@@ -18851,7 +18852,7 @@
      "status": "FAIL"
     },
     {
-     "message": "deployed model(s) legacy-v1 name no service account: they run as a Google-managed service agent whose grants are not decided | legacy-serving",
+     "message": "NOT EVALUATED \u2014 deployed model(s) legacy-v1 name no service account: they run as a Google-managed service agent whose grants are not decided | legacy-serving",
      "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/endpoints/legacy-serving",
      "status": "WARN"
     }
@@ -19377,12 +19378,12 @@
    "distinct": 3,
    "evidence": [
     {
-     "message": "softwareConfig.imageVersion not stated | etl",
+     "message": "NOT EVALUATED \u2014 softwareConfig.imageVersion not stated | etl",
      "resource": "//dataproc.googleapis.com/projects/acme-prod/regions/us-central1/clusters/etl",
      "status": "WARN"
     },
     {
-     "message": "softwareConfig.imageVersion not stated | legacy-etl",
+     "message": "NOT EVALUATED \u2014 softwareConfig.imageVersion not stated | legacy-etl",
      "resource": "//dataproc.googleapis.com/projects/acme-prod/regions/us-central1/clusters/legacy-etl",
      "status": "WARN"
     },
@@ -19750,22 +19751,22 @@
    "distinct": 5,
    "evidence": [
     {
-     "message": "autoscaling not stated | prod",
+     "message": "NOT EVALUATED \u2014 autoscaling not stated | prod",
      "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/prod",
      "status": "WARN"
     },
     {
-     "message": "autoscaling not stated | legacy",
+     "message": "NOT EVALUATED \u2014 autoscaling not stated | legacy",
      "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/legacy",
      "status": "WARN"
     },
     {
-     "message": "autoscaling not stated | public-cp",
+     "message": "NOT EVALUATED \u2014 autoscaling not stated | public-cp",
      "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/public-cp",
      "status": "WARN"
     },
     {
-     "message": "autoscaling not stated | public-cp-ok",
+     "message": "NOT EVALUATED \u2014 autoscaling not stated | public-cp-ok",
      "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/public-cp-ok",
      "status": "WARN"
     },
@@ -19806,22 +19807,22 @@
    "distinct": 5,
    "evidence": [
     {
-     "message": "kubelet read-only port setting not stated for: default-pool | prod",
+     "message": "NOT EVALUATED \u2014 kubelet read-only port setting not stated for: default-pool | prod",
      "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/prod",
      "status": "WARN"
     },
     {
-     "message": "kubelet read-only port setting not stated for: default-pool | legacy",
+     "message": "NOT EVALUATED \u2014 kubelet read-only port setting not stated for: default-pool | legacy",
      "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/legacy",
      "status": "WARN"
     },
     {
-     "message": "kubelet read-only port setting not stated for: default-pool | public-cp",
+     "message": "NOT EVALUATED \u2014 kubelet read-only port setting not stated for: default-pool | public-cp",
      "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/public-cp",
      "status": "WARN"
     },
     {
-     "message": "kubelet read-only port setting not stated for: default-pool | public-cp-ok",
+     "message": "NOT EVALUATED \u2014 kubelet read-only port setting not stated for: default-pool | public-cp-ok",
      "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/public-cp-ok",
      "status": "WARN"
     },
@@ -21172,12 +21173,12 @@
    "distinct": 4,
    "evidence": [
     {
-     "message": "rules not stated | edge",
+     "message": "NOT EVALUATED \u2014 rules not stated | edge",
      "resource": "//compute.googleapis.com/projects/acme-prod/global/securityPolicies/edge",
      "status": "WARN"
     },
     {
-     "message": "rules not stated | static",
+     "message": "NOT EVALUATED \u2014 rules not stated | static",
      "resource": "//compute.googleapis.com/projects/acme-prod/global/securityPolicies/static",
      "status": "WARN"
     },
@@ -21222,12 +21223,12 @@
    "distinct": 4,
    "evidence": [
     {
-     "message": "rules not stated | edge",
+     "message": "NOT EVALUATED \u2014 rules not stated | edge",
      "resource": "//compute.googleapis.com/projects/acme-prod/global/securityPolicies/edge",
      "status": "WARN"
     },
     {
-     "message": "rules not stated | static",
+     "message": "NOT EVALUATED \u2014 rules not stated | static",
      "resource": "//compute.googleapis.com/projects/acme-prod/global/securityPolicies/static",
      "status": "WARN"
     },
@@ -21308,7 +21309,7 @@
      "status": "FAIL"
     },
     {
-     "message": "iam.disableServiceAccountKeyUpload is set nowhere this scan can see; the effective policy is not established (Google's default depends on the organization's age) | project 222222222222",
+     "message": "NOT EVALUATED \u2014 iam.disableServiceAccountKeyUpload is set nowhere this scan can see; the effective policy is not established (Google's default depends on the organization's age) | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -21347,7 +21348,7 @@
      "status": "FAIL"
     },
     {
-     "message": "iam.automaticIamGrantsForDefaultServiceAccounts is set nowhere this scan can see; the effective policy is not established (Google's default depends on the organization's age) | project 222222222222",
+     "message": "NOT EVALUATED \u2014 iam.automaticIamGrantsForDefaultServiceAccounts is set nowhere this scan can see; the effective policy is not established (Google's default depends on the organization's age) | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -21385,7 +21386,7 @@
      "status": "FAIL"
     },
     {
-     "message": "iam.allowedPolicyMemberDomains is set nowhere this scan can see; the effective policy is not established (Google's default depends on the organization's age) | project 222222222222",
+     "message": "NOT EVALUATED \u2014 iam.allowedPolicyMemberDomains is set nowhere this scan can see; the effective policy is not established (Google's default depends on the organization's age) | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -21424,7 +21425,7 @@
      "status": "FAIL"
     },
     {
-     "message": "storage.uniformBucketLevelAccess is set nowhere this scan can see; the effective policy is not established (Google's default depends on the organization's age) | project 222222222222",
+     "message": "NOT EVALUATED \u2014 storage.uniformBucketLevelAccess is set nowhere this scan can see; the effective policy is not established (Google's default depends on the organization's age) | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -21463,7 +21464,7 @@
      "status": "FAIL"
     },
     {
-     "message": "storage.publicAccessPrevention is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+     "message": "NOT EVALUATED \u2014 storage.publicAccessPrevention is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -21502,7 +21503,7 @@
      "status": "FAIL"
     },
     {
-     "message": "compute.vmExternalIpAccess is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+     "message": "NOT EVALUATED \u2014 compute.vmExternalIpAccess is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -21541,7 +21542,7 @@
      "status": "FAIL"
     },
     {
-     "message": "compute.requireOsLogin is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+     "message": "NOT EVALUATED \u2014 compute.requireOsLogin is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -21580,7 +21581,7 @@
      "status": "FAIL"
     },
     {
-     "message": "compute.skipDefaultNetworkCreation is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+     "message": "NOT EVALUATED \u2014 compute.skipDefaultNetworkCreation is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -21618,7 +21619,7 @@
      "status": "FAIL"
     },
     {
-     "message": "compute.restrictProtocolForwardingCreationForTypes is set nowhere this scan can see; the effective policy is not established (Google's default depends on the organization's age) | project 222222222222",
+     "message": "NOT EVALUATED \u2014 compute.restrictProtocolForwardingCreationForTypes is set nowhere this scan can see; the effective policy is not established (Google's default depends on the organization's age) | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -21656,7 +21657,7 @@
      "status": "FAIL"
     },
     {
-     "message": "compute.disableSerialPortAccess is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+     "message": "NOT EVALUATED \u2014 compute.disableSerialPortAccess is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -21694,7 +21695,7 @@
      "status": "FAIL"
     },
     {
-     "message": "compute.requireShieldedVm is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+     "message": "NOT EVALUATED \u2014 compute.requireShieldedVm is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -21732,7 +21733,7 @@
      "status": "FAIL"
     },
     {
-     "message": "compute.disableNestedVirtualization is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+     "message": "NOT EVALUATED \u2014 compute.disableNestedVirtualization is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -21771,7 +21772,7 @@
      "status": "FAIL"
     },
     {
-     "message": "sql.restrictPublicIp is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+     "message": "NOT EVALUATED \u2014 sql.restrictPublicIp is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -21809,7 +21810,7 @@
      "status": "FAIL"
     },
     {
-     "message": "sql.restrictAuthorizedNetworks is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+     "message": "NOT EVALUATED \u2014 sql.restrictAuthorizedNetworks is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -21847,7 +21848,7 @@
      "status": "FAIL"
     },
     {
-     "message": "essentialcontacts.allowedContactDomains is set nowhere this scan can see; the effective policy is not established (Google's default depends on the organization's age) | project 222222222222",
+     "message": "NOT EVALUATED \u2014 essentialcontacts.allowedContactDomains is set nowhere this scan can see; the effective policy is not established (Google's default depends on the organization's age) | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -21885,7 +21886,7 @@
      "status": "FAIL"
     },
     {
-     "message": "compute.disableGuestAttributesAccess is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+     "message": "NOT EVALUATED \u2014 compute.disableGuestAttributesAccess is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -21923,7 +21924,7 @@
      "status": "FAIL"
     },
     {
-     "message": "iam.disableCrossProjectServiceAccountUsage is set nowhere this scan can see; Google's managed default restricts it unless an ancestor overrides it, and no policy under this name is visible to this scan; the effective policy is not established | project 222222222222",
+     "message": "NOT EVALUATED \u2014 iam.disableCrossProjectServiceAccountUsage is set nowhere this scan can see; Google's managed default restricts it unless an ancestor overrides it, and no policy under this name is visible to this scan; the effective policy is not established | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -21961,7 +21962,7 @@
      "status": "FAIL"
     },
     {
-     "message": "compute.restrictSharedVpcSubnetworks is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+     "message": "NOT EVALUATED \u2014 compute.restrictSharedVpcSubnetworks is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -21999,7 +22000,7 @@
      "status": "FAIL"
     },
     {
-     "message": "compute.restrictVpcPeering is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+     "message": "NOT EVALUATED \u2014 compute.restrictVpcPeering is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -22037,7 +22038,7 @@
      "status": "FAIL"
     },
     {
-     "message": "compute.restrictCloudNATUsage is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+     "message": "NOT EVALUATED \u2014 compute.restrictCloudNATUsage is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -22075,7 +22076,7 @@
      "status": "FAIL"
     },
     {
-     "message": "compute.restrictLoadBalancerCreationForTypes is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+     "message": "NOT EVALUATED \u2014 compute.restrictLoadBalancerCreationForTypes is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -22113,7 +22114,7 @@
      "status": "FAIL"
     },
     {
-     "message": "compute.disableInternetNetworkEndpointGroup is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+     "message": "NOT EVALUATED \u2014 compute.disableInternetNetworkEndpointGroup is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -22151,7 +22152,7 @@
      "status": "FAIL"
     },
     {
-     "message": "compute.disableVpcExternalIpv6 is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+     "message": "NOT EVALUATED \u2014 compute.disableVpcExternalIpv6 is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -22189,7 +22190,7 @@
      "status": "FAIL"
     },
     {
-     "message": "compute.vmCanIpForward is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+     "message": "NOT EVALUATED \u2014 compute.vmCanIpForward is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -22227,7 +22228,7 @@
      "status": "FAIL"
     },
     {
-     "message": "compute.restrictVpnPeerIPs is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+     "message": "NOT EVALUATED \u2014 compute.restrictVpnPeerIPs is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -22265,7 +22266,7 @@
      "status": "FAIL"
     },
     {
-     "message": "compute.trustedImageProjects is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+     "message": "NOT EVALUATED \u2014 compute.trustedImageProjects is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -22303,7 +22304,7 @@
      "status": "FAIL"
     },
     {
-     "message": "gcp.restrictServiceUsage is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+     "message": "NOT EVALUATED \u2014 gcp.restrictServiceUsage is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -22341,7 +22342,7 @@
      "status": "FAIL"
     },
     {
-     "message": "gcp.restrictNonCmekServices is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+     "message": "NOT EVALUATED \u2014 gcp.restrictNonCmekServices is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -22379,7 +22380,7 @@
      "status": "FAIL"
     },
     {
-     "message": "gcp.restrictCmekCryptoKeyProjects is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+     "message": "NOT EVALUATED \u2014 gcp.restrictCmekCryptoKeyProjects is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -22417,7 +22418,7 @@
      "status": "FAIL"
     },
     {
-     "message": "gcp.restrictTLSVersion is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+     "message": "NOT EVALUATED \u2014 gcp.restrictTLSVersion is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -22455,7 +22456,7 @@
      "status": "FAIL"
     },
     {
-     "message": "iam.serviceAccountKeyExpiryHours is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+     "message": "NOT EVALUATED \u2014 iam.serviceAccountKeyExpiryHours is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -22493,7 +22494,7 @@
      "status": "FAIL"
     },
     {
-     "message": "iam.allowServiceAccountCredentialLifetimeExtension is set nowhere this scan can see; Google's managed default restricts it unless an ancestor overrides it, and no policy under this name is visible to this scan; the effective policy is not established | project 222222222222",
+     "message": "NOT EVALUATED \u2014 iam.allowServiceAccountCredentialLifetimeExtension is set nowhere this scan can see; Google's managed default restricts it unless an ancestor overrides it, and no policy under this name is visible to this scan; the effective policy is not established | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -22531,7 +22532,7 @@
      "status": "FAIL"
     },
     {
-     "message": "iam.workloadIdentityPoolProviders is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+     "message": "NOT EVALUATED \u2014 iam.workloadIdentityPoolProviders is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -22569,7 +22570,7 @@
      "status": "FAIL"
     },
     {
-     "message": "iam.workloadIdentityPoolAwsAccounts is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+     "message": "NOT EVALUATED \u2014 iam.workloadIdentityPoolAwsAccounts is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -22607,7 +22608,7 @@
      "status": "FAIL"
     },
     {
-     "message": "iam.managed.disableServiceAccountApiKeyCreation is set nowhere this scan can see; Google's managed default restricts it unless an ancestor overrides it, and no policy under this name is visible to this scan; the effective policy is not established | project 222222222222",
+     "message": "NOT EVALUATED \u2014 iam.managed.disableServiceAccountApiKeyCreation is set nowhere this scan can see; Google's managed default restricts it unless an ancestor overrides it, and no policy under this name is visible to this scan; the effective policy is not established | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -22645,7 +22646,7 @@
      "status": "FAIL"
     },
     {
-     "message": "iam.serviceAccountKeyExposureResponse is set nowhere this scan can see; Google's managed default restricts it unless an ancestor overrides it, and no policy under this name is visible to this scan; the effective policy is not established | project 222222222222",
+     "message": "NOT EVALUATED \u2014 iam.serviceAccountKeyExposureResponse is set nowhere this scan can see; Google's managed default restricts it unless an ancestor overrides it, and no policy under this name is visible to this scan; the effective policy is not established | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -22683,7 +22684,7 @@
      "status": "FAIL"
     },
     {
-     "message": "storage.restrictAuthTypes is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+     "message": "NOT EVALUATED \u2014 storage.restrictAuthTypes is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -22721,7 +22722,7 @@
      "status": "FAIL"
     },
     {
-     "message": "storage.secureHttpTransport is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+     "message": "NOT EVALUATED \u2014 storage.secureHttpTransport is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -22759,7 +22760,7 @@
      "status": "FAIL"
     },
     {
-     "message": "cloudfunctions.allowedIngressSettings is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+     "message": "NOT EVALUATED \u2014 cloudfunctions.allowedIngressSettings is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -22797,7 +22798,7 @@
      "status": "FAIL"
     },
     {
-     "message": "cloudfunctions.requireVPCConnector is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+     "message": "NOT EVALUATED \u2014 cloudfunctions.requireVPCConnector is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -22835,7 +22836,7 @@
      "status": "FAIL"
     },
     {
-     "message": "run.allowedIngress is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+     "message": "NOT EVALUATED \u2014 run.allowedIngress is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -22873,7 +22874,7 @@
      "status": "FAIL"
     },
     {
-     "message": "run.allowedVPCEgress is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+     "message": "NOT EVALUATED \u2014 run.allowedVPCEgress is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -22911,7 +22912,7 @@
      "status": "FAIL"
     },
     {
-     "message": "run.managed.requireInvokerIam is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+     "message": "NOT EVALUATED \u2014 run.managed.requireInvokerIam is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -22949,7 +22950,7 @@
      "status": "FAIL"
     },
     {
-     "message": "cloudbuild.disableCreateDefaultServiceAccount is set nowhere this scan can see; Google's managed default restricts it unless an ancestor overrides it, and no policy under this name is visible to this scan; the effective policy is not established | project 222222222222",
+     "message": "NOT EVALUATED \u2014 cloudbuild.disableCreateDefaultServiceAccount is set nowhere this scan can see; Google's managed default restricts it unless an ancestor overrides it, and no policy under this name is visible to this scan; the effective policy is not established | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -22987,7 +22988,7 @@
      "status": "FAIL"
     },
     {
-     "message": "cloudbuild.useBuildServiceAccount is set nowhere this scan can see; Google's managed default restricts it unless an ancestor overrides it, and no policy under this name is visible to this scan; the effective policy is not established | project 222222222222",
+     "message": "NOT EVALUATED \u2014 cloudbuild.useBuildServiceAccount is set nowhere this scan can see; Google's managed default restricts it unless an ancestor overrides it, and no policy under this name is visible to this scan; the effective policy is not established | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -23085,12 +23086,12 @@
    "distinct": 3,
    "evidence": [
     {
-     "message": "redisVersion not stated | cache",
+     "message": "NOT EVALUATED \u2014 redisVersion not stated | cache",
      "resource": "//redis.googleapis.com/projects/acme-prod/locations/us-central1/instances/cache",
      "status": "WARN"
     },
     {
-     "message": "redisVersion not stated | open-cache",
+     "message": "NOT EVALUATED \u2014 redisVersion not stated | open-cache",
      "resource": "//redis.googleapis.com/projects/acme-prod/locations/us-central1/instances/open-cache",
      "status": "WARN"
     },
@@ -23207,22 +23208,22 @@
    "distinct": 5,
    "evidence": [
     {
-     "message": "container template not stated | api",
+     "message": "NOT EVALUATED \u2014 container template not stated | api",
      "resource": "//run.googleapis.com/projects/acme-prod/locations/us-central1/services/api",
      "status": "WARN"
     },
     {
-     "message": "container template not stated | legacy-api",
+     "message": "NOT EVALUATED \u2014 container template not stated | legacy-api",
      "resource": "//run.googleapis.com/projects/acme-prod/locations/us-central1/services/legacy-api",
      "status": "WARN"
     },
     {
-     "message": "container template not stated | public-admin",
+     "message": "NOT EVALUATED \u2014 container template not stated | public-admin",
      "resource": "//run.googleapis.com/projects/acme-prod/locations/us-central1/services/public-admin",
      "status": "WARN"
     },
     {
-     "message": "container template not stated | public-web",
+     "message": "NOT EVALUATED \u2014 container template not stated | public-web",
      "resource": "//run.googleapis.com/projects/acme-prod/locations/us-central1/services/public-web",
      "status": "WARN"
     },
@@ -23915,12 +23916,12 @@
    "distinct": 3,
    "evidence": [
     {
-     "message": "properties.canIpForward not stated | web-tpl",
+     "message": "NOT EVALUATED \u2014 properties.canIpForward not stated | web-tpl",
      "resource": "//compute.googleapis.com/projects/acme-prod/global/instanceTemplates/web-tpl",
      "status": "WARN"
     },
     {
-     "message": "properties.canIpForward not stated | legacy-tpl",
+     "message": "NOT EVALUATED \u2014 properties.canIpForward not stated | legacy-tpl",
      "resource": "//compute.googleapis.com/projects/acme-prod/global/instanceTemplates/legacy-tpl",
      "status": "WARN"
     },
@@ -24035,12 +24036,12 @@
    "distinct": 3,
    "evidence": [
     {
-     "message": "networkInterfaces not stated | web-tpl",
+     "message": "NOT EVALUATED \u2014 networkInterfaces not stated | web-tpl",
      "resource": "//compute.googleapis.com/projects/acme-prod/global/instanceTemplates/web-tpl",
      "status": "WARN"
     },
     {
-     "message": "networkInterfaces not stated | legacy-tpl",
+     "message": "NOT EVALUATED \u2014 networkInterfaces not stated | legacy-tpl",
      "resource": "//compute.googleapis.com/projects/acme-prod/global/instanceTemplates/legacy-tpl",
      "status": "WARN"
     },
@@ -24142,22 +24143,22 @@
      "status": "FAIL"
     },
     {
-     "message": "OS inventory not reported by VM Manager; pending updates not established",
+     "message": "NOT EVALUATED \u2014 OS inventory not reported by VM Manager; pending updates not established",
      "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/bastion-1",
      "status": "WARN"
     },
     {
-     "message": "OS inventory not reported by VM Manager; pending updates not established",
+     "message": "NOT EVALUATED \u2014 OS inventory not reported by VM Manager; pending updates not established",
      "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/web-public-1",
      "status": "WARN"
     },
     {
-     "message": "OS inventory not reported by VM Manager; pending updates not established",
+     "message": "NOT EVALUATED \u2014 OS inventory not reported by VM Manager; pending updates not established",
      "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/rogue-1",
      "status": "WARN"
     },
     {
-     "message": "OS inventory not reported by VM Manager; pending updates not established",
+     "message": "NOT EVALUATED \u2014 OS inventory not reported by VM Manager; pending updates not established",
      "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/ghost-1",
      "status": "WARN"
     }
@@ -24984,12 +24985,12 @@
    "distinct": 3,
    "evidence": [
     {
-     "message": "source branch or tag pattern not stated | main",
+     "message": "NOT EVALUATED \u2014 source branch or tag pattern not stated | main",
      "resource": "//cloudbuild.googleapis.com/projects/acme-prod/locations/global/triggers/main",
      "status": "WARN"
     },
     {
-     "message": "source branch or tag pattern not stated | legacy",
+     "message": "NOT EVALUATED \u2014 source branch or tag pattern not stated | legacy",
      "resource": "//cloudbuild.googleapis.com/projects/acme-prod/locations/global/triggers/legacy",
      "status": "WARN"
     },
@@ -25321,12 +25322,12 @@
    "distinct": 3,
    "evidence": [
     {
-     "message": "maximum instances not stated (the platform default applies) | hook",
+     "message": "NOT EVALUATED \u2014 maximum instances not stated (the platform default applies) | hook",
      "resource": "//cloudfunctions.googleapis.com/projects/acme-prod/locations/us-central1/functions/hook",
      "status": "WARN"
     },
     {
-     "message": "maximum instances not stated (the platform default applies) | public-hook",
+     "message": "NOT EVALUATED \u2014 maximum instances not stated (the platform default applies) | public-hook",
      "resource": "//cloudfunctions.googleapis.com/projects/acme-prod/locations/us-central1/functions/public-hook",
      "status": "WARN"
     },
@@ -25685,7 +25686,7 @@
    "distinct": 2,
    "evidence": [
     {
-     "message": "ipAllocationPolicy not stated | legacy",
+     "message": "NOT EVALUATED \u2014 ipAllocationPolicy not stated | legacy",
      "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/legacy",
      "status": "WARN"
     },
@@ -25814,22 +25815,22 @@
    "distinct": 5,
    "evidence": [
     {
-     "message": "securityPostureConfig not stated | prod",
+     "message": "NOT EVALUATED \u2014 securityPostureConfig not stated | prod",
      "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/prod",
      "status": "WARN"
     },
     {
-     "message": "securityPostureConfig not stated | legacy",
+     "message": "NOT EVALUATED \u2014 securityPostureConfig not stated | legacy",
      "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/legacy",
      "status": "WARN"
     },
     {
-     "message": "securityPostureConfig not stated | public-cp",
+     "message": "NOT EVALUATED \u2014 securityPostureConfig not stated | public-cp",
      "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/public-cp",
      "status": "WARN"
     },
     {
-     "message": "securityPostureConfig not stated | public-cp-ok",
+     "message": "NOT EVALUATED \u2014 securityPostureConfig not stated | public-cp-ok",
      "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/public-cp-ok",
      "status": "WARN"
     },
@@ -25870,22 +25871,22 @@
    "distinct": 5,
    "evidence": [
     {
-     "message": "securityPostureConfig not stated | prod",
+     "message": "NOT EVALUATED \u2014 securityPostureConfig not stated | prod",
      "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/prod",
      "status": "WARN"
     },
     {
-     "message": "securityPostureConfig not stated | legacy",
+     "message": "NOT EVALUATED \u2014 securityPostureConfig not stated | legacy",
      "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/legacy",
      "status": "WARN"
     },
     {
-     "message": "securityPostureConfig not stated | public-cp",
+     "message": "NOT EVALUATED \u2014 securityPostureConfig not stated | public-cp",
      "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/public-cp",
      "status": "WARN"
     },
     {
-     "message": "securityPostureConfig not stated | public-cp-ok",
+     "message": "NOT EVALUATED \u2014 securityPostureConfig not stated | public-cp-ok",
      "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/public-cp-ok",
      "status": "WARN"
     },
@@ -25926,22 +25927,22 @@
    "distinct": 5,
    "evidence": [
     {
-     "message": "confidentialNodes not stated | prod",
+     "message": "NOT EVALUATED \u2014 confidentialNodes not stated | prod",
      "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/prod",
      "status": "WARN"
     },
     {
-     "message": "confidentialNodes not stated | legacy",
+     "message": "NOT EVALUATED \u2014 confidentialNodes not stated | legacy",
      "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/legacy",
      "status": "WARN"
     },
     {
-     "message": "confidentialNodes not stated | public-cp",
+     "message": "NOT EVALUATED \u2014 confidentialNodes not stated | public-cp",
      "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/public-cp",
      "status": "WARN"
     },
     {
-     "message": "confidentialNodes not stated | public-cp-ok",
+     "message": "NOT EVALUATED \u2014 confidentialNodes not stated | public-cp-ok",
      "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/public-cp-ok",
      "status": "WARN"
     },
@@ -26158,22 +26159,22 @@
    "distinct": 5,
    "evidence": [
     {
-     "message": "network not stated | prod",
+     "message": "NOT EVALUATED \u2014 network not stated | prod",
      "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/prod",
      "status": "WARN"
     },
     {
-     "message": "network not stated | legacy",
+     "message": "NOT EVALUATED \u2014 network not stated | legacy",
      "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/legacy",
      "status": "WARN"
     },
     {
-     "message": "network not stated | public-cp",
+     "message": "NOT EVALUATED \u2014 network not stated | public-cp",
      "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/public-cp",
      "status": "WARN"
     },
     {
-     "message": "network not stated | public-cp-ok",
+     "message": "NOT EVALUATED \u2014 network not stated | public-cp-ok",
      "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/public-cp-ok",
      "status": "WARN"
     },
@@ -26213,17 +26214,17 @@
    "distinct": 3,
    "evidence": [
     {
-     "message": "Access Approval settings not read: the session has no API read source (grant accessapproval.settings.get and scan through the hub)",
+     "message": "NOT EVALUATED \u2014 Access Approval settings not read: the session has no API read source (grant accessapproval.settings.get and scan through the hub)",
      "resource": "//cloudresourcemanager.googleapis.com/projects/111111111111",
      "status": "WARN"
     },
     {
-     "message": "Access Approval settings not read: the session has no API read source (grant accessapproval.settings.get and scan through the hub)",
+     "message": "NOT EVALUATED \u2014 Access Approval settings not read: the session has no API read source (grant accessapproval.settings.get and scan through the hub)",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     },
     {
-     "message": "Access Approval settings not read: the session has no API read source (grant accessapproval.settings.get and scan through the hub)",
+     "message": "NOT EVALUATED \u2014 Access Approval settings not read: the session has no API read source (grant accessapproval.settings.get and scan through the hub)",
      "resource": "//cloudresourcemanager.googleapis.com/projects/987654321098",
      "status": "WARN"
     }
@@ -26255,7 +26256,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "2-step verification not established: the Workspace directory is not read: the connection carries no workspace_customer_id and workspace_admin_subject (an opt-in read through domain-wide delegation)",
+     "message": "NOT EVALUATED \u2014 2-step verification not established: the Workspace directory is not read: the connection carries no workspace_customer_id and workspace_admin_subject (an opt-in read through domain-wide delegation)",
      "resource": "//admin.googleapis.com/customers/unknown",
      "status": "WARN"
     }
@@ -26287,7 +26288,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "super-admin use for Cloud administration not established: the Workspace directory is not read: the connection carries no workspace_customer_id and workspace_admin_subject (an opt-in read through domain-wide delegation)",
+     "message": "NOT EVALUATED \u2014 super-admin use for Cloud administration not established: the Workspace directory is not read: the connection carries no workspace_customer_id and workspace_admin_subject (an opt-in read through domain-wide delegation)",
      "resource": "//admin.googleapis.com/customers/unknown",
      "status": "WARN"
     }
@@ -26622,12 +26623,12 @@
    "distinct": 3,
    "evidence": [
     {
-     "message": "validationState not stated | 281447",
+     "message": "NOT EVALUATED \u2014 validationState not stated | 281447",
      "resource": "//essentialcontacts.googleapis.com/projects/987654321098/contacts/281447",
      "status": "WARN"
     },
     {
-     "message": "validationState not stated | 184295",
+     "message": "NOT EVALUATED \u2014 validationState not stated | 184295",
      "resource": "//essentialcontacts.googleapis.com/projects/987654321098/contacts/184295",
      "status": "WARN"
     },
@@ -27391,7 +27392,7 @@
    "distinct": 3,
    "evidence": [
     {
-     "message": "destination storage.googleapis.com names no project; not judged | all-logs",
+     "message": "NOT EVALUATED \u2014 destination storage.googleapis.com names no project; not judged | all-logs",
      "resource": "//logging.googleapis.com/projects/acme-prod/sinks/all-logs",
      "status": "WARN"
     },
@@ -27401,7 +27402,7 @@
      "status": "FAIL"
     },
     {
-     "message": "destination storage.googleapis.com names no project; not judged | dev-export",
+     "message": "NOT EVALUATED \u2014 destination storage.googleapis.com names no project; not judged | dev-export",
      "resource": "//logging.googleapis.com/projects/111111111111/sinks/dev-export",
      "status": "WARN"
     }
@@ -28106,7 +28107,7 @@
      "status": "FAIL"
     },
     {
-     "message": "compute.restrictXpnProjectLienRemoval is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+     "message": "NOT EVALUATED \u2014 compute.restrictXpnProjectLienRemoval is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -28144,7 +28145,7 @@
      "status": "FAIL"
     },
     {
-     "message": "compute.setNewProjectDefaultToZonalDNSOnly is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+     "message": "NOT EVALUATED \u2014 compute.setNewProjectDefaultToZonalDNSOnly is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -28182,7 +28183,7 @@
      "status": "FAIL"
     },
     {
-     "message": "gcp.resourceLocations is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+     "message": "NOT EVALUATED \u2014 gcp.resourceLocations is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -28220,7 +28221,7 @@
      "status": "FAIL"
     },
     {
-     "message": "gcp.detailedAuditLoggingMode is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+     "message": "NOT EVALUATED \u2014 gcp.detailedAuditLoggingMode is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -28258,7 +28259,7 @@
      "status": "FAIL"
     },
     {
-     "message": "cloudkms.disableBeforeDestroy is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+     "message": "NOT EVALUATED \u2014 cloudkms.disableBeforeDestroy is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
      "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
      "status": "WARN"
     }
@@ -29849,32 +29850,32 @@
    "distinct": 9,
    "evidence": [
     {
-     "message": "serverCaCert.expirationTime not stated | pg-prod",
+     "message": "NOT EVALUATED \u2014 serverCaCert.expirationTime not stated | pg-prod",
      "resource": "//cloudsql.googleapis.com/projects/acme-prod/instances/pg-prod",
      "status": "WARN"
     },
     {
-     "message": "serverCaCert.expirationTime not stated | mysql-prod",
+     "message": "NOT EVALUATED \u2014 serverCaCert.expirationTime not stated | mysql-prod",
      "resource": "//cloudsql.googleapis.com/projects/acme-prod/instances/mysql-prod",
      "status": "WARN"
     },
     {
-     "message": "serverCaCert.expirationTime not stated | mssql-prod",
+     "message": "NOT EVALUATED \u2014 serverCaCert.expirationTime not stated | mssql-prod",
      "resource": "//cloudsql.googleapis.com/projects/acme-prod/instances/mssql-prod",
      "status": "WARN"
     },
     {
-     "message": "serverCaCert.expirationTime not stated | mysql-legacy",
+     "message": "NOT EVALUATED \u2014 serverCaCert.expirationTime not stated | mysql-legacy",
      "resource": "//cloudsql.googleapis.com/projects/acme-prod/instances/mysql-legacy",
      "status": "WARN"
     },
     {
-     "message": "serverCaCert.expirationTime not stated | pg-legacy",
+     "message": "NOT EVALUATED \u2014 serverCaCert.expirationTime not stated | pg-legacy",
      "resource": "//cloudsql.googleapis.com/projects/acme-prod/instances/pg-legacy",
      "status": "WARN"
     },
     {
-     "message": "serverCaCert.expirationTime not stated | mssql-legacy",
+     "message": "NOT EVALUATED \u2014 serverCaCert.expirationTime not stated | mssql-legacy",
      "resource": "//cloudsql.googleapis.com/projects/acme-prod/instances/mssql-legacy",
      "status": "WARN"
     },
@@ -29884,12 +29885,12 @@
      "status": "FAIL"
     },
     {
-     "message": "serverCaCert.expirationTime not stated | pii-db",
+     "message": "NOT EVALUATED \u2014 serverCaCert.expirationTime not stated | pii-db",
      "resource": "//cloudsql.googleapis.com/projects/acme-prod/instances/pii-db",
      "status": "WARN"
     },
     {
-     "message": "serverCaCert.expirationTime not stated | open-db",
+     "message": "NOT EVALUATED \u2014 serverCaCert.expirationTime not stated | open-db",
      "resource": "//cloudsql.googleapis.com/projects/acme-prod/instances/open-db",
      "status": "WARN"
     }
@@ -30495,23 +30496,23 @@
    "distinct": 7,
    "evidence": [
     {
-     "message": "scheduling not stated | web-1",
+     "message": "NOT EVALUATED \u2014 scheduling not stated | web-1",
      "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/web-1",
      "status": "WARN"
     },
     {
-     "message": "scheduling not stated | legacy-1",
+     "message": "NOT EVALUATED \u2014 scheduling not stated | legacy-1",
      "more": 1,
      "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/legacy-1",
      "status": "WARN"
     },
     {
-     "message": "scheduling not stated | bastion-1",
+     "message": "NOT EVALUATED \u2014 scheduling not stated | bastion-1",
      "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/bastion-1",
      "status": "WARN"
     },
     {
-     "message": "scheduling not stated | web-public-1",
+     "message": "NOT EVALUATED \u2014 scheduling not stated | web-public-1",
      "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/web-public-1",
      "status": "WARN"
     },
@@ -30521,12 +30522,12 @@
      "status": "FAIL"
     },
     {
-     "message": "scheduling not stated | ghost-1",
+     "message": "NOT EVALUATED \u2014 scheduling not stated | ghost-1",
      "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/ghost-1",
      "status": "WARN"
     },
     {
-     "message": "scheduling not stated | inv-only-1",
+     "message": "NOT EVALUATED \u2014 scheduling not stated | inv-only-1",
      "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/inv-only-1",
      "status": "WARN"
     }
@@ -30697,23 +30698,23 @@
    "distinct": 7,
    "evidence": [
     {
-     "message": "autoDelete not stated on the boot disk | web-1",
+     "message": "NOT EVALUATED \u2014 autoDelete not stated on the boot disk | web-1",
      "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/web-1",
      "status": "WARN"
     },
     {
-     "message": "autoDelete not stated on the boot disk | legacy-1",
+     "message": "NOT EVALUATED \u2014 autoDelete not stated on the boot disk | legacy-1",
      "more": 1,
      "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/legacy-1",
      "status": "WARN"
     },
     {
-     "message": "autoDelete not stated on the boot disk | bastion-1",
+     "message": "NOT EVALUATED \u2014 autoDelete not stated on the boot disk | bastion-1",
      "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/bastion-1",
      "status": "WARN"
     },
     {
-     "message": "autoDelete not stated on the boot disk | web-public-1",
+     "message": "NOT EVALUATED \u2014 autoDelete not stated on the boot disk | web-public-1",
      "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/web-public-1",
      "status": "WARN"
     },
@@ -30723,12 +30724,12 @@
      "status": "FAIL"
     },
     {
-     "message": "autoDelete not stated on the boot disk | ghost-1",
+     "message": "NOT EVALUATED \u2014 autoDelete not stated on the boot disk | ghost-1",
      "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/ghost-1",
      "status": "WARN"
     },
     {
-     "message": "autoDelete not stated on the boot disk | inv-only-1",
+     "message": "NOT EVALUATED \u2014 autoDelete not stated on the boot disk | inv-only-1",
      "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/inv-only-1",
      "status": "WARN"
     }
@@ -30921,12 +30922,12 @@
    "distinct": 3,
    "evidence": [
     {
-     "message": "status not stated | web-1-boot",
+     "message": "NOT EVALUATED \u2014 status not stated | web-1-boot",
      "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/disks/web-1-boot",
      "status": "WARN"
     },
     {
-     "message": "status not stated | legacy-boot",
+     "message": "NOT EVALUATED \u2014 status not stated | legacy-boot",
      "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/disks/legacy-boot",
      "status": "WARN"
     },
@@ -30965,12 +30966,12 @@
    "distinct": 3,
    "evidence": [
     {
-     "message": "snapshot age cannot be established (creationTimestamp or collection time unknown) | web-1-snap",
+     "message": "NOT EVALUATED \u2014 snapshot age cannot be established (creationTimestamp or collection time unknown) | web-1-snap",
      "resource": "//compute.googleapis.com/projects/acme-prod/global/snapshots/web-1-snap",
      "status": "WARN"
     },
     {
-     "message": "snapshot age cannot be established (creationTimestamp or collection time unknown) | legacy-snap",
+     "message": "NOT EVALUATED \u2014 snapshot age cannot be established (creationTimestamp or collection time unknown) | legacy-snap",
      "resource": "//compute.googleapis.com/projects/acme-prod/global/snapshots/legacy-snap",
      "status": "WARN"
     },
@@ -31043,7 +31044,7 @@
    "distinct": 6,
    "evidence": [
     {
-     "message": "2 CVE(s) installed; exploited-in-the-wild status not established (no vulnerability bundle configured on the hub)",
+     "message": "NOT EVALUATED \u2014 2 CVE(s) installed; exploited-in-the-wild status not established (no vulnerability bundle configured on the hub)",
      "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/legacy-1",
      "status": "WARN"
     },
@@ -31068,7 +31069,7 @@
      "status": "WARN"
     },
     {
-     "message": "installed-package CVEs not established: VM Manager reports an OS inventory but no vulnerability report, and the own OSV match did not run (no OSV records in the hub's vulnerability bundle, or an OS it cannot match)",
+     "message": "NOT EVALUATED \u2014 installed-package CVEs not established: VM Manager reports an OS inventory but no vulnerability report, and the own OSV match did not run (no OSV records in the hub's vulnerability bundle, or an OS it cannot match)",
      "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/inv-only-1",
      "status": "WARN"
     }
@@ -33106,15 +33107,15 @@
  },
  "permission_ledger": null,
  "posture_coverage": {
-  "caveat": "",
-  "checks_evaluated": 384,
-  "checks_not_evaluated": 0,
-  "coverage_pct": 100.0,
+  "caveat": "3 of 384 checks were not evaluated (99% coverage). Had they all failed the score would be 0.0, so this posture is a ceiling rather than a measurement. Grade is provisional. Largest gaps: GCP-GOV-02 (NOT EVALUATED \u2014 2-step verification not established: the Workspace directory is not read: the connection carries no workspace_customer_id and workspace_admin_subject (an opt-in read through domain-wide delegation)), GCP-GOV-03 (NOT EVALUATED \u2014 super-admin use for Cloud administration not established: the Workspace directory is not read: the connection carries no workspace_customer_id and workspace_admin_subject (an opt-in read through domain-wide delegation)), GCP-GOV-01 (NOT EVALUATED \u2014 Access Approval settings not read: the session has no API read source (grant accessapproval.settings.get and scan through the hub)).",
+  "checks_evaluated": 381,
+  "checks_not_evaluated": 3,
+  "coverage_pct": 99.2,
   "posture_grade": "F",
-  "posture_grade_provisional": false,
+  "posture_grade_provisional": true,
   "posture_grade_withheld": false,
   "posture_score": 0.0,
-  "unassessed_penalty": 0.0,
+  "unassessed_penalty": 12.0,
   "unassessed_penalty_is_lower_bound": false,
   "unassessed_unknown_severity": 0,
   "worst_case_score": 0.0
@@ -35102,7 +35103,7 @@
     "PCI-DSS": "10.6",
     "SOC2": "CC7.2"
    },
-   "message": "validationState not stated | 281447",
+   "message": "NOT EVALUATED \u2014 validationState not stated | 281447",
    "remediation_cmd": "",
    "resource": "//essentialcontacts.googleapis.com/projects/987654321098/contacts/281447",
    "section": "GCP-IAM",
@@ -35132,7 +35133,7 @@
     "PCI-DSS": "10.6",
     "SOC2": "CC7.2"
    },
-   "message": "validationState not stated | 184295",
+   "message": "NOT EVALUATED \u2014 validationState not stated | 184295",
    "remediation_cmd": "",
    "resource": "//essentialcontacts.googleapis.com/projects/987654321098/contacts/184295",
    "section": "GCP-IAM",
@@ -38259,7 +38260,7 @@
     "PCI-DSS": "10.5.3",
     "SOC2": "A1.2"
    },
-   "message": "scheduling not stated | web-1",
+   "message": "NOT EVALUATED \u2014 scheduling not stated | web-1",
    "remediation_cmd": "",
    "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/web-1",
    "section": "GCP-COMPUTE",
@@ -38289,7 +38290,7 @@
     "PCI-DSS": "10.5.3",
     "SOC2": "A1.2"
    },
-   "message": "scheduling not stated | legacy-1",
+   "message": "NOT EVALUATED \u2014 scheduling not stated | legacy-1",
    "remediation_cmd": "",
    "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/legacy-1",
    "section": "GCP-COMPUTE",
@@ -38304,7 +38305,7 @@
     "PCI-DSS": "10.5.3",
     "SOC2": "A1.2"
    },
-   "message": "scheduling not stated | bastion-1",
+   "message": "NOT EVALUATED \u2014 scheduling not stated | bastion-1",
    "remediation_cmd": "",
    "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/bastion-1",
    "section": "GCP-COMPUTE",
@@ -38319,7 +38320,7 @@
     "PCI-DSS": "10.5.3",
     "SOC2": "A1.2"
    },
-   "message": "scheduling not stated | web-public-1",
+   "message": "NOT EVALUATED \u2014 scheduling not stated | web-public-1",
    "remediation_cmd": "",
    "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/web-public-1",
    "section": "GCP-COMPUTE",
@@ -38349,7 +38350,7 @@
     "PCI-DSS": "10.5.3",
     "SOC2": "A1.2"
    },
-   "message": "scheduling not stated | legacy-1",
+   "message": "NOT EVALUATED \u2014 scheduling not stated | legacy-1",
    "remediation_cmd": "",
    "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/legacy-1",
    "section": "GCP-COMPUTE",
@@ -38364,7 +38365,7 @@
     "PCI-DSS": "10.5.3",
     "SOC2": "A1.2"
    },
-   "message": "scheduling not stated | ghost-1",
+   "message": "NOT EVALUATED \u2014 scheduling not stated | ghost-1",
    "remediation_cmd": "",
    "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/ghost-1",
    "section": "GCP-COMPUTE",
@@ -38379,7 +38380,7 @@
     "PCI-DSS": "10.5.3",
     "SOC2": "A1.2"
    },
-   "message": "scheduling not stated | inv-only-1",
+   "message": "NOT EVALUATED \u2014 scheduling not stated | inv-only-1",
    "remediation_cmd": "",
    "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/inv-only-1",
    "section": "GCP-COMPUTE",
@@ -38934,7 +38935,7 @@
     "PCI-DSS": "10.5.3",
     "SOC2": "A1.2"
    },
-   "message": "autoDelete not stated on the boot disk | web-1",
+   "message": "NOT EVALUATED \u2014 autoDelete not stated on the boot disk | web-1",
    "remediation_cmd": "",
    "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/web-1",
    "section": "GCP-COMPUTE",
@@ -38964,7 +38965,7 @@
     "PCI-DSS": "10.5.3",
     "SOC2": "A1.2"
    },
-   "message": "autoDelete not stated on the boot disk | legacy-1",
+   "message": "NOT EVALUATED \u2014 autoDelete not stated on the boot disk | legacy-1",
    "remediation_cmd": "",
    "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/legacy-1",
    "section": "GCP-COMPUTE",
@@ -38979,7 +38980,7 @@
     "PCI-DSS": "10.5.3",
     "SOC2": "A1.2"
    },
-   "message": "autoDelete not stated on the boot disk | bastion-1",
+   "message": "NOT EVALUATED \u2014 autoDelete not stated on the boot disk | bastion-1",
    "remediation_cmd": "",
    "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/bastion-1",
    "section": "GCP-COMPUTE",
@@ -38994,7 +38995,7 @@
     "PCI-DSS": "10.5.3",
     "SOC2": "A1.2"
    },
-   "message": "autoDelete not stated on the boot disk | web-public-1",
+   "message": "NOT EVALUATED \u2014 autoDelete not stated on the boot disk | web-public-1",
    "remediation_cmd": "",
    "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/web-public-1",
    "section": "GCP-COMPUTE",
@@ -39024,7 +39025,7 @@
     "PCI-DSS": "10.5.3",
     "SOC2": "A1.2"
    },
-   "message": "autoDelete not stated on the boot disk | legacy-1",
+   "message": "NOT EVALUATED \u2014 autoDelete not stated on the boot disk | legacy-1",
    "remediation_cmd": "",
    "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/legacy-1",
    "section": "GCP-COMPUTE",
@@ -39039,7 +39040,7 @@
     "PCI-DSS": "10.5.3",
     "SOC2": "A1.2"
    },
-   "message": "autoDelete not stated on the boot disk | ghost-1",
+   "message": "NOT EVALUATED \u2014 autoDelete not stated on the boot disk | ghost-1",
    "remediation_cmd": "",
    "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/ghost-1",
    "section": "GCP-COMPUTE",
@@ -39054,7 +39055,7 @@
     "PCI-DSS": "10.5.3",
     "SOC2": "A1.2"
    },
-   "message": "autoDelete not stated on the boot disk | inv-only-1",
+   "message": "NOT EVALUATED \u2014 autoDelete not stated on the boot disk | inv-only-1",
    "remediation_cmd": "",
    "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/inv-only-1",
    "section": "GCP-COMPUTE",
@@ -39519,7 +39520,7 @@
     "PCI-DSS": "1.2",
     "SOC2": "CC6.6"
    },
-   "message": "properties.networkInterfaces not stated | web-tpl",
+   "message": "NOT EVALUATED \u2014 properties.networkInterfaces not stated | web-tpl",
    "remediation_cmd": "",
    "resource": "//compute.googleapis.com/projects/acme-prod/global/instanceTemplates/web-tpl",
    "section": "GCP-COMPUTE",
@@ -39549,7 +39550,7 @@
     "PCI-DSS": "1.2",
     "SOC2": "CC6.6"
    },
-   "message": "properties.networkInterfaces not stated | legacy-tpl",
+   "message": "NOT EVALUATED \u2014 properties.networkInterfaces not stated | legacy-tpl",
    "remediation_cmd": "",
    "resource": "//compute.googleapis.com/projects/acme-prod/global/instanceTemplates/legacy-tpl",
    "section": "GCP-COMPUTE",
@@ -39639,7 +39640,7 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.6"
    },
-   "message": "properties.canIpForward not stated | web-tpl",
+   "message": "NOT EVALUATED \u2014 properties.canIpForward not stated | web-tpl",
    "remediation_cmd": "",
    "resource": "//compute.googleapis.com/projects/acme-prod/global/instanceTemplates/web-tpl",
    "section": "GCP-COMPUTE",
@@ -39669,7 +39670,7 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.6"
    },
-   "message": "properties.canIpForward not stated | legacy-tpl",
+   "message": "NOT EVALUATED \u2014 properties.canIpForward not stated | legacy-tpl",
    "remediation_cmd": "",
    "resource": "//compute.googleapis.com/projects/acme-prod/global/instanceTemplates/legacy-tpl",
    "section": "GCP-COMPUTE",
@@ -39879,7 +39880,7 @@
     "PCI-DSS": "1.2",
     "SOC2": "CC6.6"
    },
-   "message": "networkInterfaces not stated | web-tpl",
+   "message": "NOT EVALUATED \u2014 networkInterfaces not stated | web-tpl",
    "remediation_cmd": "",
    "resource": "//compute.googleapis.com/projects/acme-prod/global/instanceTemplates/web-tpl",
    "section": "GCP-COMPUTE",
@@ -39909,7 +39910,7 @@
     "PCI-DSS": "1.2",
     "SOC2": "CC6.6"
    },
-   "message": "networkInterfaces not stated | legacy-tpl",
+   "message": "NOT EVALUATED \u2014 networkInterfaces not stated | legacy-tpl",
    "remediation_cmd": "",
    "resource": "//compute.googleapis.com/projects/acme-prod/global/instanceTemplates/legacy-tpl",
    "section": "GCP-COMPUTE",
@@ -40059,7 +40060,7 @@
     "PCI-DSS": "2.4",
     "SOC2": "CC6.1"
    },
-   "message": "status not stated | web-1-boot",
+   "message": "NOT EVALUATED \u2014 status not stated | web-1-boot",
    "remediation_cmd": "",
    "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/disks/web-1-boot",
    "section": "GCP-COMPUTE",
@@ -40089,7 +40090,7 @@
     "PCI-DSS": "2.4",
     "SOC2": "CC6.1"
    },
-   "message": "status not stated | legacy-boot",
+   "message": "NOT EVALUATED \u2014 status not stated | legacy-boot",
    "remediation_cmd": "",
    "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/disks/legacy-boot",
    "section": "GCP-COMPUTE",
@@ -40119,7 +40120,7 @@
     "PCI-DSS": "2.4",
     "SOC2": "CC6.1"
    },
-   "message": "snapshot age cannot be established (creationTimestamp or collection time unknown) | web-1-snap",
+   "message": "NOT EVALUATED \u2014 snapshot age cannot be established (creationTimestamp or collection time unknown) | web-1-snap",
    "remediation_cmd": "",
    "resource": "//compute.googleapis.com/projects/acme-prod/global/snapshots/web-1-snap",
    "section": "GCP-COMPUTE",
@@ -40149,7 +40150,7 @@
     "PCI-DSS": "2.4",
     "SOC2": "CC6.1"
    },
-   "message": "snapshot age cannot be established (creationTimestamp or collection time unknown) | legacy-snap",
+   "message": "NOT EVALUATED \u2014 snapshot age cannot be established (creationTimestamp or collection time unknown) | legacy-snap",
    "remediation_cmd": "",
    "resource": "//compute.googleapis.com/projects/acme-prod/global/snapshots/legacy-snap",
    "section": "GCP-COMPUTE",
@@ -46255,7 +46256,7 @@
     "PCI-DSS": "6.3.3",
     "SOC2": "CC7.1"
    },
-   "message": "rules not stated | edge",
+   "message": "NOT EVALUATED \u2014 rules not stated | edge",
    "remediation_cmd": "",
    "resource": "//compute.googleapis.com/projects/acme-prod/global/securityPolicies/edge",
    "section": "GCP-NETWORK",
@@ -46285,7 +46286,7 @@
     "PCI-DSS": "6.3.3",
     "SOC2": "CC7.1"
    },
-   "message": "rules not stated | static",
+   "message": "NOT EVALUATED \u2014 rules not stated | static",
    "remediation_cmd": "",
    "resource": "//compute.googleapis.com/projects/acme-prod/global/securityPolicies/static",
    "section": "GCP-NETWORK",
@@ -46330,7 +46331,7 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.6"
    },
-   "message": "rules not stated | edge",
+   "message": "NOT EVALUATED \u2014 rules not stated | edge",
    "remediation_cmd": "",
    "resource": "//compute.googleapis.com/projects/acme-prod/global/securityPolicies/edge",
    "section": "GCP-NETWORK",
@@ -46360,7 +46361,7 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.6"
    },
-   "message": "rules not stated | static",
+   "message": "NOT EVALUATED \u2014 rules not stated | static",
    "remediation_cmd": "",
    "resource": "//compute.googleapis.com/projects/acme-prod/global/securityPolicies/static",
    "section": "GCP-NETWORK",
@@ -49357,7 +49358,7 @@
     "PCI-DSS": "4.1",
     "SOC2": "CC6.7"
    },
-   "message": "serverCaCert.expirationTime not stated | pg-prod",
+   "message": "NOT EVALUATED \u2014 serverCaCert.expirationTime not stated | pg-prod",
    "remediation_cmd": "",
    "resource": "//cloudsql.googleapis.com/projects/acme-prod/instances/pg-prod",
    "section": "GCP-DATA",
@@ -49372,7 +49373,7 @@
     "PCI-DSS": "4.1",
     "SOC2": "CC6.7"
    },
-   "message": "serverCaCert.expirationTime not stated | mysql-prod",
+   "message": "NOT EVALUATED \u2014 serverCaCert.expirationTime not stated | mysql-prod",
    "remediation_cmd": "",
    "resource": "//cloudsql.googleapis.com/projects/acme-prod/instances/mysql-prod",
    "section": "GCP-DATA",
@@ -49387,7 +49388,7 @@
     "PCI-DSS": "4.1",
     "SOC2": "CC6.7"
    },
-   "message": "serverCaCert.expirationTime not stated | mssql-prod",
+   "message": "NOT EVALUATED \u2014 serverCaCert.expirationTime not stated | mssql-prod",
    "remediation_cmd": "",
    "resource": "//cloudsql.googleapis.com/projects/acme-prod/instances/mssql-prod",
    "section": "GCP-DATA",
@@ -49432,7 +49433,7 @@
     "PCI-DSS": "4.1",
     "SOC2": "CC6.7"
    },
-   "message": "serverCaCert.expirationTime not stated | mysql-legacy",
+   "message": "NOT EVALUATED \u2014 serverCaCert.expirationTime not stated | mysql-legacy",
    "remediation_cmd": "",
    "resource": "//cloudsql.googleapis.com/projects/acme-prod/instances/mysql-legacy",
    "section": "GCP-DATA",
@@ -49447,7 +49448,7 @@
     "PCI-DSS": "4.1",
     "SOC2": "CC6.7"
    },
-   "message": "serverCaCert.expirationTime not stated | pg-legacy",
+   "message": "NOT EVALUATED \u2014 serverCaCert.expirationTime not stated | pg-legacy",
    "remediation_cmd": "",
    "resource": "//cloudsql.googleapis.com/projects/acme-prod/instances/pg-legacy",
    "section": "GCP-DATA",
@@ -49462,7 +49463,7 @@
     "PCI-DSS": "4.1",
     "SOC2": "CC6.7"
    },
-   "message": "serverCaCert.expirationTime not stated | mssql-legacy",
+   "message": "NOT EVALUATED \u2014 serverCaCert.expirationTime not stated | mssql-legacy",
    "remediation_cmd": "",
    "resource": "//cloudsql.googleapis.com/projects/acme-prod/instances/mssql-legacy",
    "section": "GCP-DATA",
@@ -49492,7 +49493,7 @@
     "PCI-DSS": "4.1",
     "SOC2": "CC6.7"
    },
-   "message": "serverCaCert.expirationTime not stated | pii-db",
+   "message": "NOT EVALUATED \u2014 serverCaCert.expirationTime not stated | pii-db",
    "remediation_cmd": "",
    "resource": "//cloudsql.googleapis.com/projects/acme-prod/instances/pii-db",
    "section": "GCP-DATA",
@@ -49507,7 +49508,7 @@
     "PCI-DSS": "4.1",
     "SOC2": "CC6.7"
    },
-   "message": "serverCaCert.expirationTime not stated | open-db",
+   "message": "NOT EVALUATED \u2014 serverCaCert.expirationTime not stated | open-db",
    "remediation_cmd": "",
    "resource": "//cloudsql.googleapis.com/projects/acme-prod/instances/open-db",
    "section": "GCP-DATA",
@@ -50197,7 +50198,7 @@
     "PCI-DSS": "6.3.3",
     "SOC2": "CC7.1"
    },
-   "message": "redisVersion not stated | cache",
+   "message": "NOT EVALUATED \u2014 redisVersion not stated | cache",
    "remediation_cmd": "",
    "resource": "//redis.googleapis.com/projects/acme-prod/locations/us-central1/instances/cache",
    "section": "GCP-DATA",
@@ -50227,7 +50228,7 @@
     "PCI-DSS": "6.3.3",
     "SOC2": "CC7.1"
    },
-   "message": "redisVersion not stated | open-cache",
+   "message": "NOT EVALUATED \u2014 redisVersion not stated | open-cache",
    "remediation_cmd": "",
    "resource": "//redis.googleapis.com/projects/acme-prod/locations/us-central1/instances/open-cache",
    "section": "GCP-DATA",
@@ -50497,7 +50498,7 @@
     "PCI-DSS": "6.3.3",
     "SOC2": "CC7.1"
    },
-   "message": "softwareConfig.imageVersion not stated | etl",
+   "message": "NOT EVALUATED \u2014 softwareConfig.imageVersion not stated | etl",
    "remediation_cmd": "",
    "resource": "//dataproc.googleapis.com/projects/acme-prod/regions/us-central1/clusters/etl",
    "section": "GCP-DATA",
@@ -50527,7 +50528,7 @@
     "PCI-DSS": "6.3.3",
     "SOC2": "CC7.1"
    },
-   "message": "softwareConfig.imageVersion not stated | legacy-etl",
+   "message": "NOT EVALUATED \u2014 softwareConfig.imageVersion not stated | legacy-etl",
    "remediation_cmd": "",
    "resource": "//dataproc.googleapis.com/projects/acme-prod/regions/us-central1/clusters/legacy-etl",
    "section": "GCP-DATA",
@@ -57299,7 +57300,7 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.6"
    },
-   "message": "ipAllocationPolicy not stated | legacy",
+   "message": "NOT EVALUATED \u2014 ipAllocationPolicy not stated | legacy",
    "remediation_cmd": "",
    "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/legacy",
    "section": "GCP-GKE",
@@ -57569,7 +57570,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.3"
    },
-   "message": "autoscaling not stated | prod",
+   "message": "NOT EVALUATED \u2014 autoscaling not stated | prod",
    "remediation_cmd": "",
    "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/prod",
    "section": "GCP-GKE",
@@ -57614,7 +57615,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.3"
    },
-   "message": "autoscaling not stated | legacy",
+   "message": "NOT EVALUATED \u2014 autoscaling not stated | legacy",
    "remediation_cmd": "",
    "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/legacy",
    "section": "GCP-GKE",
@@ -57629,7 +57630,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.3"
    },
-   "message": "autoscaling not stated | public-cp",
+   "message": "NOT EVALUATED \u2014 autoscaling not stated | public-cp",
    "remediation_cmd": "",
    "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/public-cp",
    "section": "GCP-GKE",
@@ -57644,7 +57645,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.3"
    },
-   "message": "autoscaling not stated | public-cp-ok",
+   "message": "NOT EVALUATED \u2014 autoscaling not stated | public-cp-ok",
    "remediation_cmd": "",
    "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/public-cp-ok",
    "section": "GCP-GKE",
@@ -57674,7 +57675,7 @@
     "PCI-DSS": "2.2",
     "SOC2": "CC7.1"
    },
-   "message": "securityPostureConfig not stated | prod",
+   "message": "NOT EVALUATED \u2014 securityPostureConfig not stated | prod",
    "remediation_cmd": "",
    "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/prod",
    "section": "GCP-GKE",
@@ -57719,7 +57720,7 @@
     "PCI-DSS": "2.2",
     "SOC2": "CC7.1"
    },
-   "message": "securityPostureConfig not stated | legacy",
+   "message": "NOT EVALUATED \u2014 securityPostureConfig not stated | legacy",
    "remediation_cmd": "",
    "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/legacy",
    "section": "GCP-GKE",
@@ -57734,7 +57735,7 @@
     "PCI-DSS": "2.2",
     "SOC2": "CC7.1"
    },
-   "message": "securityPostureConfig not stated | public-cp",
+   "message": "NOT EVALUATED \u2014 securityPostureConfig not stated | public-cp",
    "remediation_cmd": "",
    "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/public-cp",
    "section": "GCP-GKE",
@@ -57749,7 +57750,7 @@
     "PCI-DSS": "2.2",
     "SOC2": "CC7.1"
    },
-   "message": "securityPostureConfig not stated | public-cp-ok",
+   "message": "NOT EVALUATED \u2014 securityPostureConfig not stated | public-cp-ok",
    "remediation_cmd": "",
    "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/public-cp-ok",
    "section": "GCP-GKE",
@@ -57779,7 +57780,7 @@
     "PCI-DSS": "6.3.3",
     "SOC2": "CC7.1"
    },
-   "message": "securityPostureConfig not stated | prod",
+   "message": "NOT EVALUATED \u2014 securityPostureConfig not stated | prod",
    "remediation_cmd": "",
    "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/prod",
    "section": "GCP-GKE",
@@ -57824,7 +57825,7 @@
     "PCI-DSS": "6.3.3",
     "SOC2": "CC7.1"
    },
-   "message": "securityPostureConfig not stated | legacy",
+   "message": "NOT EVALUATED \u2014 securityPostureConfig not stated | legacy",
    "remediation_cmd": "",
    "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/legacy",
    "section": "GCP-GKE",
@@ -57839,7 +57840,7 @@
     "PCI-DSS": "6.3.3",
     "SOC2": "CC7.1"
    },
-   "message": "securityPostureConfig not stated | public-cp",
+   "message": "NOT EVALUATED \u2014 securityPostureConfig not stated | public-cp",
    "remediation_cmd": "",
    "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/public-cp",
    "section": "GCP-GKE",
@@ -57854,7 +57855,7 @@
     "PCI-DSS": "6.3.3",
     "SOC2": "CC7.1"
    },
-   "message": "securityPostureConfig not stated | public-cp-ok",
+   "message": "NOT EVALUATED \u2014 securityPostureConfig not stated | public-cp-ok",
    "remediation_cmd": "",
    "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/public-cp-ok",
    "section": "GCP-GKE",
@@ -57884,7 +57885,7 @@
     "PCI-DSS": "3.4",
     "SOC2": "CC6.1"
    },
-   "message": "confidentialNodes not stated | prod",
+   "message": "NOT EVALUATED \u2014 confidentialNodes not stated | prod",
    "remediation_cmd": "",
    "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/prod",
    "section": "GCP-GKE",
@@ -57929,7 +57930,7 @@
     "PCI-DSS": "3.4",
     "SOC2": "CC6.1"
    },
-   "message": "confidentialNodes not stated | legacy",
+   "message": "NOT EVALUATED \u2014 confidentialNodes not stated | legacy",
    "remediation_cmd": "",
    "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/legacy",
    "section": "GCP-GKE",
@@ -57944,7 +57945,7 @@
     "PCI-DSS": "3.4",
     "SOC2": "CC6.1"
    },
-   "message": "confidentialNodes not stated | public-cp",
+   "message": "NOT EVALUATED \u2014 confidentialNodes not stated | public-cp",
    "remediation_cmd": "",
    "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/public-cp",
    "section": "GCP-GKE",
@@ -57959,7 +57960,7 @@
     "PCI-DSS": "3.4",
     "SOC2": "CC6.1"
    },
-   "message": "confidentialNodes not stated | public-cp-ok",
+   "message": "NOT EVALUATED \u2014 confidentialNodes not stated | public-cp-ok",
    "remediation_cmd": "",
    "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/public-cp-ok",
    "section": "GCP-GKE",
@@ -58199,7 +58200,7 @@
     "PCI-DSS": "1.2",
     "SOC2": "CC6.6"
    },
-   "message": "kubelet read-only port setting not stated for: default-pool | prod",
+   "message": "NOT EVALUATED \u2014 kubelet read-only port setting not stated for: default-pool | prod",
    "remediation_cmd": "",
    "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/prod",
    "section": "GCP-GKE",
@@ -58244,7 +58245,7 @@
     "PCI-DSS": "1.2",
     "SOC2": "CC6.6"
    },
-   "message": "kubelet read-only port setting not stated for: default-pool | legacy",
+   "message": "NOT EVALUATED \u2014 kubelet read-only port setting not stated for: default-pool | legacy",
    "remediation_cmd": "",
    "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/legacy",
    "section": "GCP-GKE",
@@ -58259,7 +58260,7 @@
     "PCI-DSS": "1.2",
     "SOC2": "CC6.6"
    },
-   "message": "kubelet read-only port setting not stated for: default-pool | public-cp",
+   "message": "NOT EVALUATED \u2014 kubelet read-only port setting not stated for: default-pool | public-cp",
    "remediation_cmd": "",
    "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/public-cp",
    "section": "GCP-GKE",
@@ -58274,7 +58275,7 @@
     "PCI-DSS": "1.2",
     "SOC2": "CC6.6"
    },
-   "message": "kubelet read-only port setting not stated for: default-pool | public-cp-ok",
+   "message": "NOT EVALUATED \u2014 kubelet read-only port setting not stated for: default-pool | public-cp-ok",
    "remediation_cmd": "",
    "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/public-cp-ok",
    "section": "GCP-GKE",
@@ -58514,7 +58515,7 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.6"
    },
-   "message": "network not stated | prod",
+   "message": "NOT EVALUATED \u2014 network not stated | prod",
    "remediation_cmd": "",
    "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/prod",
    "section": "GCP-GKE",
@@ -58559,7 +58560,7 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.6"
    },
-   "message": "network not stated | legacy",
+   "message": "NOT EVALUATED \u2014 network not stated | legacy",
    "remediation_cmd": "",
    "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/legacy",
    "section": "GCP-GKE",
@@ -58574,7 +58575,7 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.6"
    },
-   "message": "network not stated | public-cp",
+   "message": "NOT EVALUATED \u2014 network not stated | public-cp",
    "remediation_cmd": "",
    "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/public-cp",
    "section": "GCP-GKE",
@@ -58589,7 +58590,7 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.6"
    },
-   "message": "network not stated | public-cp-ok",
+   "message": "NOT EVALUATED \u2014 network not stated | public-cp-ok",
    "remediation_cmd": "",
    "resource": "//container.googleapis.com/projects/acme-prod/locations/us-central1/clusters/public-cp-ok",
    "section": "GCP-GKE",
@@ -58832,7 +58833,7 @@
     "PCI-DSS": "10.5",
     "SOC2": "CC7.2"
    },
-   "message": "destination storage.googleapis.com names no project; not judged | all-logs",
+   "message": "NOT EVALUATED \u2014 destination storage.googleapis.com names no project; not judged | all-logs",
    "remediation_cmd": "",
    "resource": "//logging.googleapis.com/projects/acme-prod/sinks/all-logs",
    "section": "GCP-LOGGING",
@@ -58907,7 +58908,7 @@
     "PCI-DSS": "10.5",
     "SOC2": "CC7.2"
    },
-   "message": "destination storage.googleapis.com names no project; not judged | dev-export",
+   "message": "NOT EVALUATED \u2014 destination storage.googleapis.com names no project; not judged | dev-export",
    "remediation_cmd": "",
    "resource": "//logging.googleapis.com/projects/111111111111/sinks/dev-export",
    "section": "GCP-LOGGING",
@@ -60067,7 +60068,7 @@
     "PCI-DSS": "2.2",
     "SOC2": "CC7.1"
    },
-   "message": "maximum instances not stated (the platform default applies) | hook",
+   "message": "NOT EVALUATED \u2014 maximum instances not stated (the platform default applies) | hook",
    "remediation_cmd": "",
    "resource": "//cloudfunctions.googleapis.com/projects/acme-prod/locations/us-central1/functions/hook",
    "section": "GCP-SERVERLESS",
@@ -60112,7 +60113,7 @@
     "PCI-DSS": "2.2",
     "SOC2": "CC7.1"
    },
-   "message": "maximum instances not stated (the platform default applies) | public-hook",
+   "message": "NOT EVALUATED \u2014 maximum instances not stated (the platform default applies) | public-hook",
    "remediation_cmd": "",
    "resource": "//cloudfunctions.googleapis.com/projects/acme-prod/locations/us-central1/functions/public-hook",
    "section": "GCP-SERVERLESS",
@@ -60232,7 +60233,7 @@
     "PCI-DSS": "8.3.9",
     "SOC2": "CC6.1"
    },
-   "message": "container template not stated | api",
+   "message": "NOT EVALUATED \u2014 container template not stated | api",
    "remediation_cmd": "",
    "resource": "//run.googleapis.com/projects/acme-prod/locations/us-central1/services/api",
    "section": "GCP-SERVERLESS",
@@ -60262,7 +60263,7 @@
     "PCI-DSS": "8.3.9",
     "SOC2": "CC6.1"
    },
-   "message": "container template not stated | legacy-api",
+   "message": "NOT EVALUATED \u2014 container template not stated | legacy-api",
    "remediation_cmd": "",
    "resource": "//run.googleapis.com/projects/acme-prod/locations/us-central1/services/legacy-api",
    "section": "GCP-SERVERLESS",
@@ -60277,7 +60278,7 @@
     "PCI-DSS": "8.3.9",
     "SOC2": "CC6.1"
    },
-   "message": "container template not stated | public-admin",
+   "message": "NOT EVALUATED \u2014 container template not stated | public-admin",
    "remediation_cmd": "",
    "resource": "//run.googleapis.com/projects/acme-prod/locations/us-central1/services/public-admin",
    "section": "GCP-SERVERLESS",
@@ -60292,7 +60293,7 @@
     "PCI-DSS": "8.3.9",
     "SOC2": "CC6.1"
    },
-   "message": "container template not stated | public-web",
+   "message": "NOT EVALUATED \u2014 container template not stated | public-web",
    "remediation_cmd": "",
    "resource": "//run.googleapis.com/projects/acme-prod/locations/us-central1/services/public-web",
    "section": "GCP-SERVERLESS",
@@ -60566,7 +60567,7 @@
     "PCI-DSS": "11.5",
     "SOC2": "CC7.1"
    },
-   "message": "source branch or tag pattern not stated | main",
+   "message": "NOT EVALUATED \u2014 source branch or tag pattern not stated | main",
    "remediation_cmd": "",
    "resource": "//cloudbuild.googleapis.com/projects/acme-prod/locations/global/triggers/main",
    "section": "GCP-SERVERLESS",
@@ -60596,7 +60597,7 @@
     "PCI-DSS": "11.5",
     "SOC2": "CC7.1"
    },
-   "message": "source branch or tag pattern not stated | legacy",
+   "message": "NOT EVALUATED \u2014 source branch or tag pattern not stated | legacy",
    "remediation_cmd": "",
    "resource": "//cloudbuild.googleapis.com/projects/acme-prod/locations/global/triggers/legacy",
    "section": "GCP-SERVERLESS",
@@ -61451,7 +61452,7 @@
     "PCI-DSS": "7.1.1",
     "SOC2": "CC6.3"
    },
-   "message": "proxy-mode not stated (the platform default applies) | ds-1",
+   "message": "NOT EVALUATED \u2014 proxy-mode not stated (the platform default applies) | ds-1",
    "remediation_cmd": "",
    "resource": "//notebooks.googleapis.com/projects/acme-prod/locations/us-central1-a/instances/ds-1",
    "section": "GCP-AI",
@@ -61466,7 +61467,7 @@
     "PCI-DSS": "7.1.1",
     "SOC2": "CC6.3"
    },
-   "message": "access mode not stated (a Workbench instance's owners are input-only and are not returned by the API) | wb-locked",
+   "message": "NOT EVALUATED \u2014 access mode not stated (a Workbench instance's owners are input-only and are not returned by the API) | wb-locked",
    "remediation_cmd": "",
    "resource": "//notebooks.googleapis.com/projects/acme-prod/locations/us-central1-a/instances/wb-locked",
    "section": "GCP-AI",
@@ -61496,7 +61497,7 @@
     "PCI-DSS": "7.1.1",
     "SOC2": "CC6.3"
    },
-   "message": "proxy-mode not stated (the platform default applies) | ds-open",
+   "message": "NOT EVALUATED \u2014 proxy-mode not stated (the platform default applies) | ds-open",
    "remediation_cmd": "",
    "resource": "//notebooks.googleapis.com/projects/acme-prod/locations/us-central1-a/instances/ds-open",
    "section": "GCP-AI",
@@ -61511,7 +61512,7 @@
     "PCI-DSS": "7.1.1",
     "SOC2": "CC6.3"
    },
-   "message": "access mode not stated (a Workbench instance's owners are input-only and are not returned by the API) | wb-open",
+   "message": "NOT EVALUATED \u2014 access mode not stated (a Workbench instance's owners are input-only and are not returned by the API) | wb-open",
    "remediation_cmd": "",
    "resource": "//notebooks.googleapis.com/projects/acme-prod/locations/us-central1-a/instances/wb-open",
    "section": "GCP-AI",
@@ -62021,7 +62022,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.3"
    },
-   "message": "deployed model(s) legacy-v1 name no service account: they run as a Google-managed service agent whose grants are not decided | legacy-serving",
+   "message": "NOT EVALUATED \u2014 deployed model(s) legacy-v1 name no service account: they run as a Google-managed service agent whose grants are not decided | legacy-serving",
    "remediation_cmd": "",
    "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/endpoints/legacy-serving",
    "section": "GCP-AI",
@@ -63201,7 +63202,7 @@
     "PCI-DSS": "1.3",
     "SOC2": "CC6.7"
    },
-   "message": "not established: Cloud Asset Inventory listed no record set for the zone | acme-logged.example.com",
+   "message": "NOT EVALUATED \u2014 not established: Cloud Asset Inventory listed no record set for the zone | acme-logged.example.com",
    "remediation_cmd": "",
    "resource": "//dns.googleapis.com/projects/acme-prod/managedZones/acme-logged",
    "section": "GCP-NETWORK",
@@ -63231,7 +63232,7 @@
     "PCI-DSS": "1.3",
     "SOC2": "CC6.7"
    },
-   "message": "not established: Cloud Asset Inventory listed no record set for the zone | quiet.example.com",
+   "message": "NOT EVALUATED \u2014 not established: Cloud Asset Inventory listed no record set for the zone | quiet.example.com",
    "remediation_cmd": "",
    "resource": "//dns.googleapis.com/projects/acme-prod/managedZones/quiet",
    "section": "GCP-NETWORK",
@@ -64104,7 +64105,7 @@
     "PCI-DSS": "2.2",
     "SOC2": "CC7.1"
    },
-   "message": "iam.disableServiceAccountKeyUpload is set nowhere this scan can see; the effective policy is not established (Google's default depends on the organization's age) | project 222222222222",
+   "message": "NOT EVALUATED \u2014 iam.disableServiceAccountKeyUpload is set nowhere this scan can see; the effective policy is not established (Google's default depends on the organization's age) | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -64151,7 +64152,7 @@
     "PCI-DSS": "2.2",
     "SOC2": "CC7.1"
    },
-   "message": "iam.automaticIamGrantsForDefaultServiceAccounts is set nowhere this scan can see; the effective policy is not established (Google's default depends on the organization's age) | project 222222222222",
+   "message": "NOT EVALUATED \u2014 iam.automaticIamGrantsForDefaultServiceAccounts is set nowhere this scan can see; the effective policy is not established (Google's default depends on the organization's age) | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -64197,7 +64198,7 @@
     "PCI-DSS": "2.2",
     "SOC2": "CC7.1"
    },
-   "message": "iam.allowedPolicyMemberDomains is set nowhere this scan can see; the effective policy is not established (Google's default depends on the organization's age) | project 222222222222",
+   "message": "NOT EVALUATED \u2014 iam.allowedPolicyMemberDomains is set nowhere this scan can see; the effective policy is not established (Google's default depends on the organization's age) | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -64244,7 +64245,7 @@
     "PCI-DSS": "2.2",
     "SOC2": "CC7.1"
    },
-   "message": "storage.uniformBucketLevelAccess is set nowhere this scan can see; the effective policy is not established (Google's default depends on the organization's age) | project 222222222222",
+   "message": "NOT EVALUATED \u2014 storage.uniformBucketLevelAccess is set nowhere this scan can see; the effective policy is not established (Google's default depends on the organization's age) | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -64292,7 +64293,7 @@
     "PCI-DSS": "2.2",
     "SOC2": "CC7.1"
    },
-   "message": "storage.publicAccessPrevention is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+   "message": "NOT EVALUATED \u2014 storage.publicAccessPrevention is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -64340,7 +64341,7 @@
     "PCI-DSS": "2.2",
     "SOC2": "CC7.1"
    },
-   "message": "compute.vmExternalIpAccess is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+   "message": "NOT EVALUATED \u2014 compute.vmExternalIpAccess is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -64388,7 +64389,7 @@
     "PCI-DSS": "2.2",
     "SOC2": "CC7.1"
    },
-   "message": "compute.requireOsLogin is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+   "message": "NOT EVALUATED \u2014 compute.requireOsLogin is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -64436,7 +64437,7 @@
     "PCI-DSS": "2.2",
     "SOC2": "CC7.1"
    },
-   "message": "compute.skipDefaultNetworkCreation is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+   "message": "NOT EVALUATED \u2014 compute.skipDefaultNetworkCreation is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -64482,7 +64483,7 @@
     "PCI-DSS": "2.2",
     "SOC2": "CC7.1"
    },
-   "message": "compute.restrictProtocolForwardingCreationForTypes is set nowhere this scan can see; the effective policy is not established (Google's default depends on the organization's age) | project 222222222222",
+   "message": "NOT EVALUATED \u2014 compute.restrictProtocolForwardingCreationForTypes is set nowhere this scan can see; the effective policy is not established (Google's default depends on the organization's age) | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -64527,7 +64528,7 @@
     "PCI-DSS": "2.2",
     "SOC2": "CC7.1"
    },
-   "message": "compute.disableSerialPortAccess is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+   "message": "NOT EVALUATED \u2014 compute.disableSerialPortAccess is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -64572,7 +64573,7 @@
     "PCI-DSS": "2.2",
     "SOC2": "CC7.1"
    },
-   "message": "compute.requireShieldedVm is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+   "message": "NOT EVALUATED \u2014 compute.requireShieldedVm is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -64617,7 +64618,7 @@
     "PCI-DSS": "2.2",
     "SOC2": "CC7.1"
    },
-   "message": "compute.disableNestedVirtualization is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+   "message": "NOT EVALUATED \u2014 compute.disableNestedVirtualization is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -64664,7 +64665,7 @@
     "PCI-DSS": "2.2",
     "SOC2": "CC7.1"
    },
-   "message": "sql.restrictPublicIp is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+   "message": "NOT EVALUATED \u2014 sql.restrictPublicIp is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -64710,7 +64711,7 @@
     "PCI-DSS": "2.2",
     "SOC2": "CC7.1"
    },
-   "message": "sql.restrictAuthorizedNetworks is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+   "message": "NOT EVALUATED \u2014 sql.restrictAuthorizedNetworks is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -64755,7 +64756,7 @@
     "PCI-DSS": "2.2",
     "SOC2": "CC7.1"
    },
-   "message": "essentialcontacts.allowedContactDomains is set nowhere this scan can see; the effective policy is not established (Google's default depends on the organization's age) | project 222222222222",
+   "message": "NOT EVALUATED \u2014 essentialcontacts.allowedContactDomains is set nowhere this scan can see; the effective policy is not established (Google's default depends on the organization's age) | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -64800,7 +64801,7 @@
     "PCI-DSS": "2.2",
     "SOC2": "CC7.1"
    },
-   "message": "compute.disableGuestAttributesAccess is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+   "message": "NOT EVALUATED \u2014 compute.disableGuestAttributesAccess is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -64845,7 +64846,7 @@
     "PCI-DSS": "2.2",
     "SOC2": "CC7.1"
    },
-   "message": "iam.disableCrossProjectServiceAccountUsage is set nowhere this scan can see; Google's managed default restricts it unless an ancestor overrides it, and no policy under this name is visible to this scan; the effective policy is not established | project 222222222222",
+   "message": "NOT EVALUATED \u2014 iam.disableCrossProjectServiceAccountUsage is set nowhere this scan can see; Google's managed default restricts it unless an ancestor overrides it, and no policy under this name is visible to this scan; the effective policy is not established | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -64890,7 +64891,7 @@
     "PCI-DSS": "2.2",
     "SOC2": "CC7.1"
    },
-   "message": "compute.restrictXpnProjectLienRemoval is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+   "message": "NOT EVALUATED \u2014 compute.restrictXpnProjectLienRemoval is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -64935,7 +64936,7 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.6"
    },
-   "message": "compute.restrictSharedVpcSubnetworks is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+   "message": "NOT EVALUATED \u2014 compute.restrictSharedVpcSubnetworks is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -64980,7 +64981,7 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.6"
    },
-   "message": "compute.restrictVpcPeering is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+   "message": "NOT EVALUATED \u2014 compute.restrictVpcPeering is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -65025,7 +65026,7 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.6"
    },
-   "message": "compute.restrictCloudNATUsage is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+   "message": "NOT EVALUATED \u2014 compute.restrictCloudNATUsage is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -65070,7 +65071,7 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.6"
    },
-   "message": "compute.restrictLoadBalancerCreationForTypes is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+   "message": "NOT EVALUATED \u2014 compute.restrictLoadBalancerCreationForTypes is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -65115,7 +65116,7 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.6"
    },
-   "message": "compute.disableInternetNetworkEndpointGroup is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+   "message": "NOT EVALUATED \u2014 compute.disableInternetNetworkEndpointGroup is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -65160,7 +65161,7 @@
     "PCI-DSS": "1.3",
     "SOC2": "CC6.7"
    },
-   "message": "compute.setNewProjectDefaultToZonalDNSOnly is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+   "message": "NOT EVALUATED \u2014 compute.setNewProjectDefaultToZonalDNSOnly is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -65205,7 +65206,7 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.6"
    },
-   "message": "compute.disableVpcExternalIpv6 is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+   "message": "NOT EVALUATED \u2014 compute.disableVpcExternalIpv6 is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -65250,7 +65251,7 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.6"
    },
-   "message": "compute.vmCanIpForward is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+   "message": "NOT EVALUATED \u2014 compute.vmCanIpForward is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -65295,7 +65296,7 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.6"
    },
-   "message": "compute.restrictVpnPeerIPs is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+   "message": "NOT EVALUATED \u2014 compute.restrictVpnPeerIPs is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -65340,7 +65341,7 @@
     "PCI-DSS": "11.5",
     "SOC2": "CC7.1"
    },
-   "message": "compute.trustedImageProjects is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+   "message": "NOT EVALUATED \u2014 compute.trustedImageProjects is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -65385,7 +65386,7 @@
     "PCI-DSS": "2.2",
     "SOC2": "CC7.1"
    },
-   "message": "gcp.resourceLocations is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+   "message": "NOT EVALUATED \u2014 gcp.resourceLocations is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -65430,7 +65431,7 @@
     "PCI-DSS": "2.2.4",
     "SOC2": "CC7.1"
    },
-   "message": "gcp.restrictServiceUsage is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+   "message": "NOT EVALUATED \u2014 gcp.restrictServiceUsage is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -65475,7 +65476,7 @@
     "PCI-DSS": "3.4",
     "SOC2": "CC6.1"
    },
-   "message": "gcp.restrictNonCmekServices is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+   "message": "NOT EVALUATED \u2014 gcp.restrictNonCmekServices is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -65520,7 +65521,7 @@
     "PCI-DSS": "3.6.4",
     "SOC2": "CC6.1"
    },
-   "message": "gcp.restrictCmekCryptoKeyProjects is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+   "message": "NOT EVALUATED \u2014 gcp.restrictCmekCryptoKeyProjects is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -65565,7 +65566,7 @@
     "PCI-DSS": "4.1",
     "SOC2": "CC6.7"
    },
-   "message": "gcp.restrictTLSVersion is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+   "message": "NOT EVALUATED \u2014 gcp.restrictTLSVersion is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -65610,7 +65611,7 @@
     "PCI-DSS": "10.2",
     "SOC2": "CC7.2"
    },
-   "message": "gcp.detailedAuditLoggingMode is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+   "message": "NOT EVALUATED \u2014 gcp.detailedAuditLoggingMode is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -65655,7 +65656,7 @@
     "PCI-DSS": "8.3.9",
     "SOC2": "CC6.1"
    },
-   "message": "iam.serviceAccountKeyExpiryHours is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+   "message": "NOT EVALUATED \u2014 iam.serviceAccountKeyExpiryHours is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -65700,7 +65701,7 @@
     "PCI-DSS": "8.2.2",
     "SOC2": "CC6.1"
    },
-   "message": "iam.allowServiceAccountCredentialLifetimeExtension is set nowhere this scan can see; Google's managed default restricts it unless an ancestor overrides it, and no policy under this name is visible to this scan; the effective policy is not established | project 222222222222",
+   "message": "NOT EVALUATED \u2014 iam.allowServiceAccountCredentialLifetimeExtension is set nowhere this scan can see; Google's managed default restricts it unless an ancestor overrides it, and no policy under this name is visible to this scan; the effective policy is not established | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -65745,7 +65746,7 @@
     "PCI-DSS": "8.2.2",
     "SOC2": "CC6.1"
    },
-   "message": "iam.workloadIdentityPoolProviders is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+   "message": "NOT EVALUATED \u2014 iam.workloadIdentityPoolProviders is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -65790,7 +65791,7 @@
     "PCI-DSS": "8.2.2",
     "SOC2": "CC6.1"
    },
-   "message": "iam.workloadIdentityPoolAwsAccounts is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+   "message": "NOT EVALUATED \u2014 iam.workloadIdentityPoolAwsAccounts is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -65835,7 +65836,7 @@
     "PCI-DSS": "8.2.2",
     "SOC2": "CC6.1"
    },
-   "message": "iam.managed.disableServiceAccountApiKeyCreation is set nowhere this scan can see; Google's managed default restricts it unless an ancestor overrides it, and no policy under this name is visible to this scan; the effective policy is not established | project 222222222222",
+   "message": "NOT EVALUATED \u2014 iam.managed.disableServiceAccountApiKeyCreation is set nowhere this scan can see; Google's managed default restricts it unless an ancestor overrides it, and no policy under this name is visible to this scan; the effective policy is not established | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -65880,7 +65881,7 @@
     "PCI-DSS": "8.3.9",
     "SOC2": "CC6.1"
    },
-   "message": "iam.serviceAccountKeyExposureResponse is set nowhere this scan can see; Google's managed default restricts it unless an ancestor overrides it, and no policy under this name is visible to this scan; the effective policy is not established | project 222222222222",
+   "message": "NOT EVALUATED \u2014 iam.serviceAccountKeyExposureResponse is set nowhere this scan can see; Google's managed default restricts it unless an ancestor overrides it, and no policy under this name is visible to this scan; the effective policy is not established | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -65925,7 +65926,7 @@
     "PCI-DSS": "8.2.2",
     "SOC2": "CC6.1"
    },
-   "message": "storage.restrictAuthTypes is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+   "message": "NOT EVALUATED \u2014 storage.restrictAuthTypes is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -65970,7 +65971,7 @@
     "PCI-DSS": "4.1",
     "SOC2": "CC6.7"
    },
-   "message": "storage.secureHttpTransport is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+   "message": "NOT EVALUATED \u2014 storage.secureHttpTransport is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -66015,7 +66016,7 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.6"
    },
-   "message": "cloudfunctions.allowedIngressSettings is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+   "message": "NOT EVALUATED \u2014 cloudfunctions.allowedIngressSettings is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -66060,7 +66061,7 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.6"
    },
-   "message": "cloudfunctions.requireVPCConnector is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+   "message": "NOT EVALUATED \u2014 cloudfunctions.requireVPCConnector is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -66105,7 +66106,7 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.6"
    },
-   "message": "run.allowedIngress is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+   "message": "NOT EVALUATED \u2014 run.allowedIngress is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -66150,7 +66151,7 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.6"
    },
-   "message": "run.allowedVPCEgress is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+   "message": "NOT EVALUATED \u2014 run.allowedVPCEgress is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -66195,7 +66196,7 @@
     "PCI-DSS": "7.1.1",
     "SOC2": "CC6.3"
    },
-   "message": "run.managed.requireInvokerIam is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+   "message": "NOT EVALUATED \u2014 run.managed.requireInvokerIam is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -66240,7 +66241,7 @@
     "PCI-DSS": "3.6.4",
     "SOC2": "CC6.1"
    },
-   "message": "cloudkms.disableBeforeDestroy is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
+   "message": "NOT EVALUATED \u2014 cloudkms.disableBeforeDestroy is set nowhere this scan can see; the effective policy is not established (Google's default leaves it off) | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -66285,7 +66286,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.3"
    },
-   "message": "cloudbuild.disableCreateDefaultServiceAccount is set nowhere this scan can see; Google's managed default restricts it unless an ancestor overrides it, and no policy under this name is visible to this scan; the effective policy is not established | project 222222222222",
+   "message": "NOT EVALUATED \u2014 cloudbuild.disableCreateDefaultServiceAccount is set nowhere this scan can see; Google's managed default restricts it unless an ancestor overrides it, and no policy under this name is visible to this scan; the effective policy is not established | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -66330,7 +66331,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.3"
    },
-   "message": "cloudbuild.useBuildServiceAccount is set nowhere this scan can see; Google's managed default restricts it unless an ancestor overrides it, and no policy under this name is visible to this scan; the effective policy is not established | project 222222222222",
+   "message": "NOT EVALUATED \u2014 cloudbuild.useBuildServiceAccount is set nowhere this scan can see; Google's managed default restricts it unless an ancestor overrides it, and no policy under this name is visible to this scan; the effective policy is not established | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -66375,7 +66376,7 @@
     "PCI-DSS": "2.2",
     "SOC2": "CC7.1"
    },
-   "message": "resourcemanager.allowedExportDestinations is set nowhere this scan can see; Google's managed default restricts it unless an ancestor overrides it, and no policy under this name is visible to this scan; the effective policy is not established | project 222222222222",
+   "message": "NOT EVALUATED \u2014 resourcemanager.allowedExportDestinations is set nowhere this scan can see; Google's managed default restricts it unless an ancestor overrides it, and no policy under this name is visible to this scan; the effective policy is not established | project 222222222222",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-ORGPOLICY",
@@ -66435,7 +66436,7 @@
     "PCI-DSS": "6.3.3",
     "SOC2": "CC7.1"
    },
-   "message": "2 CVE(s) installed; exploited-in-the-wild status not established (no vulnerability bundle configured on the hub)",
+   "message": "NOT EVALUATED \u2014 2 CVE(s) installed; exploited-in-the-wild status not established (no vulnerability bundle configured on the hub)",
    "remediation_cmd": "",
    "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/legacy-1",
    "section": "GCP-VULN",
@@ -66510,7 +66511,7 @@
     "PCI-DSS": "6.3.3",
     "SOC2": "CC7.1"
    },
-   "message": "installed-package CVEs not established: VM Manager reports an OS inventory but no vulnerability report, and the own OSV match did not run (no OSV records in the hub's vulnerability bundle, or an OS it cannot match)",
+   "message": "NOT EVALUATED \u2014 installed-package CVEs not established: VM Manager reports an OS inventory but no vulnerability report, and the own OSV match did not run (no OSV records in the hub's vulnerability bundle, or an OS it cannot match)",
    "remediation_cmd": "",
    "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/inv-only-1",
    "section": "GCP-VULN",
@@ -66630,7 +66631,7 @@
     "PCI-DSS": "6.3.3",
     "SOC2": "CC7.1"
    },
-   "message": "installed-package CVEs not established: VM Manager reports an OS inventory but no vulnerability report, and the own OSV match did not run (no OSV records in the hub's vulnerability bundle, or an OS it cannot match)",
+   "message": "NOT EVALUATED \u2014 installed-package CVEs not established: VM Manager reports an OS inventory but no vulnerability report, and the own OSV match did not run (no OSV records in the hub's vulnerability bundle, or an OS it cannot match)",
    "remediation_cmd": "",
    "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/inv-only-1",
    "section": "GCP-VULN",
@@ -66694,7 +66695,7 @@
     "PCI-DSS": "6.3.3",
     "SOC2": "CC7.1"
    },
-   "message": "OS inventory not reported by VM Manager; pending updates not established",
+   "message": "NOT EVALUATED \u2014 OS inventory not reported by VM Manager; pending updates not established",
    "remediation_cmd": "",
    "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/bastion-1",
    "section": "GCP-VULN",
@@ -66710,7 +66711,7 @@
     "PCI-DSS": "6.3.3",
     "SOC2": "CC7.1"
    },
-   "message": "OS inventory not reported by VM Manager; pending updates not established",
+   "message": "NOT EVALUATED \u2014 OS inventory not reported by VM Manager; pending updates not established",
    "remediation_cmd": "",
    "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/web-public-1",
    "section": "GCP-VULN",
@@ -66726,7 +66727,7 @@
     "PCI-DSS": "6.3.3",
     "SOC2": "CC7.1"
    },
-   "message": "OS inventory not reported by VM Manager; pending updates not established",
+   "message": "NOT EVALUATED \u2014 OS inventory not reported by VM Manager; pending updates not established",
    "remediation_cmd": "",
    "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/rogue-1",
    "section": "GCP-VULN",
@@ -66742,7 +66743,7 @@
     "PCI-DSS": "6.3.3",
     "SOC2": "CC7.1"
    },
-   "message": "OS inventory not reported by VM Manager; pending updates not established",
+   "message": "NOT EVALUATED \u2014 OS inventory not reported by VM Manager; pending updates not established",
    "remediation_cmd": "",
    "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/ghost-1",
    "section": "GCP-VULN",
@@ -66894,7 +66895,7 @@
     "PCI-DSS": "7.2.1",
     "SOC2": "CC6.3"
    },
-   "message": "Access Approval settings not read: the session has no API read source (grant accessapproval.settings.get and scan through the hub)",
+   "message": "NOT EVALUATED \u2014 Access Approval settings not read: the session has no API read source (grant accessapproval.settings.get and scan through the hub)",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/111111111111",
    "section": "GCP-GOVERNANCE",
@@ -66910,7 +66911,7 @@
     "PCI-DSS": "7.2.1",
     "SOC2": "CC6.3"
    },
-   "message": "Access Approval settings not read: the session has no API read source (grant accessapproval.settings.get and scan through the hub)",
+   "message": "NOT EVALUATED \u2014 Access Approval settings not read: the session has no API read source (grant accessapproval.settings.get and scan through the hub)",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/222222222222",
    "section": "GCP-GOVERNANCE",
@@ -66926,7 +66927,7 @@
     "PCI-DSS": "7.2.1",
     "SOC2": "CC6.3"
    },
-   "message": "Access Approval settings not read: the session has no API read source (grant accessapproval.settings.get and scan through the hub)",
+   "message": "NOT EVALUATED \u2014 Access Approval settings not read: the session has no API read source (grant accessapproval.settings.get and scan through the hub)",
    "remediation_cmd": "",
    "resource": "//cloudresourcemanager.googleapis.com/projects/987654321098",
    "section": "GCP-GOVERNANCE",
@@ -66942,7 +66943,7 @@
     "PCI-DSS": "7.1.1",
     "SOC2": "CC6.3"
    },
-   "message": "2-step verification not established: the Workspace directory is not read: the connection carries no workspace_customer_id and workspace_admin_subject (an opt-in read through domain-wide delegation)",
+   "message": "NOT EVALUATED \u2014 2-step verification not established: the Workspace directory is not read: the connection carries no workspace_customer_id and workspace_admin_subject (an opt-in read through domain-wide delegation)",
    "remediation_cmd": "",
    "resource": "//admin.googleapis.com/customers/unknown",
    "section": "GCP-GOVERNANCE",
@@ -66958,7 +66959,7 @@
     "PCI-DSS": "7.2.4",
     "SOC2": "CC6.2"
    },
-   "message": "super-admin use for Cloud administration not established: the Workspace directory is not read: the connection carries no workspace_customer_id and workspace_admin_subject (an opt-in read through domain-wide delegation)",
+   "message": "NOT EVALUATED \u2014 super-admin use for Cloud administration not established: the Workspace directory is not read: the connection carries no workspace_customer_id and workspace_admin_subject (an opt-in read through domain-wide delegation)",
    "remediation_cmd": "",
    "resource": "//admin.googleapis.com/customers/unknown",
    "section": "GCP-GOVERNANCE",
