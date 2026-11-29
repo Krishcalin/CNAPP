@@ -376,3 +376,40 @@ def test_a_scan_with_a_nul_in_a_message_or_a_resource_keeps_its_findings():
     stored = {f["finding_key"]: f for f in st.open_findings("111111111111")}
     assert set(stored) == {"S3-001|bucket-1", "S3-002|bucket" + REPL + "2"}
     assert stored["S3-001|bucket-1"]["message"] == "tag value a" + REPL + "b"
+
+
+# ── review PG-3: a CHECK is replaced in one statement, and only when it differs ──
+def test_no_check_upgrade_drops_a_constraint_in_a_statement_of_its_own():
+    """DROP CONSTRAINT and ADD CONSTRAINT were two autocommit statements on every start:
+    when the ADD failed the DROP had committed and the table had no CHECK at all."""
+    upgrades = [s for s in D.POSTGRES_ALTERS if "DROP CONSTRAINT" in s]
+    assert len(upgrades) == 2
+    for stmt, (table, name) in zip(upgrades, (
+            ("workspace_members", "workspace_members_role_check"),
+            ("connectors", "connectors_type_check"))):
+        assert stmt.count(";") == 2 and stmt.endswith("END IF; END $$")   # one ALTER inside
+        assert (f"ALTER TABLE {table} DROP CONSTRAINT IF EXISTS {name}, "
+                f"ADD CONSTRAINT {name} CHECK (") in stmt
+        assert stmt.startswith("DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint")
+        assert f"to_regclass('{table}')" in stmt and f"conname = '{name}'" in stmt
+    assert not any(s.lstrip().upper().startswith("ALTER TABLE") and "DROP CONSTRAINT" in s
+                   for s in D.POSTGRES_ALTERS)
+
+
+def test_the_guard_compares_the_definition_as_postgres_returns_it():
+    """The text pg_get_constraintdef returned on PostgreSQL 16.16 for the role CHECK. The
+    guard skips the ALTER (and its ACCESS EXCLUSIVE lock) when the stored text is this."""
+    want = ("CHECK ((role = ANY (ARRAY['auditor'::text, 'viewer'::text, 'ingest'::text, "
+            "'analyst'::text, 'admin'::text])))")
+    assert D.postgres_in_check_def("role", D.WORKSPACE_ROLES) == want
+    stmt = D.postgres_check_upgrade("workspace_members", "workspace_members_role_check",
+                                    "role", D.WORKSPACE_ROLES)
+    assert "pg_get_constraintdef(oid) = '" + want.replace("'", "''") + "'" in stmt
+    # the same roles the table is created with, on both engines
+    listed = "CHECK(role IN (%s))" % ",".join("'%s'" % r for r in D.WORKSPACE_ROLES)
+    assert listed in " ".join(D.POSTGRES_DDL) and listed in S._DDL
+    # every connector type is in the guard and in the constraint
+    conn = D.postgres_check_upgrade("connectors", "connectors_type_check", "type",
+                                    S.CONNECTOR_TYPES)
+    for t in S.CONNECTOR_TYPES:
+        assert conn.count("'%s'" % t) == 1 and conn.count("''%s''::text" % t) == 1

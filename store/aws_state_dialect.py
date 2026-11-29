@@ -1289,6 +1289,42 @@ def sqlite_needs_outstanding_job_index(conn, table: str, index: str) -> bool:
 # So widening a CHECK needs a real statement, and it must be idempotent because
 # `migrate()` runs on every open.
 
+def postgres_in_check_def(column: str, values) -> str:
+    """``CHECK(column IN (values))`` as PostgreSQL stores and returns it from
+    ``pg_get_constraintdef``. Read off PostgreSQL 16.16 for both constraints below
+    (review PG-3). If another server version words it differently the guard in
+    ``postgres_check_upgrade`` simply does not match and the constraint is replaced, in
+    one statement, as it was on every start before the guard existed."""
+    return "CHECK ((%s = ANY (ARRAY[%s])))" % (
+        column, ", ".join("'%s'::text" % v for v in values))
+
+
+def postgres_check_upgrade(table: str, name: str, column: str, values) -> str:
+    """Bring ``table``'s CHECK ``name`` to ``column IN (values)``.
+
+    It was two statements, DROP CONSTRAINT IF EXISTS then ADD CONSTRAINT, each committed
+    on its own by the autocommit migration connection and run on every start. When the
+    ADD failed (an older binary's narrower list against a row a newer one had stored) the
+    DROP had already committed and the table was left with no CHECK at all; and every
+    start took ACCESS EXCLUSIVE on a hot table twice (review PG-3).
+
+    Now ONE ``ALTER TABLE`` drops and adds, so a failed ADD restores the old constraint,
+    inside a DO block that skips it when the stored definition is already the wanted one,
+    so a normal start takes no lock on the table."""
+    values = list(values)
+    want = postgres_in_check_def(column, values).replace("'", "''")
+    check = "CHECK (%s IN (%s))" % (column, ",".join("'%s'" % v for v in values))
+    return (f"DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint "
+            f"WHERE conrelid = to_regclass('{table}') AND conname = '{name}' "
+            f"AND pg_get_constraintdef(oid) = '{want}') THEN "
+            f"ALTER TABLE {table} DROP CONSTRAINT IF EXISTS {name}, "
+            f"ADD CONSTRAINT {name} {check}; "
+            f"END IF; END $$")
+
+
+#: workspace_members.role, as both dialects' CREATE TABLE writes it.
+WORKSPACE_ROLES = ("auditor", "viewer", "ingest", "analyst", "admin")
+
 # ── v59: a connector's name is unique inside its workspace (review 2026-11-22, A-8) ──
 # The name was unique across the hub, so "connector name already in use" told one tenant
 # that another tenant held that name. ``connectors.workspace_id`` is the workspace the
@@ -1328,18 +1364,14 @@ POSTGRES_ALTERS: List[str] = [
     "ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS deep_dspm_enabled INTEGER NOT NULL DEFAULT 0",
     # v24: opt-in AI-runtime-detection verdict-lane entitlement on an existing workspaces table.
     "ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS aidr_ingest_enabled INTEGER NOT NULL DEFAULT 0",
-    "ALTER TABLE workspace_members DROP CONSTRAINT IF EXISTS "
-    "workspace_members_role_check",
-    "ALTER TABLE workspace_members ADD CONSTRAINT workspace_members_role_check "
-    "CHECK (role IN ('auditor','viewer','ingest','analyst','admin'))",
+    postgres_check_upgrade("workspace_members", "workspace_members_role_check", "role",
+                           WORKSPACE_ROLES),
     # Same bug, second occurrence: a database created before ServiceDesk Plus
     # keeps the five-type CHECK, so an 'sdp' connector cannot be created at all.
-    # DROP ... IF EXISTS then ADD is idempotent and needs no probe -- unlike the
-    # sqlite side, Postgres can drop a CHECK in place, so there is no table
-    # rebuild and nothing for connector_rules to cascade off. Generated from
+    # Unlike the sqlite side, Postgres can replace a CHECK in place, so there is no
+    # table rebuild and nothing for connector_rules to cascade off. Generated from
     # aws_state.CONNECTOR_TYPES, so a new type widens every existing database.
-    "ALTER TABLE connectors DROP CONSTRAINT IF EXISTS connectors_type_check",
-    "ALTER TABLE connectors ADD CONSTRAINT connectors_type_check " + connector_type_check(),
+    postgres_check_upgrade("connectors", "connectors_type_check", "type", CONNECTOR_TYPES),
     # v32: one queued-or-running job per account / scope, after failing duplicates (R-31).
     # Last, so scan_jobs.heartbeat_at (v28, above) exists for the de-duplication's ranking.
     *(postgres_outstanding_job_upgrade(t, k, i) for t, k, i in OUTSTANDING_JOB_INDEXES),

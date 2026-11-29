@@ -334,13 +334,14 @@ def test_postgres_also_widens_the_connector_type_check():
 
 def test_the_postgres_connector_upgrade_is_idempotent():
     """migrate() runs on every open; a DROP without IF EXISTS fails the second
-    time and takes the whole startup with it."""
+    time and takes the whole startup with it. The DROP and the ADD are one statement
+    (review PG-3), so a failed ADD leaves the old constraint in place."""
     from store import aws_state_dialect
     stmts = [s for s in aws_state_dialect.POSTGRES_ALTERS
              if "connectors_type_check" in s]
-    assert len(stmts) == 2
-    assert "DROP CONSTRAINT IF EXISTS" in stmts[0]
-    assert stmts[1].startswith("ALTER TABLE connectors ADD CONSTRAINT")
+    assert len(stmts) == 1
+    assert ("ALTER TABLE connectors DROP CONSTRAINT IF EXISTS connectors_type_check, "
+            "ADD CONSTRAINT connectors_type_check CHECK (type IN (") in stmts[0]
 
 
 def test_both_engines_admit_exactly_the_same_connector_types():
