@@ -31,7 +31,9 @@ Moved out of `CLAUDE.md`. `CLAUDE.md` holds the rules every task needs.
       Prisma Cloud, Defender for Cloud and Lacework check on GCP, Google's Security Health
       Analytics detectors and the secure-by-default constraints.
     - A record check returns PASS, FAIL or WARN. **WARN means the record does not state
-      the fact** and is never an invented PASS.
+      the fact** and is never an invented PASS. `gcp_checks._result` marks every WARN
+      row `NOT EVALUATED — ` (`cnapp_finding.not_established`), so it fails no control
+      and does not count its check as evaluated. Write the message without the marker.
     - A project check judges a project from several families (a metric AND its alert, an
       audit config, an inherited org policy).
     - Every check reads one CAI permission, so the onboarding grant is

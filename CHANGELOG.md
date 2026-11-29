@@ -6,6 +6,39 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased — AccuKnox parity
 
+### Fixed — a Google Cloud or Oracle Cloud "not stated" row is NOT EVALUATED (review K-5)
+
+A Google Cloud check answers WARN when the record does not state the fact it judges,
+for example "softDeletePolicy not stated". These rows carried no NOT EVALUATED marker,
+so the scorecard read them as verdicts: every control the check maps to was counted as
+failed, and the check was counted as evaluated.
+
+- **The marker.** Every Google Cloud WARN row now begins `NOT EVALUATED — `, followed by
+  the text it had before. This is the marker Azure's "Resource Graph did not report"
+  rows carry, and the one every reader looks for (`store.aws_state.is_not_evaluated`).
+  It is added in one place, where the row is made (`gcp_checks._result`, through
+  `cnapp_finding.not_established`), so a new check cannot leave it out.
+- **Oracle Cloud** had the same gap ("not established: ...") and takes the same line in
+  `oracle_checks._result`.
+- **No verdict moved.** A row that was WARN is still WARN, and a row that was FAIL is
+  still FAIL with its severity. A bucket that states soft delete off still fails its
+  controls, also beside a bucket that states nothing.
+
+What changes for a user:
+
+- **Compliance.** A control that only "not stated" rows name moves from failed to not
+  evaluated. A control that a real FAIL names stays failed.
+- **Posture coverage.** A check whose rows are all "not stated" is no longer counted as
+  evaluated, so `checks_evaluated` falls, `checks_not_evaluated` rises, and a grade can
+  become provisional or withheld. A check that judged one record and found another
+  silent is still evaluated.
+- **Open findings.** A check with a "not stated" row is not counted as covered, so the
+  scan does not resolve that check's open findings. This is the rule Azure and AWS rows
+  already follow.
+- **Message text.** The WARN messages gain the prefix, so their finding fingerprints
+  change once.
+- AWS, Azure and Kubernetes output is unchanged.
+
 ### Changed — plain English in the product and its documents
 
 The text a person reads is now written in short, plain sentences with no idioms,

@@ -182,7 +182,8 @@ def _result(status: str, cid: str, resource: str, message: str) -> GcpResult:
         return GcpResult(status, cid, d.section, resource, message, d.severity,
                          dict(d.compliance), d.remediation)
     if status == "WARN":
-        return GcpResult(status, cid, d.section, resource, message, "LOW", dict(d.compliance))
+        return GcpResult(status, cid, d.section, resource,
+                         cnapp_finding.not_established(message), "LOW", dict(d.compliance))
     # A PASS row carries the check's controls too: a control is counted as passed
     # only from a row that names it, so without them no control of this provider
     # could ever pass (quality review 2026-11-20).
