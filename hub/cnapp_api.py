@@ -2886,13 +2886,12 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
 
         Verify it with `scripts/overwatch_evidence.py verify --in <file> --pub <key>`,
         which is stdlib-only and needs no MonitorCloud install."""
-        import os as _os
         import time as _time
         from engine import aws_evidence_bundle
 
         try:
             seed = aws_evidence_bundle.seed_from_text(
-                _os.environ.get("OVERWATCH_EVIDENCE_SIGNING_KEY"))
+                cnapp_envname.read("EVIDENCE_SIGNING_KEY"))
         except aws_evidence_bundle.BundleError as e:
             # A configured-but-malformed key must never degrade to an unsigned bundle:
             # the operator would believe their evidence was signed.

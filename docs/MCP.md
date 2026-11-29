@@ -28,7 +28,7 @@ So this server enforces the boundary and does not only describe it:
 
 | | |
 |---|---|
-| **The server refuses to start** without `OVERWATCH_MCP_ACK_CLIENT_EGRESS=1` | the egress becomes a decision somebody made, not a default nobody noticed |
+| **The server refuses to start** without `MONITORCLOUD_MCP_ACK_CLIENT_EGRESS=1` | the egress becomes a decision somebody made, not a default nobody noticed |
 | **Identifiers are redacted by default** | the analysis leaves the server; the ARNs do not |
 | **Every tool call is written to an audit log** | we can't audit what your client did, but we can tell you exactly what left the server |
 
@@ -53,7 +53,7 @@ act.
 python -m engine.aws_live_scanner --json reports/scan.json
 
 # 2. Acknowledge the client boundary, then run the server
-export OVERWATCH_MCP_ACK_CLIENT_EGRESS=1
+export MONITORCLOUD_MCP_ACK_CLIENT_EGRESS=1
 python -m hub.cnapp_mcp --report reports/scan.json
 ```
 
@@ -67,7 +67,7 @@ Without the acknowledgement the server prints its reasoning to stderr and exits 
     "overwatch": {
       "command": "python",
       "args": ["/path/to/cnapp_mcp.py", "--report", "/path/to/reports/scan.json"],
-      "env": { "OVERWATCH_MCP_ACK_CLIENT_EGRESS": "1" }
+      "env": { "MONITORCLOUD_MCP_ACK_CLIENT_EGRESS": "1" }
     }
   }
 }
@@ -77,10 +77,12 @@ Without the acknowledgement the server prints its reasoning to stderr and exits 
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `OVERWATCH_MCP_ACK_CLIENT_EGRESS` | *(unset)* | `1` to start at all. |
-| `OVERWATCH_MCP_SERVE_IDENTIFIERS` | *(unset)* | `1` to serve real ARNs, account IDs and IPs. |
-| `OVERWATCH_MCP_REPORT` | *(unset)* | Report path, if you do not want to pass `--report`. |
-| `OVERWATCH_MCP_AUDIT` | `evidence/mcp_audit.jsonl` | Where the per-call audit log is written. |
+| `MONITORCLOUD_MCP_ACK_CLIENT_EGRESS` | *(unset)* | `1` to start at all. |
+| `MONITORCLOUD_MCP_SERVE_IDENTIFIERS` | *(unset)* | `1` to serve real ARNs, account IDs and IPs. |
+| `MONITORCLOUD_MCP_REPORT` | *(unset)* | Report path, if you do not want to pass `--report`. |
+| `MONITORCLOUD_MCP_AUDIT` | `evidence/mcp_audit.jsonl` | Where the per-call audit log is written. |
+nThe pre-rename names (`OVERWATCH_MCP_...`) are still read. When both are set, the
+`MONITORCLOUD_` name wins, so an old `1` cannot reopen a gate closed under the new name.
 
 ---
 
@@ -129,7 +131,7 @@ Confirm two things before you treat it as air-gapped. People have made both mist
 2. **Verify. Do not assume.** Watch the host's egress while you run a few queries. If you
    cannot observe it, do not claim it.
 
-With a local model it is reasonable to set `OVERWATCH_MCP_SERVE_IDENTIFIERS=1`, because
+With a local model it is reasonable to set `MONITORCLOUD_MCP_SERVE_IDENTIFIERS=1`, because
 the identifiers do not leave the host. The flag exists for this case.
 
 ---

@@ -77,7 +77,7 @@ Environment:
                          Azure ``_AZURE_RESOURCE_ID`` + ``_AZURE_PLAN_ID`` + ``_AZURE_CLIENT_ID``;
                          Google ``_GCP_SERVICE_NAME`` + ``_GCP_SECRET_DIR``. The chart
                          deploy/helm/overwatch-hub sets them on the worker only.
-  OVERWATCH_AIRGAP       "1" documents the sealed posture — no behavioural branch (all
+  MONITORCLOUD_AIRGAP    "1" documents the sealed posture — no behavioural branch (all
                          optional seams already default off); the runbook enforces it.
 
 AUTH IS FAIL-CLOSED. A production deployment MUST pass a ``current_principal`` dependency
@@ -620,8 +620,8 @@ def create_app_with_local_auth(*, service=None):
     to OBTAIN that session. An operator who authenticates at their own edge keeps
     using `create_app_from_env` and injects their IdP dependency instead.
 
-    The first administrator comes from OVERWATCH_BOOTSTRAP_USER /
-    OVERWATCH_BOOTSTRAP_PASSWORD, applied once against an empty user table. There is
+    The first administrator comes from MONITORCLOUD_BOOTSTRAP_USER /
+    MONITORCLOUD_BOOTSTRAP_PASSWORD, applied once against an empty user table. There is
     no default credential and nothing is printed — see cnapp_authn.bootstrap_admin.
     """
     from hub import cnapp_api

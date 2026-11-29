@@ -104,6 +104,7 @@ AWS-Security-Scanner/
 │   ├── aws_unused.py               # CIEM unused-access/right-sizing — Access-Analyzer+SLAD, dormancy down-rank, pure
 │   ├── aws_sidescan.py             # Agentless CWPP core — inventory parsers + dpkg/rpm/apk vercmp + OSV match + secrets + HAS_VULN edges, pure
 │   ├── cnapp_vulnstore.py          # On-disk SQLite index of the hub's vulnerability bundle — records + NVD read per query, built atomically from the persisted JSON, never an empty bundle for an unreadable index, pure (stdlib)
+│   ├── cnapp_envname.py            # Product settings under both names: MONITORCLOUD_<NAME> first, then the pre-rename OVERWATCH_<NAME>; an empty value is "not set" — read by cnapp_authn, cnapp_mcp, cnapp_api, aws_live_scanner and scripts/overwatch_evidence.py
 │   ├── aws_sidescan_ebs.py         # EBS Direct-API block plane — plan/delta/checksum/sparse-reassembly/cleanup, pure (live I/O deferred)
 │   ├── aws_sidescan_fs.py          # Userspace fs extractor — GPT/MBR partition reader + root-fs selection (pure); DissectExtractor seam, never-false-clean (ext4/xfs parse = Linux-CI follow-on)
 │   ├── aws_ed25519.py              # Vendored pure-stdlib Ed25519 (RFC 8032) — signs/verifies the offline vuln-feed bundle, no new dep

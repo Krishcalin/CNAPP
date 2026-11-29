@@ -24,7 +24,7 @@ FROM python:3.12-slim AS runtime
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     CNAPP_STATIC_DIR=/app/frontend/dist \
-    OVERWATCH_LOCAL_DEV=1
+    MONITORCLOUD_LOCAL_DEV=1
 WORKDIR /app
 COPY --from=deps /usr/local/lib/python3.12/site-packages /usr/local/lib/python3.12/site-packages
 COPY --from=deps /usr/local/bin /usr/local/bin

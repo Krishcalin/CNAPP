@@ -283,6 +283,7 @@ FLOORS = {
     "test_egress_replay.py": 4,
     "test_eks_aliases.py": 10,
     "test_engine_eol.py": 15,
+    "test_envname.py": 17,
     "test_estate_scale.py": 2,
     "test_estate_service.py": 14,
     "test_evidence.py": 28,

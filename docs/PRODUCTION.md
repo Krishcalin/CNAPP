@@ -21,9 +21,11 @@ as a broken deployment.
 
 ```
 CNAPP_AUTH_MODE=local
-OVERWATCH_BOOTSTRAP_USER=<first admin>
-OVERWATCH_BOOTSTRAP_PASSWORD=<strong, from your secret store>
+MONITORCLOUD_BOOTSTRAP_USER=<first admin>
+MONITORCLOUD_BOOTSTRAP_PASSWORD=<strong, from your secret store>
 ```
+nThe pre-rename names `OVERWATCH_BOOTSTRAP_USER` and `OVERWATCH_BOOTSTRAP_PASSWORD` are still
+read. When both are set, the `MONITORCLOUD_` name wins.
 
 `local` uses the built-in provider: pbkdf2 password hashing, server-side
 sessions, optional TOTP, workspace RBAC. A request with no sign-in gets an empty

@@ -46,13 +46,13 @@ services:
       # the ws-default workspace.
       CNAPP_DB_URL: postgresql://overwatch:overwatch-local-only@db:5432/overwatch
       CNAPP_STATIC_DIR: /app/frontend/dist
-      OVERWATCH_LOCAL_DEV: "1"          # only used by the no-login smoke entrypoint
+      MONITORCLOUD_LOCAL_DEV: "1"          # only used by the no-login smoke entrypoint
       # First administrator, applied ONCE against an empty user table and ignored
       # thereafter (cnapp_authn.bootstrap_admin). There is no default credential and
       # nothing is printed to the log. Change these before you use this anywhere but
       # a laptop.
-      OVERWATCH_BOOTSTRAP_USER: admin
-      OVERWATCH_BOOTSTRAP_PASSWORD: overwatch-local-admin
+      MONITORCLOUD_BOOTSTRAP_USER: admin
+      MONITORCLOUD_BOOTSTRAP_PASSWORD: overwatch-local-admin
       # Opt INTO the live "update signatures" fetch (CISA KEV / FIRST.org EPSS / OSV).
       # Public-data INGRESS over HTTPS behind the aws_vulnfeed_fetch SSRF/TLS/allowlist
       # guards; superadmin-gated. Off in the shipped product; enabled here for local use.
@@ -180,9 +180,9 @@ services:
     command: ["python", "/app/deploy/local/seed_extra_demo.py"]
     environment:
       CNAPP_DB_URL: postgresql://overwatch:overwatch-local-only@db:5432/overwatch
-      OVERWATCH_URL: http://app:8080
-      OVERWATCH_SEED_USER: admin
-      OVERWATCH_SEED_PASSWORD: overwatch-local-admin
+      MONITORCLOUD_URL: http://app:8080
+      MONITORCLOUD_SEED_USER: admin
+      MONITORCLOUD_SEED_PASSWORD: overwatch-local-admin
     volumes:
       - ../../tests:/app/demo:ro
       - ./seed_extra_demo.py:/app/deploy/local/seed_extra_demo.py:ro
@@ -209,9 +209,9 @@ services:
     command: ["python", "/app/deploy/local/seed_vuln_demo.py"]
     environment:
       CNAPP_DB_URL: postgresql://overwatch:overwatch-local-only@db:5432/overwatch
-      OVERWATCH_URL: http://app:8080
-      OVERWATCH_SEED_USER: admin
-      OVERWATCH_SEED_PASSWORD: overwatch-local-admin
+      MONITORCLOUD_URL: http://app:8080
+      MONITORCLOUD_SEED_USER: admin
+      MONITORCLOUD_SEED_PASSWORD: overwatch-local-admin
     volumes:
       - ./seed_vuln_demo.py:/app/deploy/local/seed_vuln_demo.py:ro
     depends_on:

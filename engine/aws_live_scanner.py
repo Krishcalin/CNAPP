@@ -71,6 +71,7 @@ from engine import aws_apisec
 from engine import aws_easm
 from engine import cnapp_api_inventory
 from engine import cnapp_ai_inventory
+from engine import cnapp_envname
 from engine import aws_deepplane
 from engine import aws_correlate
 from engine import aws_kube
@@ -3270,8 +3271,8 @@ class AWSLiveScanner:
         # AMI-04 (CIS-Compute 2.1.1). A naming convention is an organisational fact that
         # nothing in an AMI reveals, so the check reports NOT EVALUATED until this is set
         # rather than guessing a pattern and failing correct estates.
-        self.ami_name_pattern: Optional[str] = os.environ.get(
-            "OVERWATCH_AMI_NAME_PATTERN") or None
+        self.ami_name_pattern: Optional[str] = cnapp_envname.read(
+            "AMI_NAME_PATTERN") or None
         self._session  = session          # boto3.Session for assumed-role scans; None = ambient creds
         self.all_regions_scan = all_regions
         self.graph: Optional[SecurityGraph] = None
@@ -6923,7 +6924,7 @@ class AWSLiveScanner:
         if not self.ami_name_pattern:
             self._add("INFO", "AMI-04", "AMI", "ami",
                       "AMI naming convention NOT EVALUATED. To check it, set ami_name_pattern (or "
-                      "OVERWATCH_AMI_NAME_PATTERN) to the organisation's naming convention")
+                      "MONITORCLOUD_AMI_NAME_PATTERN) to the organisation's naming convention")
         else:
             offenders = 0
             for img in images:

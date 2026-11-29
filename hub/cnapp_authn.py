@@ -31,8 +31,8 @@ common answers are both wrong:
   * Auto-generating one and printing it to stdout puts a live credential in
     container logs, which are aggregated, shipped and retained.
 
-So the first administrator comes from `OVERWATCH_BOOTSTRAP_USER` /
-`OVERWATCH_BOOTSTRAP_PASSWORD`, applied ONCE against an empty user table and
+So the first administrator comes from `MONITORCLOUD_BOOTSTRAP_USER` /
+`MONITORCLOUD_BOOTSTRAP_PASSWORD` (the pre-rename `OVERWATCH_` names are still read), applied ONCE against an empty user table and
 ignored entirely thereafter. The operator chooses the secret, it never appears in a
 log line, and re-running with the variables still set cannot silently reset a
 password that has since been changed.
@@ -46,6 +46,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional
 from engine import aws_authn
 from engine import aws_qr
 from engine import aws_totp
+from engine import cnapp_envname
 
 #: How long a session survives without being re-issued. Twelve hours is a working
 #: day: long enough not to interrupt an investigation, short enough that a forgotten
@@ -666,8 +667,8 @@ def bootstrap_admin(store: UserStore, workspaces=None, *,
     docstring for why there is no default credential and nothing is printed.
     """
     env = env if env is not None else os.environ
-    username = (env.get("OVERWATCH_BOOTSTRAP_USER") or "").strip().lower()
-    password = env.get("OVERWATCH_BOOTSTRAP_PASSWORD") or ""
+    username = (cnapp_envname.read("BOOTSTRAP_USER", "", env) or "").strip().lower()
+    password = cnapp_envname.read("BOOTSTRAP_PASSWORD", "", env) or ""
     if not username or not password:
         return None
     if store.user_count() > 0:

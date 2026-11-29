@@ -6,6 +6,28 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased — AccuKnox parity
 
+### Changed — settings are named `MONITORCLOUD_*`; the `OVERWATCH_*` names are still read
+
+The rename to MonitorCloud left the product's own settings under the old name. They are now
+named `MONITORCLOUD_<NAME>`, and an install that sets `OVERWATCH_<NAME>` keeps working.
+
+- **The rule** (`engine/cnapp_envname.py`): the `MONITORCLOUD_` name is read first; if it is
+  unset or empty, the `OVERWATCH_` name is read. When the new name is set, the old one is not
+  consulted.
+- **Settings covered:** `BOOTSTRAP_USER`, `BOOTSTRAP_PASSWORD`, `EVIDENCE_SIGNING_KEY`,
+  `MCP_ACK_CLIENT_EGRESS`, `MCP_SERVE_IDENTIFIERS`, `MCP_REPORT`, `MCP_AUDIT`,
+  `AMI_NAME_PATTERN`, and for the local stack `LOCAL_DEV`, `URL`, `SEED_USER`, `SEED_PASSWORD`.
+  `AIRGAP` is documented under the new name; nothing reads it.
+- **Messages and documents** name the new setting. The AMI-04 "NOT EVALUATED" row and its
+  fix guidance now say `MONITORCLOUD_AMI_NAME_PATTERN`.
+- **Not changed:** every `CNAPP_*` setting; the pipeline variable names in the CI templates
+  (`OVERWATCH_INGEST_TOKEN`, `OVERWATCH_SECRET_SALT` and the others), which are names a
+  customer chooses in their own pipeline; `OVERWATCH_RECORD_CHECKS`, a developer switch for
+  the test suite; the Postgres user, the image's user and the `overwatch-vulndb.json` file
+  name, which an existing volume depends on.
+- `docs/CIS_COMPUTE_BENCHMARK.md` still shows `OVERWATCH_AMI_NAME_PATTERN`. It is a generated
+  file with no generator in the repository, so it was not edited; the name it shows still works.
+
 ### Fixed — a Google Cloud or Oracle Cloud "not stated" row is NOT EVALUATED (review K-5)
 
 A Google Cloud check answers WARN when the record does not state the fact it judges,
