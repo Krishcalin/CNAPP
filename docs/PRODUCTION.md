@@ -210,6 +210,37 @@ CNAPP_DB_URL=postgresql://user:pass@host:5432/overwatch
 Schema creation and migration run at startup. Take a backup before the first start
 on an existing database, because migrations change constraints in place.
 
+## Workspaces: suspending, archiving, and who owns an account
+
+**Status.** A platform administrator sets a workspace's status with
+`PUT /api/workspaces/{id}` (`{"status": "suspended"}`, `"archived"` or `"active"`).
+
+- `suspended`: the workspace can still be read. Every change, every scan (scheduled or on
+  demand) and every delivery is refused or not started.
+- `archived`: nothing in it can be read or changed.
+- The refusal is HTTP 423 and says which of the two it is. A platform administrator is
+  refused too, and restores the workspace by setting it `active` again.
+
+**Onboarding claims.** Naming an account id or a tenant at onboarding does not make it
+yours. The claim is pending until the connection validates, and only a validated claim
+keeps another workspace from claiming the same id.
+
+```
+MONITORCLOUD_CLAIM_TTL_HOURS=168      # optional; this is the default (seven days)
+```
+
+- A pending claim that is not validated in that time expires. Onboard again to renew it.
+- A workspace administrator can release a claim with `POST /api/claims/{id}/release`.
+  Scanning stops. What was scanned stays in that workspace.
+- An id that one workspace validated and then released cannot yet be claimed by a
+  different workspace. Its stored history would have to be deleted first, and this
+  version has no command for that.
+
+**Upgrading.** The first start after upgrading writes a claim for every account and
+connection already onboarded. One the hub has reached (an active account, a finished
+scan) is validated. One that was only ever named becomes a pending claim with a fresh
+expiry: its workspace validates it as usual, or onboards again if it expires first.
+
 ## Before you call it live
 
 - [ ] `docker logs` shows `Application startup complete`, and not a `CNAPP_AUTH_MODE` refusal
