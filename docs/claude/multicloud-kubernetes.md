@@ -41,8 +41,20 @@ Moved out of `CLAUDE.md`. `CLAUDE.md` holds the rules every task needs. The EKS 
   The `kubernetes.io/bootstrapping: rbac-defaults` label on a binding and a `system:` name
   exempt nothing. `operator_grants` removes the shipped grants; the `K8S-RBAC` checks,
   `k8s_kiem.reach_admin` and the IaC RBAC checks judge what is left.
-- **Still exempt on the subject alone:** the service accounts of the system namespaces
-  (`k8s_core.is_system_account`). That is K-3, the owner's decision.
+- **Exempt from FAIL on the subject alone, and said (K-3, decided 2026-11-29):** the
+  service accounts of the system namespaces (`k8s_core.is_system_account`: an account
+  there, one named as a user, or the namespace's group). A grant an operator-made binding
+  gives one is a WARN row marked `NOT EVALUATED` (`k8s_checks._system_account_row`). The
+  row names the binding, the role and the account, and says why it is not a FAIL. This
+  holds for `K8S-RBAC-03` and `K8S-RBAC-05` to `-11`, and for the group in `K8S-RBAC-02`.
+  - **Why the marker.** An unmarked WARN counts the check's controls as failed. A PASS
+    beside the row would be a clean result. With the marker the control is not evaluated
+    and the row is in the finding catalogue.
+  - **What it costs.** A check with such a row and no FAIL counts as not evaluated in
+    posture coverage, and `aws_state.coverage_exclusions` leaves the check out of
+    auto-resolution while the row is there.
+  - **Still silent:** `k8s_kiem.reach_admin` (`K8S-KIEM-01`) and the IaC RBAC checks skip
+    these accounts without a row.
 - **The source.** Kubernetes' bootstrap policy test data
   (`plugin/pkg/auth/authorizer/rbac/bootstrappolicy/testdata/` in kubernetes/kubernetes),
   the three binding files at the `.0` tag of each minor from 1.26 to 1.37. They are kept as

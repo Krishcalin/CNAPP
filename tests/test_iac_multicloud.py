@@ -96,7 +96,7 @@ def test_every_declared_check_fails_somewhere_in_the_corpus(tmp_path):
 def test_the_check_counts_per_format():
     """A snapshot, so a check added or removed is a deliberate change to this number."""
     counts = {f: len(I.checks_for(f)) for f in I.FORMATS}
-    assert counts == {"terraform": 112, "arm": 29, "kubernetes": 20, "dockerfile": 7}
+    assert counts == {"terraform": 113, "arm": 29, "kubernetes": 20, "dockerfile": 7}
 
 
 # ═══════════════════════════════════════════════════════════════════════════════

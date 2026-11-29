@@ -43,20 +43,22 @@ _D = [
     G.define("GCP-VM-02", SECTION, "MEDIUM", G.LEAST_PRIV,
              "gcloud compute instances set-service-account <VM> --zone=<ZONE> "
              "--scopes=logging-write,monitoring-write",
-             "The instance's service account has the cloud-platform access scope (or "
-             "every scope). Access scopes are the older limit on what a VM's token may "
-             "call. The cloud-platform scope removes that limit completely, so the token can "
-             "call every API the service account's IAM roles allow. On a VM that runs as a "
-             "privileged account, a read of the metadata server then gives full control. "
-             "Scopes do not replace IAM, but they are the one limit that still holds after a "
-             "mistaken role grant.",
-             "The VM's token can reach every API its service account is allowed to call.",
-             ("Decide which APIs the workload calls and grant the matching roles to a "
-              "dedicated service account (GCP-VM-01).",
+             "The instance runs as the Compute Engine default service account with the "
+             "cloud-platform access scope (or every scope). Access scopes are the older "
+             "limit on what a VM's token may call. The cloud-platform scope removes that "
+             "limit completely, so the token can call every API the account's IAM roles "
+             "allow. Google binds the default account to roles/editor on the project unless "
+             "an organization policy stops it. So a read of the metadata server on this VM "
+             "gives a token that can change almost everything in the project. Another "
+             "service account with the same scope is reported by GCP-VM-39.",
+             "The VM's token can reach every API the default service account is allowed to "
+             "call.",
+             ("Move the workload to a dedicated service account with only the roles it "
+              "needs (GCP-VM-01).",
               "Set the narrow scopes: gcloud compute instances set-service-account <VM> "
               "--zone=<ZONE> --scopes=logging-write,monitoring-write,<others>.",
-              "Where the application needs cloud-platform, make sure the account's IAM roles "
-              "are the real limit and are narrow."),
+              "Enforce iam.automaticIamGrantsForDefaultServiceAccounts so the default account "
+              "stops receiving editor on new projects."),
              "instances", "list Compute Engine instances"),
     G.define("GCP-VM-03", SECTION, "MEDIUM", G.SHARED_CRED,
              "gcloud compute instances add-metadata <VM> --zone=<ZONE> "
@@ -626,6 +628,28 @@ _D = [
               "Replace ad-hoc snapshots with a schedule that enforces --max-retention-days "
               "(GCP-VM-36)."),
              "snapshots", "list disk snapshots"),
+    # The half of the old GCP-VM-02 that CIS GCP 4.2 does not name: 4.2 is about the
+    # Compute Engine default service account, so only GCP-VM-02 cites it and this check
+    # cites no CIS recommendation (review 2026-11-22, K-7).
+    G.define("GCP-VM-39", SECTION, "MEDIUM", G.LEAST_PRIV,
+             "gcloud compute instances set-service-account <VM> --zone=<ZONE> "
+             "--scopes=logging-write,monitoring-write",
+             "The instance's service account has the cloud-platform access scope (or every "
+             "scope), and the account is not the Compute Engine default one. Access scopes "
+             "are the older limit on what a VM's token may call. The cloud-platform scope "
+             "removes that limit completely, so the token can call every API the service "
+             "account's IAM roles allow. On a VM that runs as a privileged account, a read "
+             "of the metadata server then gives full control. Scopes do not replace IAM, "
+             "but they are the one limit that still holds after a mistaken role grant. The "
+             "default account with this scope is reported by GCP-VM-02.",
+             "The VM's token can reach every API its service account is allowed to call.",
+             ("Decide which APIs the workload calls and check that the account's IAM roles "
+              "grant only those.",
+              "Set the narrow scopes: gcloud compute instances set-service-account <VM> "
+              "--zone=<ZONE> --scopes=logging-write,monitoring-write,<others>.",
+              "Where the application needs cloud-platform, make sure the account's IAM roles "
+              "are the real limit and are narrow."),
+             "instances", "list Compute Engine instances"),
 ]
 DEFS = {d.id: d for d in _D}
 
@@ -663,15 +687,55 @@ def _default_sa(rec: AssetRecord) -> Tuple[str, str]:
     return "PASS", "dedicated service account " + ", ".join(str(s.get("email")) for s in sas)
 
 
-def _cloud_platform_scope(rec: AssetRecord) -> Tuple[str, str]:
-    sas = _service_accounts(rec)
-    if not sas:
+def _full_scope_accounts(rec: AssetRecord):
+    """The instance's service accounts that hold the cloud-platform scope, in three
+    lists: the Compute Engine default account, any other named account, and how many
+    state no email (so which of the two they are is not in the record)."""
+    default, other, unnamed = [], [], 0
+    for s in _service_accounts(rec):
+        if not any(G.is_cloud_platform_scope(str(x)) for x in (s.get("scopes") or [])):
+            continue
+        email = s.get("email")
+        if not isinstance(email, str) or not email:
+            unnamed += 1
+        elif G.is_compute_default_service_account(email):
+            default.append(email)
+        else:
+            other.append(email)
+    return default, other, unnamed
+
+
+def _default_sa_cloud_platform_scope(rec: AssetRecord) -> Tuple[str, str]:
+    """GCP-VM-02, the check that cites CIS GCP 4.2: the Compute Engine default service
+    account with the cloud-platform scope. It used to fail on ANY account with the scope
+    and cite 4.2 for all of them (review 2026-11-22, K-7); the others are GCP-VM-39's."""
+    if not _service_accounts(rec):
         return "PASS", "no service account attached"
-    for s in sas:
-        scopes = [str(x) for x in (s.get("scopes") or [])]
-        if any(G.is_cloud_platform_scope(x) for x in scopes):
-            return "FAIL", f"{s.get('email')} has the cloud-platform scope"
-    return "PASS", "no cloud-platform scope"
+    default, _other, unnamed = _full_scope_accounts(rec)
+    if default:
+        return "FAIL", ("the Compute Engine default service account " + ", ".join(default)
+                        + " has the cloud-platform scope")
+    if unnamed:
+        return "WARN", ("an attached service account has the cloud-platform scope and its "
+                        "email is not stated, so whether it is the Compute Engine default "
+                        "service account is not established (the scope itself is reported "
+                        "by GCP-VM-39)")
+    return "PASS", "no Compute Engine default service account with the cloud-platform scope"
+
+
+def _other_sa_cloud_platform_scope(rec: AssetRecord) -> Tuple[str, str]:
+    """GCP-VM-39: the cloud-platform scope on any account that is not the Compute Engine
+    default one. An account that states no email is reported here, since the scope is
+    there whichever account it is, and GCP-VM-02 says its half is not established."""
+    if not _service_accounts(rec):
+        return "PASS", "no service account attached"
+    _default, other, unnamed = _full_scope_accounts(rec)
+    if other or unnamed:
+        named = other + (["a service account whose email is not stated"] if unnamed else [])
+        return "FAIL", ", ".join(named) + (" has" if len(named) == 1 else " have") \
+            + " the cloud-platform scope"
+    return "PASS", ("no service account other than the Compute Engine default one has the "
+                    "cloud-platform scope")
 
 
 def _effective(instance_items, project_items, key: str):
@@ -1136,7 +1200,7 @@ def bind(snap) -> None:
 
 CHECKS = {
     "GCP-VM-01": ("instances", _default_sa),
-    "GCP-VM-02": ("instances", _cloud_platform_scope),
+    "GCP-VM-02": ("instances", _default_sa_cloud_platform_scope),
     "GCP-VM-04": ("compute_projects", _oslogin_project),
     "GCP-VM-06": ("instances", _ip_forward),
     "GCP-VM-07": ("instances", _shielded),
@@ -1169,6 +1233,7 @@ CHECKS = {
     "GCP-VM-36": ("disks", _snapshot_schedule),
     "GCP-VM-37": ("disks", _unattached_disk),
     "GCP-VM-38": ("snapshots", _make_stale_snapshot(_collected_at)),
+    "GCP-VM-39": ("instances", _other_sa_cloud_platform_scope),
 }
 PROJECT_CHECKS = {
     "GCP-VM-03": (("instances", "compute_projects"), _with_project_metadata(_project_ssh_keys_verdict)),

@@ -55,6 +55,7 @@ def test_a_mapped_control_is_one_the_iac_scanner_decides_on_that_format():
     ("checkov", "CKV_AZURE_134"),                       # half of AZ-AI-01
     ("checkov", "CKV_AZURE_218"),                       # rejects TLS 1.2 policies AZ-AGW-02 passes
     ("kics", "6ccb85d7-0420-4907-9380-50313f80946b"),   # needs a private endpoint too
+    ("kics", "bc280331-27b9-4acb-a010-018e8098aa5d"),   # any account: GCP-VM-02 or -39
 ])
 def test_a_rule_broader_than_the_control_is_not_mapped(engine, rid):
     assert M.overwatch_ids(engine, rid) == ()
@@ -82,7 +83,7 @@ def test_equivalents_by_format():
 
 
 def test_the_map_size_is_a_deliberate_number():
-    assert M.counts() == {"checkov": 77, "kics": 71}
+    assert M.counts() == {"checkov": 77, "kics": 70}
 
 
 def test_citations_carry_no_scheme_so_nothing_reads_them_as_egress():

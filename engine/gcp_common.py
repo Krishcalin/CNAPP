@@ -115,8 +115,8 @@ def public_roles(iam: Mapping) -> list:
     return out
 
 
-DEFAULT_SA_SUFFIXES = ("-compute@developer.gserviceaccount.com",
-                       "@appspot.gserviceaccount.com")
+COMPUTE_DEFAULT_SA_SUFFIX = "-compute@developer.gserviceaccount.com"
+DEFAULT_SA_SUFFIXES = (COMPUTE_DEFAULT_SA_SUFFIX, "@appspot.gserviceaccount.com")
 
 
 def is_default_service_account(email: str) -> bool:
@@ -124,6 +124,13 @@ def is_default_service_account(email: str) -> bool:
     ``roles/editor`` on the project unless an organization policy stops it."""
     e = str(email or "").lower()
     return any(e.endswith(s) for s in DEFAULT_SA_SUFFIXES)
+
+
+def is_compute_default_service_account(email: str) -> bool:
+    """The Compute Engine default service account alone, by the same suffix
+    ``is_default_service_account`` reads. CIS GCP 4.2 names this account and not the App
+    Engine one, so the check that cites 4.2 asks this (review 2026-11-22, K-7)."""
+    return str(email or "").lower().endswith(COMPUTE_DEFAULT_SA_SUFFIX)
 
 
 def member_email(member: str) -> str:
