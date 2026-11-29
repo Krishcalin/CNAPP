@@ -380,6 +380,12 @@ def serialize_scanner(sc) -> dict:
                                        "limited_exposure", "held_public",
                                        "cluster_inventory")
            if isinstance(getattr(sc, k, None), dict)},
+        # Patch compliance an AWS scan read from Systems Manager (engine/aws_patch):
+        # ``patch_compliance`` holds the instances of the regions that were read, and
+        # ``patch_compliance_gap`` says what was not read and why. A scan that carries
+        # neither was made before the collection existed; it did not find a clean fleet.
+        **{k: getattr(sc, k) for k in ("patch_compliance", "patch_compliance_gap")
+           if isinstance(getattr(sc, k, None), dict)},
         # The v1 row is defined once, in cnapp_finding (F7); the provider-neutral v2
         # finding adds provider / scope / location only where a reader asks for it.
         "results": [cnapp_finding.v1_row(r) for r in sc.results],
