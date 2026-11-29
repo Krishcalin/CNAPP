@@ -4252,17 +4252,24 @@ def interpret_status(connector: Connector, resp: HttpResp) -> TicketStatus:
 
 def sync_ticket_status(store: ConnectorStore, *, http_post: HttpPost,
                        secret_reader: SecretReader, now_epoch: int,
-                       workspace_id: str = None, limit: int = 200) -> dict:
+                       workspace_id: str = None, limit: int = 200,
+                       held=None) -> dict:
     """Impure orchestrator. For each ENABLED ticketing connector that opted in with
     ``config.status_sync``, read back up to ``limit`` tickets in total (least recently
     synced first) and record what the tracker says. Read-only toward the tracker; it
-    writes ticket_status and nothing else. Returns counts per outcome."""
-    out = {"connectors": 0, "synced": 0, "errors": 0}
+    writes ticket_status and nothing else. Returns counts per outcome.
+
+    ``held(connector)`` answers why a connector's workspace takes no calls (it is
+    suspended or archived), or None. A held connector is counted, never called."""
+    out = {"connectors": 0, "synced": 0, "errors": 0, "held": 0}
     budget = max(0, int(limit))
     for c in store.list_connectors(workspace_id=workspace_id):
         if budget <= 0:
             break
         if not c.enabled or c.type not in _TICKETING or not (c.config or {}).get("status_sync"):
+            continue
+        if held is not None and held(c):
+            out["held"] += 1
             continue
         out["connectors"] += 1
         rows = store.tickets_to_sync(c.connector_id, limit=budget)

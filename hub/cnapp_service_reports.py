@@ -134,6 +134,11 @@ class ReportsService:
         A disabled connector is a skip, not a failure: nothing went wrong, the operator
         turned delivery off. It carries ``retry`` so the caller gives the window back and
         enabling the connector later in the same window still sends that window's report."""
+        why = self.workspace_block(sched.workspace_id)
+        if why:
+            # Nothing leaves a suspended or archived workspace (A-3). A skip that gives
+            # the window back, so restoring the workspace inside it still sends.
+            return {"status": "skipped", "retry": True, "detail": f"not delivered: {why}"}
         conn = self._require_connectors().get_connector(sched.connector_id)
         if conn is None:
             return {"status": "failed", "detail": "the connector no longer exists"}

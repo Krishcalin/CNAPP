@@ -929,6 +929,12 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
         ``visible`` grants."""
         rows = self.registry.list_accounts(workspace_id=self._scoped_ws(workspace_id),
                                            **filters)
+        if workspace_id is None and self.workspaces is not None:
+            # The all-workspaces view: an archived workspace is not read (A-3).
+            archived = self._archived_workspaces()
+            if archived:
+                rows = [r for r in rows
+                        if self._account_ws(r["account_id"]) not in archived]
         return rows if visible is None else visible.keep(rows)
 
     def _ws_scopes(self, workspace_id: Optional[str], visible=None) -> List[dict]:
@@ -938,6 +944,11 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
         if self.scopes is None:
             return []
         rows = self.scopes.list_scopes(self._scoped_ws(workspace_id))
+        if workspace_id is None and self.workspaces is not None:
+            archived = self._archived_workspaces()     # as in ``_ws_accounts``
+            if archived:
+                rows = [r for r in rows
+                        if self.scopes.workspace_of_scope(r["scope_uid"]) not in archived]
         if visible is None:
             return rows
         return [self._visible_scope_row(s, visible) for s in visible.keep(rows, "scope_uid")]
@@ -1079,6 +1090,76 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
             ws = self.scopes.workspace_of_scope(account_id) if self.scopes is not None else None
             return ws or _NO_WORKSPACE
         return self.workspaces.workspace_of_account(account_id) or DEFAULT_WORKSPACE
+
+    # ── workspace status (review 2026-11-22, A-3) ─────────────────────────────
+    # ``suspended``: readable, and every write, scan and delivery is refused.
+    # ``archived``: everything is refused. The API asks ``workspace_block`` where it
+    # resolves a request's workspace; the scheduler, the worker and every outbound
+    # delivery ask ``scope_block`` for the account or scope they are about to act for.
+    def workspace_status(self, workspace_id: Optional[str]) -> Optional[str]:
+        """The workspace's stored status. None on a hub with no WorkspaceStore, and for a
+        workspace with no row."""
+        if self.workspaces is None or not workspace_id:
+            return None
+        status_of = getattr(self.workspaces, "status_of", None)
+        return status_of(workspace_id) if callable(status_of) else None
+
+    def workspace_block(self, workspace_id: Optional[str], *, write: bool = True
+                        ) -> Optional[str]:
+        """Why ``workspace_id`` refuses this (a write, a scan or a delivery when ``write``;
+        a read otherwise), or None when it does not."""
+        return cnapp_workspace.status_refusal(self.workspace_status(workspace_id),
+                                              write=write)
+
+    def scope_block(self, scope_key: str, *, write: bool = True) -> Optional[str]:
+        """``workspace_block`` for the workspace that owns an AWS account or another
+        cloud's scope (``_account_ws``: an unbound AWS account is ws-default's)."""
+        return self.workspace_block(self._account_ws(scope_key), write=write)
+
+    def owner_block(self, kind: str, object_id: str, *, write: bool = True
+                    ) -> Optional[str]:
+        """``workspace_block`` for the workspace that owns the object a route names in its
+        path: ``account_id``, ``scope_uid``, ``connector_id`` or ``connection_id``. The
+        API asks this for a platform administrator who selected no workspace, the one
+        caller whose request reaches an object outside the workspace it resolved."""
+        if self.workspaces is None or not object_id:
+            return None
+        if kind in ("account_id", "scope_uid"):
+            return self.scope_block(object_id, write=write)
+        if kind == "connector_id":
+            owner = self.workspaces.workspace_of_connector(object_id) or DEFAULT_WORKSPACE
+            return self.workspace_block(owner, write=write)
+        if kind == "connection_id" and self.scopes is not None:
+            conn = self.scopes.get_connection(None, object_id)
+            return self.workspace_block(conn["workspace_id"], write=write) if conn else None
+        return None
+
+    def _archived_workspaces(self) -> set:
+        """The archived workspaces. An archived workspace is not read, so the platform
+        administrator's all-workspaces view leaves its accounts and scopes out."""
+        inactive = getattr(self.workspaces, "inactive_workspaces", None)
+        if not callable(inactive):
+            return set()
+        return {ws for ws, status in inactive().items()
+                if status == cnapp_workspace.ARCHIVED}
+
+    def scans_held_by_workspace(self, *, workspace_id: Optional[str] = None) -> List[dict]:
+        """Every scheduled scan that is due and was NOT queued because its workspace is
+        suspended or archived, each with the reason. The scheduler reports these beside
+        what it queued: a scope that was not scanned must never read as one that was
+        scanned and found clean (CLAUDE.md rule 2)."""
+        now = self.clock()
+        out: List[dict] = []
+        for a in self.registry.scans_due(now, workspace_id=self._scoped_ws(workspace_id)):
+            why = self.scope_block(a["account_id"])
+            if why:
+                out.append({"scope_uid": a["account_id"], "reason": f"not scanned: {why}"})
+        if self.scopes is not None:
+            for uid in self.scopes.scans_due(now, workspace_id=self._scoped_ws(workspace_id)):
+                why = self.scope_block(uid)
+                if why:
+                    out.append({"scope_uid": uid, "reason": f"not scanned: {why}"})
+        return out
 
     def list_accounts(self, *, onboarding_status=None, health=None,
                       workspace_id: Optional[str] = None, visible=None) -> List[dict]:
@@ -1377,8 +1458,11 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
         ``all`` sweep covers only the caller's workspace; explicit ids outside the
         caller's workspace are silently skipped (never scan another tenant's account)."""
         if all:
+            # A sweep leaves a suspended workspace's accounts out; ``scan_holds`` says
+            # which, so the caller is told they were not scanned (A-3).
             targets = [a["account_id"] for a in
-                       self._ws_accounts(workspace_id, visible, onboarding_status="active")]
+                       self._ws_accounts(workspace_id, visible, onboarding_status="active")
+                       if not self.scope_block(a["account_id"])]
         else:
             targets = []
             for aid in (account_ids or []):
@@ -1387,7 +1471,8 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
                         or not self.sees(visible, aid):
                     continue
                 a = self.registry.get_account(aid)
-                if a and a.get("onboarding_status") == "active":
+                if a and a.get("onboarding_status") == "active" \
+                        and not self.scope_block(aid):
                     targets.append(aid)
         now = self.clock()
         job_ids = []
@@ -1397,6 +1482,26 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
             if jid not in job_ids:
                 job_ids.append(jid)
         return job_ids
+
+    def scan_holds(self, account_ids: Optional[List[str]] = None, *, all: bool = False,
+                   workspace_id: Optional[str] = None, is_superadmin: bool = False,
+                   visible=None) -> List[dict]:
+        """The accounts ``trigger_scan`` would have scanned for the same arguments and
+        did not, because their workspace is suspended or archived, each with the reason."""
+        if all:
+            ids = [a["account_id"] for a in
+                   self._ws_accounts(workspace_id, visible, onboarding_status="active")]
+        else:
+            ids = [aid for aid in (account_ids or [])
+                   if self.account_in_scope(aid, workspace_id=workspace_id,
+                                            is_superadmin=is_superadmin)
+                   and self.sees(visible, aid)]
+        out = []
+        for aid in ids:
+            why = self.scope_block(aid)
+            if why:
+                out.append({"account_id": aid, "reason": f"not scanned: {why}"})
+        return out
 
     def get_scan_job(self, job_id: str) -> Optional[dict]:
         return self.registry.get_scan_job(job_id)
@@ -1483,6 +1588,9 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
         conn = self.scopes.get_connection(None, scope["connection_id"])
         if conn is None or conn["status"] == "disabled":
             raise ValueError("this scope's connection is disabled")
+        why = self.scope_block(scope_uid)
+        if why:
+            raise ValueError(f"not scanned: {why}")
         try:
             provider_registry().for_scope(scope_uid)
         except cnapp_provider.UnknownProvider as e:
@@ -1516,8 +1624,11 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
             interval, cadence = None, "off"
         last = a.get("last_scan_at")
         held = None
+        blocked = self.scope_block(account_id)
         if interval is None:
             held = "scanned on demand only: no cadence is set"
+        elif blocked:
+            held = f"not scanned: {blocked}"
         elif a.get("onboarding_status") != "active":
             held = (f"the account is {a.get('onboarding_status') or 'not onboarded'}, so "
                     "scheduled scans wait until it is active")
@@ -1543,6 +1654,9 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
             provider_registry().for_scope(scope_uid)
         except cnapp_provider.UnknownProvider as e:
             out = {**out, "next_due_at": None, "held": str(e)}
+        blocked = self.scope_block(scope_uid)
+        if blocked and out.get("scan_schedule") != "off":
+            out = {**out, "next_due_at": None, "held": f"not scanned: {blocked}"}
         return out
 
     def set_scope_scan_schedule(self, scope_uid: str, schedule: Optional[str], *,
@@ -1582,6 +1696,8 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
                 provider_registry().for_scope(uid)
             except cnapp_provider.UnknownProvider:
                 continue
+            if self.scope_block(uid):
+                continue              # reported by ``scans_held_by_workspace`` (A-3)
             jid = self.job_id_gen()
             job = self.scopes.enqueue_scan(uid, jid, requested_by="scheduler", now=now)
             if job and job["job_id"] == jid:
@@ -1926,6 +2042,8 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
         job_ids: List[str] = []
         with self.registry._be.transaction():
             for a in self.registry.scans_due(now, workspace_id=self._scoped_ws(workspace_id)):
+                if self.scope_block(a["account_id"]):
+                    continue          # reported by ``scans_held_by_workspace`` (A-3)
                 jid, created = self.registry.enqueue_scan_job(
                     a["account_id"], self.job_id_gen(), now_epoch=now)
                 if created:

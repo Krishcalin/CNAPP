@@ -117,6 +117,41 @@ UNRESTRICTED_ADMIN_REQUIRED = (
     "visibility groups cover part of it.")
 
 
+# ── workspace status (review 2026-11-22, A-3; decided 2026-11-29) ─────────────
+#: What a refused request in a suspended or archived workspace answers. 423 Locked, not
+#: 403: the caller's role is not the problem, and nothing they can do in this workspace
+#: changes the answer. The detail starts ``workspace suspended`` / ``workspace archived``
+#: (``cnapp_workspace.STATUS_REASONS``) and the header carries the bare status.
+WORKSPACE_STATUS_CODE = 423
+WORKSPACE_STATUS_HEADER = "X-OverWatch-Workspace-Status"
+
+#: Methods that change nothing.
+READ_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+#: POST routes that only READ: a query, a what-if or a preview computed from what is
+#: stored, with no write and no call out of the hub. A suspended workspace stays
+#: readable, so these still answer there. EVERY OTHER non-GET route is a write and is
+#: refused: a new POST route is refused until it is named here, so it cannot forget.
+#: ``tests/test_workspace_status.py`` pins this set.
+READ_ONLY_POSTS = frozenset({
+    "/accounts/{account_id}/graph/query",
+    "/accounts/{account_id}/paths/whatif",
+    "/controls/preview",
+    "/connectors/rules/preview",
+    "/registries/patterns/test",
+    "/accounts/{account_id}/workflow/preview",
+    "/accounts/{account_id}/digest/preview",
+})
+
+#: Path parameters that name an object some workspace owns (``service.owner_block``).
+OWNED_PATH_PARAMS = ("account_id", "scope_uid", "connector_id", "connection_id")
+
+
+def is_write_request(method: str, route_path: str) -> bool:
+    """Does this request change the workspace, scan for it or send from it?"""
+    return method.upper() not in READ_METHODS and route_path not in READ_ONLY_POSTS
+
+
 def _principal_from_role(role: str) -> Principal:
     """Back-compat shim: map the legacy single-role string onto a Principal in the default
     workspace. Empty role ⇒ no memberships ⇒ deny-all (preserves the fail-closed default)."""
@@ -220,22 +255,95 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
         return _principal_from_role(role)
     _effective_principal = current_principal or _default_principal
 
-    def workspace_ctx(principal: Principal = Depends(_effective_principal),
+    def enforce_workspace_status(request: Request, response: Optional[Response],
+                                 workspace_ids, *, owned: bool = False,
+                                 manager_read: bool = False) -> None:
+        """THE ONE PLACE A WORKSPACE'S STATUS IS ENFORCED FOR A REQUEST (A-3).
+
+        Called where a request's workspace is resolved, never by a route: by
+        ``workspace_ctx`` (every route behind ``require`` and the object gates built on
+        it) and by the two ``/workspaces/{ws_id}`` gates. So a new route is covered by
+        using any of the existing gates, and ``tests/test_workspace_status.py`` walks the
+        route table to prove none is left out.
+
+        * suspended: a write is refused; a read answers and carries the status header.
+        * archived: everything is refused.
+
+        ``owned`` also checks the workspace that owns each object named in the path
+        (the platform administrator who selected no workspace is the one caller whose
+        request reaches an object outside the workspace it resolved). ``manager_read``
+        lets a platform administrator READ an archived workspace's own record, which is
+        what they need to see in order to restore it. A service with no status (a test
+        double, a hub with no WorkspaceStore) refuses nothing."""
+        status_of = getattr(service, "workspace_status", None)
+        if not callable(status_of):
+            return
+        route_path = str(getattr(request.scope.get("route"), "path", "") or "")
+        write = is_write_request(request.method, route_path)
+
+        def refuse(status: Optional[str]) -> None:
+            reason = cnapp_workspace.status_refusal(status, write=write)
+            if reason is None:
+                if status == cnapp_workspace.SUSPENDED and response is not None:
+                    response.headers[WORKSPACE_STATUS_HEADER] = status
+                return
+            if manager_read and not write:
+                return
+            raise HTTPException(status_code=WORKSPACE_STATUS_CODE, detail=reason,
+                                headers={WORKSPACE_STATUS_HEADER: str(status)})
+
+        for ws_id in workspace_ids:
+            if ws_id:
+                refuse(status_of(ws_id))
+        if owned:
+            owner_block = getattr(service, "owner_block", None)
+            for name in OWNED_PATH_PARAMS:
+                value = (request.path_params or {}).get(name)
+                if value and callable(owner_block):
+                    reason = owner_block(name, value, write=write)
+                    if reason:
+                        raise HTTPException(
+                            status_code=WORKSPACE_STATUS_CODE, detail=reason,
+                            headers={WORKSPACE_STATUS_HEADER: reason.split(":")[0]
+                                     .replace("workspace ", "")})
+
+    def workspace_ctx(request: Request, response: Response,
+                      principal: Principal = Depends(_effective_principal),
                       x_workspace_id: Optional[str] = Header(default=None)):
         """Resolve the request's target workspace, fail-closed: an explicit
         ``X-Workspace-Id`` only if the caller may act there; else a sole membership; else
-        the default workspace (into which every legacy account is backfilled)."""
+        the default workspace (into which every legacy account is backfilled).
+
+        The resolved workspace's status is enforced here (``enforce_workspace_status``),
+        AFTER membership: someone who is not a member learns nothing about it."""
         if x_workspace_id:
             if principal.is_superadmin or x_workspace_id in principal.workspaces():
-                return x_workspace_id
-            raise HTTPException(status_code=403,
-                                detail="not a member of the requested workspace")
+                ws = x_workspace_id
+            else:
+                raise HTTPException(status_code=403,
+                                    detail="not a member of the requested workspace")
+        elif principal.is_superadmin:
+            ws = None                       # superadmin, no selection -> all-workspaces view
+        else:
+            ms = principal.workspaces()
+            ws = next(iter(ms)) if len(ms) == 1 else DEFAULT_WORKSPACE
+        if not principal.is_superadmin and ws not in principal.workspaces():
+            # No membership in the resolved workspace: the role gate refuses next, and
+            # that refusal must not be replaced by one that reveals the workspace's status.
+            return ws
+        targets = [ws]
+        route_path = str(getattr(request.scope.get("route"), "path", "") or "")
         if principal.is_superadmin:
-            return None                     # superadmin, no selection -> all-workspaces view
-        ms = principal.workspaces()
-        if len(ms) == 1:
-            return next(iter(ms))
-        return DEFAULT_WORKSPACE
+            # A platform administrator is not exempt inside a workspace. Three ways they
+            # reach one without selecting it: a /workspaces/{workspace_id}/... route, an
+            # object in the path that another workspace owns, and a write with no
+            # workspace selected, which lands in the default workspace.
+            targets.append((request.path_params or {}).get("workspace_id"))
+            if ws is None and is_write_request(request.method, route_path):
+                targets.append(DEFAULT_WORKSPACE)
+        enforce_workspace_status(request, response, targets,
+                                 owned=principal.is_superadmin and ws is None)
+        return ws
 
     def _visibility_of(principal: Principal, ws: Optional[str]):
         """The caller's visibility groups in ``ws`` (None: unrestricted). Read per request
@@ -717,7 +825,8 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
         group_ids: List[str] = Field(min_length=1)
 
     # ── multi-tenancy control-plane gates ──────────────────────────────────────
-    def ws_admin_gate(ws_id: str, principal: Principal = Depends(_effective_principal)):
+    def ws_admin_gate(ws_id: str, request: Request, response: Response,
+                      principal: Principal = Depends(_effective_principal)):
         """A platform superadmin, or an admin member of ``{ws_id}`` — for managing a
         workspace's members/usage. A non-admin/non-member ⇒ 403; an authorized caller on a
         non-existent workspace ⇒ 404 (existence-hiding + avoids a FK IntegrityError 500 on
@@ -731,12 +840,19 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
         # view they do not have.
         if _visibility_of(principal, ws_id) is not None:
             raise HTTPException(status_code=403, detail=UNRESTRICTED_ADMIN_REQUIRED)
+        # Members, groups and usage are inside the workspace: suspended refuses the
+        # writes, archived refuses all of it, the platform administrator included (A-3).
+        enforce_workspace_status(request, response, [ws_id])
         return principal
 
-    def ws_member_gate(ws_id: str, principal: Principal = Depends(_effective_principal)):
+    def ws_member_gate(ws_id: str, request: Request, response: Response,
+                       principal: Principal = Depends(_effective_principal)):
         """A superadmin or any member of ``{ws_id}`` — for reading a workspace. A
-        non-member ⇒ 404 (existence-hiding)."""
+        non-member ⇒ 404 (existence-hiding). An archived workspace's record is read only
+        by a platform administrator, who needs it to restore the workspace (A-3)."""
         if principal.is_superadmin or ws_id in principal.workspaces():
+            enforce_workspace_status(request, response, [ws_id],
+                                     manager_read=principal.is_superadmin)
             return principal
         raise HTTPException(status_code=404, detail="workspace not found")
 
@@ -789,9 +905,17 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
     def trigger_scan(body: ScanReq, scope: Scope = Depends(require("analyst"))):
         # A restricted analyst's `all` covers their groups, and an explicit id outside them
         # is skipped exactly as another tenant's is.
-        return {"job_ids": service.trigger_scan(
-            body.account_ids, all=body.all, workspace_id=scope.workspace_id,
-            is_superadmin=scope.principal.is_superadmin, visible=scope.visibility)}
+        args = dict(all=body.all, workspace_id=scope.workspace_id,
+                    is_superadmin=scope.principal.is_superadmin, visible=scope.visibility)
+        out = {"job_ids": service.trigger_scan(body.account_ids, **args)}
+        # A platform administrator's sweep reaches every workspace, and a suspended
+        # one's accounts are left out of it. They are named with the reason, so the
+        # answer never reads as "everything was queued" (A-3, CLAUDE.md rule 2).
+        holds = getattr(service, "scan_holds", None)
+        held = holds(body.account_ids, **args) if callable(holds) else []
+        if held:
+            out["held"] = held
+        return out
 
     @app.get("/scans/{job_id}")
     def get_scan(job_id: str, scope: Scope = Depends(require("auditor"))):
@@ -2184,6 +2308,8 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
             raise HTTPException(status_code=429, detail=str(e))
         except cnapp_scm.ScmUnavailable as e:
             raise HTTPException(status_code=503, detail=str(e))
+        except cnapp_scm.ScmHeld as e:
+            raise HTTPException(status_code=WORKSPACE_STATUS_CODE, detail=str(e))
         except cnapp_scm.ScmError as e:
             raise HTTPException(status_code=400, detail=str(e))
 
@@ -2262,7 +2388,11 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
     async def scm_webhook(provider: str, request: Request, connection: str = ""):
         """UNAUTHENTICATED by design: GitHub, GitLab and Bitbucket hold no MonitorCloud
         session. The request authenticates itself, with the named connection's own
-        secret, BEFORE the body is parsed; every failure to do so is the same 401."""
+        secret, BEFORE the body is parsed; every failure to do so is the same 401.
+
+        No session means no ``workspace_ctx``, so this is the one route whose workspace
+        status is enforced by its handler: ``receive_webhook`` refuses a delivery for a
+        suspended or archived workspace once the signature has proved it (A-3)."""
         from starlette.concurrency import run_in_threadpool
         if provider not in ("github", "gitlab", "bitbucket"):
             raise HTTPException(status_code=404, detail="not found")

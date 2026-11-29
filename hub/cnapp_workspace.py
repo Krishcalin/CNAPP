@@ -74,6 +74,49 @@ def normalise_role(role: str) -> str:
 _WS_STATUS = ("active", "suspended", "archived")
 _MEMBER_STATUS = ("active", "invited", "disabled")
 
+# ── workspace status (review 2026-11-22, A-3; decided 2026-11-29) ────────────
+# The status was stored and enforced nowhere. What each one means now:
+#
+#   suspended  the workspace stays READABLE. Every write and every scan is refused:
+#              mutating routes, on-demand scans, the scheduler, the worker, and every
+#              outbound delivery (connectors, report schedules, ticket sync, pulls).
+#   archived   everything is refused, reads included. Only the platform administrator's
+#              workspace management routes still answer, because that is how it is
+#              restored.
+#
+# A platform administrator is not exempt inside the workspace: they restore it first.
+ACTIVE, SUSPENDED, ARCHIVED = _WS_STATUS
+
+#: The sentence every refusal carries. It starts with ``workspace <status>`` so a client
+#: can tell the two apart from a role refusal without parsing more than that.
+STATUS_REASONS = {
+    SUSPENDED: ("workspace suspended: it can still be read, and every change, scan and "
+                "delivery is refused until a platform administrator restores it"),
+    ARCHIVED: ("workspace archived: nothing in it can be read or changed until a platform "
+               "administrator restores it"),
+}
+
+
+def status_refusal(status: Optional[str], *, write: bool) -> Optional[str]:
+    """Why a request is refused in a workspace of this status, or None when it may go on.
+    ``write`` is True for anything that changes the workspace, scans for it or sends
+    from it. An unknown status refuses everything: the CHECK constraint admits three, so
+    a fourth is a value this code was not written for."""
+    if status in (None, ACTIVE):
+        return None
+    if status == SUSPENDED:
+        return STATUS_REASONS[SUSPENDED] if write else None
+    return STATUS_REASONS.get(status, f"workspace {status}: it is not active")
+
+
+class WorkspaceInactive(Exception):
+    """A write, a scan or a delivery was asked of a workspace that is suspended or
+    archived. Carries the sentence for the caller and the status for the API's header."""
+
+    def __init__(self, workspace_id: str, status: str, reason: str):
+        super().__init__(reason)
+        self.workspace_id, self.status, self.reason = workspace_id, status, reason
+
 
 class WorkspaceStore:
     def __init__(self, backend):
@@ -107,6 +150,21 @@ class WorkspaceStore:
     def get_workspace(self, workspace_id: str) -> Optional[Dict]:
         r = self._be.query_one("SELECT * FROM workspaces WHERE workspace_id=?", (workspace_id,))
         return dict(r) if r else None
+
+    def status_of(self, workspace_id: Optional[str]) -> Optional[str]:
+        """The workspace's status, or None when no such workspace is stored (a workspace
+        named only in an identity provider's claims has no row and is not suspended)."""
+        if not workspace_id:
+            return None
+        r = self._be.query_one("SELECT status FROM workspaces WHERE workspace_id=?",
+                               (workspace_id,))
+        return dict(r)["status"] if r else None
+
+    def inactive_workspaces(self) -> Dict[str, str]:
+        """{workspace_id: status} for every workspace that is not active. One read for a
+        scheduler or a list that has to leave them out."""
+        return {dict(r)["workspace_id"]: dict(r)["status"] for r in self._be.query_all(
+            "SELECT workspace_id, status FROM workspaces WHERE status <> ?", (ACTIVE,))}
 
     def list_workspaces(self) -> List[Dict]:
         return [dict(r) for r in

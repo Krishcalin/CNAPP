@@ -173,7 +173,8 @@ def add_auth_routes(api, store, workspaces, *, password_login_allowed=None):
     # upserting, which is what `create_user` would have done: silently resetting
     # another workspace's user's password.
 
-    def _require_ws_admin(cookie: Optional[str], workspace_id: str) -> Principal:
+    def _require_ws_admin(cookie: Optional[str], workspace_id: str, *,
+                          write: bool = True) -> Principal:
         principal = _principal(cookie)
         if not principal.subject:
             raise HTTPException(status_code=401, detail="not signed in")
@@ -198,6 +199,14 @@ def add_auth_routes(api, store, workspaces, *, password_login_allowed=None):
             raise HTTPException(status_code=403,
                                 detail="requires an unrestricted workspace admin. Your "
                                        "visibility groups cover part of this workspace.")
+        # A suspended workspace's users are not changed and an archived one's are not
+        # even listed, the platform administrator included (review 2026-11-22, A-3). The
+        # same sentence and status code as the API's own gate (cnapp_api).
+        status_of = getattr(workspaces, "status_of", None)
+        reason = cnapp_workspace.status_refusal(
+            status_of(workspace_id) if callable(status_of) else None, write=write)
+        if reason:
+            raise HTTPException(status_code=423, detail=reason)
         return principal
 
     def _require_can_manage_user(cookie: Optional[str], workspace_id: str,
@@ -245,7 +254,7 @@ def add_auth_routes(api, store, workspaces, *, password_login_allowed=None):
         and showing them apart is how somebody grants a role to a principal who
         cannot sign in.
         """
-        principal = _require_ws_admin(cookie, workspace_id)
+        principal = _require_ws_admin(cookie, workspace_id, write=False)
         roles = {}
         for member in workspaces.list_members(workspace_id):
             roles[str(member.get("principal", "")).lower()] = member.get("role")

@@ -372,6 +372,12 @@ class ConnectorsService:
         """Fire the rule engine over the account's latest scan → real outbound sends
         to the operator's tools (admin). Idempotent per (connector, finding)."""
         store = self._require_connectors()
+        why = self.scope_block(account_id)
+        if why:
+            # Nothing leaves a suspended or archived workspace (A-3), and the answer says
+            # so: zero sent with no reason would read as "nothing to send".
+            return {"sent": 0, "suppressed": 0, "resolved": 0, "failed": 0, "digested": 0,
+                    "held": f"not delivered: {why}"}
         findings, coverage = self._enriched_findings(account_id)
         res = cc.run_rules(store, findings, coverage, http_post=self.http_post,
                            secret_reader=self.secret_reader, now_epoch=self.clock(),
@@ -389,7 +395,9 @@ class ConnectorsService:
         store = self._require_connectors()
         return cc.sync_ticket_status(store, http_post=self.http_post,
                                      secret_reader=self.secret_reader, now_epoch=self.clock(),
-                                     workspace_id=self._scoped_ws(workspace_id), limit=limit)
+                                     workspace_id=self._scoped_ws(workspace_id), limit=limit,
+                                     held=lambda c: self.workspace_block(
+                                         self._connector_ws(c.connector_id)))
 
     # ── P1.9: pull findings from the operators' code scanners ───────────────────
     def pull_scanner_connectors(self, *, workspace_id: Optional[str] = None,
@@ -406,7 +414,7 @@ class ConnectorsService:
             raise RuntimeError("scanner pulls need a state store")
         now = int(self.clock())
         out = {"connectors": 0, "bindings": 0, "complete": 0, "partial": 0, "failed": 0,
-               "not_due": 0, "imported": 0, "resolved": 0, "results": []}
+               "not_due": 0, "imported": 0, "resolved": 0, "held": 0, "results": []}
         for c in store.list_connectors(workspace_id=self._scoped_ws(workspace_id)):
             if connector_id and c.connector_id != connector_id:
                 continue
@@ -416,8 +424,16 @@ class ConnectorsService:
                 if connector_id:
                     raise ValueError("enable the connector before pulling")
                 continue
-            out["connectors"] += 1
             ws = self._connector_ws(c.connector_id)
+            why = self.workspace_block(ws)
+            if why:
+                # A suspended or archived workspace pulls nothing and stores nothing
+                # (A-3). Counted, so the pass does not read as "nothing was due".
+                if connector_id:
+                    raise ValueError(f"not pulled: {why}")
+                out["held"] += 1
+                continue
+            out["connectors"] += 1
             secret, secret_error = None, None
             try:
                 secret = cc._resolve_secret(c, self.secret_reader)
@@ -604,6 +620,9 @@ class ConnectorsService:
         (real outbound). Idempotent per window. A no-op when no connectors/state wired."""
         if self.connectors is None or self.state is None:
             return {"digested": 0}
+        why = self.scope_block(account_id)
+        if why:
+            return {"digested": 0, "failed": 0, "held": f"not delivered: {why}"}
         digest = self._build_digest(account_id, drift, scan_id=scan_id, scan_epoch=scan_epoch,
                                     prev_payload=prev_payload, frequency=frequency,
                                     became_reachable=became_reachable)

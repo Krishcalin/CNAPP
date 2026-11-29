@@ -802,6 +802,69 @@ nothing is rescanned, and the scan payload, the goldens and `aws_correlate` are 
   `true` or `false` as "Encryption not established" (`lib/dataStores.encryptionOf`) and
   shows the reason.
 
+### Review 2026-11-22: workspace status is enforced (A-3, decided 2026-11-29)
+
+`workspaces.status` was stored and enforced nowhere. Now:
+
+- **`suspended`**: the workspace stays readable. Every write and every scan is refused.
+- **`archived`**: every request is refused, reads included.
+- A platform administrator is **not** exempt inside the workspace. They restore it first,
+  with `PUT /workspaces/{ws_id}` (`{"status": "active"}`), which stays platform-admin only.
+  `GET /workspaces` and, for a platform administrator, `GET /workspaces/{ws_id}` still
+  answer for an archived workspace, so it can be found and restored.
+
+**The refusal.** HTTP 423, `detail` starting `workspace suspended:` or `workspace
+archived:` (`cnapp_workspace.STATUS_REASONS`), and the header
+`X-OverWatch-Workspace-Status`. A read that answers in a suspended workspace carries the
+same header. Someone who is not a member gets the usual 403 or 404 and learns nothing.
+
+**One choke point.** `cnapp_api.enforce_workspace_status` is called where a request's
+workspace is resolved, never by a route: by `workspace_ctx` (every route behind `require`,
+`account_gate`, `scope_gate`, `connector_gate`, `registry_gate`) and by `ws_admin_gate` /
+`ws_member_gate`. A new route is covered by using any existing gate.
+- A write is any method other than GET, HEAD or OPTIONS, except the POST routes named in
+  `cnapp_api.READ_ONLY_POSTS` (a query or a preview that writes nothing and calls
+  nothing). **A new read-only POST must be added there**, or it is refused in a suspended
+  workspace.
+- A platform administrator with no workspace selected is checked against the workspace
+  that owns the account, scope, connector or connection in the path
+  (`PlatformService.owner_block`), against `/workspaces/{workspace_id}/...`, and, for a
+  write, against `ws-default` (where such a write lands). Their all-workspaces lists leave
+  an archived workspace's accounts and scopes out (`_ws_accounts`, `_ws_scopes`).
+- Two routes have no session and enforce the status themselves: the SCM webhook
+  (`ScmService.receive_webhook`, after the signature, `ScmHeld` → 423) and the local
+  accounts routes (`cnapp_authn_api._require_ws_admin`).
+- `tests/test_workspace_status.py` walks the route table: every write refuses when
+  suspended and every route refuses when archived, as a member, as a platform
+  administrator, and as one with no workspace selected. A route that belongs to no
+  workspace is named in its `PLATFORM_ROUTES`, and must answer a workspace admin 403.
+
+**Nothing runs in the background either.** `PlatformService.workspace_block` /
+`scope_block` are asked by:
+- the scheduler: `schedule_due_scans` and `schedule_due_scope_scans` queue nothing, and
+  `scans_held_by_workspace` lists what was due and not queued, with the reason. The tick
+  returns it as `held`. The schedule read (`GET /scopes/{uid}/schedule`) says
+  `held: "not scanned: workspace suspended: ..."`.
+- the worker: a job queued before the status changed ends as a **failed** job whose
+  error starts `not scanned: workspace suspended`. No session is opened, nothing is
+  stored, and the account's onboarding status and the connection's health do not change.
+  `revalidate_denied` makes no call for it.
+- on-demand scans: `POST /scans` from a platform administrator's sweep leaves those
+  accounts out and names them under `held`; `trigger_scope_scan` raises.
+- deliveries: `notify_account` and `notify_digest` send nothing and answer `held`; a
+  report schedule is `skipped` with the reason and keeps its window; ticket read-back,
+  code-scanner pulls and scheduled registry scans count the connector under `held` and
+  make no call; the SCM sweep leaves an open run alone.
+
+**Console.** `components/WorkspaceStatusBanner.tsx` (in `AppShell`) states the status and
+its reason above every screen. It reads the header or the 423 from `GET /me/visibility`
+(`lib/workspaceStatus.ts`). A refused write already shows the hub's sentence.
+
+**Not done.** Marketplace metering still counts a suspended workspace. A run of the
+finding workflow is stopped only because scans are (no guard of its own). With no
+workspace selected, a platform administrator's write to an object named by another id
+(a report schedule, a workflow rule) is checked against `ws-default` only.
+
 ### What the figures rest on, and what to do first (the five AWS slices)
 
 Five slices that share one aim: every claim the console makes says what it was computed

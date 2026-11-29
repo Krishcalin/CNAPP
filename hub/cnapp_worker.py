@@ -377,6 +377,14 @@ def _persist_sidescan_sboms(svc, account_id: str, sc) -> None:
             pass
 
 
+def _workspace_hold(svc, scope_key: str) -> Optional[str]:
+    """Why this account's or scope's workspace takes no scan (it is suspended or
+    archived), or None. A service without the method (a test double) holds nothing."""
+    block = getattr(svc, "scope_block", None)
+    why = block(scope_key) if callable(block) else None
+    return f"not scanned: {why}" if why else None
+
+
 def _holds_job(svc, job_id: str, lost: Optional[threading.Event]) -> bool:
     """True while this worker still owns ``job_id``: its lease has not been seen to fail,
     and renewing it now succeeds (the job is still ``running``).
@@ -473,6 +481,14 @@ def run_scan_job(svc, job: dict, *, spec: ScanSpec = None,
     if not acct or acct.get("onboarding_status") != "active":
         status = acct.get("onboarding_status") if acct else "missing"
         return fail(f"account no longer active (status={status}) — skipping scan")
+
+    # 0'. A SUSPENDED OR ARCHIVED WORKSPACE IS NOT SCANNED (review 2026-11-22, A-3). The
+    #     scheduler does not queue for one, so this is a job queued before the status
+    #     changed. It ends as a FAILED job that says why, never as a scan that ran and
+    #     found nothing, and it says nothing about the customer's trust.
+    held = _workspace_hold(svc, account_id)
+    if held:
+        return fail(held)
 
     # 0a. A SOVEREIGN ACCOUNT IS SCANNED FROM ITS OWN PARTITION (P0.9). The default spec
     #     says us-east-1, which a GovCloud session cannot call; its home region is used
@@ -713,6 +729,9 @@ def run_scope_job(svc, job: dict) -> dict:
         return fail("the scope's connection no longer exists")
     if conn["status"] == "disabled":
         return fail("the scope's connection is disabled")
+    held = _workspace_hold(svc, scope_uid)        # as in run_scan_job (A-3)
+    if held:
+        return fail(held)
     try:
         plugin = provider_registry().for_scope(scope_uid)
     except cnapp_provider.UnknownProvider as e:
@@ -919,6 +938,8 @@ def revalidate_denied(svc, *, limit: int = REVALIDATE_PER_TICK) -> dict:
         acct = reg.get_account(aid)
         if not acct or acct.get("onboarding_status") != "denied":
             continue
+        if _workspace_hold(svc, aid):
+            continue                  # no call is made for a suspended workspace (A-3)
         out = _open_verified(svc, aid)
         _record_connection(svc, aid, acct, out, svc.clock())
         if out.kind == "ok":
@@ -945,6 +966,10 @@ def scheduler_tick(svc, *, spec: ScanSpec = None, limit: int = 100,
     reaped = svc.reap_stale_jobs()
     reaped_estates = svc.estate_store.reap(svc.clock())
     revalidated = _guarded(lambda: revalidate_denied(svc)) if enqueue else None
+    # What is due and was not queued because its workspace is suspended or archived,
+    # read BEFORE queueing so it is the same due set the two calls below see (A-3).
+    held = (_guarded(svc.scans_held_by_workspace)
+            if enqueue and callable(getattr(svc, "scans_held_by_workspace", None)) else [])
     enqueued = svc.schedule_due_scans() if enqueue else []
     # Non-AWS scopes with a cadence (schema v52), queued beside the accounts and drained
     # by the same pass.
@@ -959,7 +984,7 @@ def scheduler_tick(svc, *, spec: ScanSpec = None, limit: int = 100,
     return {"reaped": reaped, "reaped_estates": reaped_estates, "enqueued": enqueued,
             "enqueued_scopes": enqueued_scopes,
             "scope_schedule_error": scoped.get("error") if isinstance(scoped, dict) else None,
-            "ran": ran, "estates": estates,
+            "ran": ran, "estates": estates, "held": held,
             "revalidated": revalidated, "refusals": ledger.settled}
 
 

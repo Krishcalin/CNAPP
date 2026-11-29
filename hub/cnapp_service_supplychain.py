@@ -989,7 +989,9 @@ class SupplyChainService:
         last = store.scanned_at()
         now = int(self.clock())
         due = [rc for rc in self._all_registries()[0]
-               if rc.enabled and is_due(last.get(rc.connector_id), rc.scan_interval_hours, now)]
+               if rc.enabled and is_due(last.get(rc.connector_id), rc.scan_interval_hours, now)
+               # a suspended or archived workspace's registry is not scanned (A-3)
+               and not self.workspace_block(self._registry_ws(rc))]
         due.sort(key=lambda rc: (last.get(rc.connector_id) or 0, rc.connector_id))
         out = []
         for rc in due[:max(0, limit)]:

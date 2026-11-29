@@ -132,6 +132,11 @@ class ScmUnavailable(Exception):
     """The hub could not read what it needs to verify (→ 503; the provider retries)."""
 
 
+class ScmHeld(Exception):
+    """The connection's workspace is suspended or archived, so no pipeline is started
+    (→ 423; review 2026-11-22, A-3). Raised only after the delivery proved itself."""
+
+
 # ═══════════════════════════════════════════════════════════════════════════════
 #  The store
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -1047,6 +1052,13 @@ class ScmService:
             target = S.header(headers, "X-GitHub-Hook-Installation-Target-ID").strip()
             if target and target != conn["app_id"]:
                 raise S.WebhookRejected("delivery from another GitHub App")
+        # A SUSPENDED OR ARCHIVED WORKSPACE STARTS NO PIPELINE (review 2026-11-22, A-3).
+        # After the signature, so only the repository's own provider learns it, and
+        # before anything is written: the delivery is refused, not recorded as handled.
+        block = getattr(self.svc, "workspace_block", None)
+        why = block(conn["workspace_id"]) if callable(block) else None
+        if why:
+            raise ScmHeld(why)
         event = S.event_name(provider, headers)[:80]
         did = self.store.claim_delivery({
             "connection_id": cid, "workspace_id": conn["workspace_id"], "provider": provider,
@@ -1337,6 +1349,9 @@ class ScmService:
             limit = int(json.loads(b["config_json"]).get("timeout_minutes", 60)) if b else 60
             if now - int(run["created_at"]) < limit * 60:
                 continue
+            block = getattr(self.svc, "scope_block", None)
+            if callable(block) and block(run["account_id"]):
+                continue      # nothing is written to a suspended workspace's pull request
             if self.store.close_run(run["run_id"], "timed_out", now, None):
                 self._decorate(run["run_id"])
                 timed += 1

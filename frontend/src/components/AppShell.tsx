@@ -5,6 +5,7 @@ import { Sidebar } from './Sidebar'
 import { TopBar } from './TopBar'
 import { Card } from './ui'
 import { VisibilityBanner } from './VisibilityBanner'
+import { WorkspaceStatusBanner } from './WorkspaceStatusBanner'
 import { useScope } from '../state/scope'
 import { useWorkspace } from '../state/workspaceContext'
 import { ALL_WORKSPACES } from '../lib/workspace'
@@ -91,6 +92,7 @@ export function AppShell() {
         <TopBar onMenu={() => setNavOpen(true)} />
         <main className="flex-1 overflow-y-auto">
           <LinkNotices />
+          <WorkspaceStatusBanner />
           <VisibilityBanner />
           <ScopeGate><Outlet /></ScopeGate>
         </main>
