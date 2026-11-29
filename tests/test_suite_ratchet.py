@@ -539,6 +539,7 @@ FLOORS = {
     "test_review_followups.py": 26,
     "test_review_k5_not_stated.py": 14,
     "test_review_k7_default_account_scope.py": 16,
+    "test_review_k8_google_apis_service_agent.py": 16,
     "test_review_lows_hub.py": 15,
     "test_review_mediums_hub.py": 26,
     "test_riskscore.py": 59,
