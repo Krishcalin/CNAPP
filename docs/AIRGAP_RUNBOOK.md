@@ -70,8 +70,13 @@ compatibility). A signed and verified feed is the recommended setup.
    chart). So neither the Azure Marketplace nor the Google Cloud Marketplace metering host
    is ever reached. `deploy/marketplace/README.md` lists what each metered listing sends.
 
-3. **Mount the vuln bundle** read-only. This is optional. Without it, enrichment is empty
-   and says so:
+3. **Mount the vuln bundle** read-only. This is optional. The hub reads `CNAPP_VULN_DB`
+   at start (`hub/cnapp_vulndb_refresh.offline_bundle_from_env`): the JSON that
+   `scripts/overwatch_vulndb.py` builds. With `CNAPP_VULNDB_PUBKEY` set it loads only if
+   `<path>.sig` verifies, and a file that does not load is no bundle, with the reason on
+   the Vulnerability Signatures screen. Without a bundle the hub holds no signature and
+   matches no CVE: the Signatures screen says so, and every registry scan records it as a
+   gap instead of a clean result. The file is not read when `CNAPP_VULNDB_LIVE_FETCH` is on:
 
    ```
    -v /secure/vuln/osv-epss-kev.json:/data/vuln/osv-epss-kev.json:ro
