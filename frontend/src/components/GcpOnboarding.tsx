@@ -2,6 +2,8 @@ import { useState, type ReactNode } from 'react'
 import { X, Check, Loader2, ShieldCheck, TriangleAlert, KeyRound } from 'lucide-react'
 import { CopyField } from './ui'
 import { Problem, WorkspacePicker } from './AzureOnboarding'
+import { PendingClaimNote } from './PendingClaimNote'
+import { pendingClaimOf } from '../lib/claims'
 import { connectGcp, errorText, validateConnection, type Connection, type Validation } from '../api/connections'
 import {
   EMPTY_GCP_FORM, GCP_ROOT_KINDS, gcpConnectBody, gcpFormProblems, gcpTerraformSnippet,
@@ -59,11 +61,16 @@ export function GcpConnectWizard({ workspace, options, onWorkspace, onClose, onC
     try {
       const c = await connectGcp(workspace, gcpConnectBody(form))
       setForm((f) => ({ ...f, keyJson: '' }))            // the key is the hub's now
-      setMade(c); onConnected(c)
+      setMade(c)
+      // A pending claim is not a connection: there is nothing to add to the list.
+      if (!pendingClaimOf(c)) onConnected(c)
     } catch (e) { setErr(errorText(e)) } finally { setBusy(false) }
   }
+  // The hub made a claim, not a connection, when another workspace already holds this
+  // root without having validated it (review A-6). There is then nothing to validate here.
+  const claim = pendingClaimOf(made)
   const validate = async () => {
-    if (!made) return
+    if (!made || claim) return
     setBusy(true); setErr(null)
     try {
       const v = await validateConnection(workspace, made.connection_id)
@@ -77,7 +84,7 @@ export function GcpConnectWizard({ workspace, options, onWorkspace, onClose, onC
       <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={busy ? undefined : onClose} />
       <div className="relative bg-canvas border border-line rounded-2xl shadow-2xl w-full max-w-[760px] max-h-[90vh] overflow-hidden flex flex-col">
         <div className="flex items-center justify-between px-6 py-4 border-b border-line">
-          <h2 className="text-base font-bold text-ink">{made ? 'Validate the connection' : 'Connect Google Cloud'}</h2>
+          <h2 className="text-base font-bold text-ink">{claim ? 'Claim recorded' : made ? 'Validate the connection' : 'Connect Google Cloud'}</h2>
           <button onClick={onClose} disabled={busy} aria-label="Close" className="h-8 w-8 grid place-items-center rounded-lg border border-line text-ink3 hover:text-ink"><X size={16} /></button>
         </div>
 
@@ -154,7 +161,9 @@ export function GcpConnectWizard({ workspace, options, onWorkspace, onClose, onC
             </>
           )}
 
-          {made && (
+          {made && claim && <PendingClaimNote claim={claim} workspace={workspace} />}
+
+          {made && !claim && (
             <>
               <div className="flex items-start gap-2 text-sm text-ink2">
                 <ShieldCheck size={16} className="mt-0.5 shrink-0" style={{ color: 'var(--low)' }} />
@@ -187,9 +196,11 @@ export function GcpConnectWizard({ workspace, options, onWorkspace, onClose, onC
           ) : (
             <>
               <button onClick={onClose} disabled={busy} className="rounded-lg px-4 py-2 text-sm font-semibold text-ink2 border border-line">Close</button>
-              <button onClick={validate} disabled={busy} className={BTN_PRIMARY}>
-                {busy && <Loader2 size={14} className="animate-spin" />} Validate
-              </button>
+              {!claim && (
+                <button onClick={validate} disabled={busy} className={BTN_PRIMARY}>
+                  {busy && <Loader2 size={14} className="animate-spin" />} Validate
+                </button>
+              )}
             </>
           )}
         </div>

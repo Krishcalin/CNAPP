@@ -3,6 +3,8 @@ import { Link, useLocation, useNavigate } from 'react-router'
 import { Check, Loader2, Network, ArrowRight } from 'lucide-react'
 import { Card } from '../components/ui'
 import { GrantReader, Problem, ValidatePanel, WorkspacePicker } from '../components/AzureOnboarding'
+import { PendingClaimNote } from '../components/PendingClaimNote'
+import { pendingClaimOf } from '../lib/claims'
 import { ApiError, LIVE, completeAzureConsent, type Connection } from '../api/connections'
 import { useWorkspaceChoice } from '../lib/useWorkspace'
 import {
@@ -144,6 +146,16 @@ export function AzureConsentReturn() {
         )}
         <Link to="/accounts?tab=connections" className="text-accent font-semibold inline-flex items-center gap-1 text-sm">Go to Cloud Accounts <ArrowRight size={14} /></Link>
       </Card>,
+    )
+  }
+
+  // The hub made a claim, not a connection: another workspace already holds this tenant
+  // without having validated it (review A-6). There is no connection to grant Reader for
+  // or to validate here.
+  const claim = pendingClaimOf(outcome.conn)
+  if (claim) {
+    return shell(
+      <Card className="p-6"><PendingClaimNote claim={claim} workspace={workspace} /></Card>,
     )
   }
 

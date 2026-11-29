@@ -20,6 +20,7 @@ import type { GcpConnectBody } from '../lib/gcpOnboarding'
 import type { OracleConnectBody } from '../lib/oracleOnboarding'
 import type { K8sConnectBody } from '../lib/k8sOnboarding'
 import type { ScopeSchedule } from '../lib/scopeSchedule'
+import type { Claim } from '../lib/claims'
 
 const API_BASE = (import.meta.env.VITE_API_BASE as string) ?? '/api'
 export const LIVE = DATA_MODE === 'live'
@@ -78,6 +79,14 @@ export interface Connection {
   created_at: number
   updated_at: number
   warnings?: string[]
+  /**
+   * A connect route's answer when another workspace already holds the root scope without
+   * having validated it (review A-6): no connection was made, `connection_id` is null at
+   * run time, and `claim` is this workspace's pending claim. Read it with
+   * lib/claims.pendingClaimOf before using the answer as a connection.
+   */
+  pending_claim?: boolean
+  claim?: Claim | null
 }
 
 export interface ConsentStart {

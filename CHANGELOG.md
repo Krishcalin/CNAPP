@@ -6,6 +6,23 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased — AccuKnox parity
 
+### Added — the Onboarding Claims screen (review 2026-11-22, A-6)
+
+Onboarding claims had an API and no screen. A workspace saw its claims only through
+`GET /claims`, and a workspace that claimed an account or scope another workspace already
+held had nowhere in the console to validate it.
+
+- **Onboarding Claims** (`/claims`, under the admin navigation). It lists the workspace's
+  claims with their status, says what each one means for the workspace and what to do next,
+  and has Validate and Release. A pending claim shows when it expires.
+- **Release asks first** and says what will happen: for a validated claim, that scanning
+  stops, the findings stay, and no other workspace can claim it afterwards.
+- **The connect forms** (Google Cloud, Kubernetes, Oracle Cloud, and the Azure consent
+  return page) used to go on to "Validate the connection" when the hub had recorded a
+  pending claim and made no connection. They now say that a claim was recorded and link to
+  the new screen.
+- Not built: the screen does not start an onboarding. That stays in Cloud Accounts.
+
 ### Fixed — the MCP server on a real report (review 2026-11-29, MC-1 to MC-10)
 
 The MCP server (`hub/cnapp_mcp.py`) was tested against a report written by hand in the

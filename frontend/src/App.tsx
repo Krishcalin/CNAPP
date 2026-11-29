@@ -63,6 +63,7 @@ const Settings = lazyRoute('Settings', () => import('./routes/Settings'), 'Setti
 const Roles = lazyRoute('Roles & Access', () => import('./routes/Roles'), 'default')
 const SsoSettings = lazyRoute('Single Sign-On', () => import('./routes/SsoSettings'), 'SsoSettings')
 const VisibilityGroups = lazyRoute('Visibility Groups', () => import('./routes/VisibilityGroups'), 'VisibilityGroups')
+const Claims = lazyRoute('Onboarding Claims', () => import('./routes/Claims'), 'Claims')
 const Security = lazyRoute('My Security', () => import('./routes/Security'), 'default')
 const Coverage = lazyRoute('Coverage', () => import('./routes/Coverage'), 'Coverage')
 const CategoryDashboard = lazyRoute('risk dashboard', () => import('./routes/CategoryDashboard'), 'CategoryDashboard')
@@ -156,6 +157,7 @@ export default function App() {
               <Route path="/roles" element={<Roles />} />
               <Route path="/sso" element={<SsoSettings />} />
               <Route path="/visibility" element={<VisibilityGroups />} />
+              <Route path="/claims" element={<Claims />} />
               <Route path="/security" element={<Security />} />
               <Route path="/projects" element={<Projects />} />
               <Route path="/projects/:id" element={<ProjectView />} />

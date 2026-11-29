@@ -937,8 +937,30 @@ made outside onboarding (a test, a seed) gets its claim the first time it is rea
 storing a credential and add it to the secret's name, then `claim_connection`, never
 `scopes.create_connection`.
 
-**Not done.** The console has no claims screen: a second claimant sees its claim only
-through `GET /claims`. A released or refused claim's secret stays in the secret store.
+**The console.** `/claims` (`routes/Claims.tsx`, "Onboarding Claims" under the admin
+navigation, beside Cloud Accounts) lists the workspace's claims with Validate and Release.
+A claim on an id another workspace holds has no account or connection row, so this screen
+is the only place it appears.
+
+- `lib/claims.ts` holds every sentence the screen prints, as pure functions with tests
+  (`lib/claims.test.ts`). Each sentence is one this section backs; none names another
+  workspace. A status or provider the console does not know is shown as the hub wrote it.
+- `api/claims.ts` has no sample fallback, for the reason `api/visibility.ts` gives. In
+  sample mode the screen says a hub is needed.
+- A read that failed is not an empty list (`lib/visibility.listState`). A validation that
+  did not prove the claim is an answer, not an error: `validationNotice` says "validated"
+  only when the claim came back `validated`.
+- Release asks first (`releaseQuestion`), and the question states what `release_claim`
+  does for that claim: validated, a pending holder's, or a pending claimant's.
+- **The connect forms.** A connect route answers a second claimant with
+  `pending_claim: true` and `connection_id: null`. `GcpOnboarding`, `KubernetesOnboarding`,
+  `OracleOnboarding` and `AzureConsentReturn` read that with `lib/claims.pendingClaimOf`
+  and show `components/PendingClaimNote` instead of going on to validate a connection that
+  does not exist; nothing is added to the connections list. A new connect form must do the
+  same. The AWS wizard needs nothing: `POST /accounts/{id}/validate` already validates the
+  caller's own claim.
+
+**Not done.** A released or refused claim's secret stays in the secret store.
 The purge that would let a validated-then-released id go to another workspace is not written.
 
 ### Review 2026-11-29: who may do what on `/auth/*` and single sign-on (AU-1 to AU-10)

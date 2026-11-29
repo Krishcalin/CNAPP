@@ -7,7 +7,7 @@ import {
   Swords, ShieldHalf, ShieldPlus, Target, BadgeCheck, Crosshair, Cpu, Webhook, ListChecks,
   GitMerge, DatabaseZap, Biohazard, GitPullRequest, UserRoundCog, GitPullRequestArrow,
   Workflow, GitBranch, Plug,
-  Layers, Cable, FlaskConical, Landmark, ListOrdered,
+  Layers, Cable, FlaskConical, Landmark, ListOrdered, Stamp,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -167,6 +167,10 @@ export const NAV_MAIN: NavItem[] = [NAV_OVERVIEW, ...NAV_GROUPS.flatMap((g) => g
 
 export const NAV_ADMIN: NavItem[] = [
   { to: '/accounts', label: 'Cloud Accounts', icon: Cloud },
+  // What this workspace has claimed at onboarding and whether the hub has proven it
+  // (review A-6). Beside Cloud Accounts: a claim on an id another workspace holds has
+  // no account or connection row, so this is the only place it appears.
+  { to: '/claims', label: 'Onboarding Claims', icon: Stamp },
   // AWS accounts and the other clouds' connections are tabs of this one screen.
   // The registry is administrative: editing it re-attributes other
   // people's findings, so it lives with the other admin surfaces.
