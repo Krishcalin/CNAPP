@@ -1310,7 +1310,9 @@ def postgres_check_upgrade(table: str, name: str, column: str, values) -> str:
 
     Now ONE ``ALTER TABLE`` drops and adds, so a failed ADD restores the old constraint,
     inside a DO block that skips it when the stored definition is already the wanted one,
-    so a normal start takes no lock on the table."""
+    so on a normal start this statement takes no lock on the table. (The ``ADD COLUMN IF
+    NOT EXISTS`` statements in ``POSTGRES_ALTERS`` still take one on every start: measured
+    on PostgreSQL 16, they wait behind an open reader even when the column exists.)"""
     values = list(values)
     want = postgres_in_check_def(column, values).replace("'", "''")
     check = "CHECK (%s IN (%s))" % (column, ",".join("'%s'" % v for v in values))
