@@ -194,9 +194,14 @@ def _c_threat_intel(r: dict):
     c = r.get("counts") or {}
     s = r.get("summary") or {}
     cves = r.get("cves") or []
+    # ``ioc_matches`` is None when no stored scan carried a resource graph to match
+    # indicators against: that is "not evaluated", never zero matches.
+    ioc = c.get("ioc_matches", 0)
+    ioc_text = ("IOC matching was not evaluated (no resource graph)" if ioc is None
+                else f"{ioc} IOC match(es)")
     lines = [f"**{c.get('enriched', 0)} CVE(s)** in scope carry threat intel; "
              f"{c.get('actively_exploited', 0)} are actively exploited; "
-             f"{c.get('ioc_matches', 0)} IOC match(es)."]
+             f"{ioc_text}."]
     actors = ", ".join(a["name"] for a in _top(s.get("top_actors"), 4))
     rw = ", ".join(x["name"] for x in _top(s.get("top_ransomware"), 4))
     if actors:
