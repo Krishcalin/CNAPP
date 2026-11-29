@@ -209,7 +209,8 @@ function Mappings({ idp }: { idp: Idp }) {
                   {m.group_ids?.length ? `sees ${m.group_ids.join(', ')}` : 'whole workspace'}
                 </td>
                 <td className="py-1.5 text-right">
-                  <button className={BTN} onClick={() => remove(m)} aria-label="Delete mapping"><Trash2 size={13} /></button>
+                  <button className={BTN} onClick={() => remove(m)} aria-label="Delete mapping"
+                          title="Delete this mapping. Everyone this provider gave a role in this workspace is signed out."><Trash2 size={13} /></button>
                 </td>
               </tr>
             ))}
@@ -235,6 +236,10 @@ function Mappings({ idp }: { idp: Idp }) {
       <div className="mt-1 text-xs text-ink3">
         Visibility groups limit what people signed in by this mapping can see. They apply inside that
         workspace only. Where several mappings match, the most restrictive one applies.
+      </div>
+      <div className="mt-1 text-xs text-ink3">
+        Deleting a mapping signs out everyone this provider gave a role in that workspace. When they
+        sign in again, they get the roles the remaining mappings give them.
       </div>
       {error && <div className="mt-2"><ErrorNote msg={error} /></div>}
     </div>
