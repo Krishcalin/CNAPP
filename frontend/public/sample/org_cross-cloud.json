@@ -397,5 +397,8 @@
     "truncated_truncated": false
   },
   "note": "",
+  "scopes_without_scan": [],
+  "scopes_without_scan_total": 0,
+  "scopes_without_scan_truncated": false,
   "computed_at": 1700000000
 }
