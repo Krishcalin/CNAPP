@@ -355,6 +355,9 @@ class UserStore:
     def _note_failure(self, key: str, limit: int, escalate: bool) -> None:
         now = self._now()
         with self._be.transaction():
+            # Read, add one, write: two failures for one key must not both read the same
+            # count. SQLite's write lock already orders them; Postgres needs this lock.
+            self._be.lock_key("auth-throttle:" + key)
             row = self._throttle_row(key)
             if row is None:
                 row = {"failures": 0, "window_start": now, "locked_until": 0, "strikes": 0,

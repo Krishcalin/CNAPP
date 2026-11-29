@@ -210,6 +210,18 @@ CNAPP_DB_URL=postgresql://user:pass@host:5432/overwatch
 Schema creation and migration run at startup. Take a backup before the first start
 on an existing database, because migrations change constraints in place.
 
+Each process (the hub, the scan worker) keeps its own pool of connections:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `CNAPP_DB_POOL_MIN` | `2` | Connections kept open. |
+| `CNAPP_DB_POOL_MAX` | `10` | The most connections one process opens. |
+| `CNAPP_DB_POOL_TIMEOUT` | `30` | Seconds a statement waits for a free connection before it fails. |
+
+A connection is tested before it is used, so a database restart or a failover does
+not fail the statements that follow it. If the server cannot be reached at startup
+the process stops after 3 seconds; that limit is separate from `CNAPP_DB_POOL_TIMEOUT`.
+
 ## Before you call it live
 
 - [ ] `docker logs` shows `Application startup complete`, and not a `CNAPP_AUTH_MODE` refusal

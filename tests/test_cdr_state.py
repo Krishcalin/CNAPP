@@ -101,3 +101,21 @@ def test_postgres_ddl_has_cdr_twin():
     assert "first_seen_epoch BIGINT" in ddl and "severity DOUBLE PRECISION" in ddl
     assert "BOOLEAN" not in seg
     assert "PRIMARY KEY(account, detection_id)" in ddl
+
+
+# ── review PG-8: severity is a number on both engines ────────────────────────
+def test_a_text_severity_is_stored_as_not_stated_never_as_text():
+    """cdr_detections.severity is REAL. SQLite stored the text 'HIGH' in it and
+    PostgreSQL refused the row ("invalid input syntax for type double precision"), so a
+    detection that stores on one engine must store the same on the other."""
+    s = _store()
+    for did, given, want in (("num", 8.0, 8.0), ("int", 7, 7.0), ("str-num", "6.5", 6.5),
+                             ("text", "HIGH", None), ("none", None, None),
+                             ("nan", float("nan"), None), ("bool", True, None)):
+        v = _verdict(did=did)
+        v["severity"] = given
+        s.upsert_cdr_detection(ACCT, v, epoch=1)
+        (stored,) = [r[0] for r in s._be.query_all(
+            "SELECT severity FROM cdr_detections WHERE account=? AND detection_id=?",
+            (ACCT, did))]
+        assert stored == want and not isinstance(stored, str), (did, stored)

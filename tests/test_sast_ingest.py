@@ -233,3 +233,28 @@ def test_distinct_cwes_are_distinct_catalog_rows():
 def test_no_sast_means_no_code_findings():
     svc = _svc()
     assert [e for e in svc.get_finding_catalog(ACCT) if e["section"] == "Code"] == []
+
+
+def test_an_upload_takes_the_accounts_ingest_lock_before_it_reads_a_row():
+    """Two tools uploading the same finding at once each read "no row" on Postgres and
+    one tool was dropped from ``sources``. The upload's transaction takes the account's
+    lock first (a no-op on SQLite, pg_advisory_xact_lock on Postgres)."""
+    svc = _svc()
+    be, calls = svc.state._be, []
+    real_lock, real_query = be.lock_key, be.query_one
+
+    def lock(name):
+        calls.append(("lock", name, be._in_txn()))
+        return real_lock(name)
+
+    def query(sql, params=()):
+        if "FROM sast_findings" in sql:
+            calls.append(("read", "sast_findings", be._in_txn()))
+        return real_query(sql, params)
+    be.lock_key, be.query_one = lock, query
+    try:
+        svc.ingest_document(ACCT, doc=_codeql_sarif(), target_resource=INST)
+    finally:
+        be.lock_key, be.query_one = real_lock, real_query
+    assert calls[0] == ("lock", "ingest:" + ACCT, True)
+    assert ("read", "sast_findings", True) in calls[1:]

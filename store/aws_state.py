@@ -137,19 +137,94 @@ def make_scan_ts(epoch: int) -> ScanTs:
     return ScanTs(int(epoch), iso)
 
 
+#: What a NUL character is stored as. Postgres refuses U+0000 in TEXT ("text fields cannot
+#: contain NUL (0x00) bytes") and SQLite accepts it, so the backend replaces it on both and
+#: the two engines hold the same text (review PG-2).
+NUL_REPLACEMENT = "\ufffd"
+
+
+def clean_text(value):
+    """``value`` with every NUL character replaced, when it is a ``str`` that holds one;
+    anything else is returned as it is (the same object)."""
+    if type(value) is str and "\x00" in value:
+        return value.replace("\x00", NUL_REPLACEMENT)
+    return value
+
+
+def clean_params(params):
+    """A statement's parameters as the database will store them (``clean_text`` on each).
+    The same object is returned when nothing changes, which is every ordinary call."""
+    if isinstance(params, dict):
+        if any(type(v) is str and "\x00" in v for v in params.values()):
+            return {k: clean_text(v) for k, v in params.items()}
+        return params
+    if isinstance(params, (list, tuple)):
+        if any(type(v) is str and "\x00" in v for v in params):
+            return tuple(clean_text(v) for v in params)
+    return params
+
+
+def int4_or_none(value) -> Optional[int]:
+    """``value`` when it fits a 32-bit INTEGER column, else None. SQLite's type affinity
+    stores any integer (and any text) in such a column; PostgreSQL refuses a value out
+    of range, so the same row must be storable on both (review PG-8)."""
+    if isinstance(value, int) and not isinstance(value, bool) and -2 ** 31 <= value < 2 ** 31:
+        return value
+    return None
+
+
+def real_or_none(value) -> Optional[float]:
+    """``value`` as a finite float for a REAL / DOUBLE PRECISION column, else None.
+    SQLite stores the text 'HIGH' in a REAL column unchanged; PostgreSQL refuses it."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if number == number and abs(number) != float("inf") else None
+
+
 def canonicalize_resource(resource: str) -> str:
     """Stabilize a resource identifier so the finding key is reproducible across
     scans. Intentionally minimal (strip only) — the key must stay stable, and a
-    lossy normalization would collapse distinct resources."""
-    return (resource or "").strip()
+    lossy normalization would collapse distinct resources. A NUL character is replaced
+    exactly as the backend replaces it in a stored parameter, so the key computed here
+    equals the key read back from the row."""
+    return clean_text(resource or "").strip()
+
+
+#: The longest key stored in an indexed column, in UTF-8 bytes. A PostgreSQL B-tree index
+#: row is limited to 2704 bytes ("index row size ... exceeds btree version 4 maximum
+#: 2704"), so one long resource name failed the INSERT and with it the whole scan's
+#: transaction (review PG-4). SQLite has no such limit; the bound is applied on both so a
+#: key means the same row on either engine.
+KEY_MAX_BYTES = 2000
+#: What marks a bounded key: the SHA-256 of the whole value follows it.
+KEY_DIGEST_MARK = "~sha256:"
+
+
+def bound_key(value: str, limit: int = KEY_MAX_BYTES) -> str:
+    """``value`` as it is stored in an indexed column: unchanged when it fits in
+    ``limit`` UTF-8 bytes (so every existing row keeps its identity), otherwise its
+    leading bytes followed by the SHA-256 of the whole value. Two long values that
+    differ anywhere get different keys, and the result is never over ``limit`` bytes.
+    The full value belongs in a column that is not indexed."""
+    raw = value.encode("utf-8", "surrogatepass")
+    if len(raw) <= limit:
+        return value
+    tail = KEY_DIGEST_MARK + hashlib.sha256(raw).hexdigest()
+    return raw[:limit - len(tail)].decode("utf-8", "ignore") + tail
 
 
 def finding_key(check_id: str, resource: str) -> str:
     """Stable finding identity — mirrors ``aws_live_scanner.finding_key`` format
     (``check_id|resource``) with a canonicalized resource. ``KEY_VERSION`` is
     persisted so any future canonicalization change is a migration, never an
-    in-place hash swap."""
-    return f"{check_id}|{canonicalize_resource(resource)}"
+    in-place hash swap. A key over ``KEY_MAX_BYTES`` is bounded (``bound_key``): the
+    check id still leads it, and the whole resource stays in the row's ``resource``
+    column."""
+    return bound_key(f"{check_id}|{canonicalize_resource(resource)}")
 
 
 #: The fingerprint scheme. A stored fingerprint without this prefix was computed by an
@@ -2036,6 +2111,11 @@ class StateStore:
         # One atomic transaction (BEGIN IMMEDIATE on sqlite / a psycopg txn on PG);
         # transaction() commits on clean exit, rolls back + re-raises on error.
         with self._be.transaction():
+            # One classification per account at a time. Each finding is read and then
+            # inserted or updated; on Postgres two scans of one account both found a row
+            # absent, both inserted it, and the loser's whole scan rolled back on
+            # findings_pkey (review PG-6). Other accounts still classify in parallel.
+            self._be.lock_key(account)
             new_keys, reopened, mutated = [], [], []
             for k, r in cur.items():
                 fp = _fingerprint(r.severity, r.message, r.status)
@@ -2672,7 +2752,8 @@ class StateStore:
             (acct, node, wid, row.get("node_kind"), row.get("rule_id"),
              row.get("rule_name"), row.get("message"), row.get("severity"),
              row.get("cvss_base"), row.get("cwe"), row.get("location"),
-             row.get("start_line"), row.get("source_tool"), json.dumps(sorted(sources)),
+             int4_or_none(row.get("start_line")), row.get("source_tool"),
+             json.dumps(sorted(sources)),
              int(bool(row.get("suppressed"))), row.get("mapping_status", "resolved"),
              first, int(row["last_seen_epoch"]), row.get("doc_id"),
              (None if row.get("code_reachable") is None else int(bool(row.get("code_reachable")))),
@@ -3070,7 +3151,8 @@ class StateStore:
             self._CDR_COLS[2:],
             (account, did, v.get("source"), v.get("type"), v.get("title"),
              v.get("node_id"), v.get("node_kind"), v.get("node_key"),
-             v.get("mapping_status", "resolved"), v.get("severity"), v.get("band"),
+             v.get("mapping_status", "resolved"), real_or_none(v.get("severity")),
+             v.get("band"),
              int(bool(v.get("on_attack_path"))), int(bool(v.get("reaches_crown"))),
              int(bool(v.get("hits_crown_node"))), int(bool(v.get("reachable_from_internet"))),
              int(bool(v.get("incident"))), int(v.get("priority_score") or 0),

@@ -235,3 +235,18 @@ def test_v52_creates_the_table_on_a_database_that_lacks_it():
             "SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
         be.raw.close()
         assert "scope_schedules" in have
+
+
+def test_setting_a_cadence_takes_the_scopes_lock_first_on_postgres():
+    """DELETE then INSERT: two concurrent calls for one scope both deleted, and the second
+    INSERT failed on scope_schedules_pkey (measured on PostgreSQL 16: 40 of 40 pairs)."""
+    from fake_psycopg import FakeConn
+    from hub import cnapp_scopes
+    from store.aws_state_dialect import PG_ADVISORY_LOCK, PG_LOCK_CLASS
+    fc = FakeConn()
+    store = cnapp_scopes.ScopeStore(cnapp_backend.PostgresBackend(fc), resolvable_schemes=())
+    store.get_scope = lambda uid: {"scope_uid": uid}
+    assert store.set_scan_schedule("azure.sub.1", "daily", now=5) == "daily"
+    assert fc.first_in_txn() == [
+        (PG_ADVISORY_LOCK, (PG_LOCK_CLASS, "scope-schedule:azure.sub.1"))]
+    assert fc.sql_log[fc.txn_starts[0] + 1].startswith("DELETE FROM scope_schedules")

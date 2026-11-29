@@ -138,7 +138,7 @@ class Hub:
             state.upsert_cdr_detection(owner, {
                 "id": f"det-{mark}-{owner}", "source": "guardduty",
                 "title": f"{mark} detection", "node_id": f"{mark}-node", "incident": True,
-                "priority_score": 90, "severity": "HIGH"}, 100)
+                "priority_score": 90, "severity": 8.0}, 100)
         for acct, jid in ((A_VIS, "job-vis"), (A_HID, "job-hid")):
             reg.enqueue_scan_job(acct, jid, now_epoch=1)
         # a delivery connector, its rule naming the hidden account, and its ledgers

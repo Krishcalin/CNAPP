@@ -294,3 +294,49 @@ def test_list_waivers_states():
     s.revoke_waiver(wid)
     lw = s.list_waivers(acct, scan_epoch=1000)
     assert lw[0]["state"] == "revoked"
+
+
+# ── review PG-4: the finding key is bounded, because Postgres indexes it ─────
+def test_a_key_under_the_limit_is_exactly_what_it_always_was():
+    """Existing rows keep their identity: nothing changes until a key passes the limit."""
+    assert st.finding_key("S3-001", " my-bucket ") == "S3-001|my-bucket"
+    fits = "r" * (st.KEY_MAX_BYTES - len("S3-001|"))
+    assert st.finding_key("S3-001", fits) == "S3-001|" + fits
+    assert len(st.finding_key("S3-001", fits).encode()) == st.KEY_MAX_BYTES
+    assert st.bound_key("") == "" and st.bound_key("x" * 2000) == "x" * 2000
+
+
+def test_a_very_long_resource_gets_a_bounded_key_that_still_tells_resources_apart():
+    """A PostgreSQL index row holds at most 2704 bytes, so a 10,000-character resource
+    failed the INSERT into findings and rolled back the whole scan."""
+    a, b = "r" * 9_999 + "a", "r" * 9_999 + "b"          # differ only at the end
+    ka, kb = st.finding_key("S3-001", a), st.finding_key("S3-001", b)
+    assert len(ka.encode()) <= st.KEY_MAX_BYTES and len(kb.encode()) <= st.KEY_MAX_BYTES
+    assert ka != kb and ka == st.finding_key("S3-001", a)       # distinct, and stable
+    assert ka.startswith("S3-001|rrr") and st.KEY_DIGEST_MARK in ka
+    # multi-byte text is cut on a character boundary and measured in bytes
+    wide = st.bound_key(chr(0x20AC) * 5_000)
+    assert len(wide.encode()) <= st.KEY_MAX_BYTES and wide.startswith(chr(0x20AC))
+    assert st.bound_key("x" * 500, 100) != st.bound_key("x" * 501, 100)
+    assert len(st.bound_key("x" * 500, 100)) == 100
+
+
+def test_a_scan_with_a_very_long_resource_is_stored_and_tracked_across_scans():
+    s = store()
+    acct = "111122223333"
+    a, b = "r" * 9_999 + "a", "r" * 9_999 + "b"
+    rows = [R("FAIL", "S3-001", a), R("FAIL", "S3-001", b), R("FAIL", "S3-002", "short")]
+    s.record_scan(acct, "s1", ts(1000), 50.0, {})
+    d1 = s.classify_and_diff(acct, "s1", ts(1000), rows)
+    assert len(d1["new"]) == 3
+    stored = {f["finding_key"]: f for f in s.open_findings(acct)}
+    assert all(len(k.encode()) <= st.KEY_MAX_BYTES for k in stored)
+    assert sorted(f["resource"] for f in stored.values()) == sorted([a, b, "short"])
+    assert "S3-002|short" in stored                      # an ordinary key is untouched
+    # the same scan again finds the same rows; dropping one long resource resolves it
+    s.record_scan(acct, "s2", ts(2000), 50.0, {})
+    d2 = s.classify_and_diff(acct, "s2", ts(2000), rows)
+    assert d2["new"] == [] and d2["resolved"] == []
+    s.record_scan(acct, "s3", ts(3000), 50.0, {})
+    d3 = s.classify_and_diff(acct, "s3", ts(3000), rows[1:])
+    assert d3["resolved"] == [st.finding_key("S3-001", a)]

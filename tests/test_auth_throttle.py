@@ -355,3 +355,33 @@ def test_the_source_header_is_used_only_when_the_operator_names_it(client, monke
     monkeypatch.setenv("CNAPP_AUTH_SOURCE_HEADER", "X-Forwarded-For")
     assert cnapp_authn_api._client_source(spoof) == "203.0.113.9"
     assert cnapp_authn_api._client_source(Req({}, "10.0.0.1")) == "10.0.0.1"
+
+
+# ── review PG-1: the count is read and written under a lock on Postgres ──────
+def test_a_failure_is_counted_under_a_lock_on_its_key_on_postgres():
+    """Postgres reads without a lock, so two concurrent failures for one key both read
+    the same count and one was lost: 16 wrong passwords, four at a time, locked the
+    account only at the sixteenth. The lock on the key must be the FIRST statement of
+    the transaction, before the read."""
+    from fake_psycopg import FakeConn
+    from store.aws_state_dialect import PG_ADVISORY_LOCK, PG_LOCK_CLASS
+    fc = FakeConn()
+    store = cnapp_authn.UserStore(cnapp_backend.PostgresBackend(fc), now=Clock())
+    store.note_failure("Alice", "198.51.100.7")
+    firsts = fc.first_in_txn()
+    keys = [cnapp_authn._user_key("alice"), cnapp_authn._source_key("198.51.100.7")]
+    assert firsts == [(PG_ADVISORY_LOCK, (PG_LOCK_CLASS, "auth-throttle:" + k)) for k in keys]
+    # ...and the read of each key comes after its lock, inside the same transaction.
+    for start, key in zip(fc.txn_starts, keys):
+        sql, params = fc.execute_log[start + 1]
+        assert "FROM app_auth_throttle WHERE key=%s" in sql and params == (key,)
+
+
+def test_the_lock_changes_nothing_on_sqlite():
+    """SQLite's BEGIN IMMEDIATE already orders the writers: the same counts as before."""
+    store = _store(Clock())
+    for n in range(1, cnapp_authn.MAX_FAILURES_PER_USER):
+        store.note_failure("u")
+        assert store._throttle_row(cnapp_authn._user_key("u"))["failures"] == n
+    with pytest.raises(RuntimeError):
+        store._be.lock_key("outside-a-transaction")

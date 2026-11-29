@@ -479,6 +479,7 @@ class ConnectorsService:
             origin = f"{c.connector_id}:{project}"
             seen = set()
             with state._be.transaction():
+                state._be.lock_key("ingest:" + account)     # as ingest_document: the sources union
                 for i in res.issues:
                     wid = aws_ingest.pulled_weakness_id(i, origin)
                     seen.add((node_id, wid))

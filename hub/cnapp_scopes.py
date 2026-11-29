@@ -543,6 +543,9 @@ class ScopeStore:
             raise ScopeError(str(e)) from None
         ts = self._now() if now is None else int(now)
         with self._be.transaction():
+            # DELETE then INSERT: on Postgres two concurrent calls both deleted and the
+            # second INSERT failed on scope_schedules_pkey (a 500). One at a time per scope.
+            self._be.lock_key("scope-schedule:" + scope_uid)
             self._be.execute("DELETE FROM scope_schedules WHERE scope_uid = ?", (scope_uid,))
             if value != "off":
                 self._be.execute(
