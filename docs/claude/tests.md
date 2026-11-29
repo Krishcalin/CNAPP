@@ -31,7 +31,8 @@ Guards that keep a check from looking tested while it cannot run (the MCP-06 les
   (`awscli`, a test-only dependency pinned to the release that requires our botocore).
   Quoted values are not read for flags; `logs tail` is listed as a CLI version 2 command.
 - `tests/test_cloud_golden_parity.py`: byte-for-byte golden outputs for Azure, Google Cloud,
-  Kubernetes and Oracle, from each cloud's exposed fake estate. Fake ids use a stable hash,
+  Kubernetes, Oracle and Alibaba, from each cloud's exposed fake estate. Alibaba's holds no
+  graph yet (`GRAPHLESS`, which fails once one appears). Fake ids use a stable hash,
   never Python's salted `hash()`. The Google Cloud estate is built and scanned with
   `time.time` frozen to `COLLECTED_AT`, because its fixtures date ages from the wall clock.
 - `tests/test_azure_field_shapes.py`: every property the Azure checks read resolves against
@@ -46,10 +47,17 @@ Guards that keep a check from looking tested while it cannot run (the MCP-06 les
 - `tests/test_decisions.py`, D4 at the REST layer: no string in `providers/` or `hub/` names an
   inference path (Azure OpenAI, Vertex AI and Agent Engine, PAI-EAS, OCI Generative AI). Each
   path is taken from the vendor's own definition.
-- `tests/test_provider_check_wiring.py`: every declared Azure, Google Cloud, Kubernetes and
-  Oracle check is a dispatch-table key or under a named emitter, and every function in
-  those modules is called by production code or listed as test-only with what production
-  uses instead.
+- `tests/test_provider_check_wiring.py`: every declared Azure, Google Cloud, Kubernetes,
+  Oracle and Alibaba check is a dispatch-table key or under a named emitter, and every
+  function in those modules is called by production code or listed as test-only with what
+  production uses instead.
+- `tests/test_alibaba.py`: the Alibaba Cloud first slice. The reads' RAM actions, both
+  checks, every gap (refused, throttled, failed, partial, over the cap), each connection
+  that must be refused before a client is built (the China site, a mainland region, the
+  unsupported sign-ins, the wrong role, an ExternalId in clear or minted for another
+  account), the session's AssumeRole and account check, the hub's scan, and that only
+  `providers/ali_client.py` imports the SDK. Two client tests run only where the SDK is
+  installed.
 - `tests/test_aws_patch.py`: the patch compliance slice of the AWS scan. A refused,
   throttled, failed or capped read is a stated gap, an instance Systems Manager does
   not hold is UNMANAGED, and the hub serves the scanned payload unchanged.

@@ -458,7 +458,13 @@ def test_a_disabled_connection_is_not_validated_back_to_active():
     assert _health(svc, cid)[0] == "disabled"
 
 
-def test_a_provider_without_a_probe_cannot_be_validated():
+def test_a_provider_without_a_probe_cannot_be_validated(monkeypatch):
+    # Every provider has a plugin now, so this runs on a hub whose registry lacks one.
+    from engine import cnapp_provider
+    from hub import cnapp_service
+    full = cnapp_service.provider_registry()
+    monkeypatch.setattr(cnapp_service, "_PROVIDERS", cnapp_provider.ProviderRegistry(
+        [full.get(n) for n in full.names() if n != "alibaba"]))
     svc, client, _ = _hub()
     svc.scopes._be.execute(
         "INSERT INTO cloud_connections(connection_id, workspace_id, provider, environment,"

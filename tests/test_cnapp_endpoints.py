@@ -142,6 +142,37 @@ def test_gcp_hosts_sit_in_the_google_auth_universe():
     assert all(h.endswith("." + helpers.DEFAULT_UNIVERSE_DOMAIN) for h in env.hosts())
 
 
+def test_alibaba_sts_and_ram_hosts_match_the_alibaba_sdk():
+    """The hosts the SDK's own endpoint rules resolve: RAM is ``central`` (one host), STS
+    is ``regional``, and the SDK's endpoint map sends some regions to the central STS host."""
+    pytest.importorskip("alibabacloud_ram20150501")
+    from alibabacloud_ram20150501.client import Client as Ram
+    from alibabacloud_sts20150401.client import Client as Sts
+    from alibabacloud_tea_openapi import utils_models
+
+    def cfg(**kw):
+        return utils_models.Config(access_key_id="x", access_key_secret="y", **kw)
+    env = E.get("alibaba", "international")
+    assert env.directory == (Ram(cfg())._endpoint,)
+    regional = Sts(cfg(region_id="ap-southeast-1"))._endpoint
+    mapped = Sts(cfg(region_id="ap-south-1"))._endpoint
+    assert env.token == (mapped, regional.replace("ap-southeast-1", "{region}"))
+
+
+def test_a_refused_environment_is_never_listed_as_called():
+    """Alibaba's China site can be stored and is refused when a session opens, so its row
+    must not say its hosts are called."""
+    assert G.refused_environments()["alibaba"] == ("china",)
+    rows = {}
+    for line in G.render().splitlines():
+        cells = [c.strip() for c in line.split("|")]
+        if len(cells) > 8 and cells[1] in E.ENVIRONMENTS:
+            rows[(cells[1], cells[2])] = cells[7]
+    assert rows[("alibaba", "international")] == "token, directory"
+    assert rows[("alibaba", "china")] == "—"
+    assert rows[("azure", "china")] == "token, inventory, directory"
+
+
 def test_called_today_comes_from_the_shipped_plugins_and_names_real_roles():
     """NETWORK.md must not claim a host is called unless a registered plugin says so."""
     called = G.called_roles()

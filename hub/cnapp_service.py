@@ -424,12 +424,14 @@ def provider_registry() -> cnapp_provider.ProviderRegistry:
     hub never imports a provider (or boto3) — tests that inject a scan_runner never do."""
     global _PROVIDERS
     if _PROVIDERS is None:
-        from providers import aws_plugin, azure_plugin, gcp_plugin, k8s_plugin, oracle_plugin
+        from providers import (ali_plugin, aws_plugin, azure_plugin, gcp_plugin, k8s_plugin,
+                               oracle_plugin)
         _PROVIDERS = cnapp_provider.ProviderRegistry([aws_plugin.PROVIDER,
                                                       azure_plugin.PROVIDER,
                                                       gcp_plugin.PROVIDER,
                                                       k8s_plugin.PROVIDER,
-                                                      oracle_plugin.PROVIDER])
+                                                      oracle_plugin.PROVIDER,
+                                                      ali_plugin.PROVIDER])
     return _PROVIDERS
 
 

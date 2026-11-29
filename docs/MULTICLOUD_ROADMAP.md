@@ -1127,6 +1127,13 @@ See §6.6 for all three.
 - **Bought signals:** SAS (including agentless CWPP and AI-SPM), ActionTrail, Cloud Config and Data Security Center.
 - **Coverage:** ACK/RRSA, ACR, Function Compute, PAI/Model Studio.
 
+**Progress: Alibaba A0, first slice (2026-11-29).** The provider plugin and two checks; details in `docs/claude/multicloud-alibaba.md`.
+- **Built:** `providers/ali_plugin.py` (registered) and `providers/ali_client.py` (the only importer of the official SDK, D15: `alibabacloud_ram20150501` 1.5.0 and `alibabacloud_sts20150401` 1.2.0, so collection follows §4.9, not the REST signer named above). The RAM users of one account, their logon profiles, MFA devices and AccessKey pairs; `ALI-IAM-01` and `ALI-IAM-02`.
+- **Onboarding as designed, in part:** every session is `sts:AssumeRole` with the ExternalId, the assumed account is checked before any read, and `ResourceDirectoryAccountAccessRole` is refused. The scanner policy is the four RAM actions the reads use, which is narrower than `ReadOnlyAccess`.
+- **Not as designed, for the owner:** the hub's own identity. Only an AccessKey pair works (DEGRADED, §3 principle 3). `oidc_role` is built to the SDK's API and refused because the hub has no token source (§13: whether Alibaba accepts the hub's AWS-signed token is still open); `ecs_role` is refused. The ExternalId is read from a secret the operator stores; the hub does not mint it yet.
+- **Refused:** the China site, and any mainland China STS region.
+- **Not yet:** everything else in this block, the gate, and CIS mapping (no CIS number is cited).
+
 **Kubernetes P5 (4 ew → ~149 checks):**
 - An air-gap collector producing signed snapshots (the vendored Ed25519 already signs, `aws_ed25519.py:107`).
 - Tetragon ingest and a node shim.

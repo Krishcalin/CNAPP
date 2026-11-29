@@ -87,6 +87,31 @@ joins the node to that instance when the scope that holds it is connected.
   profile only when the instance is internet-exposed), and an Azure scale set instance
   (the Azure inventory reads virtual machines only). Both are listed with the reason.
 
+### Added — Alibaba Cloud, first slice
+
+- **An Alibaba Cloud account can be connected and scanned** (International site). The scan
+  reads the account's RAM users, their console logon profiles, MFA devices and AccessKey
+  pairs. Each read needs one RAM action, the one Alibaba's API reference names for it:
+  `ram:ListUsers`, `ram:GetLoginProfile`, `ram:GetUserMFAInfo`, `ram:ListAccessKeys`.
+- **Two checks:** `ALI-IAM-01` (HIGH), a RAM user who can sign in to the console has no MFA
+  device bound, and `ALI-IAM-02` (MEDIUM), an active AccessKey pair is older than 90 days.
+  A read that is refused, throttled or fails is reported as NOT EVALUATED with the action
+  it needed. One user's failed read is that user's warning. No CIS number is cited.
+- **How the hub signs in.** It assumes a scanner role you create, with an ExternalId, and
+  checks which account the role acts in before reading anything. The ExternalId is kept in
+  the secret store, never in the connection. Today the hub signs that call with an
+  AccessKey pair of its own RAM user, a long-lived secret, so the connection is rated
+  DEGRADED. The keyless methods (`oidc_role`, `ecs_role`) can be stored and are refused
+  when a scan starts, with the reason.
+- **Refused:** the China site, any mainland China region, a Resource Directory or folder
+  (only one account is scanned), and `ResourceDirectoryAccountAccessRole`.
+- **Not yet:** a console form, roles and policies, regional resources, the access graph and
+  attack paths, and Alibaba's own security services. `deploy/alibaba/README.md` is the
+  onboarding guide.
+- **New dependencies:** `alibabacloud_ram20150501==1.5.0`, `alibabacloud_sts20150401==1.2.0`
+  and `alibabacloud_tea_openapi==0.4.8`, imported only by `providers/ali_client.py`.
+  NETWORK.md lists the two hosts called: `sts.<region>.aliyuncs.com` and `ram.aliyuncs.com`.
+
 ### Changed — settings are named `MONITORCLOUD_*`; the `OVERWATCH_*` names are still read
 
 The rename to MonitorCloud left the product's own settings under the old name. They are now

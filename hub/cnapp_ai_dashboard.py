@@ -76,6 +76,7 @@ NOT_RECORDED = {
     "kubernetes": ("Inference servers come from the in-cluster runner. A cluster with no "
                    "runner report is counted as unread, not as having none."),
     "oracle": "No AI resources are read on Oracle Cloud.",
+    "alibaba": "No AI resources are read on Alibaba Cloud.",
 }
 SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO")
 _SEV_RANK = {s: i for i, s in enumerate(SEVERITIES)}

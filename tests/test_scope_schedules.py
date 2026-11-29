@@ -131,7 +131,13 @@ def test_an_aws_account_reads_and_sets_the_cadence_its_account_row_holds(hub):
     assert hub.client("ws-b").get(f"/scopes/{acct}/schedule").status_code == 404
 
 
-def test_a_provider_with_no_plugin_cannot_be_scheduled(hub):
+def test_a_provider_with_no_plugin_cannot_be_scheduled(hub, monkeypatch):
+    # Every provider has a plugin now, so this runs on a hub whose registry lacks one.
+    from engine import cnapp_provider
+    from hub import cnapp_service
+    full = cnapp_service.provider_registry()
+    monkeypatch.setattr(cnapp_service, "_PROVIDERS", cnapp_provider.ProviderRegistry(
+        [full.get(n) for n in full.names() if n != "alibaba"]))
     a = hub.client("ws-a")
     r = a.post("/connections", json={
         "provider": "alibaba", "environment": "international", "root_scope_kind": "rd",
