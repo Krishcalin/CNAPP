@@ -43,7 +43,7 @@ import { controlsForAccount, rollupControls, type ControlDef } from '../lib/cont
 import { policiesForAccount, rollupPolicies, type PolicyDef } from '../lib/policy'
 import { pickCopilotAnswer } from '../lib/copilot'
 import {
-  emptyView as emptyApiView, sortEntries as sortApiEntries, summarize as summarizeApis,
+  emptyView as emptyApiView, orgFromViews as orgApisFromViews,
   type ApiInventoryView, type OrgApiView,
 } from '../lib/apis'
 import { findingInProject, severityCounts, type ProjectMatch } from '../lib/projects'
@@ -1182,10 +1182,8 @@ const apisApi = {
   orgApis: async (): Promise<OrgApiView> => {
     if (!SAMPLE) return get<OrgApiView>(`${API_BASE}/org/apis`)
     const fx = await apisFixture()
-    const views = Object.values(fx.scopes)
-    const entries = sortApiEntries(views.flatMap((v) => v.entries.map((e) => ({ ...e, scope_uid: v.scope_uid }))))
-    return { scopes_scanned: views.filter((v) => v.scanned).length, summary: summarizeApis(entries),
-      entries, entries_total: entries.length, entries_truncated: false }
+    // joined the way the hub joins them, with what the scopes do not cover (lib/apis)
+    return orgApisFromViews(Object.values(fx.scopes))
   },
 }
 

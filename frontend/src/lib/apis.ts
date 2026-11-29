@@ -15,6 +15,7 @@
  * `summarize` and `issuesOf` mirror `cnapp_api_inventory.summary` / `issues`, so the
  * sample fixture is checked against the hub's own arithmetic (apis.test.ts).
  */
+import { serverCapNote } from './cap'
 
 export type Exposure = 'public' | 'private' | null
 
@@ -136,6 +137,28 @@ export interface OrgApiView {
   entries: ApiEntry[]
   entries_total: number
   entries_truncated: boolean
+  // What the entries do not cover (absent on an older hub, and then nothing is known
+  // about it): every scope the caller may see, the ones no scan has reached, the scanned
+  // ones whose scan carries no API inventory, and per scope the surfaces not read and the
+  // sources whose read failed. Each list is cut by the hub, which declares the cut.
+  scopes_total?: number
+  scopes_without_scan?: string[]
+  scopes_without_scan_total?: number
+  scopes_not_read?: string[]
+  scopes_not_read_total?: number
+  not_read?: (NotRead & { scope_uid: string })[]
+  not_read_total?: number
+  sources?: (ApiSource & { scope_uid: string })[]
+  sources_total?: number
+}
+
+/** The organization's coverage, carried beside the scope-shaped view. */
+export interface OrgCoverage {
+  scopes_scanned: number
+  /** null: the hub did not say how many scopes there are */
+  scopes_total: number | null
+  /** in words: what the list leaves out; empty when the hub reports nothing left out */
+  notes: string[]
 }
 
 /** The properties every entry states or explains (cnapp_api_inventory.PROPERTIES). */
@@ -442,15 +465,77 @@ export function sortFindings(fs: SpecFinding[]): SpecFinding[] {
     || (SEV_RANK[a.severity] ?? 9) - (SEV_RANK[b.severity] ?? 9) || a.rule.localeCompare(b.rule))
 }
 
-/** The org view, in the scope view's shape, so the screen renders one thing. */
-export function fromOrg(o: OrgApiView): ApiInventoryView & { entries_total: number; entries_truncated: boolean } {
+const listed = (ids: string[], total: number): string => {
+  const more = serverCapNote(ids.length, total)
+  return `${ids.join(', ')}${more ? `, ${more}` : ''}`
+}
+
+/** What the organization's API list leaves out, in words (CB-4). */
+export function orgCoverage(o: OrgApiView): OrgCoverage {
+  const notes: string[] = []
+  const total = typeof o.scopes_total === 'number' ? o.scopes_total : null
+  const without = o.scopes_without_scan ?? []
+  const nWithout = o.scopes_without_scan_total ?? without.length
+  const unread = o.scopes_not_read ?? []
+  const nUnread = o.scopes_not_read_total ?? unread.length
+  if (total === null) {
+    notes.push('This hub does not say how many scopes the organization has, or which were not read. The list covers the scanned scopes only.')
+  }
+  if (nWithout) {
+    notes.push(`${nWithout}${total !== null ? ` of ${total}` : ''} scope${(total ?? nWithout) === 1 ? '' : 's'} ${nWithout === 1 ? 'has' : 'have'} no stored scan (${listed(without, nWithout)}). Their APIs are not in this list.`)
+  }
+  if (nUnread) {
+    notes.push(`${nUnread} scanned scope${nUnread === 1 ? '' : 's'} ${nUnread === 1 ? 'has' : 'have'} no API inventory in ${nUnread === 1 ? 'its' : 'their'} latest scan (${listed(unread, nUnread)}). Their APIs were not read.`)
+  }
+  return { scopes_scanned: o.scopes_scanned ?? 0, scopes_total: total, notes }
+}
+
+/**
+ * The org view, in the scope view's shape, so the screen renders one thing.
+ *
+ * It used to answer `scanned: true, read: true, sources: [], not_read: []` whatever the
+ * hub said, so an organization with no scanned scope read "0 APIs read from
+ * configuration" and one with half its scopes unscanned read as whole (review
+ * 2026-11-29, CB-4). `scanned` is now "at least one scope has a stored scan", `read` is
+ * false when a scanned scope carries no inventory, and each scope's unread surfaces and
+ * failed sources are carried into the cards the scope view already draws, named by scope.
+ */
+export function fromOrg(o: OrgApiView): ApiInventoryView & { entries_total: number; entries_truncated: boolean; org: OrgCoverage; not_read_note: string | null } {
+  const notRead = o.not_read ?? []
+  const sources = o.sources ?? []
+  const moreNotRead = serverCapNote(notRead.length, o.not_read_total)
+  const moreSources = serverCapNote(sources.length, o.sources_total)
   return {
-    scope_uid: 'org', provider: null, scanned: true, read: true,
+    scope_uid: 'org', provider: null, scanned: (o.scopes_scanned ?? 0) > 0,
+    read: (o.scopes_not_read_total ?? (o.scopes_not_read ?? []).length) === 0,
     entries: o.entries ?? [], summary: o.summary ?? summarize(o.entries ?? []),
-    sources: [], not_read: [], specs: [],
+    sources: sources.map((s) => ({ source: `${s.scope_uid}: ${s.source}`, read: s.read, detail: s.detail })),
+    not_read: notRead.map((n) => ({ surface: `${n.scope_uid}: ${n.surface}`, why: n.why })),
+    specs: [],
     spec_summary: { total: 0, bound: 0, ambiguous: 0, unmatched: 0, findings: {} },
     entries_total: o.entries_total ?? (o.entries ?? []).length,
     entries_truncated: !!o.entries_truncated,
+    org: orgCoverage(o),
+    not_read_note: [moreNotRead && `${moreNotRead} unread surfaces`, moreSources && `${moreSources} failed sources`].filter(Boolean).join('; ') || null,
+  }
+}
+
+/** Port of PlatformService.org_api_inventory for sample mode: the scope views joined the
+ *  way the hub joins them, with what they do not cover. */
+export function orgFromViews(views: ApiInventoryView[]): OrgApiView {
+  const scanned = views.filter((v) => v.scanned)
+  const entries = sortEntries(scanned.flatMap((v) => v.entries.map((e) => ({ ...e, scope_uid: v.scope_uid }))))
+  const without = views.filter((v) => !v.scanned).map((v) => v.scope_uid)
+  const unread = scanned.filter((v) => !v.read).map((v) => v.scope_uid)
+  const notRead = scanned.flatMap((v) => (v.not_read ?? []).map((n) => ({ ...n, scope_uid: v.scope_uid })))
+  const sources = scanned.flatMap((v) => (v.sources ?? []).filter((s) => !s.read).map((s) => ({ ...s, scope_uid: v.scope_uid })))
+  return {
+    scopes_scanned: scanned.length, scopes_total: views.length,
+    scopes_without_scan: without, scopes_without_scan_total: without.length,
+    scopes_not_read: unread, scopes_not_read_total: unread.length,
+    not_read: notRead, not_read_total: notRead.length,
+    sources, sources_total: sources.length,
+    summary: summarize(entries), entries, entries_total: entries.length, entries_truncated: false,
   }
 }
 

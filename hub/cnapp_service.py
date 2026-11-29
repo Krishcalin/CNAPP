@@ -2510,14 +2510,36 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
         (P0.4), each tagged with its scope. Capped and declared: the per-scope view carries
         every entry and every spec."""
         entries: List[dict] = []
-        scanned = 0
+        scanned = total = 0
+        # What the list below does NOT cover, per scope (review 2026-11-29, CB-4): a scope
+        # no scan has reached, a scanned scope whose scan carries no inventory, a source
+        # whose read failed, a surface the scan does not read. The organization view used
+        # to drop all four, so a partly read organization read as a whole one.
+        without_scan: List[str] = []
+        unread_scopes: List[str] = []
+        not_read: List[dict] = []
+        failed_sources: List[dict] = []
         for s in self.list_scopes(workspace_id=workspace_id, visible=visible):
-            v = self.api_inventory(s["scope_uid"])
-            scanned += int(bool(v["scanned"]))
-            entries += [{**e, "scope_uid": s["scope_uid"]} for e in v["entries"]]
+            uid = s["scope_uid"]
+            v = self.api_inventory(uid)
+            total += 1
+            if not v["scanned"]:
+                without_scan.append(uid)
+                continue
+            scanned += 1
+            if not v["read"]:
+                unread_scopes.append(uid)
+            not_read += [{**n, "scope_uid": uid} for n in v.get("not_read") or ()]
+            failed_sources += [{**x, "scope_uid": uid} for x in v.get("sources") or ()
+                               if not x.get("read")]
+            entries += [{**e, "scope_uid": uid} for e in v["entries"]]
         entries.sort(key=lambda e: (-len(e.get("issues") or ()), e["provider"], e["name"],
                                     e["entry_id"]))
-        return {"scopes_scanned": scanned,
+        return {"scopes_scanned": scanned, "scopes_total": total,
+                **capped(without_scan, 50, "scopes_without_scan"),
+                **capped(unread_scopes, 50, "scopes_not_read"),
+                **capped(not_read, 100, "not_read"),
+                **capped(failed_sources, 100, "sources"),
                 "summary": cnapp_api_inventory.summary(entries),
                 **capped(entries, 500, "entries")}
 

@@ -10,7 +10,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import {
   cellOf, withheldOf, issuesOf, summarize, filterEntries, sortEntries, bindingLabel,
-  specsFor, sortFindings, fromOrg, emptyView, reasonOf, kindLabel, issueLabel, hostText,
+  specsFor, sortFindings, fromOrg, orgCoverage, orgFromViews, emptyView, reasonOf, kindLabel, issueLabel, hostText,
   PROPERTIES, ISSUES, entryHeadline, postureTiles, establishedCount,
   type ApiEntry, type ApiInventoryView, type SpecBinding, type SpecFinding,
 } from './apis'
@@ -204,9 +204,10 @@ describe('labels', () => {
 
 describe('views', () => {
   it('the org view reads as a scanned scope view with no specs, declaring its cap', () => {
-    const v = fromOrg({ scopes_scanned: 2, summary: summarize(allEntries), entries: allEntries,
+    const v = fromOrg({ scopes_scanned: 2, scopes_total: 2, summary: summarize(allEntries), entries: allEntries,
       entries_total: allEntries.length + 5, entries_truncated: true })
     expect(v.scanned).toBe(true)
+    expect(v.org.notes).toEqual([])
     expect(v.specs).toEqual([])
     expect(v.entries_total).toBe(allEntries.length + 5)
     expect(v.entries_truncated).toBe(true)
@@ -268,5 +269,63 @@ describe('the detail page', () => {
     const t = postureTiles({ ...base, exposure: 'private', waf: false }).find((x) => x.prop === 'waf')!
     expect(t.tone).toBe('neutral')
     expect(t.meaning).toBe('No web application firewall is attached. The API is not public.')
+  })
+})
+
+// ── review 2026-11-29, CB-4: an organization is not "scanned" and "read" by decree ──
+describe('the organization view (CB-4)', () => {
+  const base = { summary: summarize([]), entries: [], entries_total: 0, entries_truncated: false }
+
+  it('an organization with no scanned scope is not scanned', () => {
+    const v = fromOrg({ ...base, scopes_scanned: 0, scopes_total: 2, scopes_without_scan: ['a', 'b'], scopes_without_scan_total: 2 })
+    expect(v.scanned).toBe(false)
+    expect(v.org.notes).toEqual(['2 of 2 scopes have no stored scan (a, b). Their APIs are not in this list.'])
+  })
+
+  it('a partly scanned, partly read organization carries each gap into the view', () => {
+    const v = fromOrg({
+      ...base, scopes_scanned: 2, scopes_total: 3,
+      scopes_without_scan: ['azure.sub.x'], scopes_without_scan_total: 1,
+      scopes_not_read: ['111122223333'], scopes_not_read_total: 1,
+      not_read: [{ scope_uid: '111122223333', surface: 'API inventory', why: 'the latest scan carries no API inventory' }], not_read_total: 3,
+      sources: [{ scope_uid: '444455556666', source: 'apigateway:GetRestApis', read: false, detail: 'AccessDenied' }], sources_total: 1,
+    })
+    expect(v.scanned).toBe(true)
+    expect(v.read).toBe(false)
+    expect(v.org.scopes_scanned).toBe(2)
+    expect(v.org.scopes_total).toBe(3)
+    expect(v.org.notes).toEqual([
+      '1 of 3 scopes has no stored scan (azure.sub.x). Their APIs are not in this list.',
+      '1 scanned scope has no API inventory in its latest scan (111122223333). Their APIs were not read.',
+    ])
+    expect(v.not_read).toEqual([{ surface: '111122223333: API inventory', why: 'the latest scan carries no API inventory' }])
+    expect(v.sources).toEqual([{ source: '444455556666: apigateway:GetRestApis', read: false, detail: 'AccessDenied' }])
+    expect(v.not_read_note).toBe('+2 more unread surfaces')
+  })
+
+  it('a whole organization has no note', () => {
+    const v = fromOrg({ ...base, scopes_scanned: 2, scopes_total: 2, scopes_without_scan: [], scopes_without_scan_total: 0,
+      scopes_not_read: [], scopes_not_read_total: 0, not_read: [], not_read_total: 0, sources: [], sources_total: 0 })
+    expect([v.scanned, v.read, v.org.notes, v.not_read_note]).toEqual([true, true, [], null])
+  })
+
+  it('an older hub that says nothing about coverage is not read as whole', () => {
+    const v = fromOrg({ ...base, scopes_scanned: 1 })
+    expect(v.org.scopes_total).toBeNull()
+    expect(v.org.notes[0]).toMatch(/does not say how many scopes/)
+  })
+
+  it('a cut list of unscanned scopes says so', () => {
+    const c = orgCoverage({ ...base, scopes_scanned: 1, scopes_total: 61, scopes_without_scan: ['a', 'b'], scopes_without_scan_total: 60 })
+    expect(c.notes[0]).toBe('60 of 61 scopes have no stored scan (a, b, +58 more). Their APIs are not in this list.')
+  })
+
+  it('sample mode joins the fixture the way the hub does, unscanned scopes named', () => {
+    const o = orgFromViews([...views, emptyView('azure.sub.never', 'azure')])
+    expect(o.scopes_total).toBe(views.length + 1)
+    expect(o.scopes_scanned).toBe(views.filter((v) => v.scanned).length)
+    expect(o.scopes_without_scan).toContain('azure.sub.never')
+    expect(o.entries.length).toBe(views.filter((v) => v.scanned).flatMap((v) => v.entries).length)
+    expect(o.entries.every((e) => typeof e.scope_uid === 'string')).toBe(true)
   })
 })
