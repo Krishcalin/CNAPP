@@ -10,14 +10,16 @@ HONESTY ABOUT WHAT THIS READS. CAI returns the policies set on each node, not th
 EFFECTIVE policy a project ends up with, and an absent policy is not proof the
 constraint is unenforced: Google's default for a constraint depends on when the
 organization was created (secure-by-default organizations get the baseline bundle
-enforced) or, for the "automatically enforced" constraints, restricts on its own, and
-``getEffectivePolicy`` is not read yet (docs/MULTICLOUD_ROADMAP.md §6.2). So:
+enforced) or, for the "automatically enforced" constraints, restricts on its own.
+``getEffectivePolicy`` (engine/gcp_reads ``effective_org_policy``) settles a project and
+constraint the set policies leave open, when it is read. So:
 
 * a constraint ENFORCED at the project, or at an ancestor with nothing beneath that
   turns it off, is PASS;
 * a constraint EXPLICITLY NOT ENFORCED (or a list constraint set to allow all, or a
   Google-restricted default explicitly loosened) at the nearest node that sets it is FAIL;
-* a constraint set NOWHERE visible is WARN: "not established", never PASS and never FAIL.
+* a constraint set NOWHERE visible is settled by the effective-policy read; where that
+  read did not run or failed it is WARN: "not established", never PASS and never FAIL.
 
 The hierarchy is evaluated as Google evaluates it (``_walk``): a list policy MERGES into its
 parent's only with ``inheritFromParent: true``; otherwise the nearest policy REPLACES

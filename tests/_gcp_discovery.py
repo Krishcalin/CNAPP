@@ -153,6 +153,12 @@ EXTRA_DOCUMENTS: Dict[Tuple[str, str], Tuple[str, ...]] = {
     ("orgpolicy", "v2"): ("GoogleCloudOrgpolicyV2Policy",),
     ("accessapproval", "v1"): ("AccessApprovalSettings",),
     ("admin", "directory_v1"): ("User", "Users"),
+    # A Dialogflow CX agent's intents, flows, pages and entity types (engine/gcp_reads
+    # dialogflow_*), for the parameters' redact flags (GCP-AI-25).
+    ("dialogflow", "v3"): ("GoogleCloudDialogflowCxV3ListEntityTypesResponse",
+                           "GoogleCloudDialogflowCxV3ListFlowsResponse",
+                           "GoogleCloudDialogflowCxV3ListIntentsResponse",
+                           "GoogleCloudDialogflowCxV3ListPagesResponse"),
     # The Cloud Audit Logs rule pack (engine/gcp_cdr_rules, P7.1): the LogEntry and the
     # entries.list page around it, the AuditLog its protoPayload is (Service Control v1
     # publishes the google.cloud.audit.AuditLog message as a schema; Logging's own

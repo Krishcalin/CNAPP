@@ -18941,14 +18941,14 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "Cloud Logging and interaction logging on, and no security settings (redaction, retention) are named; per-parameter redaction is not read | open-desk",
+     "message": "Cloud Logging and interaction logging on, and no security settings (redaction, retention) are named; per-parameter redaction not read: the session has no API read source (grant roles/dialogflow.reader and scan through the hub) | open-desk",
      "resource": "//dialogflow.googleapis.com/projects/987654321098/locations/global/agents/open-desk",
      "status": "FAIL"
     }
    ],
    "impact": "End users' conversations are kept in logs with no agent-level redaction or retention policy.",
    "remediation_cmd": "gcloud logging buckets update _Default --location=global --retention-days=<DAYS>, then set the agent's securitySettings to a SecuritySettings with redaction and retention (agents.patch, updateMask=securitySettings)",
-   "risk": "The Dialogflow CX agent writes conversations to logs (Cloud Logging, or Dialogflow interaction logging) and names no security settings. Google's security settings are what control how data is redacted in Cloud Logging and in the conversation history, and how long it is kept. Without them, what end users type (account numbers, addresses, health details) is logged as it was said, under the log bucket's own retention, and is readable by everyone who can read those logs. Per-parameter redaction is configured on the agent's parameters and is not read by this check.",
+   "risk": "The Dialogflow CX agent writes conversations to logs (Cloud Logging, or Dialogflow interaction logging) and names no security settings. Google's security settings are what control how data is redacted in Cloud Logging and in the conversation history, and how long it is kept. Without them, what end users type (account numbers, addresses, health details) is logged as it was said, under the log bucket's own retention, and is readable by everyone who can read those logs. The check also reads each intent and form parameter's redact flag, and its entity type's, and says how many are redacted and which are not; the verdict rests on the security settings.",
    "section": "GCP-AI",
    "severity": "MEDIUM",
    "status": "FAIL",
@@ -32313,6 +32313,7 @@
    {
     "capability": "read_bq",
     "conditioned": true,
+    "ingress": "no ingress rule admits unauthenticated requests from outside; a perimeter bridge is not read",
     "kind": "CAN_READ_DATA",
     "perimeter": "accessPolicies/123456/servicePerimeters/prod",
     "source": "ow:gcp:anyone",
@@ -62217,7 +62218,7 @@
     "PCI-DSS": "2.2",
     "SOC2": "CC7.1"
    },
-   "message": "Cloud Logging on, with security settings redact-pii | help-desk",
+   "message": "Cloud Logging on, with security settings redact-pii; per-parameter redaction not read: the session has no API read source (grant roles/dialogflow.reader and scan through the hub) | help-desk",
    "remediation_cmd": "",
    "resource": "//dialogflow.googleapis.com/projects/987654321098/locations/global/agents/help-desk",
    "section": "GCP-AI",
@@ -62232,7 +62233,7 @@
     "PCI-DSS": "2.2",
     "SOC2": "CC7.1"
    },
-   "message": "Cloud Logging and interaction logging on, and no security settings (redaction, retention) are named; per-parameter redaction is not read | open-desk",
+   "message": "Cloud Logging and interaction logging on, and no security settings (redaction, retention) are named; per-parameter redaction not read: the session has no API read source (grant roles/dialogflow.reader and scan through the hub) | open-desk",
    "remediation_cmd": "gcloud logging buckets update _Default --location=global --retention-days=<DAYS>, then set the agent's securitySettings to a SecuritySettings with redaction and retention (agents.patch, updateMask=securitySettings)",
    "resource": "//dialogflow.googleapis.com/projects/987654321098/locations/global/agents/open-desk",
    "section": "GCP-AI",

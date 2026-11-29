@@ -54,9 +54,10 @@ administrator for the account to act as.
 | `roles/orgpolicy.policyViewer` | the root you connect | The effective organization policy (`orgpolicy.policy.get`). Off with `enable_org_policy_read = false` |
 | `roles/accessapproval.viewer` | the root you connect | Access Approval settings (`accessapproval.settings.get`). Off with `enable_access_approval_read = false` |
 | `roles/iam.denyReviewer` | the organization, when that is the root | IAM deny policies (`iam.denypolicies.list`, `iam.denypolicies.get`). Google grants it on an organization only, so a folder or project root leaves them unread, and every path says so. Off with `enable_deny_policy_read = false` |
+| `roles/dialogflow.reader` | the root you connect | A Dialogflow CX agent's intents, entity types, flows and pages (`dialogflow.intents.list`, `dialogflow.entityTypes.list`, `dialogflow.flows.list`, `dialogflow.pages.list`), read only for a global agent that logs conversations, for which parameters are redacted. Training phrases are not read. The role also carries `dialogflow.agents.export`, which the scanner never sends. Off with `enable_dialogflow_read = false` |
 | `roles/iam.workloadIdentityUser` | the scanner account only | Lets the hub's one subject act as the scanner account |
 
-The last two read roles answer the reads declared in
+Every read role after Cloud Asset Inventory answers a read declared in
 [`engine/gcp_reads.py`](../../engine/gcp_reads.py). `tests/test_gcp_onboarding.py` fails
 when a declared read has no role here. If you turn a read off, the checks that need it
 report "not evaluated". They do not pass.
