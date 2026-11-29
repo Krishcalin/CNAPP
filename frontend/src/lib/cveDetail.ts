@@ -109,3 +109,18 @@ export function versionText(r: Pick<CveAffected, 'installed_version' | 'fixed_ve
   const have = r.installed_version || 'version not recorded'
   return r.fixed_version ? `${have} → ${r.fixed_version}` : `${have} · no fixed version recorded`
 }
+
+/**
+ * A reference link as a safe href: only http and https URLs become links. An advisory is
+ * outside data, and a `data:` or `javascript:` reference must never be something to click.
+ * Returns null for anything else; the caller then prints the text without a link.
+ */
+export function httpHref(url: string | null | undefined): string | null {
+  if (typeof url !== 'string') return null
+  try {
+    const u = new URL(url.trim())
+    return u.protocol === 'http:' || u.protocol === 'https:' ? u.href : null
+  } catch {
+    return null
+  }
+}

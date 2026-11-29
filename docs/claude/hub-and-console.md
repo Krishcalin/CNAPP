@@ -912,3 +912,62 @@ Fields a reader of the slice must allow for:
 - `missing_read` is `false` when the list of an instance was not read in full.
   `missing_stated` is what Systems Manager counts.
 - `environment` is `Not tagged` or `Not stated` when no environment tag was read.
+
+## Console review 2026-11-29: what a screen says when data was not read
+
+Nine findings (CA-1 to CA-9) against six screens and the hub methods that feed them. The
+rule in each is rule 2 or rule 16: a figure that was not collected, not evaluated or cut is
+stated with its reason. It is never a zero, a Pass or a dash.
+
+**Patch Management.** `patch_overview` and `org_patch` answer one of three states
+(`PlatformService._patch_slice`):
+
+| Stored scan carries | Answer |
+|---|---|
+| `patch_compliance` | `collected: true`, with `as_of_epoch` and `instances`. Zero instances is a stated zero. |
+| `patch_compliance` and `patch_compliance_gap` | the same, plus `gap` (`reason`, `missing_actions`, `regions`): some regions were not read. |
+| `patch_compliance_gap` alone | `collected: false`, `reason` from the gap, and `gap`. |
+| neither | `collected: false` with `PATCH_NOT_COLLECTED`. |
+
+`org_patch` adds `accounts_collected`, and three declared lists: `accounts_without_scan`,
+`accounts_not_collected` (each with its reason) and `accounts_partial`. It stamps every
+instance with its own account's `as_of_epoch`, so a patch's age is measured against the
+scan that reported it. The console (`lib/patch.ts`: `patchCollection`, `orgPatchCoverage`)
+draws the reason in place of the dashboard when nothing was collected, reports the oldest
+patch per severity, and withholds ages when no scan time was sent.
+
+**Image Assurance.** The gate reads only CVE rows ingested from an SBOM or scanner document.
+The CVE counts beside an image come from the scan graph's `HAS_VULN` edges, which the gate
+does not read. `image_assurance` gives each image one of three states: `evaluated: true`
+with `passed` true or false, or `evaluated: false` with `passed: null` and a `reason`
+(counted under `counts.not_evaluated`). The graph edges are not fed to the gate: they hold a
+severity but none of the KEV, fix or reachability facts the policy also decides on. The
+denied-license rule runs over the image's own latest SBOM; `license_evaluated: false` says
+none is stored. `lib/imageassurance.ts` mirrors this for sample mode.
+
+**Vulnerabilities.** `GET /accounts/{id}/vulns?declare=1` and `GET /org/vulns?declare=1`
+answer `{vulns, vulns_total, vulns_truncated}`. Without `declare` the bare list is unchanged.
+The screen, the patch instance page and the attack surface asset page read the declared
+form and say when the hub cut the list (`lib/vulns.ts: vulnCutNote`). A row whose owner is
+not mapped to a resource reads "owner not mapped · reachability not evaluated" and has its
+own facet. The KEV field names the catalog it was checked against (`kevText`).
+
+**Threat Intel.** `threat_intel` counts every ingested row and caps its own `cves` list with
+`cves_total`. A scan stored without a resource graph answers `ioc_evaluated: false`,
+`ioc_reason` and a null `ioc_matches`. `org_threat_intel` adds `accounts_without_scan` and
+`ioc_unread_accounts`.
+
+**Organization views.** `org_ciem`, `org_patch`, `org_threat_intel` and
+`org_image_assurance` are built from the active AWS accounts that have a stored scan. Each
+declares `accounts_without_scan` (`org_ciem` also `accounts_without_graph`), and the console
+prints one line under the header (`lib/orgdata.ts: unscannedAccountsNote`). None of these
+screens says "entire estate".
+
+**Asset detail pages.** Both take choke points from the account summary, which lists ten.
+`lib/surfaceDetail.ts: detailLimits` says when that list or the scan's path list is cut, and
+`mayClaimNoFix` withholds "No item on this page has a recorded fix" in that case.
+
+**Attack Surface.** A failed read of the outside-in results or of the outside-estate records
+is shown as an error in its panel, and the empty-list sentence then does not claim that
+every exposure check completed (`lib/easm.ts: surfaceEmptyText`). A scope no scan has
+reached shows `NotScanned` instead of five zero tiles.

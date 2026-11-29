@@ -744,13 +744,22 @@ export interface ThreatIntelSummary {
   top_ransomware: { name: string; count: number }[]
   top_campaigns: { name: string; count: number }[]
   curated_through: string | null
-  ioc_matches: number
+  // null: no scan in view stored a resource graph, so no indicator was matched
+  ioc_matches: number | null
 }
-export interface ThreatIntelView {
+export interface ThreatIntelView extends OrgAccountCoverage {
   summary: ThreatIntelSummary
   cves: IngestedVuln[]    // rows carrying threat_intel (+ ti_actively_exploited)
+  cves_total?: number     // the hub caps `cves` and declares it
+  cves_truncated?: boolean
   ioc_hits: IocHit[]
-  counts: { enriched: number; actively_exploited: number; ioc_matches: number }
+  // false: indicators were not matched (`ioc_reason` says why). Not zero matches.
+  ioc_evaluated?: boolean
+  ioc_reason?: string
+  // organization view: accounts whose scan stored no graph, so they were not matched
+  ioc_unread_accounts?: string[]
+  ioc_unread_accounts_total?: number
+  counts: { enriched: number; actively_exploited: number; ioc_matches: number | null }
 }
 
 // Image-assurance CI gate (P1 #5). Mirror of aws_image_assurance + the hub's
@@ -766,7 +775,13 @@ export interface ImageGatePolicy {
 }
 export interface ImageAssuranceRow {
   image: string
-  passed: boolean
+  // null when the gate did not evaluate the image (`evaluated: false`): not a pass
+  passed: boolean | null
+  // false: no SBOM or scanner document was ingested for the image; `reason` says so
+  evaluated?: boolean
+  // false: no SBOM of the image is stored, so the denied-license rule did not run
+  license_evaluated?: boolean
+  reason?: string
   violation_count: number
   violations: string[]
   node_id: string | null
@@ -779,10 +794,16 @@ export interface ImageAssuranceRow {
   high?: number
   account?: string
 }
-export interface ImageAssurance {
+/** The active AWS accounts an organization view does not cover (the hub's `capped`). */
+export interface OrgAccountCoverage {
+  accounts_without_scan?: string[]
+  accounts_without_scan_total?: number
+  accounts_without_scan_truncated?: boolean
+}
+export interface ImageAssurance extends OrgAccountCoverage {
   policy: ImageGatePolicy
   images: ImageAssuranceRow[]
-  counts: { total: number; passed: number; failed: number }
+  counts: { total: number; passed: number; failed: number; not_evaluated?: number }
 }
 
 // Mirror of aws_copilot.answer()'s return dict (cnapp_service.copilot_answer /
@@ -1563,7 +1584,10 @@ export interface CiemView {
   counts: { principals: number; admin: number; privesc: number; wildcard: number; with_unused: number }
   basis: 'statements' | 'graph'
 }
-export interface OrgCiemView {
+export interface OrgCiemView extends OrgAccountCoverage {
+  // accounts whose stored scan carries no resource graph: no principal could be read
+  accounts_without_graph?: string[]
+  accounts_without_graph_total?: number
   principals: CiemPrincipal[]
   accounts: { account: string; principals: number; admin: number; privesc: number; wildcard: number; with_unused: number }[]
   counts: { principals: number; privesc: number; over_privileged: number }

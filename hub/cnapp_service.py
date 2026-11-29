@@ -2876,32 +2876,100 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
             "posture_coverage": p.get("posture_coverage"),
         }
 
+    #: Said when a stored scan carries neither ``patch_compliance`` nor
+    #: ``patch_compliance_gap``: it was made by a scanner that did not read patch state.
+    PATCH_NOT_COLLECTED = (
+        "The latest stored scan of this account did not read AWS Systems Manager Patch "
+        "Manager, so MonitorCloud holds no patch compliance for it. Nothing here is "
+        "patched and nothing is missing: the data was not collected.")
+
+    @staticmethod
+    def _patch_gap(p: dict) -> Optional[dict]:
+        """The scan's own statement of the Patch Manager reads it could not make
+        (``patch_compliance_gap``), or None when it states none."""
+        g = p.get("patch_compliance_gap")
+        if not isinstance(g, dict):
+            return None
+        return {"reason": str(g.get("reason") or "A Systems Manager patch read was "
+                              "denied, throttled or failed."),
+                "missing_actions": [str(x) for x in (g.get("missing_actions") or [])],
+                "regions": [str(x) for x in (g.get("regions") or [])]}
+
+    def _patch_slice(self, p: dict) -> dict:
+        """One stored scan's patch answer, in one of three states. ``collected: true``
+        when the scan carries ``patch_compliance`` (zero instances is then a stated
+        zero), with ``gap`` beside it when some regions were not read. ``collected:
+        false`` with the gap's reason when every read failed, or with
+        ``PATCH_NOT_COLLECTED`` when the scan never tried. Never an empty fleet for
+        data that was not read (rule 2)."""
+        pc = p.get("patch_compliance")
+        gap = self._patch_gap(p)
+        if isinstance(pc, dict):
+            out = {"collected": True, "as_of_epoch": int(pc.get("as_of_epoch") or 0),
+                   "instances": list(pc.get("instances") or [])}
+            if gap:
+                out["gap"] = gap
+            return out
+        out = {"collected": False, "as_of_epoch": 0, "instances": [],
+               "reason": gap["reason"] if gap else self.PATCH_NOT_COLLECTED}
+        if gap:
+            out["gap"] = gap
+        return out
+
     def patch_overview(self, account_id: str) -> Optional[dict]:
         """The SSM Patch Manager compliance slice of an account's latest scan — managed
         instances and the patches missing on each. Feeds the per-account Patch Management
-        screen. None (→404) if the account has no scan; an empty {instances: []} if the
-        scan carried no patch data (the screen then renders an honest empty dashboard)."""
+        screen. None (→404) if the account has no scan. A scan that did not collect patch
+        state answers ``collected: false`` with the reason (``_patch_slice``), never an
+        empty fleet."""
         p = self.results.get_latest(account_id)
         if not p:
             return None
-        pc = p.get("patch_compliance") or {}
-        return {"as_of_epoch": int(pc.get("as_of_epoch") or 0),
-                "instances": list(pc.get("instances", []))}
+        return self._patch_slice(p)
 
     def org_patch(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
-        """Patch compliance merged across all active accounts — the fleet Patch Management
-        view. ``as_of`` is the most recent account scan's reference time. Scoped to
+        """Patch compliance merged across the active AWS accounts — the fleet Patch
+        Management view. Each instance carries its own account's ``as_of_epoch``, so a
+        patch's age is measured against the scan that reported it; the top-level
+        ``as_of_epoch`` is the most recent of them. The accounts the view does NOT cover
+        are declared: ``accounts_without_scan`` (no stored scan),
+        ``accounts_not_collected`` (a scan with no patch data, each with its reason) and
+        ``accounts_partial`` (patch data with regions not read). Scoped to
         ``workspace_id`` (a tenant); None => every workspace (superadmin/single-tenant)."""
         as_of = 0
         instances: List[dict] = []
+        unscanned: List[str] = []
+        not_collected: List[dict] = []
+        partial: List[dict] = []
+        n_collected = 0
         for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
-            p = self.results.get_latest(a["account_id"])
+            acct = a["account_id"]
+            p = self.results.get_latest(acct)
             if not p:
+                unscanned.append(acct)
                 continue
-            pc = p.get("patch_compliance") or {}
-            as_of = max(as_of, int(pc.get("as_of_epoch") or 0))
-            instances += list(pc.get("instances", []))
-        return {"as_of_epoch": as_of, "instances": instances}
+            sl = self._patch_slice(p)
+            if not sl["collected"]:
+                not_collected.append({"account": acct, "reason": sl["reason"],
+                                      **({"gap": sl["gap"]} if sl.get("gap") else {})})
+                continue
+            n_collected += 1
+            if sl.get("gap"):
+                partial.append({"account": acct, "gap": sl["gap"]})
+            as_of = max(as_of, sl["as_of_epoch"])
+            instances += [{**i, "as_of_epoch": sl["as_of_epoch"]} if isinstance(i, dict) else i
+                          for i in sl["instances"]]
+        out = {"collected": n_collected > 0, "as_of_epoch": as_of, "instances": instances,
+               "accounts_collected": n_collected,
+               **capped(unscanned, 50, "accounts_without_scan"),
+               **capped(not_collected, 50, "accounts_not_collected"),
+               **capped(partial, 50, "accounts_partial")}
+        if not n_collected:
+            out["reason"] = (
+                "No active AWS account in view has a stored scan that collected patch "
+                "compliance." if (unscanned or not_collected) else
+                "There is no active AWS account in view, so there is no patch compliance to show.")
+        return out
 
     def org_overview(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """Roll every active account's latest scan into an org posture summary.
@@ -4802,18 +4870,33 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
         if not p:
             return None
         feed = self._threat_feed()
-        rows = self.list_vulns(account_id)
+        # Every ingested row, not the list route's first 2000: the counts below are over
+        # the account's whole inventory, and the rendered list declares its own cut.
+        rows = self.list_vulns(account_id, limit=self.VULN_VIEW_ALL)
         cves = sorted(
             [r for r in rows if r.get("threat_intel")],
             key=lambda r: (not r.get("ti_actively_exploited"), -(r.get("priority_score") or 0),
                            r.get("cve") or ""))
-        ioc = self._ioc_hits(feed, p.get("graph_full") or {})
+        # A scan stored without its full graph has no identifiers to match indicators
+        # against. That is "not evaluated", never zero matches (rule 2).
+        graph = p.get("graph_full")
+        ioc_evaluated = isinstance(graph, dict)
+        ioc = self._ioc_hits(feed, graph) if ioc_evaluated else []
         summ = aws_threatintel.summarize(feed, rows)
-        summ["ioc_matches"] = len(ioc)
-        return {"summary": summ, "cves": cves, "ioc_hits": ioc,
-                "counts": {"enriched": summ["enriched"],
-                           "actively_exploited": summ["actively_exploited"],
-                           "ioc_matches": len(ioc)}}
+        summ["ioc_matches"] = len(ioc) if ioc_evaluated else None
+        out = {"summary": summ, **capped(cves, self.THREAT_INTEL_CVES_CAP, "cves"),
+               "ioc_hits": ioc, "ioc_evaluated": ioc_evaluated,
+               "counts": {"enriched": summ["enriched"],
+                          "actively_exploited": summ["actively_exploited"],
+                          "ioc_matches": summ["ioc_matches"]}}
+        if not ioc_evaluated:
+            out["ioc_reason"] = ("The latest stored scan of this account carries no "
+                                 "resource graph, so indicators of compromise were not "
+                                 "matched against its resources.")
+        return out
+
+    #: How many threat-intelligence CVE rows one view lists (``cves_total`` has the rest).
+    THREAT_INTEL_CVES_CAP = 2000
 
     @staticmethod
     def _ioc_hits(feed: dict, graph_dict: dict) -> List[dict]:
@@ -4838,24 +4921,49 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
         return hits
 
     def org_threat_intel(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
-        """Fleet adversary-context roll-up across every active account."""
+        """Fleet adversary-context roll-up across every active AWS account with a stored
+        scan. The accounts it does not cover are declared: ``accounts_without_scan`` (no
+        scan) and ``ioc_unread_accounts`` (a scan with no resource graph, whose
+        indicators were not matched). With any of the latter ``ioc_matches`` counts the
+        accounts that were matched only; with none matched at all it is None."""
         feed = self._threat_feed()
         cves: List[dict] = []
         ioc: List[dict] = []
+        unscanned: List[str] = []
+        ioc_unread: List[str] = []
+        n_ioc_read = 0
         for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
-            r = self.threat_intel(a["account_id"])
-            if not r:
+            acct = a["account_id"]
+            p = self.results.get_latest(acct)
+            if not p:
+                unscanned.append(acct)
                 continue
-            for c in r["cves"]:
-                cves.append({**c, "account": a["account_id"]})
-            for h in r["ioc_hits"]:
-                ioc.append({**h, "account": a["account_id"]})
+            for r in self.list_vulns(acct, limit=self.VULN_VIEW_ALL):
+                if r.get("threat_intel"):
+                    cves.append({**r, "account": acct})
+            graph = p.get("graph_full")
+            if not isinstance(graph, dict):
+                ioc_unread.append(acct)
+                continue
+            n_ioc_read += 1
+            for h in self._ioc_hits(feed, graph):
+                ioc.append({**h, "account": acct})
+        cves.sort(key=lambda r: (not r.get("ti_actively_exploited"),
+                                 -(r.get("priority_score") or 0), r.get("cve") or ""))
         summ = aws_threatintel.summarize(feed, cves)
-        summ["ioc_matches"] = len(ioc)
-        return {"summary": summ, "cves": cves, "ioc_hits": ioc,
-                "counts": {"enriched": summ["enriched"],
-                           "actively_exploited": summ["actively_exploited"],
-                           "ioc_matches": len(ioc)}}
+        ioc_evaluated = n_ioc_read > 0
+        summ["ioc_matches"] = len(ioc) if ioc_evaluated else None
+        out = {"summary": summ, **capped(cves, self.THREAT_INTEL_CVES_CAP, "cves"),
+               "ioc_hits": ioc, "ioc_evaluated": ioc_evaluated,
+               "counts": {"enriched": summ["enriched"],
+                          "actively_exploited": summ["actively_exploited"],
+                          "ioc_matches": summ["ioc_matches"]},
+               **capped(unscanned, 50, "accounts_without_scan"),
+               **capped(ioc_unread, 50, "ioc_unread_accounts")}
+        if not ioc_evaluated:
+            out["ioc_reason"] = ("No account in view has a stored scan with a resource "
+                                 "graph, so indicators of compromise were not matched.")
+        return out
 
     # ── remediation WRITE-MODE (opt-in, dry-run-first, approval-gated, audited; P2 #2) ──
     def remediation_write_entitled(self, workspace_id: Optional[str]) -> bool:
@@ -5274,9 +5382,16 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
         principals: List[dict] = []
         n_priv = 0
         accounts: List[dict] = []
+        # An active account with no stored scan, or a scan with no resource graph,
+        # contributes no principal. Each is named (``accounts_without_scan``,
+        # ``accounts_without_graph``), never read as an account with none over-privileged.
+        unscanned: List[str] = []
+        no_graph: List[str] = []
         for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             c = self.ciem(a["account_id"])
             if c is None:
+                (no_graph if self.results.get_latest(a["account_id"]) else unscanned).append(
+                    a["account_id"])
                 continue
             for p in c["principals"]:
                 principals.append({**p, "account": a["account_id"]})
@@ -5291,6 +5406,8 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
                 "over_privileged": sum(1 for p in principals if p["risk_score"] >= 40),
             },
             "basis": "graph",
+            **capped(unscanned, 50, "accounts_without_scan"),
+            **capped(no_graph, 50, "accounts_without_graph"),
         }
 
     # ── DSPM sharing exposure: cross-account + public sensitive-data access ──────

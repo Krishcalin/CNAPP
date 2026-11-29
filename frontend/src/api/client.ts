@@ -32,7 +32,8 @@ import type { ClusterDetail as ClusterDetailView } from '../lib/clusterDetail'
 import type { OrgCodeSecrets, OrgComplianceFrameworks, OrgCoverage, OrgDast, OrgRuntime, OrgTrends, OverviewLayout, SavedPanel } from '../lib/dashboard'
 import type { AiPosture, AiRuntime } from '../lib/aiDashboard'
 import { computeExternalSurface, surfaceCounts, surfaceCoverage, rankAssets, MODEL_LIMITS } from '../lib/easm'
-import { computeImageAssurance, DEFAULT_POLICY as IMAGE_GATE_DEFAULT } from '../lib/imageassurance'
+import { computeImageAssurance, DEFAULT_POLICY as IMAGE_GATE_DEFAULT, type SbomContext } from '../lib/imageassurance'
+import { asVulnListView, type VulnListView } from '../lib/vulns'
 import { computeThreatIntel } from '../lib/threatintel'
 import { agenticAnswer } from '../lib/copilotAgent'
 import { evaluate as evalWql, type WqlResult } from '../lib/wql'
@@ -481,6 +482,26 @@ const vulnApi = {
   orgVulns: async (q: VulnQuery = {}): Promise<IngestedVuln[]> => {
     if (!SAMPLE) return get<IngestedVuln[]>(API_BASE + '/org/vulns' + vulnQS(q))
     return (await vulnApi._allVulns()).sort((a, b) => b.priority_score - a.priority_score)
+  },
+  // The same lists with the hub's cut DECLARED (`declare=1`): the bare list stops at the
+  // hub's limit and cannot say so. The sample fixture is whole, and says so.
+  listVulnsView: async (id: string, q: VulnQuery = {}): Promise<VulnListView> => {
+    if (!SAMPLE) {
+      const qs = vulnQS(q)
+      return asVulnListView(await get<VulnListView | IngestedVuln[]>(
+        API_BASE + safePath`/accounts/${id}/vulns` + (qs ? `${qs}&declare=1` : '?declare=1')))
+    }
+    const vulns = await vulnApi.listVulns(id, q)
+    return { vulns, vulns_total: vulns.length, vulns_truncated: false }
+  },
+  orgVulnsView: async (q: VulnQuery = {}): Promise<VulnListView> => {
+    if (!SAMPLE) {
+      const qs = vulnQS(q)
+      return asVulnListView(await get<VulnListView | IngestedVuln[]>(
+        API_BASE + '/org/vulns' + (qs ? `${qs}&declare=1` : '?declare=1')))
+    }
+    const vulns = await vulnApi.orgVulns(q)
+    return { vulns, vulns_total: vulns.length, vulns_truncated: false }
   },
   getVuln: async (id: string, cve: string): Promise<IngestedVuln[]> => {
     if (!SAMPLE) return get<IngestedVuln[]>(API_BASE + safePath`/accounts/${id}/vulns/${cve}`)
@@ -1040,6 +1061,9 @@ const EMPTY_CIEM: CiemView = {
   principals: [], basis: 'graph',
   counts: { principals: 0, admin: 0, privesc: 0, wildcard: 0, with_unused: 0 },
 }
+// The sample organization: every account in it has a stored scan. The hub declares this on
+// each organization view; the sample mirrors say the same so the screens read alike.
+const SAMPLE_ORG_COVERAGE = { accounts_without_scan: [] as string[], accounts_without_scan_total: 0, accounts_without_scan_truncated: false }
 const ciemApi = {
   ciem: async (id: string): Promise<CiemView> => {
     if (!SAMPLE) return get<CiemView>(API_BASE + safePath`/accounts/${id}/ciem`)
@@ -1048,6 +1072,7 @@ const ciemApi = {
   orgCiem: async (): Promise<OrgCiemView> => {
     if (!SAMPLE) return get<OrgCiemView>(`${API_BASE}/org/ciem`)
     return get<OrgCiemView>('/sample/ciem_org.json')
+      .then((v): OrgCiemView => ({ ...SAMPLE_ORG_COVERAGE, accounts_without_graph: [], accounts_without_graph_total: 0, ...v }))
       .catch(() => ({ principals: [], accounts: [], basis: 'graph' as const, counts: { principals: 0, privesc: 0, over_privileged: 0 } }))
   },
 }
@@ -1163,12 +1188,28 @@ const apisApi = {
   },
 }
 
+// The SBOM fixtures the image-assurance mirror reads: which images have an ingested SBOM
+// and which of its components the license policy denies. A fixture that cannot be read
+// leaves the image without an SBOM, which the mirror states as "not evaluated".
+async function sampleSbomContext(): Promise<SbomContext> {
+  const [snapshots, components, licenseFindings] = await Promise.all([
+    get<SbomContext['snapshots']>('/sample/sbom_snapshots.json').catch(() => []),
+    get<SbomContext['components']>('/sample/components.json').catch(() => []),
+    get<SbomContext['licenseFindings']>('/sample/license_findings.json').catch(() => [])])
+  return { snapshots, components, licenseFindings }
+}
+
 const patchApi = {
   patchOverview: async (scope: string): Promise<PatchDataset> => {
     if (!SAMPLE)
       return get<PatchDataset>(scope === 'org' ? `${API_BASE}/org/patch` : API_BASE + safePath`/accounts/${scope}/patch`)
-    const ds = await get<PatchDataset>('/sample/patch_org.json').catch(() => ({ as_of_epoch: 0, instances: [] }))
-    return scope === 'org' ? ds : { ...ds, instances: ds.instances.filter((i) => i.account === scope) }
+    // A fixture that cannot be read is not an empty fleet: it is "not collected".
+    const ds = await get<PatchDataset>('/sample/patch_org.json').catch((): PatchDataset => ({
+      as_of_epoch: 0, instances: [], collected: false, reason: 'The sample patch data could not be read.' }))
+    if (ds.collected === false) return ds
+    // The fixture IS collected patch data (the hub says so itself on a live answer).
+    return scope === 'org' ? { ...ds, collected: true }
+      : { ...ds, collected: true, instances: ds.instances.filter((i) => i.account === scope) }
   },
 }
 
@@ -1532,17 +1573,19 @@ export const api = {
   // parity-mirrored imageassurance.ts (same shape as cnapp_service.image_assurance).
   imageAssurance: async (id: string): Promise<ImageAssurance> => {
     if (!SAMPLE) return get<ImageAssurance>(API_BASE + safePath`/accounts/${id}/image-assurance`)
-    const [imgs, vulns] = await Promise.all([
+    const [imgs, vulns, ctx] = await Promise.all([
       get<RegistryImage[]>(`/sample/registry_images.json`).catch(() => [] as RegistryImage[]),
-      get<IngestedVuln[]>(`/sample/vulns.json`).catch(() => [] as IngestedVuln[])])
-    return computeImageAssurance(imgs, vulns, IMAGE_GATE_DEFAULT)
+      get<IngestedVuln[]>(`/sample/vulns.json`).catch(() => [] as IngestedVuln[]),
+      sampleSbomContext()])
+    return computeImageAssurance(imgs, vulns, IMAGE_GATE_DEFAULT, ctx)
   },
   orgImageAssurance: async (): Promise<ImageAssurance> => {
     if (!SAMPLE) return get<ImageAssurance>(`${API_BASE}/org/image-assurance`)
-    const [imgs, vulns] = await Promise.all([
+    const [imgs, vulns, ctx] = await Promise.all([
       get<RegistryImage[]>(`/sample/registry_images.json`).catch(() => [] as RegistryImage[]),
-      get<IngestedVuln[]>(`/sample/vulns.json`).catch(() => [] as IngestedVuln[])])
-    return computeImageAssurance(imgs, vulns, IMAGE_GATE_DEFAULT)
+      get<IngestedVuln[]>(`/sample/vulns.json`).catch(() => [] as IngestedVuln[]),
+      sampleSbomContext()])
+    return computeImageAssurance(imgs, vulns, IMAGE_GATE_DEFAULT, ctx)
   },
 
   // ASPM (P1.8 / P1.10): code findings traced commit -> attestation -> image digest ->
@@ -1606,7 +1649,8 @@ export const api = {
       ? { directed: true, multigraph: false,
           nodes: graphs.flatMap((g) => g?.nodes ?? []), edges: [] }
       : null
-    return computeThreatIntel(feed, allVulns, merged)
+    return { ...computeThreatIntel(feed, allVulns, merged), ...SAMPLE_ORG_COVERAGE,
+      ioc_unread_accounts: SAMPLE_ACCOUNTS.filter((_a, i) => !graphs[i]), ioc_unread_accounts_total: graphs.filter((g) => !g).length }
   },
 
   // MITRE ATT&CK / D3FEND alignment. Live hits the read-only hub route; sample runs the

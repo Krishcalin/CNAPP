@@ -101,6 +101,51 @@ def test_admin_ingest_then_viewer_reads_ranked_inventory():
     assert viewer.get("/org/vulns").json()[0]["account"] == ACCT
 
 
+def _many_vulns(svc, n, account=ACCT):
+    for k in range(n):
+        svc.state.upsert_ingested_vuln({
+            "account": account, "node_id": INST, "cve": "CVE-2099-%04d" % k,
+            "node_kind": "EC2Instance", "package": "p", "installed_version": "1",
+            "fixed_version": None, "severity": "LOW", "cvss_base": 1.0, "kev": False,
+            "sources": ["ingest:trivy"], "suppressed": False, "priority_score": k,
+            "priority_band": "LOW", "last_seen_epoch": 5000, "doc_id": "d"})
+
+
+def test_vulns_declare_states_the_cut_and_the_bare_list_keeps_its_shape():
+    """CA-4: the list route cuts at ``limit`` and its bare list cannot say so.
+    ``declare=1`` returns the same rows with the total and whether any were dropped."""
+    svc = _svc()
+    _many_vulns(svc, 5)
+    c = _client("viewer", svc)
+    bare = c.get(f"/accounts/{ACCT}/vulns", params={"limit": 3}).json()
+    assert isinstance(bare, list) and len(bare) == 3          # existing callers unchanged
+    d = c.get(f"/accounts/{ACCT}/vulns", params={"limit": 3, "declare": 1}).json()
+    assert [r["cve"] for r in d["vulns"]] == [r["cve"] for r in bare]
+    assert d["vulns_total"] == 5 and d["vulns_truncated"] is True
+    whole = c.get(f"/accounts/{ACCT}/vulns", params={"declare": 1}).json()
+    assert len(whole["vulns"]) == 5 and whole["vulns_total"] == 5
+    assert whole["vulns_truncated"] is False
+    # a filter narrows the total it is declared against
+    none = c.get(f"/accounts/{ACCT}/vulns", params={"declare": 1, "kev": True}).json()
+    assert (none["vulns"], none["vulns_total"], none["vulns_truncated"]) == ([], 0, False)
+
+
+def test_org_vulns_declare_cuts_once_over_all_accounts():
+    svc = _svc()
+    other = "222222222222"
+    svc.registry.upsert_account(other, now_epoch=1000)
+    svc.registry.set_onboarding_status(other, "active", 1000)
+    _many_vulns(svc, 4)
+    _many_vulns(svc, 4, account=other)
+    c = _client("viewer", svc)
+    d = c.get("/org/vulns", params={"limit": 3, "declare": 1}).json()
+    assert d["vulns_total"] == 8 and d["vulns_truncated"] is True and len(d["vulns"]) == 3
+    scores = [r["priority_score"] for r in d["vulns"]]
+    assert scores == sorted(scores, reverse=True)
+    assert {r["account"] for r in d["vulns"]} <= {ACCT, other}
+    assert isinstance(c.get("/org/vulns").json(), list)
+
+
 def test_unparseable_doc_is_400():
     c = _client("admin")
     r = c.post(f"/accounts/{ACCT}/ingest", json={"doc": {"nope": 1}})

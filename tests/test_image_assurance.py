@@ -176,7 +176,131 @@ class TestGateImageService(unittest.TestCase):
         r = svc.image_assurance(ACCT)
         self.assertEqual(r["counts"]["total"], 1)
         self.assertFalse(r["images"][0]["passed"])
+        self.assertTrue(r["images"][0]["evaluated"])
         self.assertEqual(r["counts"]["failed"], 1)
+        self.assertEqual(r["counts"]["not_evaluated"], 0)
+
+    # ── CA-2: an image the gate was never given is not a pass ────────────────────
+    REG = "123456789012.dkr.ecr.us-east-1.amazonaws.com/"
+
+    def _images(self, svc, ACCT, *digests, native=None):
+        """Store a scan whose graph holds one ECRImage per digest. ``native`` maps a
+        digest to the severities the registry scan reported on it (HAS_VULN edges)."""
+        from engine.aws_graph import SecurityGraph
+        g = SecurityGraph()
+        ids = {}
+        for d in digests:
+            nid = "%sapp-%s@sha256:%s" % (self.REG, d, d)
+            ids[d] = nid
+            g.add_node(nid, "ECRImage", repository="app-" + d, image_uri=nid,
+                       digest="sha256:" + d)
+            for k, sev in enumerate((native or {}).get(d, [])):
+                g.add_edge(nid, "cve:CVE-2099-%s-%d" % (d, k), "HAS_VULN",
+                           severity=sev, scan_source="ecr-native-scan")
+        svc.results.put(ACCT, {"account": ACCT, "graph_full": g.to_dict(),
+                               "attack_paths": [], "finding_catalog": [], "results": []})
+        return ids
+
+    def test_image_with_no_ingested_document_is_not_evaluated(self):
+        _svc, _trivy_sarif, ACCT, INST = self._h()
+        svc = _svc()
+        self._images(svc, ACCT, "aa")
+        r = svc.image_assurance(ACCT)
+        row = r["images"][0]
+        self.assertIs(row["evaluated"], False)
+        self.assertIsNone(row["passed"])
+        self.assertIn("nothing to evaluate", row["reason"])
+        self.assertIn("not a pass", row["reason"])
+        self.assertEqual(r["counts"], {"total": 1, "passed": 0, "failed": 0,
+                                       "not_evaluated": 1})
+
+    def test_registry_scan_criticals_are_not_a_gate_pass(self):
+        """The reviewer's case: 3 critical and 2 high from the registry's own scan,
+        no ingested document. The gate never read them; it must not say Pass."""
+        _svc, _trivy_sarif, ACCT, INST = self._h()
+        svc = _svc()
+        self._images(svc, ACCT, "bb", native={"bb": ["CRITICAL"] * 3 + ["HIGH"] * 2})
+        r = svc.image_assurance(ACCT)
+        row = r["images"][0]
+        self.assertEqual((row["critical"], row["high"], row["vuln_count"]), (3, 2, 5))
+        self.assertIs(row["evaluated"], False)
+        self.assertIsNone(row["passed"])
+        self.assertIn("5 CVEs on it (3 critical, 2 high) from ecr-native-scan", row["reason"])
+        self.assertEqual(r["counts"]["passed"], 0)
+        self.assertEqual(r["counts"]["not_evaluated"], 1)
+
+    def test_ingested_document_with_no_cve_is_an_evaluated_pass(self):
+        _svc, _trivy_sarif, ACCT, INST = self._h()
+        svc = _svc()
+        ids = self._images(svc, ACCT, "cc")
+        svc.state.upsert_ingest_doc(ACCT, "doc-cc", "sarif", "trivy", ids["cc"], ids["cc"],
+                                    0, "ingested", None, 5000)
+        r = svc.image_assurance(ACCT)
+        row = r["images"][0]
+        self.assertIs(row["evaluated"], True)
+        self.assertIs(row["passed"], True)
+        self.assertIs(row["license_evaluated"], False)     # a SARIF carries no SBOM
+        self.assertEqual(r["counts"], {"total": 1, "passed": 1, "failed": 0,
+                                       "not_evaluated": 0})
+
+    def _sbom(self, svc, ACCT, node, snapshot_id, spdx, category, epoch=5000):
+        from engine import aws_ingest
+        svc.state.record_sbom_snapshot({
+            "snapshot_id": snapshot_id, "account": ACCT, "node_id": node,
+            "subject_key": aws_ingest.subject_key(node, "ECRImage"),
+            "source_format": "cyclonedx", "source_tool": "syft", "component_count": 1,
+            "ingested_epoch": epoch})
+        svc.state.insert_sbom_components(snapshot_id, [{
+            "purl_identity": "pkg:npm/some-tool", "name": "some-tool", "version": "2.0.0",
+            "license_raw": spdx, "license_spdx": spdx, "license_category": category}])
+
+    def test_denied_license_in_the_images_own_sbom_blocks_it_and_no_other_image(self):
+        _svc, _trivy_sarif, ACCT, INST = self._h()
+        from engine import aws_license
+        svc = _svc()
+        ids = self._images(svc, ACCT, "dd", "ee")
+        spdx, cat = "AGPL-3.0-only", "network_copyleft"
+        self.assertEqual(aws_license.evaluate_license(spdx, cat, svc.license_policy), "deny")
+        self._sbom(svc, ACCT, ids["dd"], "snap-dd", spdx, cat)
+        self._sbom(svc, ACCT, ids["ee"], "snap-ee", "MIT", "permissive")
+        rows = {x["node_id"]: x for x in svc.image_assurance(ACCT)["images"]}
+        dd, ee = rows[ids["dd"]], rows[ids["ee"]]
+        self.assertTrue(dd["evaluated"] and dd["license_evaluated"])
+        self.assertIs(dd["passed"], False)
+        self.assertEqual(dd["violations"], ["denied license AGPL-3.0-only in some-tool"])
+        self.assertTrue(ee["evaluated"] and ee["license_evaluated"])
+        self.assertIs(ee["passed"], True)
+        # the policy switch still governs the rule
+        off = svc.image_assurance(ACCT, policy={"block_license_deny": False})
+        self.assertTrue(all(x["passed"] for x in off["images"]))
+
+    def test_org_image_assurance_counts_three_states_and_names_unscanned_accounts(self):
+        _svc, _trivy_sarif, ACCT, INST = self._h()
+        svc = _svc()
+        ids = self._images(svc, ACCT, "ff", "gg")
+        svc.state.upsert_ingest_doc(ACCT, "doc-ff", "sarif", "trivy", ids["ff"], ids["ff"],
+                                    0, "ingested", None, 5000)
+        svc.registry.upsert_account("999999999999", now_epoch=1000)
+        svc.registry.set_onboarding_status("999999999999", "active", 1000)
+        r = svc.org_image_assurance()
+        self.assertEqual(r["counts"], {"total": 2, "passed": 1, "failed": 0,
+                                       "not_evaluated": 1})
+        self.assertEqual(r["accounts_without_scan"], ["999999999999"])
+        self.assertEqual(r["accounts_without_scan_total"], 1)
+        self.assertIs(r["accounts_without_scan_truncated"], False)
+
+    def test_copilot_does_not_list_an_unevaluated_image_as_blocked(self):
+        from engine import aws_copilot_agent
+        text, cites = aws_copilot_agent._c_image_assurance({
+            "counts": {"total": 2, "passed": 0, "failed": 1, "not_evaluated": 1},
+            "images": [
+                {"image": "a", "repository": "a", "evaluated": False, "passed": None,
+                 "violations": [], "node_id": "na"},
+                {"image": "b", "repository": "b", "evaluated": True, "passed": False,
+                 "violations": ["CVE-1 KEV"], "node_id": "nb"}]})
+        self.assertEqual(cites, ["nb"])
+        self.assertIn("1 image(s) were not evaluated", text)
+        self.assertNotIn("**a**", text)
 
     def test_image_assurance_404_without_scan(self):
         _svc, _trivy_sarif, ACCT, INST = self._h()

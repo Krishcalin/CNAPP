@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   cveHref, cvssBand, cvssFigure, descriptionText, epssFigure, exposureTags, impactLines, intelNames,
-  kevFigure, noAffectedText, versionText,
+  kevFigure, noAffectedText, versionText, httpHref,
 } from './cveDetail'
 import type { CveDetail } from '../api/types'
 
@@ -103,5 +103,18 @@ describe('the estate', () => {
     expect(versionText({ installed_version: '2.14.1', fixed_version: '2.15.0' })).toBe('2.14.1 → 2.15.0')
     expect(versionText({ installed_version: '2.14.1', fixed_version: null })).toBe('2.14.1 · no fixed version recorded')
     expect(versionText({ installed_version: null, fixed_version: null })).toBe('version not recorded · no fixed version recorded')
+  })
+
+  // An advisory's reference list is outside data: only http and https become links.
+  it('makes a link only of an http or https reference', () => {
+    expect(httpHref('https://nvd.nist.gov/vuln/detail/CVE-2021-44228')).toBe('https://nvd.nist.gov/vuln/detail/CVE-2021-44228')
+    expect(httpHref(' http://example.com/a ')).toBe('http://example.com/a')
+    expect(httpHref('data:text/html,<script>alert(1)</script>')).toBeNull()
+    expect(httpHref('javascript:alert(1)')).toBeNull()
+    expect(httpHref('JaVaScRiPt:alert(1)')).toBeNull()
+    expect(httpHref('ftp://example.com/x')).toBeNull()
+    expect(httpHref('//example.com/x')).toBeNull()
+    expect(httpHref('not a url')).toBeNull()
+    expect(httpHref(null)).toBeNull()
   })
 })

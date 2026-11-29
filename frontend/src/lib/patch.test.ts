@@ -3,7 +3,8 @@ import { join } from 'node:path'
 import { describe, it, expect } from 'vitest'
 import {
   summarize, ageDays, ageBucketKey, heatLevel, AGE_BUCKETS, PATCH_SEVERITIES,
-  type PatchDataset, type PatchSeverity,
+  patchCollection, orgPatchCoverage, oldestAmong,
+  type PatchDataset, type PatchSeverity, type PatchInstance,
 } from './patch'
 
 const DAY = 86400
@@ -85,6 +86,104 @@ describe('summarize', () => {
     const ok = s.cards.find((x) => x.instance.id === 'i-3')!
     expect(ok.total).toBe(0)
     expect(ok.oldestAgeDays).toBeNull()
+  })
+})
+
+function inst(id: string, over: Partial<PatchInstance> = {}): PatchInstance {
+  return { id, name: id, account: 'A', environment: 'Production', os_family: 'RHEL 9', patch_group: 'g',
+    state: 'NON_COMPLIANT', last_scan_epoch: AS_OF, reboot_pending: false, note: null, missing: [], ...over }
+}
+
+// CA-1: "no patch data" is one of three states the hub names, and never an empty fleet.
+describe('patchCollection', () => {
+  it('a scan that collected nothing is not_collected, with the reason the hub gave', () => {
+    const c = patchCollection({ as_of_epoch: 0, instances: [], collected: false, reason: 'not read' })
+    expect(c.state).toBe('not_collected')
+    expect(c.reason).toBe('not read')
+  })
+  it('a gap alone carries its missing permissions and regions', () => {
+    const c = patchCollection({ as_of_epoch: 0, instances: [], collected: false, reason: 'denied',
+      gap: { reason: 'denied', missing_actions: ['ssm:DescribeInstancePatchStates'], regions: ['us-east-1'] } })
+    expect(c).toEqual({ state: 'not_collected', reason: 'denied',
+      missingActions: ['ssm:DescribeInstancePatchStates'], regions: ['us-east-1'] })
+  })
+  it('collected with zero instances is a stated zero', () => {
+    expect(patchCollection({ as_of_epoch: AS_OF, instances: [], collected: true }).state).toBe('collected')
+  })
+  it('data beside a gap is partial', () => {
+    const c = patchCollection({ as_of_epoch: AS_OF, instances: [inst('i-1')], collected: true,
+      gap: { reason: 'throttled', missing_actions: [], regions: ['eu-west-1'] } })
+    expect(c.state).toBe('partial')
+    expect(c.regions).toEqual(['eu-west-1'])
+  })
+  it('an older hub that says nothing and lists nothing establishes nothing', () => {
+    const c = patchCollection({ as_of_epoch: 0, instances: [] })
+    expect(c.state).toBe('not_collected')
+    expect(c.reason).toMatch(/did not say/)
+  })
+  it('an older hub that lists instances is read as data', () => {
+    expect(patchCollection({ as_of_epoch: AS_OF, instances: [inst('i-1')] }).state).toBe('collected')
+  })
+})
+
+describe('orgPatchCoverage', () => {
+  it('is empty when the hub declares no gap', () => {
+    expect(orgPatchCoverage({ as_of_epoch: AS_OF, instances: [], collected: true })).toEqual([])
+  })
+  it('names each kind of account the merged list does not cover, by the declared totals', () => {
+    const lines = orgPatchCoverage({
+      as_of_epoch: AS_OF, instances: [], collected: true,
+      accounts_without_scan: ['1'], accounts_without_scan_total: 60,
+      accounts_not_collected: [{ account: '2', reason: 'r' }], accounts_not_collected_total: 1,
+      accounts_partial: [{ account: '3', gap: { reason: 'r', missing_actions: [], regions: ['eu-west-1'] } }],
+      accounts_partial_total: 1,
+    })
+    expect(lines).toHaveLength(3)
+    expect(lines[0]).toMatch(/^60 active AWS accounts have no completed scan/)
+    expect(lines[1]).toMatch(/^1 active AWS account was scanned without patch compliance/)
+    expect(lines[2]).toMatch(/eu-west-1 not read/)
+  })
+})
+
+// CA-9
+describe('summarize: ages', () => {
+  it('reports the oldest patch per severity, not one age for every row', () => {
+    const s = summarize({ as_of_epoch: AS_OF, instances: [
+      inst('i-1', { missing: [patch('CRITICAL', 5), patch('LOW', 400), patch('MEDIUM', 30)] })] })
+    const c = s.cards[0]
+    expect(c.oldestBySeverity).toEqual({ CRITICAL: 5, HIGH: null, MEDIUM: 30, LOW: 400 })
+    expect(oldestAmong(c, ['MEDIUM', 'LOW'])).toBe(400)
+    expect(oldestAmong(c, ['HIGH'])).toBeNull()
+    expect(c.oldestAgeDays).toBe(400)
+  })
+  it('withholds ages when there is no scan time, instead of filing every patch under <=30', () => {
+    const s = summarize({ as_of_epoch: 0, instances: [
+      inst('i-1', { missing: [patch('CRITICAL', 5), patch('LOW', 400)] })] })
+    expect(s.totals.CRITICAL).toBe(1)
+    expect(s.totalMissing).toBe(2)
+    expect(s.unaged).toBe(2)
+    for (const sev of PATCH_SEVERITIES) for (const b of AGE_BUCKETS) expect(s.matrix[sev][b.key]).toBe(0)
+    const c = s.cards[0]
+    expect(c.agesWithheld).toBe(true)
+    expect(c.oldestAgeDays).toBeNull()
+    expect(c.avgAgeDays).toBeNull()
+    expect(c.oldestBySeverity.CRITICAL).toBeNull()
+  })
+  it('measures each instance against the scan time of its own account in the org view', () => {
+    const released = AS_OF - 100 * DAY
+    const p = { id: 'x', title: 't', severity: 'HIGH' as const, classification: 'Security', released_epoch: released, cve: null }
+    const s = summarize({ as_of_epoch: AS_OF + 300 * DAY, instances: [
+      inst('old', { as_of_epoch: AS_OF, missing: [p] }),
+      inst('new', { as_of_epoch: AS_OF + 300 * DAY, missing: [p] })] })
+    const by = Object.fromEntries(s.cards.map((c) => [c.instance.id, c.oldestAgeDays]))
+    expect(by).toEqual({ old: 100, new: 400 })
+    expect(s.unaged).toBe(0)
+  })
+  it('does not count an unmanaged instance as managed', () => {
+    const s = summarize({ as_of_epoch: AS_OF, instances: [inst('a'), inst('b', { state: 'UNMANAGED' })] })
+    expect(s.instanceCount).toBe(2)
+    expect(s.managedCount).toBe(1)
+    expect(s.unmanaged).toBe(1)
   })
 })
 

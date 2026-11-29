@@ -3,8 +3,10 @@
 The screen derives every KPI/heatmap/bar from the raw instance+patch records, so the
 only thing the backend owes it is the stored `patch_compliance` slice, merged across
 accounts for the org view. These pin: the slice round-trips, a scan without patch data
-is an honest empty (not a 404), no scan at all is a 404, and the org merge unions the
-active accounts and takes the most-recent as_of.
+answers ``collected: false`` with its reason (never an empty fleet, CA-1), a scan whose
+reads failed carries the gap, no scan at all is a 404, and the org merge unions the
+active accounts, stamps each instance with its own account's as_of, and declares the
+accounts it does not cover.
 """
 import os
 import sys
@@ -98,13 +100,57 @@ def test_account_with_no_scan_is_404():
     assert r.status_code == 404
 
 
-def test_scan_without_patch_data_is_empty_not_404():
+def test_scan_without_patch_data_says_not_collected():
+    """CA-1: a scan with neither key was made before collection existed. The answer is
+    'not collected' with a reason, not a fleet of zero instances."""
     svc = _svc()
     c = _client(svc)
     _account(svc, c, A1)  # scan payload, but no patch_compliance key
     r = c.get(f"/accounts/{A1}/patch", headers=_hdr())
     assert r.status_code == 200
-    assert r.json()["instances"] == []
+    d = r.json()
+    assert d["collected"] is False
+    assert d["instances"] == []
+    assert "did not read AWS Systems Manager Patch Manager" in d["reason"]
+    assert "gap" not in d
+
+
+def test_collected_with_zero_instances_is_a_stated_zero():
+    svc = _svc()
+    c = _client(svc)
+    _account(svc, c, A1, {"patch_compliance": _ds(T0)})
+    d = c.get(f"/accounts/{A1}/patch", headers=_hdr()).json()
+    assert d["collected"] is True and d["instances"] == [] and d["as_of_epoch"] == T0
+    assert "reason" not in d and "gap" not in d
+
+
+GAP = {"reason": "ssm:DescribeInstancePatchStates was denied in every region.",
+       "missing_actions": ["ssm:DescribeInstancePatchStates"],
+       "regions": ["us-east-1", "eu-west-1"]}
+
+
+def test_gap_alone_is_not_collected_with_the_gaps_reason():
+    svc = _svc()
+    c = _client(svc)
+    _account(svc, c, A1, {"patch_compliance_gap": GAP})
+    d = c.get(f"/accounts/{A1}/patch", headers=_hdr()).json()
+    assert d["collected"] is False
+    assert d["reason"] == GAP["reason"]
+    assert d["gap"] == GAP
+    assert d["instances"] == []
+
+
+def test_gap_beside_data_is_collected_and_carries_the_gap():
+    svc = _svc()
+    c = _client(svc)
+    _account(svc, c, A1, {
+        "patch_compliance": _ds(T0, _inst("i-1", A1, state="COMPLIANT")),
+        "patch_compliance_gap": {**GAP, "regions": ["eu-west-1"]}})
+    d = c.get(f"/accounts/{A1}/patch", headers=_hdr()).json()
+    assert d["collected"] is True
+    assert len(d["instances"]) == 1
+    assert d["gap"]["regions"] == ["eu-west-1"]
+    assert d["gap"]["missing_actions"] == GAP["missing_actions"]
 
 
 def test_org_patch_merges_active_accounts_and_takes_latest_as_of():
@@ -119,14 +165,56 @@ def test_org_patch_merges_active_accounts_and_takes_latest_as_of():
     r = c.get("/org/patch", headers=_hdr())
     assert r.status_code == 200, r.text
     d = r.json()
+    assert d["collected"] is True and d["accounts_collected"] == 2
     assert d["as_of_epoch"] == T0 + 500               # most-recent scan wins
     assert sorted(i["id"] for i in d["instances"]) == ["i-1", "i-2", "i-3"]
+    # CA-9: each instance's ages are measured against ITS account's scan.
+    assert {i["id"]: i["as_of_epoch"] for i in d["instances"]} == {
+        "i-1": T0, "i-2": T0 + 500, "i-3": T0 + 500}
 
 
-def test_org_patch_is_empty_with_no_accounts():
+def test_org_patch_declares_the_accounts_it_does_not_cover():
+    """CA-1 / CA-6: an unscanned account, a scan without patch data, a scan whose reads
+    all failed and a partly read one are each named. None of them reads as patched."""
+    A3, A4, A5 = "333333333333", "444444444444", "555555555555"
+    svc = _svc()
+    c = _client(svc)
+    _account(svc, c, A1, {"patch_compliance": _ds(T0, _inst("i-1", A1))})
+    _account(svc, c, A2)                                   # scanned, nothing collected
+    _account(svc, c, A3, {"patch_compliance_gap": GAP})    # every read failed
+    _account(svc, c, A4, {"patch_compliance": _ds(T0, _inst("i-4", A4)),
+                          "patch_compliance_gap": {**GAP, "regions": ["eu-west-1"]}})
+    svc.registry.upsert_account(A5, now_epoch=T0)          # active, never scanned
+    svc.registry.set_onboarding_status(A5, "active", T0)
+    svc.registry.bind_account(A5, WS, T0)
+    d = c.get("/org/patch", headers=_hdr()).json()
+    assert d["collected"] is True and d["accounts_collected"] == 2
+    assert sorted(i["id"] for i in d["instances"]) == ["i-1", "i-4"]
+    assert d["accounts_without_scan"] == [A5] and d["accounts_without_scan_total"] == 1
+    nc = {r["account"]: r for r in d["accounts_not_collected"]}
+    assert set(nc) == {A2, A3} and d["accounts_not_collected_total"] == 2
+    assert "did not read" in nc[A2]["reason"] and "gap" not in nc[A2]
+    assert nc[A3]["reason"] == GAP["reason"] and nc[A3]["gap"] == GAP
+    assert d["accounts_partial"] == [{"account": A4, "gap": {**GAP, "regions": ["eu-west-1"]}}]
+
+
+def test_org_patch_with_nothing_collected_is_not_an_empty_fleet():
+    svc = _svc()
+    c = _client(svc)
+    _account(svc, c, A1)
+    d = c.get("/org/patch", headers=_hdr()).json()
+    assert d["collected"] is False and d["instances"] == []
+    assert "collected patch compliance" in d["reason"]
+    assert [r["account"] for r in d["accounts_not_collected"]] == [A1]
+
+
+def test_org_patch_with_no_accounts_says_so():
     svc = _svc()
     c = _client(svc)
     c.post("/workspaces", json={"workspace_id": WS, "name": WS})
     r = c.get("/org/patch", headers=_hdr())
     assert r.status_code == 200
-    assert r.json() == {"as_of_epoch": 0, "instances": []}
+    d = r.json()
+    assert d["collected"] is False and d["instances"] == [] and d["as_of_epoch"] == 0
+    assert "no active AWS account" in d["reason"]
+    assert d["accounts_without_scan"] == [] and d["accounts_not_collected"] == []
