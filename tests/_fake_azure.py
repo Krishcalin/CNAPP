@@ -70,6 +70,47 @@ def _row(rtype, name, *, sub=SUB, rg="rg-app", properties=None, sku=None, identi
             "properties": properties or {}}
 
 
+def deny_assignment(name, principals=(("00000000-0000-0000-0000-000000000000", "SystemDefined"),),
+                    actions=("*/write",), not_actions=(), *, scope=None, exclude=(),
+                    condition=None, child=False):
+    """One deny assignment, as DenyAssignments_List (2022-04-01) returns it. The default
+    principal is everyone (an empty GUID of type SystemDefined)."""
+    scope = scope if scope is not None else f"/subscriptions/{SUB}"
+    props = {"denyAssignmentName": name, "scope": scope,
+             "permissions": [{"actions": list(actions), "notActions": list(not_actions),
+                              "dataActions": [], "notDataActions": []}],
+             "principals": [{"id": i, "type": t} for i, t in principals],
+             "excludePrincipals": [{"id": i, "type": "ServicePrincipal"} for i in exclude],
+             "isSystemProtected": True, "doNotApplyToChildScopes": child}
+    if condition:
+        props.update(condition=condition, conditionVersion="2.0")
+    return {"id": f"{scope}/providers/Microsoft.Authorization/denyAssignments/{name}",
+            "name": name, "type": "Microsoft.Authorization/denyAssignments", "properties": props}
+
+
+def activation_policy(role, *, approval=False, enabled=(), auth_context=False, scope=None):
+    """One role's PIM policy assignment with its effectiveRules, as
+    RoleManagementPolicyAssignments_ListForScope (2020-10-01) returns it."""
+    scope = scope if scope is not None else f"/subscriptions/{SUB}"
+    target = {"caller": "EndUser", "operations": ["All"], "level": "Assignment"}
+    rules = [{"id": "Approval_EndUser_Assignment", "ruleType": "RoleManagementPolicyApprovalRule",
+              "setting": {"isApprovalRequired": approval, "approvalMode": "SingleStage"},
+              "target": target},
+             {"id": "Enablement_EndUser_Assignment",
+              "ruleType": "RoleManagementPolicyEnablementRule", "enabledRules": list(enabled),
+              "target": target},
+             {"id": "AuthenticationContext_EndUser_Assignment",
+              "ruleType": "RoleManagementPolicyAuthenticationContextRule",
+              "isEnabled": auth_context, "target": target}]
+    return {"id": f"{scope}/providers/Microsoft.Authorization/roleManagementPolicyAssignments/"
+                  f"{role[:8]}", "name": role[:8],
+            "properties": {"scope": scope, "roleDefinitionId": f"{scope}/providers/"
+                           f"Microsoft.Authorization/roleDefinitions/{role}",
+                           "policyId": f"{scope}/providers/Microsoft.Authorization/"
+                                       f"roleManagementPolicies/{role[:8]}",
+                           "effectiveRules": rules}}
+
+
 def eligibility(principal, role, scope=None, *, ptype="User"):
     """One PIM-eligible role assignment, as RoleEligibilityScheduleInstances_ListForScope
     (2020-10-01) returns it."""

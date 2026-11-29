@@ -137,3 +137,32 @@ def test_the_exposed_estate_fails_and_passes_each_new_agent_check():
         seen.setdefault(r.check_id, set()).add(r.status)
     for cid in ("GCP-AI-23", "GCP-AI-24", "GCP-AI-25"):
         assert {"PASS", "FAIL"} <= seen[cid], (cid, seen[cid])
+
+
+# ── an agent's own identity, followed through the roles granted to it ─────────────
+EFF = ("agents.global.org-123456789012.system.id.goog/resources/aiplatform/projects/"
+       "987654321098/locations/us-central1/reasoningEngines/ag-1")
+DOMAIN = EFF.split("/", 1)[0]
+
+
+def _agent_estate(member):
+    return {"vertex_agent_engines": [XA.agent_engine("idy", identity="AGENT_IDENTITY",
+                                                     effective_identity=EFF)],
+            "resource_manager_iam": [F.project_iam(("roles/owner", member))]}
+
+
+def test_an_agent_identity_granted_owner_by_name_or_by_its_domain_fails():
+    for member in (f"principal://{EFF}", f"principalSet://{DOMAIN}/*"):
+        a = _analysis(_agent_estate(member))
+        got = _rows(a, "idy")
+        assert ("FAIL", "GCP-AI-21") in got, (member, got)
+        (n,) = a.graph.nodes(GG.K_AGENT_IDENTITY)
+        assert n["props"]["principal"] == f"principal://{EFF}"
+
+
+def test_an_attribute_set_on_its_domain_is_not_matched_never_clean():
+    a = _analysis(_agent_estate(
+        f"principalSet://{DOMAIN}/attribute.platformContainer/aiplatform/projects/987654321098"))
+    got = _rows(a, "idy")
+    assert {s for s, _c in got} == {"WARN"}
+    assert all("attribute-based set" in m for m in got.values())

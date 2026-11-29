@@ -1042,6 +1042,105 @@ def _assigns_roles(definition: Optional[ResourceRecord]) -> Optional[bool]:
     return _role_grants(definition, (_ASSIGN_ROLES,))
 
 
+#: A deny assignment's principal that stands for every principal (Microsoft: "Set to an
+#: empty GUID 00000000-0000-0000-0000-000000000000 to represent all principals", type
+#: SystemDefined).
+EVERYONE = "00000000-0000-0000-0000-000000000000"
+_DENY_RANK = {A.DENIES: 3, A.DENIES_COND: 2, A.UNREADABLE: 1, A.NOT_APPLICABLE: 0}
+
+
+def _deny_outcome(snap: Snapshot, pid: str, sub: str, ancestors: Sequence[str],
+                  action: str = _ASSIGN_ROLES) -> str:
+    """The deny-assignments layer for ``pid`` performing ``action`` at subscription ``sub``:
+    DENIES when an unconditioned deny assignment covering the subscription names the
+    principal (or everyone) without excluding it, and its actions cover ``action`` with no
+    notActions taking it back; DENIES_COND when only a conditioned one does; UNREADABLE when
+    the deny assignments were not read, or one names a group whose members are not known
+    here; NOT_APPLICABLE otherwise. Never drops on uncertainty."""
+    if "deny_assignments" in snap.gaps or "deny_assignments" not in snap.arm:
+        return A.UNREADABLE
+    row = ARM.by_parent(snap, "deny_assignments").get(f"/subscriptions/{sub}")
+    if row is None or row.get("gap"):
+        return A.UNREADABLE
+    best = A.NOT_APPLICABLE
+    for d in row.get("items") or ():
+        p = (d or {}).get("properties") or {}
+        scope = _low(p.get("scope")).rstrip("/")
+        if not _covers(p.get("scope"), sub, ancestors):
+            continue
+        if p.get("doNotApplyToChildScopes") is True and scope != f"/subscriptions/{sub}":
+            continue
+        if pid in {_low(x.get("id")) for x in p.get("excludePrincipals") or ()
+                   if isinstance(x, dict)}:
+            continue
+        perms = [x for x in p.get("permissions") or () if isinstance(x, dict)
+                 if any(fnmatchcase(action, _low(a)) for a in x.get("actions") or ())
+                 and not any(fnmatchcase(action, _low(n)) for n in x.get("notActions") or ())]
+        if not perms:
+            continue
+        named = [(_low(x.get("id")), _low(x.get("type"))) for x in p.get("principals") or ()
+                 if isinstance(x, dict)]
+        if any(i == pid or i == EVERYONE for i, _t in named):
+            conditioned = bool(p.get("condition")) or all(x.get("condition") for x in perms)
+            here = A.DENIES_COND if conditioned else A.DENIES
+        elif any(t == "group" for _i, t in named):
+            here = A.UNREADABLE                  # a member? not known here: never drops
+        else:
+            continue
+        if _DENY_RANK[here] > _DENY_RANK[best]:
+            best = here
+    return best
+
+
+def _deny_note(snap: Snapshot) -> str:
+    """What a FAIL that rests on role assignments says about the deny-assignment layer."""
+    if "deny_assignments" in snap.gaps:
+        return f"; deny assignments could not be read ({snap.gaps['deny_assignments']})"
+    if "deny_assignments" not in snap.arm:
+        return "; deny assignments were not read"
+    return ""
+
+
+#: Microsoft's rule ids for activating an eligible role (the end user's assignment).
+_ACTIVATION_RULES = ("Approval_EndUser_Assignment", "Enablement_EndUser_Assignment",
+                     "AuthenticationContext_EndUser_Assignment")
+
+
+def _activation(snap: Snapshot, sub: str, guid: str) -> Optional[dict]:
+    """What activating role ``guid`` at subscription ``sub`` requires, from its policy
+    assignment's effectiveRules: approval, MFA, justification, a ticket, an authentication
+    context. None when the rules were not read or name no policy for the role."""
+    row = ARM.by_parent(snap, "rbac_activation_rules").get(f"/subscriptions/{sub}")
+    if row is None or row.get("gap"):
+        return None
+    for a in row.get("items") or ():
+        p = (a or {}).get("properties") or {}
+        if _low(p.get("roleDefinitionId")).rsplit("/", 1)[-1] != guid:
+            continue
+        rules = {str(r.get("id")): r for r in p.get("effectiveRules") or ()
+                 if isinstance(r, dict) and r.get("id") in _ACTIVATION_RULES}
+        approval = ((rules.get("Approval_EndUser_Assignment") or {}).get("setting") or {})
+        enabled = set((rules.get("Enablement_EndUser_Assignment") or {}).get("enabledRules") or ())
+        context = rules.get("AuthenticationContext_EndUser_Assignment") or {}
+        return {"approval": approval.get("isApprovalRequired") is True,
+                "mfa": "MultiFactorAuthentication" in enabled,
+                "justification": "Justification" in enabled,
+                "ticket": "Ticketing" in enabled,
+                "auth_context": context.get("isEnabled") is True}
+    return None
+
+
+def activation_text(rules: Optional[dict]) -> str:
+    """An eligible role's activation, in words."""
+    if rules is None:
+        return "what activating it requires was not read"
+    needs = [w for k, w in (("approval", "approval"), ("mfa", "MFA"),
+                            ("justification", "a justification"), ("ticket", "a ticket"),
+                            ("auth_context", "an authentication context")) if rules.get(k)]
+    return ("activating it needs " + ", ".join(needs)) if needs else \
+        "activating it needs no approval, MFA or justification"
+
+
 #: The resource-plane capabilities a role can carry, each as the RBAC action(s) that grant
 #: it (Phase 1, Azure paths #2/#4/#7). A wildcard action (``*``, ``microsoft.storage/*``)
 #: matches by fnmatch, so Owner and Contributor grant them without being listed by GUID.
@@ -1066,6 +1165,15 @@ _CAP_ACTIONS = {
 #: definition, within the scopes the definition is assignable at: an admin route, but a
 #: conditioned one, since it rests on that assignability.
 _DEFINE_ROLES = "microsoft.authorization/roledefinitions/write"
+#: The data-plane capabilities, matched on a role's dataActions (Microsoft's built-in role
+#: definitions: Storage Blob Data Reader's blobs/read, Key Vault Secrets User's
+#: secrets/getSecret/action). A key vault honours them only in RBAC-authorization mode.
+_DATA_ACTIONS = {
+    "blob_read": ("microsoft.storage/storageaccounts/blobservices/containers/blobs/read",),
+    "kv_secret_read": ("microsoft.keyvault/vaults/secrets/getsecret/action",),
+}
+_CAP_ACTIONS.update(_DATA_ACTIONS)
+_DATA_CAPS = frozenset(_DATA_ACTIONS)
 _RESOURCE_CAPS = tuple(_CAP_ACTIONS)
 CONTRIBUTOR = "b24988ac-6180-42a0-ab88-20f7382dd24c"
 READER = "acdd72a7-3385-48ef-bd42-f606fba81ae7"
@@ -1075,14 +1183,41 @@ READER = "acdd72a7-3385-48ef-bd42-f606fba81ae7"
 #: (``*/read``, ``Microsoft.Authorization/*``, ``Microsoft.Support/*``: it reaches these
 #: only by first making itself Owner, which is path #1). Any other built-in absent from the
 #: snapshot is UNDETERMINED, never silently granted or silently cleared.
-_BUILTIN_GRANTS = {c: {OWNER, CONTRIBUTOR} for c in _RESOURCE_CAPS}
-_BUILTIN_DENIES = {c: {READER, USER_ACCESS_ADMIN} for c in _RESOURCE_CAPS}
+_BUILTIN_GRANTS = {c: {OWNER, CONTRIBUTOR} for c in _RESOURCE_CAPS if c not in _DATA_CAPS}
+_BUILTIN_DENIES = {c: {READER, USER_ACCESS_ADMIN} for c in _RESOURCE_CAPS if c not in _DATA_CAPS}
+#: The data-plane built-ins, by GUID from Microsoft's built-in role definitions (read
+#: 2026-11-29): the readers, contributors and owners of blob data, and the Key Vault roles
+#: that read secrets. Owner, Contributor, Reader and User Access Administrator carry no
+#: dataActions, so none of them reads data through the data plane.
+_BUILTIN_GRANTS["blob_read"] = {"2a2b9908-6ea1-4ae2-8e65-a410df84e7d1",   # Blob Data Reader
+                                "ba92f5b4-2d11-453d-a403-e96b0029c9fe",   # Blob Data Contributor
+                                "b7e6dc6d-f1e8-4753-8033-0f276bb0955b"}   # Blob Data Owner
+_BUILTIN_GRANTS["kv_secret_read"] = {"4633458b-17de-408a-b874-0445c86b69e6",  # Secrets User
+                                     "b86a8fe4-44ce-4948-aee5-eccb2c155cd7",  # Secrets Officer
+                                     "00482a5a-887f-4fb3-b363-3b7fe8e74483"}  # Administrator
+for _c in _DATA_CAPS:
+    _BUILTIN_DENIES[_c] = {OWNER, CONTRIBUTOR, READER, USER_ACCESS_ADMIN}
+
+
+def _role_grants_data(definition: Optional[ResourceRecord], actions: Sequence[str]) -> Optional[bool]:
+    """``_role_grants`` over a definition's dataActions and notDataActions."""
+    if definition is None:
+        return None
+    for p in (definition.properties or {}).get("permissions") or []:
+        acts = [_low(a) for a in p.get("dataActions") or []]
+        nots = [_low(a) for a in p.get("notDataActions") or []]
+        for want in actions:
+            if any(fnmatchcase(want, a) for a in acts) and \
+                    not any(fnmatchcase(want, n) for n in nots):
+                return True
+    return False
 
 
 def _role_capability(definition: Optional[ResourceRecord], guid: str,
                      cap: str) -> Optional[bool]:
     if definition is not None:
-        return _role_grants(definition, _CAP_ACTIONS[cap])
+        return (_role_grants_data if cap in _DATA_CAPS else _role_grants)(
+            definition, _CAP_ACTIONS[cap])
     if guid in _BUILTIN_GRANTS[cap]:
         return True
     if guid in _BUILTIN_DENIES[cap]:
@@ -1163,7 +1298,7 @@ def _privesc_edges(g: SecurityGraph, ident: str, pid: str, by_principal, admins,
     assignments = by_principal.get(pid, [])
     for sub, admin in admins.items():
         ancestors = snap.ancestors.get(sub, [])
-        granting, conditioned, unreadable = [], [], []
+        granting, conditioned, unreadable, eligible = [], [], [], []
         for ra in assignments:
             p = ra.properties or {}
             if not _covers(p.get("scope"), sub, ancestors):
@@ -1175,6 +1310,8 @@ def _privesc_edges(g: SecurityGraph, ident: str, pid: str, by_principal, admins,
             if can is None:
                 unreadable.append(guid)
             elif can:
+                if ra.type == ELIGIBLE_TYPE:
+                    eligible.append(guid)
                 (conditioned if p.get("condition") or ra.type == ELIGIBLE_TYPE
                  else granting).append(guid)
             elif _role_grants(defs.get(guid), (_DEFINE_ROLES,)):
@@ -1184,12 +1321,20 @@ def _privesc_edges(g: SecurityGraph, ident: str, pid: str, by_principal, admins,
                               f"whose definition is not in the snapshot")
         outcome = A.ALLOWS if granting else A.ALLOWS_COND if conditioned else A.NO_GRANT
         verdict = A.decide([A.Layer("role-assignment", A.GRANT, outcome),
-                            A.Layer("deny-assignments", A.SUBTRACTIVE, A.UNREADABLE)])
+                            A.Layer("deny-assignments", A.SUBTRACTIVE,
+                                    _deny_outcome(snap, pid, sub, ancestors))])
         if verdict.verdict != A.DROP:
+            extra = {}
+            if eligible and not granting:
+                # held only once activated: say what activating it takes
+                extra = {"eligible_roles": sorted(set(eligible)),
+                         "activation": "; ".join(
+                             f"{g_}: {activation_text(_activation(snap, sub, g_))}"
+                             for g_ in sorted(set(eligible)))}
             g.add_edge(ident, admin, "CAN_PRIVESC_TO",
                        conditioned=verdict.verdict == A.CONDITIONED,
                        roles=sorted(set(granting + conditioned)),
-                       unreadable=list(verdict.layers_unreadable))
+                       unreadable=list(verdict.layers_unreadable), **extra)
 
 
 def _crown_storage(rec: ResourceRecord) -> bool:
@@ -1230,6 +1375,11 @@ def _capability_edges(g: SecurityGraph, inv, by_principal, principals: Dict[str,
                   None, "CAN_PRIVESC_TO", False)
                  for r in inv.get("managed_identity", [])
                  if (r.properties or {}).get("principalId")],
+        # the data plane: any storage account's blobs, and an RBAC-mode vault's secrets
+        "blob_read": [(r, _low(r.id), "AzureStorageAccount", "CAN_READ_DATA", True)
+                      for r in inv.get("storage", [])],
+        "kv_secret_read": [(r, _low(r.id), "AzureKeyVault", "CAN_READ_DATA", True)
+                           for r in inv.get("keyvault", []) if not _crown_vault(r)],
     }
     undetermined: Dict[str, Dict[str, Dict[str, str]]] = {c: {} for c in _RESOURCE_CAPS}
     decided: Dict[str, set] = {c: set() for c in _RESOURCE_CAPS}
@@ -1250,7 +1400,12 @@ def _capability_edges(g: SecurityGraph, inv, by_principal, principals: Dict[str,
                         if kind:
                             g.add_node(rid, kind, name=rec.name,
                                        **({"crown_jewel": True} if crown else {}))
-                        g.add_edge(ident, rid, edge, conditioned=False, capability=cap)
+                        # held only once activated (PIM-eligible), or narrowed by an ABAC
+                        # condition, which constrains storage DATA actions
+                        eligible = ra.type == ELIGIBLE_TYPE
+                        cond = eligible or (cap in _DATA_CAPS and bool(p.get("condition")))
+                        g.add_edge(ident, rid, edge, conditioned=cond, capability=cap,
+                                   **({"eligible": True} if eligible else {}))
                         decided[cap].add((ident, rid))
                     elif can is None:
                         undetermined[cap].setdefault(rid, {}).setdefault(ident, guid)
@@ -1323,9 +1478,10 @@ def build(snap: Snapshot, directory: Optional[Dir.DirectorySnapshot] = None,
         by_principal.setdefault(_low((ra.properties or {}).get("principalId")), []).append(ra)
     # PIM-eligible role assignments, held only once activated: an edge they make is
     # conditioned (_privesc_edges), so no path is unconditioned on an eligible role.
-    for ra in _eligible_assignments(snap):
+    eligible_ras = _eligible_assignments(snap)
+    for ra in eligible_ras:
         by_principal.setdefault(_low((ra.properties or {}).get("principalId")), []).append(ra)
-    expanded = _expand_groups(by_principal, inv, directory)
+    expanded = _expand_groups(by_principal, inv, directory, eligible_ras)
 
     for vm in inv.get("vm", []):
         vid = _low(vm.id)
@@ -1728,7 +1884,7 @@ def exposed_vms(g, kind_of) -> Dict[str, Optional[str]]:
     return out
 
 
-def _route_rows(g, found, vms, maybe) -> Dict[str, List[tuple]]:
+def _route_rows(g, found, vms, maybe, deny_note: str = "") -> Dict[str, List[tuple]]:
     """The #1 / #7 rows: FAIL from an exposed VM, WARN from one whose exposure could not be
     determined (``maybe``: VM -> why)."""
     split = {"AZ-PATH-01": [], "AZ-PATH-07": []}
@@ -1738,7 +1894,7 @@ def _route_rows(g, found, vms, maybe) -> Dict[str, List[tuple]]:
         note = " (a hop on the path carries a condition)" if conditioned else ""
         what = ("can run code on another VM whose identity can make itself Owner of"
                 if check == "AZ-PATH-07" else "can make itself Owner of")
-        tail = "" if check == "AZ-PATH-07" else "; deny assignments are not read yet"
+        tail = "" if check == "AZ-PATH-07" else deny_note
         if vm in maybe:
             split[check].append(("WARN", check, vm,
                                  f"NOT EVALUATED — {name}'s managed identity {what} "
@@ -1763,7 +1919,7 @@ def _maybe_reach(g, maybe: Mapping[str, str]) -> Dict[str, Tuple[str, str]]:
     return out
 
 
-def _reachable_crown_rows(check, kind, cap, g, reach_u, reach_a, cap_unknown, snap,
+def _reachable_crown_rows(check, kind, caps, g, reach_u, reach_a, cap_unknown, snap,
                           kind_of, verb, noun, maybe_reach, qualifier=""):
     """FAIL for each crown of ``kind`` an exposed identity with ``cap`` can reach; WARN for
     one an exposure-undetermined VM's identity reaches, or one a reachable identity holds an
@@ -1792,7 +1948,11 @@ def _reachable_crown_rows(check, kind, cap, g, reach_u, reach_a, cap_unknown, sn
         rows.append(("FAIL", check, nid,
                      f"{name} can be {verb} by {who}'s managed identity, which is reachable "
                      f"from the internet{note}"))
-    for rid, who in sorted(cap_unknown[cap].items()):
+    unknown_by: Dict[str, Dict[str, str]] = {}
+    for cap in caps:                     # the control-plane and the data-plane capability
+        for rid, who in cap_unknown[cap].items():
+            unknown_by.setdefault(rid, {}).update(who)
+    for rid, who in sorted(unknown_by.items()):
         holders = sorted(i for i in who if i in reach_a or i in maybe_reach)
         if rid not in hit and holders:
             rows.append(("WARN", check, rid,
@@ -1801,7 +1961,7 @@ def _reachable_crown_rows(check, kind, cap, g, reach_u, reach_a, cap_unknown, sn
                          f"could not determine"))
     if rows:
         return rows
-    if not snap.rows.get("storage" if cap == "listkeys" else "keyvault"):
+    if not snap.rows.get("storage" if kind == "AzureStorageAccount" else "keyvault"):
         return [("INFO", check, snap.scope_uid, f"No {noun}s in scope")]
     return [("PASS", check, snap.scope_uid,
              f"No internet-reachable workload can {verb} a {noun} this way{qualifier}")]
@@ -1994,7 +2154,8 @@ def _unreviewed_rows(g, snap, directory, admins, unknown, sp_unknown, tenant):
 
 
 def _expand_groups(by_principal: Dict[str, List[ResourceRecord]], inv,
-                   directory: Optional[Dir.DirectorySnapshot]) -> set:
+                   directory: Optional[Dir.DirectorySnapshot],
+                   eligible: Sequence[ResourceRecord] = ()) -> set:
     """Give each member of a group the group's role assignments: Azure applies a role
     assigned to a group to every member, nested groups included (``transitiveMembers``),
     managed identities among them. Only where the directory is read (a connection's root
@@ -2003,7 +2164,8 @@ def _expand_groups(by_principal: Dict[str, List[ResourceRecord]], inv,
         return set()
     members = Dir.group_members(directory)
     expanded = set()
-    for ra in inv.get("role_assignments", []):
+    # the PIM-eligible group assignments too: a member holds the role once it is activated
+    for ra in list(inv.get("role_assignments", [])) + list(eligible):
         p = ra.properties or {}
         gid = _low(p.get("principalId"))
         if _low(p.get("principalType")) != "group" or members.get(gid) is None:
@@ -2064,6 +2226,9 @@ def _public_data_rows(pub: PD.Assessment, tenant: str):
 _AI_LABEL = {"ai_account": "AI services account", "ml_workspace": "Machine Learning workspace",
              "search_service": "AI Search service", "ai_project": "AI Foundry project"}
 #: The control-plane capability edge into a classified store, in words.
+#: The verb when only a data-plane role reaches the store (_DATA_CAPS).
+_DATA_STORE_VERB = {"blob_read": "read the blobs of classified storage account",
+                    "kv_secret_read": "read the secrets of classified key vault"}
 _AI_STORE_VERB = {"storage": "list the keys of classified storage account",
                   "keyvault": "grant itself the secrets of classified key vault"}
 
@@ -2127,8 +2292,8 @@ def _ai_identity_rows(g, admins, unknown: Mapping[str, str], cap_unknown, snap: 
             scope = (g.node(a) or {}).get("props", {}).get("scope", a)
             note = "" if a in reach_u else " (a hop on the route carries a condition)"
             rows.append(("FAIL", "AZ-AI-13", rid,
-                         f"{label}'s {noun} can make itself Owner of {scope}{note}; "
-                         f"deny assignments are not read yet"))
+                         f"{label}'s {noun} can make itself Owner of {scope}{note}"
+                         f"{_deny_note(snap)}"))
         undecided = unknown.get(aid) or next(
             (unknown[n] for n in sorted(reach_a) if n in unknown), None)
         if not hits:
@@ -2141,8 +2306,16 @@ def _ai_identity_rows(g, admins, unknown: Mapping[str, str], cap_unknown, snap: 
                              f"{label}'s {noun} cannot make itself Owner of any "
                              f"subscription in scope{qualifier}{graph_note}"))
         stores = sorted(n for n in reach_a if n in classified)
+        holders_here = {aid} | set(reach_a)
         for s in stores:
             store, crown, verb = classified[s]
+            # the verb of what reaches it: a control-plane capability, or a data-plane role
+            caps_in = {(e.get("props") or {}).get("capability")
+                       for e in g.edges("CAN_READ_DATA")
+                       if e.get("dst") == s and e.get("src") in holders_here}
+            if caps_in and not caps_in & {"listkeys", "kv_write"}:
+                verb = _DATA_STORE_VERB["blob_read" if "blob_read" in caps_in
+                                        else "kv_secret_read"]
             note = "" if s in reach_u else " (a hop on the route carries a condition)"
             rows.append(("FAIL", "AZ-AI-14", rid,
                          f"{label}'s {noun} can {verb} {store.name} "
@@ -2150,7 +2323,7 @@ def _ai_identity_rows(g, admins, unknown: Mapping[str, str], cap_unknown, snap: 
         if stores:
             continue
         holders = {aid} | set(reach_a)
-        open_ = sorted(s for cap in ("listkeys", "kv_write")
+        open_ = sorted(s for cap in ("listkeys", "kv_write", "blob_read", "kv_secret_read")
                        for s, who in cap_unknown.get(cap, {}).items()
                        if s in classified and holders & set(who))
         if open_:
@@ -2165,8 +2338,8 @@ def _ai_identity_rows(g, admins, unknown: Mapping[str, str], cap_unknown, snap: 
         else:
             rows.append(("PASS", "AZ-AI-14", rid,
                          f"{label}'s {noun} cannot read a classified store through "
-                         f"the control plane (listKeys, vault access policies); data-plane "
-                         f"role assignments are not modelled yet{qualifier}"))
+                         f"the control plane (listKeys, vault access policies) or a "
+                         f"data-plane role (blob reads, RBAC-mode vault secrets){qualifier}"))
     return rows
 
 
@@ -2257,7 +2430,7 @@ def analyze(snap: Snapshot, directory: Optional[Dir.DirectorySnapshot] = None) -
         found = _admin_routes(g, admins, exposed)
         for key, cond in _admin_routes(g, admins, dict.fromkeys(maybe)).items():
             found.setdefault(key, cond)
-        split = _route_rows(g, found, exposed, maybe)
+        split = _route_rows(g, found, exposed, maybe, _deny_note(snap))
         # An unreadable role matters only on a VM that is, or may be, reachable.
         role_unknown = {vm: why for vm, why in unknown.items()
                         if kind_of(vm) == "AzureVM" and (vm in exposed or vm in maybe)}
@@ -2288,11 +2461,13 @@ def analyze(snap: Snapshot, directory: Optional[Dir.DirectorySnapshot] = None) -
                             "No internet-reachable VM's identity can run code on a VM whose "
                             "identity can make itself Owner")
         if not gapped("AZ-PATH-02"):
-            rows += _reachable_crown_rows("AZ-PATH-02", "AzureStorageAccount", "listkeys",
+            rows += _reachable_crown_rows("AZ-PATH-02", "AzureStorageAccount",
+                                          ("listkeys", "blob_read"),
                                           g, reach_u, reach_a, cap_unknown, snap, kind_of,
                                           "read", "storage account", maybe_reach, qualifier)
         if not gapped("AZ-PATH-04"):
-            rows += _reachable_crown_rows("AZ-PATH-04", "AzureKeyVault", "kv_write", g,
+            rows += _reachable_crown_rows("AZ-PATH-04", "AzureKeyVault",
+                                          ("kv_write", "kv_secret_read"), g,
                                           reach_u, reach_a, cap_unknown, snap, kind_of,
                                           "read", "key vault", maybe_reach, qualifier)
         if directory is not None:

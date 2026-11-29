@@ -97,7 +97,8 @@ def endpoint(name: str, *, private: Optional[str] = None, models=(), kms: Option
 
 def agent_engine(name: str, *, sa: Optional[str] = None, identity: Optional[str] = None,
                  framework: str = "google-adk", kms: Optional[str] = None,
-                 env: Optional[dict] = None, secret_env: Optional[dict] = None) -> dict:
+                 env: Optional[dict] = None, secret_env: Optional[dict] = None,
+                 effective_identity: Optional[str] = None) -> dict:
     """A Vertex AI Agent Engine agent (aiplatform v1 ReasoningEngine). ``sa`` is
     ``spec.serviceAccount``; ``identity`` is ``spec.identityType``; ``kms`` is
     ``encryptionSpec.kmsKeyName``; ``env`` / ``secret_env`` are the deployment spec's
@@ -107,6 +108,8 @@ def agent_engine(name: str, *, sa: Optional[str] = None, identity: Optional[str]
         spec["serviceAccount"] = sa
     if identity:
         spec["identityType"] = identity
+    if effective_identity:
+        spec["effectiveIdentity"] = effective_identity
     if env or secret_env:
         spec["deploymentSpec"] = {
             **({"env": [{"name": k, "value": v} for k, v in env.items()]} if env else {}),

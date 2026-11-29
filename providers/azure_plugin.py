@@ -157,6 +157,12 @@ class AzureProvider:
         groups = [r.properties.get("principalId")
                   for r in azure_inventory.normalize(snap).get("role_assignments", [])
                   if str((r.properties or {}).get("principalType") or "").lower() == "group"]
+        # and the groups ELIGIBLE for a role (PIM), whose members it reaches once activated
+        groups += [(e.get("properties") or {}).get("principalId")
+                   for row in snap.arm.get("rbac_eligibility", [])
+                   for e in row.get("items") or ()
+                   if str(((e or {}).get("properties") or {}).get("principalType") or "").lower()
+                   == "group"]
         directory = (azure_directory.collect(session.directory, session.tenant_id,
                                              groups=groups)
                      if session.directory is not None else None)

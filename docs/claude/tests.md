@@ -39,7 +39,9 @@ Guards that keep a check from looking tested while it cannot run (the MCP-06 les
   `tests/_azure_arm_refresh.py`), the twin of `tests/test_gcp_field_shapes.py`.
   - It covers a Resource Graph record's `properties`, and every Resource Manager read's
     items, at that read's own api-version.
-  - A static sweep checks the resource modules' literal keys.
+  - Every Microsoft Graph directory read's rows are covered too (`GRAPH_ROOTS`, Graph's own
+    entities with navigation properties).
+  - A static sweep checks the resource and Entra modules' literal keys.
   - `KNOWN_DIVERGENCES` holds each read the specification does not declare, with why.
 - `tests/test_decisions.py`, D4 at the REST layer: no string in `providers/` or `hub/` names an
   inference path (Azure OpenAI, Vertex AI and Agent Engine, PAI-EAS, OCI Generative AI). Each

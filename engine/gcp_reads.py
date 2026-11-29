@@ -65,6 +65,12 @@ CONSTRAINT_NAMES: Tuple[str, ...] = tuple(sorted({
     n for cid in ORG.CONSTRAINTS for n in ORG._names(ORG.CONSTRAINTS[cid][0])}))
 _CONSTRAINT_PATTERN = "^(" + "|".join(re.escape(n) for n in CONSTRAINT_NAMES) + ")$"
 
+#: A deny policy's attachment point, the full resource name the IAM v2 API takes
+#: URL-encoded in the path (the read source quotes it, so its ``/`` are sent as ``%2F``).
+#: Organizations and folders by number, and projects by number here.
+_ATTACHMENT = (r"^cloudresourcemanager\.googleapis\.com/(projects|folders|organizations)/"
+               r"[0-9]{1,20}$")
+
 READS: Dict[str, ApiRead] = {r.name: r for r in (
     ApiRead("effective_org_policy", "orgpolicy", "inventory",
             "/v2/projects/{project}/policies/{constraint}:getEffectivePolicy",
@@ -73,6 +79,17 @@ READS: Dict[str, ApiRead] = {r.name: r for r in (
     ApiRead("access_approval_settings", "accessapproval", "inventory",
             "/v1/projects/{project}/accessApprovalSettings",
             {"project": _DIGITS}, "accessapproval.settings.get", "Access Approval settings"),
+    # IAM deny policies (iam v2 policies.listPolicies, then policies.get: the listing
+    # carries only metadata, "policy rules are omitted"). Read for every project of the
+    # scope and every folder and organization above it, since a deny applies down the
+    # hierarchy. The Deny Reviewer role carries both permissions; it can be granted on an
+    # organization only, so a connection rooted lower leaves these reads refused (a gap).
+    ApiRead("deny_policies", "iam", "inventory", "/v2/policies/{attachment}/denypolicies",
+            {"attachment": _ATTACHMENT}, "iam.denypolicies.list", "IAM deny policies",
+            listing=True, items_key="policies"),
+    ApiRead("deny_policy", "iam", "inventory", "/v2/policies/{attachment}/denypolicies/{policy}",
+            {"attachment": _ATTACHMENT, "policy": r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"},
+            "iam.denypolicies.get", "IAM deny policy"),
     ApiRead("workspace_users", "admin", "directory", "/admin/directory/v1/users",
             {"customer": r"^(my_customer|C[0-9a-z]{6,})$"},
             "admin.directory.users.list", "Workspace users", listing=True, items_key="users",
@@ -186,6 +203,29 @@ def collect_access_approval(source: ReadSource, snap: Snapshot) -> None:
     _run(source, snap, "access_approval_settings", [{"project": p} for p in snap.projects])
 
 
+def deny_attachments(snap: Snapshot) -> List[str]:
+    """Every project of the scope and every folder and organization above one, as the
+    attachment points deny policies are read at."""
+    out = set()
+    for p in snap.projects:
+        out.add(f"cloudresourcemanager.googleapis.com/projects/{p}")
+        for a in snap.ancestors.get(p, []):
+            out.add(f"cloudresourcemanager.googleapis.com/{a}")
+    return sorted(out)
+
+
+def collect_deny_policies(source: ReadSource, snap: Snapshot) -> None:
+    """List the deny policies at every attachment point, then read each one's rules."""
+    _run(source, snap, "deny_policies", [{"attachment": a} for a in deny_attachments(snap)])
+    targets = []
+    for row in snap.reads.get("deny_policies", []):
+        for pol in row.get("items") or ():
+            pid = str((pol or {}).get("name") or "").rsplit("/", 1)[-1]
+            if pid:
+                targets.append({"attachment": row["target"], "policy": pid})
+    _run(source, snap, "deny_policy", targets)
+
+
 def collect_workspace_users(source: ReadSource, snap: Snapshot, customer: str) -> None:
     _run(source, snap, "workspace_users", [{"customer": customer}])
 
@@ -199,6 +239,7 @@ def collect_all(source: Optional[ReadSource], snap: Snapshot, *,
         inv = normalize(snap)
         collect_effective_policies(source, snap, inv)
         collect_access_approval(source, snap)
+        collect_deny_policies(source, snap)
     if workspace is not None and customer:
         collect_workspace_users(workspace, snap, customer)
 

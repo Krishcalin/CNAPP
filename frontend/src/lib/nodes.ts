@@ -75,6 +75,7 @@ const META: Record<string, NodeMeta> = {
   VertexWorkbenchInstance: { icon: Notebook, label: 'Workbench instance', tone: 'var(--info)' },
   VertexAgentEngine: { icon: Bot, label: 'Agent Engine agent', tone: 'var(--info)' },
   DialogflowAgent: { icon: Bot, label: 'Dialogflow CX agent', tone: 'var(--info)' },
+  GcpAgentIdentity: { icon: Fingerprint, label: 'Agent identity', tone: 'var(--accent)' },
   // Oracle Cloud (slice 4: the access graph, engine/oracle_graph.py)
   OracleInstance: { icon: Server, label: 'Oracle Cloud instance', tone: 'var(--info)' },
   OracleVnic: { icon: Waypoints, label: 'Oracle Cloud VNIC', tone: 'var(--ink2)' },

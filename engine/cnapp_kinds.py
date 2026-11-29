@@ -243,6 +243,12 @@ KINDS: Dict[str, KindInfo] = dict([
         "Deploy the agent to Vertex AI Agent Engine with a dedicated, least-privilege service "
         "account (the ReasoningEngine's spec.serviceAccount).")),
     _k("DialogflowAgent", "gcp", "AI"),
+    # An Agent Engine agent's own identity, followed through the roles granted to it
+    # (principal://EFFECTIVE_IDENTITY, or its trust domain's principalSet).
+    _k("GcpAgentIdentity", "gcp", "Identity", remediation=(
+        "Remove the privileged role from the agent identity's IAM binding (gcloud projects "
+        "remove-iam-policy-binding <PROJECT> --member=principal://<EFFECTIVE_IDENTITY> "
+        "--role=<ROLE>).")),
     # kubernetes (Phase 1, Kubernetes slice 3: the KIEM identity graph, engine/k8s_kiem.py)
     _k("KubePod", "kubernetes", "Pod"), _k("KubeServiceAccount", "kubernetes", "Identity"),
     # the image a pod runs, by digest, carrying its CVEs (engine/k8s_image_vulns): a pod

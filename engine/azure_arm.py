@@ -107,6 +107,11 @@ _DNS = "2018-05-01"
 #: roleDefinitionId, principalId, principalType, status, startDateTime, endDateTime,
 #: condition}).
 _ELIGIBILITY = "2020-10-01"
+#: Microsoft.Authorization deny assignments (.../Authorization/stable/2022-04-01/
+#: authorization-DenyAssignmentCalls.json, DenyAssignments_List: value[] of properties
+#: {permissions[{actions, notActions, dataActions, notDataActions, condition}], scope,
+#: doNotApplyToChildScopes, principals[{id, type}], excludePrincipals, condition}).
+_DENY = "2022-04-01"
 
 _FILE_KINDS = ("storage", "storagev2", "filestorage")
 #: The AI services kinds that host model deployments: Azure OpenAI and a Foundry resource.
@@ -134,6 +139,19 @@ READS: Dict[str, ArmRead] = {r.name: r for r in (
             "/providers/Microsoft.Authorization/roleEligibilityScheduleInstances", _ELIGIBILITY,
             "Microsoft.Authorization/roleEligibilityScheduleInstances/read",
             "PIM-eligible role assignments"),
+    # What Azure refuses whatever a role grants: a deny assignment drops, or conditions, a
+    # privilege edge its principals and actions cover (engine/azure_graph._deny_outcome).
+    ArmRead("deny_assignments", SUBSCRIPTION,
+            "/providers/Microsoft.Authorization/denyAssignments", _DENY,
+            "Microsoft.Authorization/denyAssignments/read", "deny assignments"),
+    # What activating an eligible role takes: each role's policy assignment at the
+    # subscription carries its effectiveRules (RoleManagementPolicyAssignments_ListForScope,
+    # 2020-10-01); the rule ids are Microsoft's (Approval_EndUser_Assignment,
+    # Enablement_EndUser_Assignment, AuthenticationContext_EndUser_Assignment).
+    ArmRead("rbac_activation_rules", SUBSCRIPTION,
+            "/providers/Microsoft.Authorization/roleManagementPolicyAssignments", _ELIGIBILITY,
+            "Microsoft.Authorization/roleManagementPolicyAssignments/read",
+            "PIM activation rules"),
     ArmRead("locks", SUBSCRIPTION, "/providers/Microsoft.Authorization/locks", _LOCKS,
             "Microsoft.Authorization/locks/read", "resource locks"),
     ArmRead("vuln_settings", SUBSCRIPTION,
