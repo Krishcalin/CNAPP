@@ -67,6 +67,7 @@ except ImportError:
 from engine.aws_graph import SecurityGraph
 from engine import aws_exposure
 from engine import aws_callguard
+from engine import aws_patch
 from engine import aws_apisec
 from engine import aws_easm
 from engine import cnapp_api_inventory
@@ -3436,6 +3437,24 @@ class AWSLiveScanner:
         # as far as the security group (attack surface feature 8)
         self.limited_exposure: Optional[Dict] = None
         self.org_accounts: Optional[Dict] = None       # ORGANIZATIONS: the org's accounts
+        # Patch compliance (engine/aws_patch), the data of the Patch Management screen,
+        # collected at the end of the EC2 section in every region it runs in.
+        # ``patch_compliance`` is None until one region's managed-instance list was read;
+        # ``patch_compliance_gap`` says what was not read. A reader that finds neither is
+        # reading a scan made before the collection existed.
+        self.patch_compliance: Optional[Dict] = None
+        self.patch_compliance_gap: Optional[Dict] = None
+        self._patch_problems: List[Dict] = []
+        self._patch_regions_done: set = set()
+        self._patch_detail_reads = 0                  # instances whose patch list was read
+        self._patch_detail_stop: Dict[str, str] = {}  # region or "*" -> why reads stopped
+        self._patch_detail_failures: Dict[str, int] = {}
+        # What the SSM checks already read, kept so the collection does not ask again:
+        # region -> DescribeInstanceInformation rows; region -> the patch states SSM-02
+        # read and the ids it asked for; (region, instance id) -> its full patch list.
+        self._ssm_info_seen: Dict[str, List[Dict]] = {}
+        self._ssm_states_seen: Dict[str, Dict] = {}
+        self._patch_rows_cache: Dict[tuple, List[Dict]] = {}
         self._k8s_get = None                         # older test seam: (cluster_ctx, path) -> dict|None
         self._k8s_request = None                      # seam: (cluster_ctx, path, params) -> k8s_source.Response
         self._ip_to_kube_pod: Dict[tuple, str] = {}   # (vpc_id, pod_ip) -> KubePod node
@@ -6318,6 +6337,209 @@ class AWSLiveScanner:
             self.elastic_ips["gaps"].append(
                 f"{self.region}: the Elastic IPs could not be listed ({type(e).__name__})")
 
+        # Last, so a refused patch read cannot turn a row of another EC2 check into
+        # NOT EVALUATED: the data the Patch Management screen is drawn from.
+        self._collect_patch_compliance()
+
+    # ══════════════════════════════════════════════════════════════════════════
+    # Patch compliance: the stored slice behind the Patch Management screen
+    # ══════════════════════════════════════════════════════════════════════════
+    def _collect_patch_compliance(self) -> None:
+        """Read this region's managed nodes, their patch states and their missing patches
+        from Systems Manager, join them to the EC2 instances of the region, and add the
+        records to ``patch_compliance`` (shaped by ``engine/aws_patch``).
+
+        A data slice, not a check: it writes no finding. NEVER A FALSE CLEAN: a region
+        whose managed-node list could not be read adds no record and is named in
+        ``patch_compliance_gap``; an instance whose state or list could not be read is a
+        record that says so, never a compliant one. A failed read also reaches the report
+        through the call guard, as a COVERAGE-00 row of the EC2 section."""
+        region = self.region
+        if region in self._patch_regions_done:
+            return
+        self._patch_regions_done.add(region)
+        try:
+            self._patch_region(region)
+        except Exception as e:
+            self._patch_problems.append({
+                "region": region,
+                "what": f"{region}: the patch compliance collection stopped "
+                        f"({type(e).__name__}), so the region is incomplete"})
+        self.patch_compliance_gap = aws_patch.gap(self._patch_problems)
+
+    def _patch_fail(self, region: str, op: str, e, consequence: str):
+        """Record one failed patch read. Returns (what failed, was it a refusal)."""
+        kind, _code = aws_callguard.classify(e)
+        denied = kind == aws_callguard.DENIED or self._is_access_denied(e)
+        how = ("was refused" if denied else
+               "was throttled" if kind == aws_callguard.THROTTLED else "failed")
+        action = aws_patch.ACTIONS[op]
+        self._patch_problems.append({
+            "region": region, "action": action, "denied": denied,
+            "what": f"{region}: {action} {how}, so {consequence}"})
+        return f"{action} {how}", denied
+
+    def _patch_region(self, region: str) -> None:
+        ssm = self._client("ssm")
+        ec2 = self._client("ec2")
+        # 1. the nodes Systems Manager holds (reused when SSM-01 read the whole listing)
+        infos = self._ssm_info_seen.get(region)
+        if infos is None:
+            try:
+                infos = []
+                for page in ssm.get_paginator("describe_instance_information").paginate():
+                    infos += page.get("InstanceInformationList", [])
+                self._ssm_info_seen[region] = infos
+            except Exception as e:
+                self._patch_fail(region, "DescribeInstanceInformation", e,
+                                 "no instance of the region was read")
+                return
+        if self.patch_compliance is None:
+            self.patch_compliance = {
+                "as_of_epoch": int(datetime.now(timezone.utc).timestamp()),
+                "instances": []}
+        managed = sorted({str(i["InstanceId"]): i for i in infos
+                          if isinstance(i, dict) and i.get("InstanceId")}.items())
+
+        # 2. the EC2 instances of the region: tags for the managed ones, and the running
+        #    ones Systems Manager does not hold
+        ec2_rows: Optional[Dict[str, Dict]] = {}
+        try:
+            for page in ec2.get_paginator("describe_instances").paginate():
+                for res in page.get("Reservations", []):
+                    for inst in res.get("Instances", []):
+                        if inst.get("InstanceId"):
+                            ec2_rows[inst["InstanceId"]] = inst
+        except Exception as e:
+            ec2_rows = None
+            self._patch_fail(region, "DescribeInstances", e,
+                             "the running instances Systems Manager does not manage are "
+                             "not listed and no instance carries its tags")
+
+        # 3. patch states, 50 ids a call, skipping what SSM-02 already asked
+        seen = self._ssm_states_seen.get(region) or {}
+        states: Dict[str, Dict] = dict(seen.get("states") or {})
+        asked = set(seen.get("asked") or ())
+        state_unread: Dict[str, str] = {}
+        need = [iid for iid, _ in managed if iid not in asked and iid not in states]
+        stopped = ""
+        for n in range(0, len(need), aws_patch.STATE_BATCH):
+            batch = need[n:n + aws_patch.STATE_BATCH]
+            if stopped:
+                state_unread.update({iid: stopped for iid in batch})
+                continue
+            token = None
+            try:
+                for _ in range(aws_patch.DETAIL_PAGE_CAP):
+                    if token:
+                        resp = ssm.describe_instance_patch_states(
+                            InstanceIds=batch, NextToken=token)
+                    else:
+                        resp = ssm.describe_instance_patch_states(InstanceIds=batch)
+                    for st in resp.get("InstancePatchStates", []):
+                        if st.get("InstanceId"):
+                            states[st["InstanceId"]] = st
+                    token = resp.get("NextToken")
+                    if not token or not isinstance(token, str):
+                        break
+                else:
+                    # pages remain: an id with no state yet was not answered, which is
+                    # not the same as Systems Manager holding no state for it
+                    pages = aws_patch.DETAIL_PAGE_CAP
+                    self._patch_problems.append({
+                        "region": region,
+                        "what": f"{region}: the patch states of a batch of instances are "
+                                f"read for at most {pages} pages and the listing has more, "
+                                f"so the state of some instances was not read"})
+                    state_unread.update({
+                        iid: f"only the first {pages} pages of the listing were read"
+                        for iid in batch if iid not in states})
+            except Exception as e:
+                why, denied = self._patch_fail(
+                    region, "DescribeInstancePatchStates", e,
+                    "the patch state of some instances was not read")
+                state_unread.update({iid: why for iid in batch if iid not in states})
+                if denied:
+                    stopped = why           # the grant is missing: asking again says the same
+
+        # 4. one record per managed node; its patch list only when it counts one missing
+        records = self.patch_compliance["instances"]
+        for iid, info in managed:
+            st = states.get(iid)
+            patches, unread = None, ""
+            if st and aws_patch.open_count(st) > 0:
+                patches, unread = self._patch_rows(ssm, region, iid)
+            elif st:
+                patches = []                # the state counts nothing missing or failed
+            records.append(aws_patch.managed_record(
+                account=self.account or "", region=region, info=info,
+                ec2_row=(ec2_rows or {}).get(iid) if ec2_rows is not None else None,
+                state=st, state_unread="" if st else state_unread.get(iid, ""),
+                patches=patches, patches_unread=unread))
+
+        # 5. running EC2 instances Systems Manager does not hold: UNMANAGED, not absent
+        if ec2_rows is not None:
+            held = {iid for iid, _ in managed}
+            for iid in sorted(ec2_rows):
+                row = ec2_rows[iid]
+                if iid not in held and (row.get("State") or {}).get("Name") == "running":
+                    records.append(aws_patch.unmanaged_record(
+                        account=self.account or "", region=region, ec2_row=row))
+
+    def _patch_rows(self, ssm, region: str, iid: str):
+        """One instance's ``DescribeInstancePatches`` listing -> (rows or None, why it is
+        unread or incomplete). Bounded twice: ``aws_patch.DETAIL_INSTANCE_CAP`` instances
+        a scan and ``DETAIL_PAGE_CAP`` pages an instance; either cap reached is a gap."""
+        key = (region, iid)
+        if key in self._patch_rows_cache:
+            return self._patch_rows_cache[key], ""
+        stop = self._patch_detail_stop.get("*") or self._patch_detail_stop.get(region)
+        if stop:
+            return None, stop
+        cap = aws_patch.DETAIL_INSTANCE_CAP
+        if self._patch_detail_reads >= cap:
+            self._patch_problems.append({
+                "region": region,
+                "what": f"{region}: the list of missing patches is read for at most {cap} "
+                        f"instances in one scan and more than that have missing patches, "
+                        f"so the rest carry their counts and no list"})
+            return None, f"one scan reads the list for at most {cap} instances"
+        self._patch_detail_reads += 1
+        rows: List[Dict] = []
+        token = None
+        try:
+            for _ in range(aws_patch.DETAIL_PAGE_CAP):
+                if token:
+                    resp = ssm.describe_instance_patches(
+                        InstanceId=iid, MaxResults=aws_patch.PAGE_SIZE, NextToken=token)
+                else:
+                    resp = ssm.describe_instance_patches(
+                        InstanceId=iid, MaxResults=aws_patch.PAGE_SIZE)
+                rows += resp.get("Patches", [])
+                token = resp.get("NextToken")
+                if not token or not isinstance(token, str):
+                    self._patch_rows_cache[key] = rows
+                    self._patch_detail_failures[region] = 0
+                    return rows, ""
+        except Exception as e:
+            why, denied = self._patch_fail(
+                region, "DescribeInstancePatches", e,
+                "the missing patches of some instances are counted and not listed")
+            fails = self._patch_detail_failures.get(region, 0) + 1
+            self._patch_detail_failures[region] = fails
+            if denied:
+                self._patch_detail_stop["*"] = why
+            elif fails >= 3:                # three in a row: stop asking in this region
+                self._patch_detail_stop[region] = why
+            return None, why
+        pages = aws_patch.DETAIL_PAGE_CAP
+        self._patch_problems.append({
+            "region": region,
+            "what": f"{region}: the patch list of an instance is read for at most {pages} "
+                    f"pages and at least one instance has more, so its missing patches "
+                    f"may be incomplete"})
+        return rows, f"only its first {pages} pages were read"
+
     # ══════════════════════════════════════════════════════════════════════════
     # CIS AWS Compute Services Benchmark v2.0.0 — EC2 estate hygiene
     # ══════════════════════════════════════════════════════════════════════════
@@ -6678,12 +6900,16 @@ class AWSLiveScanner:
             return
         try:
             managed = set()
+            info_rows: List[Dict] = []
             for page in ssm.get_paginator("describe_instance_information").paginate():
                 for info in page.get("InstanceInformationList", []):
+                    info_rows.append(info)
                     # only EC2 (not on-prem mi-* nodes) that are actually reachable
                     if (info.get("ResourceType") == "EC2Instance"
                             and info.get("PingStatus") == "Online"):
                         managed.add(info["InstanceId"])
+            # the whole listing was read: the patch collection reuses it
+            getattr(self, "_ssm_info_seen", {})[self.region] = info_rows
         except Exception as e:
             self._add("WARN", "SSM-01", "EC2", "ssm",
                       f"NOT EVALUATED — SSM coverage UNDETERMINED because describe_instance_information failed: {e}")
@@ -6703,6 +6929,8 @@ class AWSLiveScanner:
         if not managed_ec2:
             return
         states, read_err = {}, False
+        asked: set = set()                              # ids of the batches that answered
+        getattr(self, "_ssm_states_seen", {})[self.region] = {"states": states, "asked": asked}
         for i in range(0, len(managed_ec2), 50):        # InstanceIds capped at 50/call
             batch = managed_ec2[i:i + 50]
             token = None
@@ -6716,6 +6944,7 @@ class AWSLiveScanner:
                         states[st["InstanceId"]] = st
                     token = resp.get("NextToken")
                     if not token or not isinstance(token, str):
+                        asked.update(batch)
                         break
             except Exception as e:
                 read_err = True
@@ -20316,6 +20545,9 @@ class AWSLiveScanner:
         """All DescribeInstancePatches['Patches'] for one instance (bounded NextToken loop;
         no server-side State filter — the value casing is runtime-fragile, so parsing filters
         client-side in aws_winvuln.parse_missing_patches)."""
+        cached = getattr(self, "_patch_rows_cache", {}).get((self.region, iid))
+        if cached is not None:              # the EC2 section's patch collection read it
+            return list(cached)
         patches: List[Dict] = []
         token = None
         for _ in range(200):
@@ -23807,6 +24039,15 @@ class AWSLiveScanner:
                     self._section_now = None
             self.region = base_region
 
+        # Patch compliance is collected by the EC2 section. A scan that did not run it,
+        # or whose EC2 section stopped before the collection, says so: a stored scan with
+        # neither key reads as one made before the collection existed.
+        if self.patch_compliance is None and self.patch_compliance_gap is None:
+            self.patch_compliance_gap = aws_patch.gap([{"what": (
+                "The EC2 section, which collects patch compliance, was not part of this scan"
+                if "EC2" not in self.sections else
+                "The EC2 section stopped before patch compliance was collected")}])
+
         # Epilogue: flush any managed-engine-EOL HAS_VULN edges still stashed — e.g. a
         # graph-building scan (IAMPRIVESC/CORRELATE/export) that omitted the VULN section,
         # whose _replay_eol_edges call is the only other flush point. Idempotent (no-op if
@@ -24074,6 +24315,10 @@ class AWSLiveScanner:
         inv = self.api_inventory
         if inv is not None:
             data["api_inventory"] = inv
+        # Patch compliance (engine/aws_patch): the instances read, and what was not read.
+        for key in ("patch_compliance", "patch_compliance_gap"):
+            if isinstance(getattr(self, key, None), dict):
+                data[key] = getattr(self, key)
         with open(path, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2, default=str)
         print(f"{BLUE}[*]{RESET} JSON report saved: {path}")

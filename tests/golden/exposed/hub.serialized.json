@@ -15156,6 +15156,27 @@
   "read": true,
   "wide": 0
  },
+ "patch_compliance": {
+  "as_of_epoch": 1768478400,
+  "instances": [
+   {
+    "account": "123456789012",
+    "environment": "Not tagged",
+    "id": "i-1",
+    "last_scan_epoch": null,
+    "missing": [],
+    "missing_read": false,
+    "missing_stated": null,
+    "name": "web",
+    "note": "Running EC2 instance with no Systems Manager registration in us-east-1. Its patches cannot be assessed",
+    "os_family": "Not stated",
+    "patch_group": "",
+    "reboot_pending": false,
+    "region": "us-east-1",
+    "state": "UNMANAGED"
+   }
+  ]
+ },
  "permission_ledger": null,
  "posture_coverage": {
   "caveat": "9 of 149 checks were not evaluated (94% coverage). Had they all failed the score would be 0.0, so this posture is a ceiling rather than a measurement. Grade is provisional. Largest gaps: IAM-04 (the IAM credential report could not be read), IAM-06 (the IAM credential report could not be read), IDENTITY-01 (the IAM credential report could not be read).",
