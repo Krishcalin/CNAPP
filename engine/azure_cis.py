@@ -2105,8 +2105,11 @@ UPDATE_ASSESSMENTS = QUERIES["update_assessments"].names
 
 
 def _assessed(a: ResourceRecord) -> str:
+    # ``id`` is the documented field (Microsoft.Security assessments.json AzureResourceDetails,
+    # and Microsoft's Resource Graph samples for Defender for Cloud); the other spellings are
+    # read only when it is absent.
     det = _prop(a, "resourceDetails") or {}
-    return str(det.get("Id") or det.get("id") or det.get("ResourceId") or a.id)
+    return str(det.get("id") or det.get("Id") or det.get("ResourceId") or a.id)
 
 
 def _updates(ctx):

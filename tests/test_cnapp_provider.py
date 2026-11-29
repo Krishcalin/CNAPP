@@ -40,6 +40,8 @@ from engine import cnapp_ref as R
     ("capability:k8s-admin:arn:aws:eks:us-east-1:123456789012:cluster/prod", "kubernetes"),
     ("ow:gcp:project/123:admin", "gcp"),
     ("ow:k8s:cluster-admin:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b", "kubernetes"),
+    ("ow:federation:subject:https://token.actions.githubusercontent.com:exact:"
+     "repo:acme/app:ref:refs/heads/main", R.SHARED),
 ])
 def test_provider_of(node_id, provider):
     assert R.provider_of(node_id) == provider

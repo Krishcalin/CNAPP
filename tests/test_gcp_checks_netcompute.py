@@ -362,7 +362,10 @@ def test_the_fixture_rows_this_module_adds_to_the_hardened_estate_all_pass():
     """The HARDENED dict's own rows pass every check of their family (a hardened fixture
     that fails is a mislabelled exposed one), apart from the WARNs a builder leaves
     unstated on purpose."""
-    estate = {"projects": [F.project()], **{fam: list(rows) for fam, rows in X.HARDENED.items()}}
+    # a family may be a callable, dated when the estate is built (as _fake_gcp._merge reads it)
+    estate = {"projects": [F.project()],
+              **{fam: (rows() if callable(rows) else list(rows))
+                 for fam, rows in X.HARDENED.items()}}
     snap = I.collect(F.FakeAssets(estate), F.SCOPE, clock=lambda: F.COLLECTED_AT)
     bad = sorted({(r.check_id, r.resource.rsplit("/", 1)[-1], r.message.split(" | ")[0])
                   for r in C.evaluate(snap).results

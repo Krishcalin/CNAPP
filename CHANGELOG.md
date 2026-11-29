@@ -45,6 +45,37 @@ What changes for a user:
 - **API errors.** Some error details are worded differently. A client that matches
   on the text of an error, rather than on its status code, may need to change.
 
+### Added — agents on Google Cloud and Azure, Burp import, a field guard for Azure
+
+- **Google Cloud agents.** Vertex AI Agent Engine agents (`aiplatform.googleapis.com/ReasoningEngine`)
+  and Dialogflow CX agents (`dialogflow.googleapis.com/Agent`) are read through Cloud Asset
+  Inventory and are AI assets. An Agent Engine agent is followed through the service account its
+  spec names, so GCP-AI-21/22 judge it. One that names no account runs as the Reasoning Engine
+  Service Agent, and one with an agent identity runs as itself; both are NOT EVALUATED. No new
+  grant: `roles/cloudasset.viewer` covers both.
+- **Azure AI Foundry projects and agent applications.** Projects come from Resource Graph; each
+  project's agent applications from one Resource Manager GET (`.../applications`, 2025-12-01,
+  the first stable version). An application's Entra agent identities are followed through
+  role assignments, so AZ-AI-13/14 judge what an agent can reach. An application that states
+  no identity, or a project whose applications were not read, is NOT EVALUATED. Reader
+  covers both reads. The reader now accepts a child resource type as a parent.
+- **Burp Scanner XML import** beside ZAP and Nuclei (`{"burp_xml": "..."}`), from the DTD Burp
+  writes into every export. Requests, responses, issue detail, location, IP and query strings
+  are dropped as it is read; a document that declares an entity or points to an external DTD
+  is refused.
+- **A field guard for Azure** (`tests/test_azure_field_shapes.py`): every property the Azure
+  checks read off a Resource Graph record resolves against the Resource Manager
+  specifications (azure-rest-api-specs, pinned; `tests/azure_schemas/arm.json`). It found
+  one fixture spelling the specification does not use (`resourceDetails.Id`; the documented
+  field is `id`, now read first).
+- **`provider_of`**: the cross-cloud stitcher's federated subjects are shared nodes.
+- **Fix**: the Google Cloud golden froze the collection clock but not the wall clock its
+  fixtures date ages from, so it changed every day ("-321 days old"). Both are now frozen to
+  the same instant ("10 days old").
+- **Not built**: the agents a Foundry application lists through `listAgents` (a POST action
+  Reader does not carry), agents not published in an application (data plane only), and the
+  field guard for the answers to Resource Manager reads.
+
 ### Added — internet-exposed pods, stored outputs for every cloud, remediation commands checked against the AWS CLI, SageMaker deployment, request counts (D39), Nuclei, a dashboard summary report
 
 - **Internet-exposed pods start Kubernetes attack paths.** A LoadBalancer Service with a

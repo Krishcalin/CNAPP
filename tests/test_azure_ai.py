@@ -250,10 +250,12 @@ def test_every_ai_search_message_says_the_index_was_not_read():
 
 
 def test_the_reads_are_configuration_never_content():
-    """D2: the AI reads are three declared .../read GETs of configuration; nothing that
-    returns a prompt, a completion, a log line or a stored file."""
+    """D2: the AI reads are four declared .../read GETs of configuration; nothing that
+    returns a prompt, a completion, a log line or a stored file (an agent application's
+    definition names its agents and identities, never a thread or a message)."""
     ai = {n: r for n, r in A.READS.items() if n.startswith("ai_")}
-    assert set(ai) == {"ai_deployments", "ai_rai_policies", "ai_diagnostics"}
+    assert set(ai) == {"ai_deployments", "ai_rai_policies", "ai_diagnostics",
+                       "ai_agent_applications"}
     assert all(r.action.endswith("/read") for r in ai.values())
     banned = ("chat", "completion", "messages", "threads", "files", "logs", "query", "docs")
     assert not any(b in r.suffix.lower() for r in ai.values() for b in banned)

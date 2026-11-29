@@ -240,6 +240,34 @@ def system_identity(principal):
     return {"type": "SystemAssigned", "principalId": principal}
 
 
+PROJECT_T = "Microsoft.CognitiveServices/accounts/projects"
+
+
+def ai_project(account, name, *, identity=None, **props):
+    """An AI Foundry project as Resource Graph indexes it (a child of an AI services
+    account: .../accounts/<account>/projects/<name>)."""
+    row = _row(AI_T, f"{account}/projects/{name}", properties=props, identity=identity)
+    row.update(type=PROJECT_T.lower(), name=name)
+    return row
+
+
+def agent_application(project_id, name, *, blueprint=None, instance=None, kind="AgentBlueprint",
+                      auth="Default", agents=("triage",), enabled=True):
+    """One agent application, as AgentApplications_List (2025-12-01) returns it:
+    ``blueprint`` / ``instance`` are the principal ids of agentIdentityBlueprint and
+    defaultInstanceIdentity (absent when None)."""
+    props = {"displayName": name, "agents": [{"agentId": f"{name}-{a}", "agentName": a}
+                                             for a in agents],
+             "authorizationPolicy": {"type": auth}, "isEnabled": enabled,
+             "provisioningState": "Succeeded"}
+    for field, pid, k in (("agentIdentityBlueprint", blueprint, kind),
+                          ("defaultInstanceIdentity", instance, "AgentInstance")):
+        if pid:
+            props[field] = {"kind": k, "type": "System", "principalId": pid,
+                            "tenantId": TENANT}
+    return {"id": f"{project_id}/applications/{name}", "name": name, "properties": props}
+
+
 def ml_workspace(name, *, kind="Default", tags=None, identity=None, **props):
     return _row(ML_T, name, properties=props, kind=kind, tags=tags, identity=identity)
 
@@ -302,6 +330,12 @@ def ai_families() -> Dict[str, List[dict]]:
             search_service("srch-open", tags=CLASSIFIED, publicNetworkAccess="Enabled",
                            authOptions={"apiKeyOnly": {}},
                            encryptionWithCmk={"enforcement": "Unspecified"})],
+        # Foundry projects: support-bot runs as a managed identity that holds nothing, and
+        # publishes the helpdesk agent application (ai_arm), whose agent identity is Owner;
+        # sandbox has no identity and no application.
+        "ai_project": [ai_project("foundry-open", "support-bot",
+                                  identity=system_identity("pid-proj-support")),
+                       ai_project("foundry-open", "sandbox")],
     }
 
 
@@ -321,6 +355,10 @@ def ai_arm() -> Dict[str, Dict[str, object]]:
             open_: [rai_policy("foundry-open", "relaxed",
                                relax=(("Hate", "Completion"),))]},
         "ai_diagnostics": {good: [diag("ai-audit", categories=("Audit", "RequestResponse"))]},
+        "ai_agent_applications": {
+            f"{open_}/projects/support-bot": [agent_application(
+                f"{rid(AI_T, 'foundry-open')}/projects/support-bot", "helpdesk",
+                blueprint="pid-agent-helpdesk")]},
     }
 
 
@@ -506,7 +544,12 @@ class FakeArm:
                     return name, parent
                 continue
             rtype = QUERIES[r.parent].types[0]
-            if f"/providers/{rtype}/" in parent:
+            parts = parent.split("/")
+            # a child resource's type is its namespace and every type segment
+            # (.../accounts/<a>/projects/<p> is microsoft.cognitiveservices/accounts/projects)
+            child = (len(parts) >= 9 and len(parts) % 2 == 1 and parts[5] == "providers"
+                     and "/".join([parts[6]] + parts[7::2]) == rtype)
+            if f"/providers/{rtype}/" in parent or child:
                 return name, parent
         raise AssertionError(f"the fake does not know this read: {path} at {api_version}")
 
@@ -695,7 +738,7 @@ def update_assessment(vm_name, code, key="e1145ab1-eb4f-43d8-911b-36ddf771d13f")
     return {"id": f"{target}/providers/Microsoft.Security/assessments/{key}", "name": key,
             "type": "microsoft.security/assessments", "subscriptionId": SUB,
             "properties": {"status": {"code": code},
-                           "resourceDetails": {"Source": "Azure", "Id": target}}}
+                           "resourceDetails": {"source": "Azure", "id": target}}}
 
 
 def cis_families() -> Dict[str, List[dict]]:
@@ -868,7 +911,9 @@ def exposed_estate() -> Dict[str, List[dict]]:
         "role_assignments": [role_assignment("pid-web", OWNER),
                              role_assignment("pid-internal", OWNER),
                              role_assignment("pid-web", READER, name="web-reader"),
-                             role_assignment("pid-foundry", OWNER)],
+                             role_assignment("pid-foundry", OWNER),
+                             # the helpdesk agent application's agent identity (ai_arm)
+                             role_assignment("pid-agent-helpdesk", OWNER)],
         "role_definitions": [role_definition("c0ffee00-0000-4000-8000-000000000001",
                                              "Deployer", ["Microsoft.Compute/*"]),
                              role_definition("c0ffee00-0000-4000-8000-000000000002",

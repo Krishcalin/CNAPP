@@ -50,7 +50,7 @@ const SOURCE_LABEL: Record<string, string> = {
 const SOURCE_HINT: Record<string, string> = {
   'code-scanners': 'Add a SonarQube, Snyk or Semgrep connector in Settings.',
   imports: 'Upload SARIF or an SBOM to an account.', repositories: 'Connect a repository on Code Fixes.',
-  dast: 'Import a ZAP Traditional JSON report for a scope.', runtime: 'Send detections to the hub.',
+  dast: 'Import a ZAP, Nuclei or Burp report for a scope.', runtime: 'Send detections to the hub.',
   runners: 'Install the in-cluster runner chart.',
   registries: 'Add a registry on the Registries screen.',
   'ai-runtime': 'Enable the AI-runtime verdict lane and send verdicts from your AI firewall.',

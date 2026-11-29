@@ -41,6 +41,8 @@ ALL_AI_PREFIXES: Tuple[str, ...] = tuple(p for ps in AI_CHECK_PREFIXES.values() 
 #: (the test fails when a new AI kind lands without it).
 ROLE = {
     "BedrockAgent": "agent", "AgentCoreRuntime": "agent",
+    "VertexAgentEngine": "agent", "DialogflowAgent": "agent", "AzureAgentApplication": "agent",
+    "AzureAIFoundryProject": "notebook or workspace",
     "AgentCoreGateway": "agent gateway",
     "SageMakerNotebook": "notebook or workspace", "SageMakerDomain": "notebook or workspace",
     "AzureMLWorkspace": "notebook or workspace", "VertexWorkbenchInstance": "notebook or workspace",
@@ -60,12 +62,16 @@ NOT_RECORDED = {
             "none until its next scan. SageMaker models carry the endpoints that serve them, "
             "so deployed and not-deployed models are told apart. The creator of each "
             "resource is not stored."),
-    "azure": ("Every Azure OpenAI / AI Foundry account, Azure ML workspace and AI Search "
-              "service the inventory read is an asset; one without a managed identity is on "
-              "no path. Model deployments are checked (AZ-AI-06) but not stored as assets. AI "
-              "Foundry agents are not read."),
-    "gcp": ("Vertex AI endpoints and Workbench instances are stored. Models that are not "
-            "deployed, datasets and indexes appear only in GCP-AI findings. Agents are not "
+    "azure": ("Every Azure OpenAI / AI Foundry account, Foundry project, Azure ML workspace "
+              "and AI Search service the inventory read is an asset; one without a managed "
+              "identity is on no path. Foundry agent applications are assets, followed "
+              "through the Entra agent identities they run as. Model deployments are checked "
+              "(AZ-AI-06) but not stored as assets. Agents not published in an agent "
+              "application, and every thread, run and message, are not read."),
+    "gcp": ("Vertex AI endpoints, Workbench instances, Agent Engine agents and Dialogflow "
+            "CX agents are stored; an Agent Engine agent is followed through the service "
+            "account it runs as. Models that are not deployed, datasets and indexes appear "
+            "only in GCP-AI findings. Agent sessions, memories and conversations are not "
             "read."),
     "kubernetes": ("Inference servers come from the in-cluster runner. A cluster with no "
                    "runner report is counted as unread, not as having none."),

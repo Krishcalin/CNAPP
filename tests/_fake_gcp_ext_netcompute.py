@@ -349,7 +349,9 @@ HARDENED = {
     "images": [image("app-2026-01")],
     "image_iam": [image_iam("app-2026-01", ("roles/compute.imageUser", "group:deployers@acme.com"))],
     "disks": [disk("api-1-boot", source_image="app-2026-01")],
-    "snapshots": [snapshot("api-1-snap", created=_days_ago(10))],
+    # dated when the estate is built, not when this module is imported: the golden
+    # (tests/test_cloud_golden_parity) freezes the wall clock while it builds the estate
+    "snapshots": lambda: [snapshot("api-1-snap", created=_days_ago(10))],
 }
 
 EXPOSED = {

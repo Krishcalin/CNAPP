@@ -108,7 +108,14 @@ K_GKE = "GkeCluster"
 # is drawn to them, so they start no internet path and are not workloads of the path rows.
 K_VERTEX_ENDPOINT = "VertexAiEndpoint"
 K_WORKBENCH = "VertexWorkbenchInstance"
-_AI_KINDS = (K_VERTEX_ENDPOINT, K_WORKBENCH)
+#: A Vertex AI Agent Engine agent (aiplatform ReasoningEngine): its code runs as
+#: ``spec.serviceAccount``, so GCP-AI-21/22 judge it as they judge an endpoint.
+K_AGENT_ENGINE = "VertexAgentEngine"
+#: A Dialogflow CX agent: an asset only; no identity is claimed for it.
+K_DIALOGFLOW_AGENT = "DialogflowAgent"
+_AI_KINDS = (K_VERTEX_ENDPOINT, K_WORKBENCH, K_AGENT_ENGINE)
+_AI_WHAT = {K_VERTEX_ENDPOINT: "Vertex AI endpoint", K_WORKBENCH: "Workbench instance",
+            K_AGENT_ENGINE: "Agent Engine agent"}
 _WORKLOAD_KINDS = (K_INSTANCE, K_RUN, K_FUNCTION, K_GKE)
 _STORE_KINDS = (K_BUCKET, K_DATASET, K_SQL, K_SECRET)
 
@@ -240,8 +247,9 @@ INPUTS: Dict[str, Tuple[str, ...]] = {
     "GCP-PATH-08": ("resource_manager_iam", "projects"),
     # The AI blast radius: the AI families and the identity plane; no exposure input, as
     # no ingress is claimed (AWS AIPATH-01's rule).
-    "GCP-AI-21": ("vertex_endpoints", "notebook_instances") + _IAM,
-    "GCP-AI-22": ("vertex_endpoints", "notebook_instances") + _IAM + _STORES,
+    "GCP-AI-21": ("vertex_endpoints", "notebook_instances", "vertex_agent_engines") + _IAM,
+    "GCP-AI-22": ("vertex_endpoints", "notebook_instances", "vertex_agent_engines") + _IAM
+                 + _STORES,
 }
 
 
@@ -2029,6 +2037,27 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
             ceiling = bool(scopes) and not any(G.is_cloud_platform_scope(x) for x in scopes)
             g.add_edge(nid, ident, "HAS_ROLE", conditioned=ceiling, via="instance metadata",
                        scopes_ceiling=ceiling)
+    # Agent Engine: the ReasoningEngine's spec says who its code runs as (aiplatform v1
+    # GoogleCloudAiplatformV1ReasoningEngineSpec): ``serviceAccount``, or, when it is not
+    # set, the project's Vertex AI Reasoning Engine Service Agent; ``identityType``
+    # AGENT_IDENTITY means its own agent identity instead. Only a named account is followed.
+    for ae in inv.get("vertex_agent_engines", []):
+        nid = node(ae.id, K_AGENT_ENGINE, name=str(G.prop(ae, "displayName") or ae.name),
+                   project=ae.project, ai_kind="vertex_agent_engine",
+                   framework=str(G.prop(ae, "spec", "agentFramework") or "") or None)
+        email = str(G.prop(ae, "spec", "serviceAccount") or "").strip().lower()
+        if str(G.prop(ae, "spec", "identityType") or "").upper() == "AGENT_IDENTITY":
+            ai_unstated[nid] = ("it runs as its own agent identity, and the grants an agent "
+                                "identity holds are not read")
+        elif email:
+            g.add_edge(nid, service_account(email, ae.project), "HAS_ROLE", conditioned=False,
+                       via="agent service account")
+        else:
+            ai_unstated[nid] = ("it names no service account, so it runs as the Vertex AI "
+                                "Reasoning Engine Service Agent, whose grants are not decided")
+    for da in inv.get("dialogflow_agents", []):
+        node(da.id, K_DIALOGFLOW_AGENT, name=str(G.prop(da, "displayName") or da.name),
+             project=da.project, ai_kind="dialogflow_cx_agent")
 
     # ── federation entries ──
     def norm_pool(pool: str) -> str:
@@ -2343,12 +2372,12 @@ def _ai_rows(b: Build, g: SecurityGraph) -> List[Tuple[str, str, str, str]]:
     that is not established, or a role nobody could decide on the way, is a WARN."""
     ai = sorted(n for n, k in b.kinds.items() if k in _AI_KINDS)
     if not ai:
-        msg = "No Vertex AI endpoints or Workbench instances in scope"
+        msg = "No Vertex AI endpoints, Workbench instances or Agent Engine agents in scope"
         return [("INFO", "GCP-AI-21", "", msg), ("INFO", "GCP-AI-22", "", msg)]
     admins = set(b.admins.values())
     rows: List[Tuple[str, str, str, str]] = []
     for src in ai:
-        what = "Vertex AI endpoint" if b.kinds[src] == K_VERTEX_ENDPOINT else "Workbench instance"
+        what = _AI_WHAT[b.kinds[src]]
         name = f"{_named(g, src)} ({what})"
         if not g.out_edges(src, {"HAS_ROLE"}) and src not in b.ai_unstated:
             # An endpoint with nothing deployed: no code runs there under any account.

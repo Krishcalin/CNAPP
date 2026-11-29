@@ -141,8 +141,10 @@ const KIND_LABEL: Record<string, string> = {
   BedrockAgent: 'Bedrock agent', AgentCoreRuntime: 'AgentCore runtime', AgentCoreGateway: 'AgentCore gateway',
   SageMakerNotebook: 'SageMaker notebook', SageMakerDomain: 'SageMaker domain',
   AzureAIServicesAccount: 'Azure OpenAI / AI Foundry account', AzureMLWorkspace: 'Azure ML workspace',
+  AzureAIFoundryProject: 'Foundry project', AzureAgentApplication: 'Foundry agent application',
   AzureSearchService: 'Azure AI Search', VertexAiEndpoint: 'Vertex AI endpoint',
-  VertexWorkbenchInstance: 'Vertex Workbench', AIResource: 'AI resource',
+  VertexWorkbenchInstance: 'Vertex Workbench', VertexAgentEngine: 'Agent Engine agent',
+  DialogflowAgent: 'Dialogflow CX agent', AIResource: 'AI resource',
 }
 /** A node kind in words; a runner's server is "inference:<kind>" (ollama, vllm, ...). */
 export function kindLabel(kind: string): string {

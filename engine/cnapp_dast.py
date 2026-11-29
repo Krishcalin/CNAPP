@@ -1,4 +1,5 @@
-"""Imported DAST results (D38): a ZAP "Traditional JSON Report", parsed into findings.
+"""Imported DAST results (D38): a ZAP "Traditional JSON Report", a Nuclei JSON export or a
+Burp Scanner XML export, parsed into findings.
 
 MonitorCloud never probes an application itself (D20): this reads a report the operator's
 own scanner wrote. The format is ZAP's report-generation documentation (template id
@@ -19,6 +20,8 @@ found). Pure: no I/O.
 """
 from __future__ import annotations
 
+import re
+import xml.etree.ElementTree as ET
 from typing import Dict, Iterable, List, Optional, Tuple
 from urllib.parse import urlsplit
 
@@ -28,6 +31,12 @@ RISKS = {"high": "HIGH", "medium": "MEDIUM", "low": "LOW", "informational": "INF
 #: unknown, which is kept as unrated) to MonitorCloud's.
 NUCLEI_SEVERITIES = {"critical": "CRITICAL", "high": "HIGH", "medium": "MEDIUM",
                      "low": "LOW", "info": "INFO"}
+#: Burp Scanner's severities, as its XML export writes them (High, Medium, Low,
+#: Information), to MonitorCloud's.
+BURP_SEVERITIES = {"high": "HIGH", "medium": "MEDIUM", "low": "LOW", "information": "INFO"}
+#: The largest Burp XML export read. Its requests and responses are base64 inside it, so it
+#: is larger than what is kept; past this it is refused, never read in part.
+MAX_BURP_CHARS = 64 * 1024 * 1024
 SEVERITY_ORDER = ("CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO")
 #: The most findings one report keeps; past it the import says it was cut.
 MAX_FINDINGS = 5000
@@ -136,15 +145,87 @@ def parse_nuclei(doc) -> dict:
             "unrated": sum(1 for f in findings if f["severity"] is None)}
 
 
+_DOCTYPE = re.compile(r"<!DOCTYPE\s+[\w:.-]+\s*(\[|>|SYSTEM\b|PUBLIC\b)", re.I)
+_CWE = re.compile(r"\bCWE-(\d+)\b")
+
+
+def _text(node, tag: str) -> str:
+    found = node.find(tag)
+    return (found.text or "").strip() if found is not None else ""
+
+
+def parse_burp(xml_text) -> dict:
+    """Findings from a Burp Scanner XML export ("Report selected issues", XML).
+
+    The shape is the DTD Burp writes into every export: ``<issues burpVersion exportTime>``
+    of ``<issue>``, each with ``serialNumber``, ``type``, ``name``, ``host`` (with an ``ip``
+    attribute), ``path``, ``location``, ``severity`` (High, Medium, Low, Information) and
+    ``confidence`` (Certain, Firm, Tentative), then optional ``issueBackground``,
+    ``vulnerabilityClassifications``, ``issueDetail``, ``remediationDetail`` and
+    ``requestresponse`` (``request`` with a ``method`` attribute, ``response``). Kept: the
+    name, the type, the severity and confidence, the CWE named in the classifications, the
+    request method, and the endpoint's scheme, host and path. Dropped, as the report is
+    read: every request and response (they carry what the scan found), the issue detail and
+    backgrounds, ``location`` (it names parameters), the IP, and every query string.
+
+    A document that declares an entity, or a DOCTYPE that points outside itself, is refused
+    before it is parsed: Burp's own exports have neither, and either is how an XML document
+    reaches a file or a host."""
+    if not isinstance(xml_text, str) or not xml_text.strip():
+        raise DastError("not a Burp XML export: 'burp_xml' must hold the exported XML text")
+    if len(xml_text) > MAX_BURP_CHARS:
+        raise DastError(f"the Burp XML export is larger than {MAX_BURP_CHARS} characters; "
+                        f"export fewer issues at a time")
+    if "<!entity" in xml_text.lower():
+        raise DastError("refused: the XML declares an entity, which a Burp export never does")
+    m = _DOCTYPE.search(xml_text[:4096])
+    if m and m.group(1).upper() in ("SYSTEM", "PUBLIC"):
+        raise DastError("refused: the XML's DOCTYPE points to an external document")
+    try:
+        root = ET.fromstring(xml_text)
+    except ET.ParseError as e:
+        raise DastError(f"not a Burp XML export: the XML does not parse ({e})") from None
+    if root.tag != "issues":
+        raise DastError("not a Burp XML export: its root element is not <issues>")
+    findings: List[dict] = []
+    total = 0
+    for issue in root.findall("issue"):
+        total += 1
+        if len(findings) >= MAX_FINDINGS:
+            continue
+        word = _text(issue, "severity")
+        host = _text(issue, "host").rstrip("/")
+        path = _text(issue, "path")
+        cwe = _CWE.search(_text(issue, "vulnerabilityClassifications"))
+        req = issue.find("requestresponse/request")
+        method = str(req.get("method") or "").upper() if req is not None else ""
+        findings.append({
+            "site": host, "alert": _text(issue, "name") or "unnamed issue",
+            "plugin_id": _text(issue, "type"),
+            "severity": BURP_SEVERITIES.get(word.lower()), "risk": word,
+            "confidence": _text(issue, "confidence"),
+            "cwe": f"CWE-{cwe.group(1)}" if cwe and int(cwe.group(1)) > 0 else None,
+            "endpoint": _endpoint(f"{host}{path}" if path.startswith("/") else host),
+            "method": method or None})
+    return {"tool": "Burp", "generated": str(root.get("exportTime") or ""),
+            "version": str(root.get("burpVersion") or ""), "findings": findings,
+            "findings_total": total, "findings_truncated": total > len(findings),
+            "unrated": sum(1 for f in findings if f["severity"] is None)}
+
+
 def parse_report(doc) -> dict:
-    """A ZAP Traditional JSON report (an object with ``site``) or a Nuclei JSON export (a
-    list of results); DastError for anything else."""
+    """A ZAP Traditional JSON report (an object with ``site``), a Nuclei JSON export (a
+    list of results) or a Burp XML export (``{"burp_xml": "<issues ..."}``); DastError for
+    anything else."""
     if isinstance(doc, list):
         return parse_nuclei(doc)
     if isinstance(doc, dict) and "site" in doc:
         return parse_zap_traditional(doc)
+    if isinstance(doc, dict) and "burp_xml" in doc:
+        return parse_burp(doc["burp_xml"])
     raise DastError("not a report this hub reads: a ZAP Traditional JSON report (an object "
-                    "with 'site') or a Nuclei JSON export (a list of results)")
+                    "with 'site'), a Nuclei JSON export (a list of results) or a Burp XML "
+                    "export (an object with 'burp_xml')")
 
 
 def summarize(reports: Iterable[Tuple[str, dict]], top: int = 10) -> dict:

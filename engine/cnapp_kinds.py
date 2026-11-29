@@ -138,6 +138,10 @@ KINDS: Dict[str, KindInfo] = dict([
     _k("AzureManagedIdentity", "azure", "Identity", remediation=(
         "Remove this managed identity's privileged role assignment, or scope it to what "
         "the workload manages (az role assignment delete ...).")),
+    # The Entra agent identity a Foundry agent application runs as (engine/azure_graph).
+    _k("EntraAgentIdentity", "azure", "Identity", remediation=(
+        "Remove this agent identity's privileged role assignment, or scope it to what the "
+        "agent's tools use (az role assignment delete --assignee <PRINCIPAL_ID> ...).")),
     # Entra ID objects on the identity plane (Phase 1, Azure paths #3 and #6).
     _k("EntraServicePrincipal", "azure", "Identity", remediation=(
         "Remove the escalating Graph permission or the privileged role assignment from "
@@ -178,6 +182,14 @@ KINDS: Dict[str, KindInfo] = dict([
     _k("AzureSearchService", "azure", "AI", remediation=(
         "Scope the search service's managed identity to the data sources its indexers read "
         "(az role assignment delete ...).")),
+    # A Foundry project (its managed identity) and its agent applications (the Entra agent
+    # identities they run as), engine/azure_graph.
+    _k("AzureAIFoundryProject", "azure", "AI", remediation=(
+        "Scope the project's managed identity to the connections and stores its agents use "
+        "(az role assignment delete ...).")),
+    _k("AzureAgentApplication", "azure", "AI", remediation=(
+        "Remove the privileged role from the application's agent identity, or scope it to "
+        "the resources the agents' tools use (az role assignment delete ...).")),
     # gcp (Phase 2, GCP slice 3: OS vulnerabilities from VM Manager, engine/gcp_osvuln.py).
     # The access graph (identities, exposure, data) joins it in a later slice.
     _k("GceInstance", "gcp", "Compute", exploit_capable=True, remediation=(
@@ -225,6 +237,12 @@ KINDS: Dict[str, KindInfo] = dict([
     _k("VertexWorkbenchInstance", "gcp", "AI", remediation=(
         "Run the notebook as a dedicated service account scoped to its datasets "
         "(gcloud workbench instances create ... --service-account-email=<DEDICATED_SA>).")),
+    # Agents (engine/gcp_graph): an Agent Engine agent, followed through the service account
+    # its spec names (GCP-AI-21/22), and a Dialogflow CX agent, an asset only.
+    _k("VertexAgentEngine", "gcp", "AI", remediation=(
+        "Deploy the agent to Vertex AI Agent Engine with a dedicated, least-privilege service "
+        "account (the ReasoningEngine's spec.serviceAccount).")),
+    _k("DialogflowAgent", "gcp", "AI"),
     # kubernetes (Phase 1, Kubernetes slice 3: the KIEM identity graph, engine/k8s_kiem.py)
     _k("KubePod", "kubernetes", "Pod"), _k("KubeServiceAccount", "kubernetes", "Identity"),
     # the image a pod runs, by digest, carrying its CVEs (engine/k8s_image_vulns): a pod

@@ -218,9 +218,11 @@ export const FACTORS: Record<string, [string, string]> = {
 }
 // Mirror of the cnapp_kinds registry's "AI" node class.
 const AI_KINDS = new Set([
-  'AIResource', 'AgentCoreGateway', 'AgentCoreRuntime', 'AzureAIServicesAccount',
+  'AIResource', 'AgentCoreGateway', 'AgentCoreRuntime', 'AzureAIFoundryProject',
+  'AzureAIServicesAccount', 'AzureAgentApplication',
   'AzureMLWorkspace', 'AzureSearchService', 'BedrockAgent', 'SageMakerDomain',
-  'SageMakerNotebook', 'VertexAiEndpoint', 'VertexWorkbenchInstance',
+  'SageMakerNotebook', 'VertexAiEndpoint', 'VertexWorkbenchInstance', 'VertexAgentEngine',
+  'DialogflowAgent',
 ])
 const factor = (key: string, evidence: string) =>
   ({ factor: key, group: FACTORS[key][0], label: FACTORS[key][1], evidence })

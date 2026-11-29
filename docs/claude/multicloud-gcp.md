@@ -321,3 +321,19 @@ Moved out of `CLAUDE.md`. `CLAUDE.md` holds the rules every task needs.
     FAILs. Google: a deleted bucket's name can be reused by anyone, and a dotted name needs
     domain verification, so dotted names and `c.storage.googleapis.com` are not judged. No
     DNS lookup (D34). 374 GCP checks.
+
+
+## Agents (2026-11-29)
+
+- **What is read.** Two Cloud Asset Inventory families, both under `roles/cloudasset.viewer`:
+  - `vertex_agent_engines`: `aiplatform.googleapis.com/ReasoningEngine`, Vertex AI Agent Engine;
+  - `dialogflow_agents`: `dialogflow.googleapis.com/Agent`. The asset-types page lists it under
+    the Dialogflow CX API, so the record follows CX v3 `Agent`.
+- **The graph.** `gcp_graph` draws `VertexAgentEngine` and `DialogflowAgent` nodes.
+  - An Agent Engine agent with `spec.serviceAccount` has a `HAS_ROLE` edge to that account.
+  - With no account, it runs as the Reasoning Engine Service Agent: not decided.
+  - With `identityType` `AGENT_IDENTITY`, it runs as its own agent identity: not read.
+  - Dialogflow agents are assets only; no identity is claimed.
+- **The checks.** Agent Engine is in `_AI_KINDS`, so GCP-AI-21/22 judge each agent, and both
+  rest on the `vertex_agent_engines` family.
+- **The schemas** are vendored in `tests/gcp_discovery/` (`aiplatform.v1`, `dialogflow.v3`).

@@ -33,7 +33,10 @@ from typing import Dict
 
 #: Every provider MonitorCloud has (or will have) a plugin for, by canonical name.
 PROVIDERS = ("aws", "azure", "gcp", "oracle", "alibaba", "kubernetes")
-#: Nodes no single provider owns: the one public internet, and vulnerability ids.
+#: Nodes no single provider owns: the one public internet, vulnerability ids, and the
+#: cross-cloud stitcher's federated subjects (``ow:federation:subject:<issuer>:...``,
+#: engine/cnapp_stitch.subject_node), one node for an (issuer, subject) that several
+#: clouds' trusts name.
 SHARED = "shared"
 
 #: Advisory namespaces that are not specific to one cloud (a CVE is the same CVE on an
@@ -55,6 +58,8 @@ _OW_PSEUDO = re.compile(r"^ow:([a-z][a-z0-9]*):")
 #: ``ow:k8s:cluster-admin:<uid>``, engine/k8s_source.py). Without this the digit in
 #: ``k8s`` kept the id off the pseudo-id rule and the AWS default took it.
 _OW_ALIAS = {"k8s": "kubernetes"}
+#: Pseudo-id namespaces no provider owns.
+_OW_SHARED = frozenset({"federation"})
 
 
 def provider_of(node_id: str) -> str:
@@ -66,6 +71,8 @@ def provider_of(node_id: str) -> str:
     m = _OW_PSEUDO.match(node_id)
     if m:
         name = _OW_ALIAS.get(m.group(1), m.group(1))
+        if name in _OW_SHARED:
+            return SHARED
         if name not in PROVIDERS:
             raise ValueError(f"ow: pseudo-id names an unknown provider: {node_id!r}")
         return name

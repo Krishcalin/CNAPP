@@ -95,6 +95,28 @@ def endpoint(name: str, *, private: Optional[str] = None, models=(), kms: Option
     return _ai("Endpoint", name, data)
 
 
+def agent_engine(name: str, *, sa: Optional[str] = None, identity: Optional[str] = None,
+                 framework: str = "google-adk") -> dict:
+    """A Vertex AI Agent Engine agent (aiplatform v1 ReasoningEngine). ``sa`` is
+    ``spec.serviceAccount``; ``identity`` is ``spec.identityType``."""
+    spec = {"agentFramework": framework}
+    if sa:
+        spec["serviceAccount"] = sa
+    if identity:
+        spec["identityType"] = identity
+    data = {"name": f"projects/{F.PROJECT}/locations/{REGION}/reasoningEngines/{name}",
+            "displayName": name, "spec": spec}
+    return _ai("ReasoningEngine", name, data)
+
+
+def dialogflow_agent(name: str) -> dict:
+    """A Dialogflow CX agent (dialogflow v3 Agent)."""
+    path = f"projects/{F.PROJECT}/locations/global/agents/{name}"
+    return F.asset("dialogflow.googleapis.com/Agent", f"//dialogflow.googleapis.com/{path}",
+                   {"name": path, "displayName": name, "defaultLanguageCode": "en",
+                    "timeZone": "Europe/London"}, location="global")
+
+
 def index_endpoint(name: str, *, public: Optional[bool] = False, network: bool = True) -> dict:
     data = {"name": f"projects/{F.PROJECT}/locations/{REGION}/indexEndpoints/{name}",
             "displayName": name}
@@ -134,6 +156,8 @@ HARDENED: Dict[str, List[dict]] = {
     "vertex_indexes": [index("docs-index")],
     "vertex_feature_stores": [feature_store("profiles"),
                               feature_store("serving", online=True)],
+    "vertex_agent_engines": [agent_engine("support-agent", sa=MODEL_SA)],
+    "dialogflow_agents": [dialogflow_agent("help-desk")],
 }
 
 EXPOSED: Dict[str, List[dict]] = {
@@ -148,4 +172,9 @@ EXPOSED: Dict[str, List[dict]] = {
     "vertex_index_endpoints": [index_endpoint("ix-public", public=True)],
     "vertex_indexes": [index("legacy-index", kms=None)],
     "vertex_feature_stores": [feature_store("legacy-profiles", kms=None)],
+    "vertex_agent_engines": [
+        # runs as the project's owner account: it can make itself an administrator
+        agent_engine("ops-agent", sa=XG.ADMIN_SA),
+        # names no account: the Reasoning Engine Service Agent, not decided
+        agent_engine("draft-agent", framework="langgraph")],
 }

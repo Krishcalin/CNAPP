@@ -454,9 +454,12 @@ def _parent_is(parent: str, kind: str) -> bool:
     parts = parent.split("/")
     if kind == "subscription":
         return len(parts) == 3 and parts[1] == "subscriptions"
-    # /subscriptions/<id>/resourcegroups/<rg>/providers/<namespace>/<type>/<name>
-    return (len(parts) == 9 and parts[1] == "subscriptions" and parts[3] == "resourcegroups"
-            and parts[5] == "providers" and f"{parts[6]}/{parts[7]}" == kind)
+    # /subscriptions/<id>/resourcegroups/<rg>/providers/<namespace>/<type>/<name>, and a
+    # child resource's further <type>/<name> pairs (accounts/<a>/projects/<p>): the type is
+    # the namespace and every type segment, as Resource Manager writes it.
+    return (len(parts) >= 9 and len(parts) % 2 == 1 and parts[1] == "subscriptions"
+            and parts[3] == "resourcegroups" and parts[5] == "providers"
+            and "/".join([parts[6]] + parts[7::2]) == kind)
 
 
 def _action_for(path: str) -> str:

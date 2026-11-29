@@ -100,6 +100,10 @@ KNOWN_KINDS = frozenset({
     # the graphs follow (AZ-AI-13/14, GCP-AI-21/22).
     "AzureAIServicesAccount", "AzureMLWorkspace", "AzureSearchService",
     "VertexAiEndpoint", "VertexWorkbenchInstance",
+    # Agents on GCP: Agent Engine (followed through its service account) and Dialogflow CX.
+    "VertexAgentEngine", "DialogflowAgent",
+    # Agents on Azure: a Foundry project, its agent applications and their agent identities.
+    "AzureAIFoundryProject", "AzureAgentApplication", "EntraAgentIdentity",
 })
 
 
