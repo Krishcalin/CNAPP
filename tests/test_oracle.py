@@ -136,8 +136,8 @@ def test_security_lists_open_to_the_internet():
     # a TCP rule with no port options is every port; a range covering 3389 is RDP
     assert ssh == {"open-ssh": "FAIL", "open-rdp": "PASS", "narrow": "PASS", "gateway": "PASS"}
     assert rdp == {"open-ssh": "FAIL", "open-rdp": "FAIL", "narrow": "PASS", "gateway": "PASS"}
-    # only READY regions are read; the root and the active compartment, once each
-    assert len(scan.snapshot.rows["security_lists"]) == 2
+    # only READY regions are read; the root and the two active compartments, once each
+    assert len(scan.snapshot.rows["security_lists"]) == 3
 
 
 def test_public_buckets():
@@ -155,7 +155,7 @@ def test_unlisted_regions_leave_every_regional_check_not_evaluated():
 
 def test_one_compartment_that_fails_is_its_own_warn():
     scan = _scan(fail_targets=[f"security_lists:{F.PROD}"])
-    assert "1 of 2" in scan.snapshot.partial["security_lists"]
+    assert "1 of 3" in scan.snapshot.partial["security_lists"]
     warns = [r for r in scan.results if r.check_id == "OCI-NET-01" and r.status == "WARN"]
     assert warns and F.PROD in warns[0].message
 
@@ -235,7 +235,8 @@ from engine import oracle_graph as G                                      # noqa
 ])
 def test_policy_statements_in_oracles_documented_grammar(text, subjects, admin):
     st = G.parse_statement(text)
-    assert st is not None and st.subjects == subjects and G.is_admin_grant(st) is admin
+    assert st is not None and st.subjects == subjects
+    assert (G.administers(st) and st.location == ("tenancy", "")) is admin
 
 
 def test_a_statement_this_scan_cannot_read_is_never_taken_as_no_grant():
@@ -278,8 +279,8 @@ def test_the_scan_ranks_its_attack_paths_over_the_graph():
     assert {n["kind"] for n in g.nodes()} >= {"OracleInstance", "OracleVnic",
                                               "OracleDynamicGroup", "OracleGroup",
                                               "OracleUser", "AdminCapability"}
-    (path,) = scan.attack_paths
-    assert path.entry == "internet" and path.terminal == G.admin_id(F.SCOPE)
+    (path,) = [p for p in scan.attack_paths if p.entry == "internet"]
+    assert path.terminal == G.admin_id(F.SCOPE)
     assert list(path.nodes) == ["internet", "ocid1.vnic.oc1..web", F.WEB, F.WEB_DG,
                                 G.admin_id(F.SCOPE)]
     assert path.conditioned is False, "the route to an enabled internet gateway is read"
@@ -322,7 +323,11 @@ def test_a_refused_path_input_leaves_the_path_not_evaluated_and_unranked(read):
     scan = _scan(deny=[read])
     (row,) = [r for r in scan.results if r.check_id == "OCI-PATH-01"]
     assert row.status == "INFO" and row.message.startswith("NOT EVALUATED")
-    assert scan.attack_paths == () and any("not ranked" in c for c in scan.caveats)
+    # no path from the internet is ranked; a user's path whose own inputs were read still is
+    assert not [p for p in scan.attack_paths if p.entry == "internet"]
+    assert any("OCI-PATH-01 attack paths are not ranked" in c for c in scan.caveats)
+    if read == "policies":
+        assert scan.attack_paths == ()
 
 
 def test_memberships_are_read_one_group_at_a_time():

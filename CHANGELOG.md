@@ -46,6 +46,22 @@ report the scanner or the hub produces. The tests now read the golden reports.
   manifest into that report would let the server name every unevaluated check; that is a
   separate decision.
 
+### Added — two more Oracle Cloud attack paths
+
+- **`OCI-PATH-02` (HIGH):** an instance the internet can reach, or a user whose sign-in is
+  weak (no MFA on a console password, or an API key past 90 days), may manage a
+  compartment that has compartments under it. Compartments inherit their parent's
+  policies, so the grant reaches all of them.
+- **`OCI-PATH-03` (HIGH):** a weakly signed-in user holds both `use groups` and `use users`
+  in the tenancy, with nothing excluding the group that administers it, and so can add
+  themself to that group. Oracle's documented guard, `where target.group.name !=
+  'Administrators'`, closes it.
+- Both use the reads the scan already makes: **no new policy statement to apply.** Their
+  paths are ranked with the others; a user with a weak sign-in is an entry.
+- `OCI-PATH-01` now reports unread root-compartment policies as not established.
+- The Oracle sandbox plants `OCI-PATH-02`, and `OCI-PATH-01` and `OCI-PATH-03` when
+  `plant_tenancy_paths` is set.
+
 ### Changed — settings are named `MONITORCLOUD_*`; the `OVERWATCH_*` names are still read
 
 The rename to MonitorCloud left the product's own settings under the old name. They are now

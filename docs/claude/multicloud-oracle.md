@@ -102,9 +102,9 @@
     `cnapp_estate`/`cnapp_correlate` with the Oracle vocabulary. A gap in any path input
     leaves the check NOT EVALUATED and the paths unranked, with a caveat.
   - **Policy:** 21 statements now (`deploy/oracle/README.md`, the console's snippet).
-  - **Not yet:** the roadmap's other Oracle paths (#2-#6: parent-compartment grants,
-    PARs, OKE, `use groups`, Functions); a vulnerability source for
-    instances (the KEV step of path #1); the sandbox does not plant `OCI-PATH-01`.
+  - **Not yet:** the roadmap's Oracle paths #3 (PARs), #4 (OKE) and #6 (Functions), each
+    of which needs new reads; a vulnerability source for instances (the KEV step of
+    path #1).
 
 
 ## Routes to an internet gateway (2026-11-29)
@@ -115,3 +115,53 @@
 - **Unconditioned:** a 0.0.0.0/0 or ::/0 rule to an enabled gateway.
 - **None:** no route to an enabled gateway.
 - **Conditioned, with why:** the routes were not read, or only a narrower range is routed.
+
+
+## Paths #2 and #5: an inherited grant, and joining the administrators (2026-11-29)
+
+No new read and no new node kind: both are decided on the fourth slice's graph.
+
+- **`OCI-PATH-02` (HIGH), roadmap path #2.** `manage all-resources` or `manage policies`
+  in a compartment below the root that has compartments under it. Oracle's "Policy
+  Inheritance": "Compartments inherit any policies from their parent compartment". Each
+  such compartment is an `AdminCapability` node (`compartment_admin_id`) whose
+  `inherited_by` lists what is under it. It FAILs for an internet-reachable instance in
+  the holding dynamic group and for a user in the holding group whose sign-in is weak.
+  Whoever already administers the tenancy is not reported.
+- **A location** is resolved by `resolve_location` as "Policies and Compartment
+  Hierarchies" writes it: a bare name is the attachment compartment or one directly under
+  it; `A:B:C` walks down from the attachment; `id <ocid>` is the compartment. A name the
+  scan cannot find, or one both the attachment and a child carry, is NOT ESTABLISHED.
+  `compartment id <tenancy OCID>` in a root policy is the tenancy, for `OCI-PATH-01` too.
+- **`OCI-PATH-03` (HIGH), roadmap path #5.** Oracle's IAM policy reference gives
+  AddUserToGroup GROUP_UPDATE and USER_UPDATE: `use groups` "also need use users". A
+  holder of both in tenancy (`use` or `manage`; `use all-resources` carries both) gets
+  holder -CAN_PRIVESC_TO-> each `OracleGroup` that a read policy lets administer the
+  tenancy (`adds_member` on the edge). It FAILs for a weakly signed-in user who is not
+  already in that group. A dynamic group is not a holder: it is no user it could add.
+- **The guard.** Oracle's "Let group admins manage group membership" puts `where
+  target.group.name != 'Administrators'` on both statements. `guard_admits` reads
+  `target.group.name` and `target.group.id` with `=` or `!=`, alone or in `any|all {}`,
+  without regard to case. A group it excludes gets no edge; one statement of the two is
+  enough. Any other clause conditions the hop.
+- **A weak sign-in** is what the identity checks establish: `oracle_checks.sign_in_weakness`
+  gives each user their `OCI-IAM-01` and `OCI-IAM-02` FAILs, in those checks' words, and
+  what was not established. Either FAIL is weak. A user node carries `weak_sign_in`.
+- **Ranking.** A user a path check FAILs is an entry beside the internet. Terminals are
+  the tenancy's administration and each inherited compartment's. A check whose inputs
+  have a gap is NOT EVALUATED and its entries and terminals are left out, with a caveat
+  naming the check.
+- **Never a false clean.** A WARN for: a sign-in fact the record does not state; a
+  statement not in the grammar; a compartment not resolved; one compartment's policies or
+  one group's members not read (`OCI-PATH-01` now warns on unread root policies too); a
+  group named Administrators that no read policy makes an administrator.
+- **Two statements never downgrade each other:** an unconditioned grant is kept over a
+  conditioned one for the same holder and target. A conditioned edge carries `condition`.
+- **Sandbox.** `deploy/sandboxes/oracle` plants `OCI-PATH-02` inside the throwaway
+  compartment, and `OCI-PATH-01` and `OCI-PATH-03` only with `plant_tenancy_paths = true`,
+  because their policy is tenancy-wide.
+- **Not verified, so not assumed:** that ListPolicies returns Oracle's built-in
+  Administrators policy (if it does not, `OCI-PATH-03` is a WARN, never a PASS); that
+  `manage users` alone is a path (it could mint a credential for an administrator, which
+  this slice does not model).
+- **Tests:** `tests/test_oracle_paths.py`.

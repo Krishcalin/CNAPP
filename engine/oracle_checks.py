@@ -11,6 +11,12 @@
 * ``OCI-PATH-01``: an internet-reachable instance is in a dynamic group that can
   administer the tenancy, decided over the access graph (``engine/oracle_graph``), which
   also ranks the scan's attack paths and choke points.
+* ``OCI-PATH-02``: an internet-reachable instance, or a user whose sign-in is weak,
+  administers a compartment that has compartments under it, which inherit the grant.
+* ``OCI-PATH-03``: a user whose sign-in is weak holds ``use groups`` and ``use users`` in
+  the tenancy with nothing excluding the group that administers it, and so can add
+  themself to that group. "Weak" is what OCI-IAM-01 and OCI-IAM-02 establish
+  (``sign_in_weakness``).
 
 The scan also holds what the outward view joins (``engine/cnapp_outward``): its public IP
 addresses (``held_public``) and the A, AAAA and CNAME records of its public DNS zones
@@ -163,7 +169,7 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
         provider="oracle"),
 )}
 D.register(*DEFS.values())
-#: OCI-PATH-01 is registered by engine/oracle_graph, which defines it.
+#: The OCI-PATH checks are registered by engine/oracle_graph, which defines them.
 DEFS.update(oracle_graph.DEFS)
 
 #: check -> the reads it needs, in order.
@@ -173,7 +179,7 @@ NEEDS: Dict[str, Tuple[str, ...]] = {"OCI-IAM-01": ("users",),
                                      "OCI-NET-02": ("regions", "security_lists"),
                                      "OCI-OBJ-01": ("regions", "buckets", "bucket_details"),
                                      "OCI-MON-01": ("regions", "cloud_guard"),
-                                     "OCI-PATH-01": oracle_graph.PATH_INPUTS}
+                                     **oracle_graph.INPUTS}
 
 _SEV_ORDER = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
 
@@ -300,7 +306,9 @@ def _check_mfa(snap: Snapshot) -> List[Tuple[str, str, str]]:
             for u in _users(snap) for st, msg in (_mfa(u),)]
 
 
-def _check_key_age(snap: Snapshot) -> List[Tuple[str, str, str]]:
+def _key_ages(snap: Snapshot) -> List[Tuple[str, str, str, str, str]]:
+    """(status, user id, resource, what was found, the user's name) for each user's key
+    read and each active key."""
     names = {str(u["id"]): str(u.get("name") or u["id"]) for u in _users(snap)}
     now = datetime.fromtimestamp(snap.collected_at, tz=timezone.utc) if snap.collected_at else None
     rows = []
@@ -308,7 +316,7 @@ def _check_key_age(snap: Snapshot) -> List[Tuple[str, str, str]]:
         uid = str(row.get("user_id") or "")
         who = names.get(uid, uid)
         if "gap" in row:
-            rows.append(("WARN", uid, f"not established: {row['gap']} | {who}"))
+            rows.append(("WARN", uid, uid, f"not established: {row['gap']}", who))
             continue
         for key in row.get("items") or ():
             if not _active(key):
@@ -316,18 +324,36 @@ def _check_key_age(snap: Snapshot) -> List[Tuple[str, str, str]]:
             kid = str(key.get("key_id") or key.get("fingerprint") or uid)
             created = _when(key.get("time_created"))
             if created is None:
-                rows.append(("WARN", kid, f"not established: the key states no creation time | {who}"))
+                rows.append(("WARN", uid, kid, "not established: the key states no creation time", who))
             elif now is None:
-                rows.append(("WARN", kid, f"not established: the scan time is unknown, so the "
-                                          f"key's age is not judged | {who}"))
+                rows.append(("WARN", uid, kid, "not established: the scan time is unknown, so the "
+                                               "key's age is not judged", who))
             else:
                 days = (now - created).days
                 if days > KEY_MAX_AGE_DAYS:
-                    rows.append(("FAIL", kid, f"active key is {days} days old "
-                                              f"(limit {KEY_MAX_AGE_DAYS}) | {who}"))
+                    rows.append(("FAIL", uid, kid, f"active key is {days} days old "
+                                                   f"(limit {KEY_MAX_AGE_DAYS})", who))
                 else:
-                    rows.append(("PASS", kid, f"active key is {days} days old | {who}"))
+                    rows.append(("PASS", uid, kid, f"active key is {days} days old", who))
     return rows
+
+
+def _check_key_age(snap: Snapshot) -> List[Tuple[str, str, str]]:
+    return [(st, res, f"{found} | {who}") for st, _uid, res, found, who in _key_ages(snap)]
+
+
+def sign_in_weakness(snap: Snapshot) -> Dict[str, oracle_graph.Weakness]:
+    """What OCI-IAM-01 and OCI-IAM-02 establish about each active user's sign-in, for the
+    path checks: the FAILs in those checks' own words, and what was not established."""
+    found: Dict[str, Tuple[List[str], List[str]]] = {}
+    facts = [(st, str(u["id"]), msg) for u in _users(snap) for st, msg in (_mfa(u),)]
+    facts += [(st, uid, msg) for st, uid, _res, msg, _who in _key_ages(snap)]
+    for st, uid, msg in facts:
+        if st in ("FAIL", "WARN"):
+            found.setdefault(uid, ([], []))[st == "WARN"].append(
+                msg.replace("not established: ", "", 1))
+    return {uid: oracle_graph.Weakness(tuple(dict.fromkeys(bad)), tuple(dict.fromkeys(unknown)))
+            for uid, (bad, unknown) in found.items()}
 
 
 def _covers(rule: Mapping, port: int) -> bool:
@@ -484,8 +510,9 @@ def held_public(snap: Snapshot) -> dict:
 def evaluate(snap: Snapshot, *, environment: str = "oc1") -> OracleScan:
     """Every check over ``snap``. A check whose reads have a gap is NOT EVALUATED, and the
     coverage ledger names the refused permission where there is one."""
-    analysis = oracle_graph.analyze(snap)
-    checks = {**CHECKS, "OCI-PATH-01": lambda s: analysis.rows}
+    analysis = oracle_graph.analyze(snap, sign_in_weakness(snap))
+    checks = {**CHECKS, **{cid: (lambda s, cid=cid: analysis.rows.get(cid, []))
+                           for cid in oracle_graph.INPUTS}}
     cov = aws_perm_ledger.CoverageManifest(
         enumerated=sorted(r for r in snap.rows if r not in snap.gaps),
         not_enumerable={r: snap.denied.get(r, why) for r, why in sorted(snap.gaps.items())})
