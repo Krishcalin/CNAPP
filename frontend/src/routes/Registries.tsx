@@ -8,7 +8,7 @@ import { relTime } from '../lib/format'
 import { Card, Loader, ErrorNote, Empty, Chip, StackBar } from '../components/ui'
 import { RunningVulnerablePanel } from '../components/DashboardPanels'
 import {
-  allLabels, chipsOf, intervalLabel, INTERVALS, jfrogCloudHost, lastScanLabel, lines, patternsOf,
+  allLabels, chipsOf, intervalLabel, INTERVALS, jfrogCloudHost, lastScanLabel, lines, patternsOf, registrySummary,
   type Level, type PatternChip, type Side, type Tone,
 } from '../lib/registries'
 import type {
@@ -16,36 +16,41 @@ import type {
 } from '../api/types'
 
 function RegistriesSummary({ rows }: { rows: RegistryConnectorRow[] }) {
-  const connectors = rows.length
-  const images = rows.reduce((n, c) => n + (c.last_scan?.images ?? 0), 0)
-  const okImgs = rows.reduce((n, c) => n + (c.last_scan?.ok ?? 0), 0)
-  const crit = rows.reduce((n, c) => n + (c.last_scan?.critical ?? 0), 0)
-  const high = rows.reduce((n, c) => n + (c.last_scan?.high ?? 0), 0)
-  const notOk = Math.max(0, images - okImgs)
-  const tiles: [number, string, string][] = [
-    [connectors, 'Registries', 'var(--ink)'],
-    [images, 'Images', 'var(--ink)'],
-    [crit, 'Critical', crit ? 'var(--crit)' : 'var(--ok)'],
-    [high, 'High', high ? 'var(--high)' : 'var(--ok)'],
+  // The figures and their tones are decided in lib/registries.registrySummary: a registry
+  // with no stored scan gives no count, and a zero is green only when it is established.
+  const s = registrySummary(rows)
+  const { images, okImages: okImgs, unreadImages: notOk } = s
+  const SEV_TONE = { crit: 'var(--crit)', high: 'var(--high)', ok: 'var(--ok)', plain: 'var(--ink)', muted: 'var(--ink3)' } as const
+  const tiles: { value: number | null; label: string; tone: string; why: string }[] = [
+    { value: s.registries, label: 'Registries', tone: 'var(--ink)', why: s.scanned < s.registries ? `${s.scanned} scanned` : '' },
+    { value: s.scanned ? images : null, label: 'Images', tone: s.scanned ? 'var(--ink)' : 'var(--ink3)', why: s.scanned ? '' : 'not scanned' },
+    { value: s.critical.value, label: 'Critical', tone: SEV_TONE[s.critical.tone], why: s.critical.why },
+    { value: s.high.value, label: 'High', tone: SEV_TONE[s.high.tone], why: s.high.why },
   ]
   return (
     <Card className="p-4 mb-4">
       <div className="text-xs font-bold uppercase tracking-wide text-ink3 mb-3">Image posture (latest scan of each registry)</div>
       <div className="flex flex-wrap gap-2 mb-3">
-        {tiles.map(([n, l, tone]) => (
-          <div key={l} className="rounded-xl border border-line bg-panel px-3.5 py-2.5 min-w-[96px]">
-            <div className="text-2xl font-extrabold tabular-nums leading-none" style={{ color: tone }}>{n}</div>
-            <div className="text-[12px] font-semibold uppercase tracking-wide mt-1.5 text-ink3">{l}</div>
+        {tiles.map((t) => (
+          <div key={t.label} className="rounded-xl border border-line bg-panel px-3.5 py-2.5 min-w-[96px]">
+            {/* "at least" reads before its number; any other qualifier reads after the label */}
+            {t.value !== null && t.why === 'at least' && <div className="text-[11px] font-semibold text-ink3 leading-none mb-1">at least</div>}
+            {t.value === null
+              ? <div className="text-sm font-bold leading-6" style={{ color: t.tone }}>{t.why}</div>
+              : <div className="text-2xl font-extrabold tabular-nums leading-none" style={{ color: t.tone }}>{t.value}</div>}
+            <div className="text-[12px] font-semibold uppercase tracking-wide mt-1.5 text-ink3">{t.label}</div>
+            {t.value !== null && t.why && t.why !== 'at least' && <div className="text-[11px] text-ink3 mt-0.5">{t.why}</div>}
           </div>
         ))}
       </div>
+      {s.note && <p className="text-[12px] mb-3" style={{ color: s.scanned ? 'var(--ink2)' : 'var(--med)' }}>{s.note}</p>}
       <StackBar height={10} parts={images > 0
         ? [{ value: notOk, color: 'var(--high)' }, { value: okImgs, color: 'var(--ok)' }]
         : [{ value: 1, color: 'var(--line)' }]} />
       <div className="flex flex-wrap gap-x-3.5 gap-y-1 text-[12px] text-ink3 mt-2">
         <span className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-sm inline-block" style={{ background: 'var(--ok)' }} /><b className="text-ink2">{okImgs}</b> scanned</span>
         <span className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-sm inline-block" style={{ background: 'var(--high)' }} /><b className="text-ink2">{notOk}</b> could not be scanned</span>
-        {images === 0 && <span>No registry has a stored scan yet.</span>}
+        {s.scanned > 0 && images === 0 && <span>The latest scans listed no image.</span>}
       </div>
     </Card>
   )

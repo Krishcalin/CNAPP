@@ -11,7 +11,9 @@ not hold, the finding is left **open** and says so.
 Status: **fixed** (in the commit that adds this file, with a regression test), **partly
 fixed**, or **open** (not changed; the reason is given).
 
-54 findings: 35 fixed, 4 partly fixed, 15 open.
+54 findings: 40 fixed, 3 partly fixed, 11 open. (The console findings C-7, C-8, C-9, C-12, C-15
+and C-22 were closed on 2026-11-29; each row below says what was already fixed by then and what
+that pass changed.)
 
 ## 1. Backend changes since the last review (`5faf3a5..f8c7154`)
 
@@ -75,22 +77,22 @@ fixed**, or **open** (not changed; the reason is given).
 | C-4 | HIGH | "Offboard" made no request: it hid the row in the browser while the hub kept scanning. | fixed: it says the hub has no such route |
 | C-5 | HIGH | A failed scan-cadence change left the new cadence on screen. | fixed |
 | C-6 | MEDIUM | Failed re-validate and re-scan were invisible; re-scan stamped "just now" before any scan ran. | fixed |
-| C-7 | MEDIUM | Toxic Risks counts over the capped top ten, drops a failed cross-account read, and says "nothing toxic" for an unscanned organization. | **open** |
-| C-8 | MEDIUM | On-path markers read from the capped top-ten list. | partly fixed: External Exposure and AI Security now read the full list. Top Risks and the shared dashboard still read the capped one, and Top Risks swallows a failed read. |
-| C-9 | MEDIUM | Registries showed "not scanned" and "clean" on the same image. | fixed. The green zero tiles for a connector with no scan are open. |
+| C-7 | MEDIUM | Toxic Risks counts over the capped top ten, drops a failed cross-account read, and says "nothing toxic" for an unscanned organization. | fixed. The follow-up review (SC-1, SC-2) had fixed the unscanned organization, the dropped cross-account read and the cut cross-account list. Still true on 2026-11-29 and fixed then: the tiles printed lower bounds as plain counts (each now says "at least"), an empty list after a failed cross-account read said "no resource in this scope", and the organization list left out the other clouds' paths (`toxic.toxicCoverage`). |
+| C-8 | MEDIUM | On-path markers read from the capped top-ten list. | fixed: External Exposure and AI Security read the full list. On 2026-11-29 Top Risks and the shared dashboard (`CategoryDashboard`) were moved to it too (`pathset.loadPaths`); a cut list reads "top 10 of 47", and Top Risks shows a failed path or CVE read with its reason instead of ranking without it (`toprisks.scoreCaveats`). |
+| C-9 | MEDIUM | Registries showed "not scanned" and "clean" on the same image. | fixed. The green zero tiles for a connector with no scan were fixed on 2026-11-29: with no stored scan a tile reads "not scanned", and a zero is green only when every registry was scanned and every image read (`registries.registrySummary`). |
 | C-10 | MEDIUM | A failed SBOM diff read "only one snapshot". | fixed |
 | C-11 | MEDIUM | "Open pull request" printed "requested" when the request failed. | fixed |
-| C-12 | MEDIUM | Remediation presents capped choke points as the count, and "Nothing to remediate" when nothing was scanned. | **open** |
+| C-12 | MEDIUM | Remediation presents capped choke points as the count, and "Nothing to remediate" when nothing was scanned. | fixed (2026-11-29): the header reads "top 10 of 47 choke points" with the hub's own total, an unscanned scope says no scan has completed in place of both lists, and accounts with no scan are named (`remediationCoverage`). |
 | C-13 | HIGH | A single feed's failed signature update showed "updated" in green. | fixed |
 | C-14 | HIGH | A compliance framework with nothing assessed read "this framework passes". | fixed |
-| C-15 | MEDIUM | On-path is keyed by check id alone, so in the organization view another account's path marks this account's resource. | **open**: needs path links keyed by account and matched against the path's nodes |
+| C-15 | MEDIUM | On-path is keyed by check id alone, so in the organization view another account's path marks this account's resource. | fixed. The follow-up review (FD-1) had keyed a finding's path link by account. Still true on 2026-11-29 and fixed then, in the console alone (a path already carries its account and its nodes): a resource card was marked from the check id with the account dropped; it is now on a path only when a finding on it drives a path of its own account and it is one of that path's nodes (`lib/onpath`). Top Risks' path scores, the Pen Test Planner's on-path counts and the shared dashboard's markers were keyed by check id alone and are keyed by account too. |
 | C-16 | MEDIUM | A driver written `CHECK:detail` was never matched on the asset and machine pages. | fixed |
 | C-17 | MEDIUM | Application findings: the by-check panel and filter counts were over the cut list while the banner said otherwise. | fixed: labelled as of the listed rows |
 | C-18 | MEDIUM | A data store whose encryption is unknown is shown "Unencrypted" (the hub sends `false` for unknown). | **open**: needs the hub to send a third state |
 | C-19 | MEDIUM | The compliance framework page's "Affected resources" omitted resources the entries count but do not list. | fixed |
 | C-20 | MEDIUM | Links dropped `?scope=` and opened the organization's, or another account's, item. | fixed for the Compliance cards, the custom framework page and the dashboard drawer |
 | C-21 | LOW | "first seen never", "resolved never", and dashes standing in for a figure. | fixed |
-| C-22 | LOW | A failed saved question in Graph Explorer shows the whole graph under the question's chip; Overview hides its vulnerability card when the read fails; the Cloud Accounts tab is dropped on a scope switch. | **open** |
+| C-22 | LOW | A failed saved question in Graph Explorer shows the whole graph under the question's chip; Overview hides its vulnerability card when the read fails; the Cloud Accounts tab is dropped on a scope switch. | fixed (2026-11-29), all three. A failed question shows its reason, no chip and no filter; a question that matched nothing draws nothing (an empty result used to mean "all"). The vulnerability card shows a failed read as failed. A scope switch keeps `tab` and `view` and still closes every panel (`deeplink.paramsForScope`). |
 
 ## What was checked and found sound
 

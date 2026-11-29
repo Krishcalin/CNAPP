@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, it, expect } from 'vitest'
-import { pathId, lastSeg, matchPath, vulnKey, matchVuln } from './deeplink'
+import { pathId, lastSeg, matchPath, vulnKey, matchVuln, paramsForScope, PANEL_PARAMS, PLACE_PARAMS } from './deeplink'
 import type { AttackPath, IngestedVuln } from '../api/types'
 
 // Fixtures are the source of truth: these tests fail the moment a sample ARN, cve, or
@@ -89,5 +89,30 @@ describe('vuln keys over the real fixtures', () => {
     expect(v!.priority_score).toBe(94)
     expect(matchVuln(scoped, null)).toBeNull()
     expect(matchVuln(scoped, 'no|such|row')).toBeNull()
+  })
+})
+
+// ── adversarial review 2026-11-22, C-22 ───────────────────────────────────────
+describe('paramsForScope', () => {
+  const after = (qs: string, scope: string) => paramsForScope(new URLSearchParams(qs), scope).toString()
+
+  it('keeps the tab and the list/tree view across a scope switch', () => {
+    expect(after('tab=connections', '123456789012')).toBe('tab=connections&scope=123456789012')
+    expect(after('scope=123456789012&tab=connections&view=tree', 'org')).toBe('tab=connections&view=tree')
+  })
+
+  it('still closes every panel whose id belongs to the old account', () => {
+    expect(after('scope=111111111111&detail=IAM-01&path=a__b__c&vuln=x&principal=p&tab=connections', '222222222222'))
+      .toBe('scope=222222222222&tab=connections')
+  })
+
+  it('every place param is a panel param, and the rest are dropped', () => {
+    for (const k of PLACE_PARAMS) expect(PANEL_PARAMS).toContain(k)
+    const all = new URLSearchParams(PANEL_PARAMS.map((k) => [k, '1']))
+    expect([...paramsForScope(all, 'org').keys()].sort()).toEqual([...PLACE_PARAMS].sort())
+  })
+
+  it('leaves params that are not panels alone', () => {
+    expect(after('q=s3&workspace=ws-1', '123456789012')).toBe('q=s3&workspace=ws-1&scope=123456789012')
   })
 })

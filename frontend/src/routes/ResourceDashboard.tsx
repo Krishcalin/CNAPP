@@ -25,6 +25,7 @@ import { FindingRow } from './Findings'
 import { sevColor, sevBg } from '../lib/format'
 import { scopeCaption } from '../lib/scopes'
 import { linkedChecks, linkFor, useDeepLinkPanel, pathLinks, useScopedTo } from '../lib/deeplink'
+import { offPathText, pathIndex, resourceOnPath, type PathIndex } from '../lib/onpath'
 import type { PathLink } from '../lib/deeplink'
 import { findingInDashboard, type DashboardSpec } from '../lib/dashboards'
 import { NO_FINDINGS_TEXT } from '../lib/findingsView'
@@ -109,13 +110,17 @@ function ResCard({ r, onPath, onOpen, Icon }: { r: ExposedResource; onPath: bool
 }
 
 // ── detail drawer: the findings on one resource ─────────────────────────────────
-function Drawer({ r, paths, onFinding, onClose, Icon, what }: {
+function Drawer({ r, paths, index, pathsUnknown, pathsComplete, onFinding, onClose, Icon, what }: {
   r: ExposedResource; paths: Record<string, PathLink>; Icon: LucideIcon; what: string
+  index: PathIndex; pathsUnknown: boolean; pathsComplete: boolean
   onFinding: (e: FindingCatalogEntry) => void; onClose: () => void
 }) {
   const counts: Record<string, number> = {}
   for (const f of r.findings) counts[f.severity] = (counts[f.severity] ?? 0) + 1
-  const path = r.findings.map((f) => paths[f.check_id]).find(Boolean)
+  // The resource's own standing: a node of a path one of its findings drives, in its own
+  // account. A finding that drives a path this resource is not part of is said as that.
+  const standing = resourceOnPath(index, r)
+  const path = standing.state === 'node' ? standing.link : null
   const scoped = useScopedTo()
   return (
     <>
@@ -136,7 +141,7 @@ function Drawer({ r, paths, onFinding, onClose, Icon, what }: {
             <div className="flex justify-between gap-3"><span className="text-ink3">Attack path</span>
               {path
                 ? <Link to={scoped(`/attack-paths?path=${encodeURIComponent(path.id)}`)} className="font-semibold inline-flex items-center gap-1" style={{ color: 'var(--crit)' }}><Waypoints size={13} />{path.count > 1 ? `On ${path.count} — open the highest-ranked` : 'On one — open it'}</Link>
-                : <span className="text-ink2">None of its findings is on one</span>}
+                : <span className="text-ink2 text-right">{offPathText(standing.state === 'node' ? 'none' : standing.state, { unknown: pathsUnknown, complete: pathsComplete })}</span>}
             </div>
           </div>
 
@@ -164,7 +169,7 @@ function Drawer({ r, paths, onFinding, onClose, Icon, what }: {
                       <SevDot sev={f.severity} />
                       <span className="font-mono text-sm font-bold text-ink">{f.check_id}</span>
                       <Chip>{f.section}</Chip>
-                      {paths[f.check_id] && <Waypoints size={13} style={{ color: 'var(--crit)' }} aria-label="on an attack path" />}
+                      {linkFor(paths, f) && <Waypoints size={13} style={{ color: 'var(--crit)' }} aria-label="drives an attack path" />}
                       <ChevronRight size={14} className="ml-auto text-ink3" />
                     </div>
                     <div className="text-xs text-ink2 mt-1.5">{said || f.risk}</div>
@@ -208,16 +213,18 @@ export function ResourceDashboard({ spec }: { spec: DashboardSpec }) {
   const pathsUnknown = Boolean(paths.error) || paths.loading
   const partial = paths.data ? partialPathsNote(paths.data.set, 'On-path markers') : null
   const pathChecks = useMemo(() => linkedChecks(pathBy), [pathBy])
+  // per resource: by account, and against the path's own nodes (lib/onpath, C-15)
+  const index = useMemo(() => pathIndex(paths.data?.set.items), [paths.data])
 
   if (loading) return <Loader />
   if (error) return <ErrorNote msg={error} />
   if (!data) return null
 
   const all = ex.resources
-  const shown = filterResources(all, f, pathChecks)
+  const shown = filterResources(all, f, index)
   const counts = worstCounts(all)
   const checks = byCheck(all)
-  const onPathCount = all.filter((r) => onAttackPath(r, pathChecks)).length
+  const onPathCount = all.filter((r) => onAttackPath(r, index)).length
   const accounts = new Set(all.map((r) => r.account).filter(Boolean)).size
   const open = openId ? (data.find((e) => findingKey(e) === openId) ?? null) : null
   const drawer = drawerKey ? (all.find((r) => r.key === drawerKey) ?? null) : null
@@ -266,7 +273,7 @@ export function ResourceDashboard({ spec }: { spec: DashboardSpec }) {
         <span className="text-xs text-ink3 tabular-nums">{list.length}</span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
-        {list.map((r) => <ResCard key={r.key} r={r} Icon={CardIcon} onPath={onAttackPath(r, pathChecks)} onOpen={() => setDrawerKey(r.key)} />)}
+        {list.map((r) => <ResCard key={r.key} r={r} Icon={CardIcon} onPath={onAttackPath(r, index)} onOpen={() => setDrawerKey(r.key)} />)}
       </div>
     </div>
   )
@@ -332,7 +339,7 @@ export function ResourceDashboard({ spec }: { spec: DashboardSpec }) {
                       <div className="min-w-0 flex items-center gap-2">
                         <SevDot sev={c.severity} />
                         <span className="font-mono text-sm font-semibold text-ink truncate">{c.check_id}</span>
-                        {pathChecks.has(c.check_id) && <Waypoints size={12} style={{ color: 'var(--crit)' }} aria-label="on an attack path" />}
+                        {pathChecks.has(c.check_id) && <Waypoints size={12} style={{ color: 'var(--crit)' }} aria-label="this check drives an attack path" />}
                       </div>
                       <div className="flex items-center gap-2 w-[150px] justify-end">
                         <div className="w-[88px]"><StackBar parts={[{ value: c.resources, color: sevColor(c.severity) }, { value: Math.max(0, all.length - c.resources), color: 'var(--line)' }]} height={6} /></div>
@@ -413,7 +420,9 @@ export function ResourceDashboard({ spec }: { spec: DashboardSpec }) {
       )}
 
       {drawer && !open && (
-        <Drawer r={drawer} paths={pathBy} Icon={CardIcon} what={words.one} onClose={() => setDrawerKey(null)}
+        <Drawer r={drawer} paths={pathBy} index={index} pathsUnknown={pathsUnknown}
+          pathsComplete={paths.data?.set.complete ?? false}
+          Icon={CardIcon} what={words.one} onClose={() => setDrawerKey(null)}
           onFinding={(e) => setOpenId(findingKey(e))} />
       )}
       {open && <FindingDetail e={open} onPath={Boolean(linkFor(pathBy, open))} onClose={() => setOpenId(null)} />}

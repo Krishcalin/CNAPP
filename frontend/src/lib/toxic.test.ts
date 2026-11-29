@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { toxicRisks, pathFactors, toxicTier } from './toxic'
+import { toxicCoverage, toxicRisks, pathFactors, toxicTier } from './toxic'
 import type { AttackPath } from '../api/types'
 
 function path(over: Partial<AttackPath>): AttackPath {
@@ -170,5 +170,35 @@ describe('the Toxic Risks screen arrangement', async () => {
     expect(toxicFiltersActive({ ...NO_TOXIC_FILTERS, q: ' x ' })).toBe(true)
     expect(toxicFiltersActive({ ...NO_TOXIC_FILTERS, kev: true })).toBe(true)
     expect(riskKey(risks[1])).toBe('222::b')
+  })
+})
+
+// ── adversarial review 2026-11-22, C-7 ────────────────────────────────────────
+describe('toxicCoverage', () => {
+  const whole = { pathsComplete: true, crossCut: false, crossError: null, unscannedAccounts: 0, caveats: 0 }
+
+  it('the counts are the scope’s own only when every path is held and every account scanned', () => {
+    expect(toxicCoverage(whole).lowerBound).toBe(false)
+    expect(toxicCoverage({ ...whole, pathsComplete: false }).lowerBound).toBe(true)
+    expect(toxicCoverage({ ...whole, crossCut: true }).lowerBound).toBe(true)
+    expect(toxicCoverage({ ...whole, crossError: 'HTTP 503' }).lowerBound).toBe(true)
+    expect(toxicCoverage({ ...whole, unscannedAccounts: 2 }).lowerBound).toBe(true)
+    expect(toxicCoverage({ ...whole, caveats: 1 }).lowerBound).toBe(true)
+  })
+
+  it('an empty list says "this scope" only when the scope was covered', () => {
+    expect(toxicCoverage(whole).emptyText).toBe('No resource in this scope has two or more risk properties on its attack paths.')
+    for (const partial of [
+      { ...whole, pathsComplete: false }, { ...whole, crossCut: true }, { ...whole, crossError: 'HTTP 503' },
+      { ...whole, unscannedAccounts: 1 }, { ...whole, caveats: 1 },
+    ]) {
+      expect(toxicCoverage(partial).emptyText).not.toMatch(/in this scope has/)
+    }
+  })
+
+  it('a failed cross-account read is named in the empty text, ahead of every other reason', () => {
+    const t = toxicCoverage({ ...whole, crossError: 'HTTP 503', pathsComplete: false, unscannedAccounts: 3 }).emptyText
+    expect(t).toMatch(/cross-account paths did not load/)
+    expect(t).toMatch(/not the whole organization/)
   })
 })

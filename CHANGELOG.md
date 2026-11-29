@@ -78,6 +78,48 @@ What changes for a user:
 - **API errors.** Some error details are worded differently. A client that matches
   on the text of an error, rather than on its status code, may need to change.
 
+### Fixed — the console findings the 2026-11-22 review left open (C-7, C-8, C-9, C-12, C-15, C-22)
+
+Each was checked against the current tree first. The follow-up review had already fixed
+parts of C-7 and C-15 (SC-1, SC-2, FD-1); what is listed here still reproduced. The
+statuses are in `docs/reviews/2026-11-22-adversarial-review.md`, section 5. Console only:
+no hub route changed.
+
+- **On an attack path, per resource (C-15).** A resource card on External Exposure and AI
+  Security was marked from the check id of its findings, with the account dropped, so in
+  the organization view another account's path marked it, and inside one account a check
+  that fired on ten resources marked all ten. A resource is now on a path only when a
+  finding on it drives a path of its own account and the resource is one of that path's
+  nodes (`lib/onpath.ts`). A finding that drives a path the resource is not part of is said
+  as that. Top Risks' path scores, the Pen Test Planner's on-path counts and the shared
+  dashboard's markers were keyed by check id alone and are keyed by account too. In the
+  organization view the shared dashboard marked no row at all; it does now.
+- **Top Risks and the shared dashboard (C-8).** Both read the summary's ten paths as the
+  whole list. They read every ranked path the hub serves; where only a capped list exists
+  the screen says "top 10 of 47". Top Risks turned a failed path or CVE read into an empty
+  list; it now shows the failure with its reason and says that rows are ranked without
+  those scores.
+- **Toxic Risks (C-7).** Tiles over a list the hub cut, or over an organization with
+  unscanned accounts, read as plain counts; each now says "at least". An empty list after a
+  failed cross-account read said "no resource in this scope"; it names the failed read. The
+  organization list now includes the other clouds' ranked paths, as Attack Paths does.
+- **Remediation (C-12).** "10 choke points" over a capped list is "top 10 of 47 choke
+  points", with the hub's own total. With no completed scan the screen says so in place of
+  "No choke points" and "Nothing to remediate". Accounts with no scan are named. In the
+  organization view "Full remediation" opened the first account's finding with that check
+  id; it opens the row's own.
+- **Registries (C-9).** A connector with no stored scan showed green "0 Critical" and
+  "0 High" tiles. With no stored scan the tiles read "not scanned". A zero is green only
+  when every registry was scanned and every image read; otherwise it is a plain number
+  beside what the counts leave out.
+- **Graph Explorer, Overview, Cloud Accounts (C-22).** A saved question that failed was
+  kept as an empty result under its chip, and an empty result drew the whole graph. A failed
+  question now shows its reason, no chip and no filter, and a question that matched nothing
+  draws nothing and says so. The account Overview hid its external-vulnerability card when
+  the read failed; it shows the failure. A scope switch dropped `?tab=`, so Cloud Accounts
+  returned to the AWS tab; the tab and the list or tree view are kept, and open panels are
+  still closed.
+
 ### Added — PIM eligibility, Foundry agent deployments, agent checks, the Azure guard's full reach, DAST import and estate coverage in the console, the D4 REST guard
 
 - **PIM-eligible roles (Azure and Entra).** Azure role eligibility is read per subscription

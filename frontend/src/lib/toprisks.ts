@@ -25,6 +25,8 @@ import {
   Waypoints, Server, type LucideIcon,
 } from 'lucide-react'
 import type { AttackPath, FindingCatalogEntry, IngestedVuln } from '../api/types'
+import { linkKey } from './deeplink'
+import { partialPathsNote, type Ranked } from './pathset'
 
 export interface RiskCategory {
   slug: string
@@ -172,17 +174,53 @@ export interface TopRiskRow {
   basis: ScoreBasis
 }
 
-/** check_id → best attack-path score driving it. Prefix before ':' — VULN-02:CVE-x. */
+/**
+ * (account, check_id) → best attack-path score driving it. Prefix before ':' — VULN-02:CVE-x.
+ *
+ * Keyed with the path's account when it names one (deeplink.linkKey). Keyed by check id
+ * alone, the organization view gave account B's finding the score of account A's path
+ * (adversarial review 2026-11-22, C-15). Read it with `scoreFor`.
+ */
 export function pathScores(paths: AttackPath[]): Map<string, number> {
   const m = new Map<string, number>()
   for (const p of paths ?? []) {
     for (const d of p.driving_findings ?? []) {
-      const id = d.split(':')[0]
+      const id = linkKey(p.account, d.split(':')[0])
       const prev = m.get(id)
       if (prev === undefined || p.score > prev) m.set(id, p.score)
     }
   }
   return m
+}
+
+/** The path score of one finding: its own account's, or, for paths that name no account (a
+ *  single account's own list), the check's. Never another account's. */
+export function scoreFor(m: ReadonlyMap<string, number>, e: { account?: string | null; check_id: string }): number | undefined {
+  return (e.account ? m.get(linkKey(e.account, e.check_id)) : undefined) ?? m.get(e.check_id)
+}
+
+/**
+ * What the scores on this screen could not take into account, in words. A row with no
+ * path score reads as "drives no path"; that is not established when the paths did not
+ * load, or when the hub served only its top-ranked ones (adversarial review 2026-11-22,
+ * C-8: the failed read was swallowed and the capped list read as whole).
+ */
+export function scoreCaveats(src: {
+  pathsError: string | null
+  paths: Ranked<AttackPath> | null
+  vulnsError: string | null
+}): string[] {
+  const out: string[] = []
+  if (src.pathsError) {
+    out.push(`Attack-path scores are unavailable: the attack paths did not load (${src.pathsError}). A finding that drives a path is ranked here by its severity band alone.`)
+  } else if (src.paths) {
+    const cut = partialPathsNote(src.paths, 'Attack-path scores')
+    if (cut) out.push(`${cut} A finding that drives only a path outside that list shows no path score.`)
+  }
+  if (src.vulnsError) {
+    out.push(`CVSS scores are unavailable: the vulnerabilities did not load (${src.vulnsError}). A finding is not ranked by its CVSS here.`)
+  }
+  return out
 }
 
 /** Highest published CVSS per affected node, for findings that name a node. */
@@ -242,7 +280,7 @@ export function topRisks(
     for (const e of catalog ?? []) {
       if (!categoryOf(e.check_id, cat)) continue
       const affected = e.affected ?? []
-      const p = byPath.get(e.check_id)
+      const p = scoreFor(byPath, e)
       // A CVSS only applies when the finding names a node the ingest scored. It is
       // per-node, so take the worst node this finding touches.
       let cv: number | undefined

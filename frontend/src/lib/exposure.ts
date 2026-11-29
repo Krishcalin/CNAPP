@@ -9,6 +9,7 @@
  */
 import type { FindingCatalogEntry } from '../api/types'
 import { found } from './evidence'
+import { resourceOnPath, type PathIndex } from './onpath'
 
 export const SEV_ORDER = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'] as const
 const RANK: Record<string, number> = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3 }
@@ -102,16 +103,20 @@ export interface ExposureFilters {
   /** a resource's WORST severity */
   sev: string | null
   check: string | null
-  /** only resources named by a finding that sits on an attack path */
+  /** only resources that are a node of an attack path one of their findings drives */
   onPath: boolean
 }
 export const NO_FILTERS: ExposureFilters = { q: '', sev: null, check: null, onPath: false }
 
-export const onAttackPath = (r: ExposedResource, pathChecks: ReadonlySet<string>): boolean =>
-  r.findings.some((f) => pathChecks.has(f.check_id))
+/** A resource is on an attack path when a finding on it drives a path of ITS account and
+ *  it is one of that path's nodes (lib/onpath). It was "any finding whose check id drives
+ *  any path held", which in the organization view let another account's path mark it
+ *  (adversarial review 2026-11-22, C-15). */
+export const onAttackPath = (r: ExposedResource, paths: PathIndex): boolean =>
+  resourceOnPath(paths, r).state === 'node'
 
 export function filterResources(
-  rs: ExposedResource[], f: ExposureFilters, pathChecks: ReadonlySet<string>,
+  rs: ExposedResource[], f: ExposureFilters, pathChecks: PathIndex,
 ): ExposedResource[] {
   const q = f.q.trim().toLowerCase()
   return rs.filter((r) => {

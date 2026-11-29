@@ -1,7 +1,10 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, it, expect } from 'vitest'
-import { layout, kindsPresent, neighborhood, COL_W, MAX_COLS, MAX_ROWS } from './explorer'
+import {
+  layout, kindsPresent, neighborhood, COL_W, MAX_COLS, MAX_ROWS,
+  questionChip, questionFailed, questionFilter, questionNote, questionOk,
+} from './explorer'
 import type { GraphFull } from '../api/types'
 
 // explorer.ts is the Graph Explorer's whole layout brain. It must be deterministic
@@ -197,5 +200,54 @@ describe('against the real sample fixture', () => {
       const l = layout(g, { focus: n.id, focusOnly: true })
       expect(l.nodes.some((x) => x.id === n.id && x.focused)).toBe(true)
     }
+  })
+})
+
+// ── adversarial review 2026-11-22, C-22 ───────────────────────────────────────
+describe('a saved question’s outcome', () => {
+  it('an empty id set keeps nothing: a question that matched no node does not draw every node', () => {
+    const l = layout(synthetic(), { idset: new Set() })
+    expect(l.nodes).toEqual([])
+    expect(l.edges).toEqual([])
+    expect(l.total.nodes).toBe(6)
+  })
+
+  it('no id set at all still means the whole graph', () => {
+    expect(layout(synthetic(), { idset: null }).nodes).toHaveLength(6)
+  })
+
+  it('a FAILED question filters nothing, shows no chip, and is said with its reason', () => {
+    const run = questionFailed('Unencrypted', new Error('HTTP 503'))
+    expect(questionFilter(run)).toBeNull()
+    expect(questionChip(run)).toBeNull()
+    expect(questionNote(run)).toEqual({
+      tone: 'error',
+      text: 'The saved question "Unencrypted" did not run: HTTP 503. The graph is not filtered by it.',
+    })
+    // the whole graph is drawn, and nothing claims it is the answer to the question
+    expect(layout(synthetic(), { idset: questionFilter(run) }).nodes).toHaveLength(6)
+  })
+
+  it('a question that ran filters by its result and carries its chip', () => {
+    const run = questionOk('Crown jewels', { count: 1, nodes: [{ id: 'bucket' }] })
+    expect(questionChip(run)).toBe('Crown jewels')
+    expect(layout(synthetic(), { idset: questionFilter(run) }).nodes.map((n) => n.id)).toEqual(['bucket'])
+    expect(questionNote(run)).toBeNull()
+  })
+
+  it('a question that matched nothing says so beside an empty canvas', () => {
+    const run = questionOk('Public', { count: 0, nodes: [] })
+    expect(layout(synthetic(), { idset: questionFilter(run) }).nodes).toEqual([])
+    expect(questionNote(run)).toEqual({ tone: 'info', text: 'No node in this graph matches "Public".' })
+  })
+
+  it('a result the hub cut says how many it matched', () => {
+    const run = questionOk('Public', { count: 900, nodes: [{ id: 'bucket' }] })
+    expect(questionNote(run)!.text).toBe('"Public" matched 900 nodes; the hub returned 1 of them, and only those are drawn.')
+  })
+
+  it('no question, no note', () => {
+    expect(questionNote(null)).toBeNull()
+    expect(questionFilter(null)).toBeNull()
   })
 })

@@ -31,6 +31,24 @@ export const PANEL_PARAMS = [
 export type PanelParam = (typeof PANEL_PARAMS)[number]
 
 /**
+ * The panel params that name a PLACE on a screen (which tab, list or tree) rather than a
+ * thing inside an account. A scope switch drops every other panel param, because its id
+ * belongs to the old account; these it keeps. Dropping `tab` sent a user on Cloud Accounts'
+ * "Azure & Google Cloud" tab back to the AWS tab every time the scope changed (adversarial
+ * review 2026-11-22, C-22).
+ */
+export const PLACE_PARAMS: readonly PanelParam[] = ['tab', 'view']
+
+/** The URL params after a scope switch: the new scope, the place kept, open panels closed. */
+export function paramsForScope(prev: URLSearchParams, scope: string): URLSearchParams {
+  const p = new URLSearchParams(prev)
+  if (!scope || scope === 'org') p.delete('scope')
+  else p.set('scope', scope)
+  for (const k of PANEL_PARAMS) if (!PLACE_PARAMS.includes(k)) p.delete(k)
+  return p
+}
+
+/**
  * Bind a single URL search param to panel open-state.
  * Returns `[value, set]` where `set(null)` deletes the param (closes the panel).
  * The functional updater preserves every OTHER param, so opening a panel never

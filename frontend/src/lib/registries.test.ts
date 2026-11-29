@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { allLabels, chipsOf, intervalLabel, jfrogCloudHost, lastScanLabel, lines, patternsOf } from './registries'
+import { allLabels, chipsOf, intervalLabel, jfrogCloudHost, lastScanLabel, lines, patternsOf, registrySummary } from './registries'
 import type { RegistryConnectorRow } from '../api/types'
 
 describe('patterns', () => {
@@ -55,5 +55,52 @@ describe('small helpers', () => {
     expect(intervalLabel(0)).toBe('Only when I ask')
     expect(intervalLabel(24)).toBe('Daily')
     expect(intervalLabel(3)).toBe('Every 3 hours')
+  })
+})
+
+// ── adversarial review 2026-11-22, C-9 ────────────────────────────────────────
+describe('registrySummary', () => {
+  const sc = (over: Partial<NonNullable<RegistryConnectorRow['last_scan']>>) =>
+    ({ scanned_epoch: 1, status: 'completed' as const, images: 3, ok: 3, critical: 0, high: 0, notes: [], gaps: 0, ...over })
+
+  it('C-9: a connector with no scan gives no severity count, and nothing green', () => {
+    const s = registrySummary([row({ name: 'harbor-prod' })])
+    expect(s.critical).toEqual({ value: null, tone: 'muted', why: 'not scanned' })
+    expect(s.high).toEqual({ value: null, tone: 'muted', why: 'not scanned' })
+    expect(s.note).toMatch(/No registry has a stored scan yet/)
+    expect(s.note).toMatch(/not a count of zero/)
+    expect([s.scanned, s.unscanned]).toEqual([0, ['harbor-prod']])
+  })
+
+  it('a zero is green only when every registry was scanned and every image read', () => {
+    const s = registrySummary([row({ last_scan: sc({}) }), row({ connector_id: 'b', last_scan: sc({}) })])
+    expect(s.critical).toEqual({ value: 0, tone: 'ok', why: '' })
+    expect(s.note).toBeNull()
+  })
+
+  it('with one registry unscanned a zero is a plain number, and the unscanned one is named', () => {
+    const s = registrySummary([row({ last_scan: sc({}) }), row({ connector_id: 'b', name: 'quay-dev' })])
+    expect(s.critical).toEqual({ value: 0, tone: 'plain', why: 'in what was scanned' })
+    expect(s.note).toBe('The counts are lower bounds: 1 of 2 registries have no stored scan (quay-dev).')
+  })
+
+  it('an unread image or a failed scan also withholds the green zero', () => {
+    expect(registrySummary([row({ last_scan: sc({ ok: 2, status: 'incomplete' }) })]).high.tone).toBe('plain')
+    const failed = registrySummary([row({ last_scan: sc({ status: 'failed', images: 0, ok: 0, gaps: 2 }) })])
+    expect(failed.critical.tone).toBe('plain')
+    expect(failed.note).toMatch(/latest scan failed or was incomplete/)
+  })
+
+  it('a real count keeps its severity colour and is "at least" over a partial estate', () => {
+    const whole = registrySummary([row({ last_scan: sc({ critical: 4, high: 1 }) })])
+    expect(whole.critical).toEqual({ value: 4, tone: 'crit', why: '' })
+    expect(whole.high).toEqual({ value: 1, tone: 'high', why: '' })
+    const part = registrySummary([row({ last_scan: sc({ critical: 4 }) }), row({ connector_id: 'b' })])
+    expect(part.critical).toEqual({ value: 4, tone: 'crit', why: 'at least' })
+  })
+
+  it('sums images over the scanned registries only', () => {
+    const s = registrySummary([row({ last_scan: sc({ images: 5, ok: 4 }) }), row({ connector_id: 'b' })])
+    expect([s.registries, s.scanned, s.images, s.okImages, s.unreadImages]).toEqual([2, 1, 5, 4, 1])
   })
 })
