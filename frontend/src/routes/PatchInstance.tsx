@@ -14,7 +14,7 @@ import {
 import { nodeMeta, shortLabel, prettyRel } from '../lib/nodes'
 import { relTime } from '../lib/format'
 import { capNote } from '../lib/cap'
-import { ageDays, PATCH_SEVERITIES, type PatchInstance as Instance, type PatchState } from '../lib/patch'
+import { ageDays, patchCollection, AGE_WITHHELD, PATCH_SEVERITIES, type PatchInstance as Instance, type PatchState } from '../lib/patch'
 import { instanceDetail, seg, vulnFix } from '../lib/surfaceDetail'
 import type { GraphFull } from '../api/types'
 
@@ -119,7 +119,10 @@ function Patches({ i, asOf }: { i: Instance; asOf: number }) {
               <td className="px-3 py-2.5"><SeverityChip sev={p.severity} /></td>
               <td className="px-3 py-2.5 text-ink2">{p.title}</td>
               <td className="px-3 py-2.5 text-xs text-ink2">{p.classification}</td>
-              <td className="px-3 py-2.5 text-xs text-ink2 whitespace-nowrap tabular-nums">{ageDays(p.released_epoch, asOf)} days ago</td>
+              <td className="px-3 py-2.5 text-xs text-ink2 whitespace-nowrap tabular-nums">
+                {asOf ? `${ageDays(p.released_epoch, asOf)} days ago`
+                  : <span title={AGE_WITHHELD}>{new Date(p.released_epoch * 1000).toISOString().slice(0, 10)}</span>}
+              </td>
               <td className="px-3 py-2.5 font-mono text-xs text-ink2">{p.cve || <span className="text-ink3 font-sans">no CVE named</span>}</td>
             </tr>
           ))}
@@ -153,10 +156,18 @@ export function PatchInstance() {
   if (patch.loading) return <Loader />
   if (patch.error) return frame(<ErrorNote msg={`The patch data of account ${account} could not be read: ${patch.error}`} />)
   const i = patch.data?.instances.find((x) => x.id === id && x.account === account)
+  const col = patch.data ? patchCollection(patch.data) : null
+  if (!i && col?.state === 'not_collected') {
+    return frame(<Card className="p-5 text-sm text-ink2">
+      Patch compliance was not collected for account <b className="text-ink font-mono">{account}</b>, so there is no patch data on machine <b className="text-ink font-mono">{id}</b>.
+      <div className="mt-2">{col.reason}</div>
+    </Card>)
+  }
   if (!i) {
     return frame(<Card className="p-5 text-sm text-ink2">
       Account <b className="text-ink font-mono">{account}</b> has no machine <b className="text-ink font-mono">{id}</b> in its patch data.
       It may have been terminated, or the link is from an earlier scan.
+      {col?.state === 'partial' && <div className="mt-2">This scan read patch compliance in part{col.regions.length ? ` (${col.regions.join(', ')} not read)` : ''}, so the machine may be in a region that was not read.</div>}
     </Card>)
   }
 
@@ -194,7 +205,7 @@ export function PatchInstance() {
           ? <Nothing>{i.note ?? STATE[i.state].meaning} No list of missing patches exists for it. This does not mean that no patch is missing.</Nothing>
           : i.missing.length === 0
             ? <Nothing>No approved patch is missing as of the last patch scan ({i.last_scan_epoch ? relTime(i.last_scan_epoch) : 'never run'}).</Nothing>
-            : <Patches i={i} asOf={patch.data!.as_of_epoch} />}
+            : <Patches i={i} asOf={i.as_of_epoch || patch.data!.as_of_epoch || 0} />}
       </Section>
 
       <Section n="03" icon={<Bug size={14} />} title="Vulnerabilities" count={vulns.error ? undefined : d.vulnerabilities.length}>

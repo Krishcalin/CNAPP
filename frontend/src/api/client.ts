@@ -1167,8 +1167,13 @@ const patchApi = {
   patchOverview: async (scope: string): Promise<PatchDataset> => {
     if (!SAMPLE)
       return get<PatchDataset>(scope === 'org' ? `${API_BASE}/org/patch` : API_BASE + safePath`/accounts/${scope}/patch`)
-    const ds = await get<PatchDataset>('/sample/patch_org.json').catch(() => ({ as_of_epoch: 0, instances: [] }))
-    return scope === 'org' ? ds : { ...ds, instances: ds.instances.filter((i) => i.account === scope) }
+    // A fixture that cannot be read is not an empty fleet: it is "not collected".
+    const ds = await get<PatchDataset>('/sample/patch_org.json').catch((): PatchDataset => ({
+      as_of_epoch: 0, instances: [], collected: false, reason: 'The sample patch data could not be read.' }))
+    if (ds.collected === false) return ds
+    // The fixture IS collected patch data (the hub says so itself on a live answer).
+    return scope === 'org' ? { ...ds, collected: true }
+      : { ...ds, collected: true, instances: ds.instances.filter((i) => i.account === scope) }
   },
 }
 

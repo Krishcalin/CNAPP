@@ -38,12 +38,84 @@ export interface PatchInstance {
   reboot_pending: boolean
   note?: string | null     // why a scan failed / why unmanaged, when relevant
   missing: MissingPatch[]
+  // The org view stamps each instance with ITS account's scan time, so a patch's age is
+  // measured against the scan that reported it and not against the newest account's.
+  as_of_epoch?: number
 }
+
+/** The Patch Manager reads a scan could not make (the hub's `gap`). */
+export interface PatchGap { reason: string; missing_actions: string[]; regions: string[] }
 
 export interface PatchDataset {
   as_of_epoch: number      // the scan's reference "now" — age is measured against this,
                            // NOT Date.now(), so the demo and the tests are deterministic
   instances: PatchInstance[]
+  // false: the scan read no patch state, and `reason` says why. Zero instances is then
+  // NOT a patched fleet. true with zero instances is a stated zero.
+  collected?: boolean
+  reason?: string | null
+  // beside collected data: some regions were not read. Alone: nothing was read.
+  gap?: PatchGap | null
+  // organization view only: the active AWS accounts the merged list does not cover
+  accounts_collected?: number
+  accounts_without_scan?: string[]
+  accounts_without_scan_total?: number
+  accounts_not_collected?: { account: string; reason: string; gap?: PatchGap }[]
+  accounts_not_collected_total?: number
+  accounts_partial?: { account: string; gap: PatchGap }[]
+  accounts_partial_total?: number
+}
+
+// ── was patch state collected at all? ─────────────────────────────────────────
+export interface PatchCollection {
+  /** 'collected': the data is whole. 'partial': data, with regions not read.
+   *  'not_collected': no data; the dashboard must not be drawn. */
+  state: 'collected' | 'partial' | 'not_collected'
+  reason: string | null
+  missingActions: string[]
+  regions: string[]
+}
+
+/**
+ * Whether the hub's answer is patch DATA or a statement that there is none.
+ *
+ * A hub that says nothing either way (an older one, which answered an empty fleet for a
+ * scan that never read Patch Manager) is read as data only when it lists an instance:
+ * an empty list with no `collected: true` beside it establishes nothing.
+ */
+export function patchCollection(ds: PatchDataset): PatchCollection {
+  const gap = ds.gap ?? null
+  const collected = ds.collected ?? ds.instances.length > 0
+  if (!collected) {
+    return {
+      state: 'not_collected',
+      reason: ds.reason ?? gap?.reason
+        ?? 'The hub did not say whether this scan collected patch compliance, and it lists no instance. Nothing here is patched and nothing is missing.',
+      missingActions: gap?.missing_actions ?? [], regions: gap?.regions ?? [],
+    }
+  }
+  if (gap) return { state: 'partial', reason: gap.reason, missingActions: gap.missing_actions ?? [], regions: gap.regions ?? [] }
+  return { state: 'collected', reason: null, missingActions: [], regions: [] }
+}
+
+const nAccounts = (n: number) => `${n} active AWS account${n === 1 ? '' : 's'}`
+
+/**
+ * What the organization view does not cover, one sentence per kind of gap. Empty when the
+ * hub declared none. Each count is the wire's `_total`, so a cut list still counts right.
+ */
+export function orgPatchCoverage(ds: PatchDataset): string[] {
+  const out: string[] = []
+  const unscanned = ds.accounts_without_scan_total ?? ds.accounts_without_scan?.length ?? 0
+  const notCollected = ds.accounts_not_collected_total ?? ds.accounts_not_collected?.length ?? 0
+  const partial = ds.accounts_partial_total ?? ds.accounts_partial?.length ?? 0
+  if (unscanned > 0) out.push(`${nAccounts(unscanned)} ${unscanned === 1 ? 'has' : 'have'} no completed scan and ${unscanned === 1 ? 'is' : 'are'} not in these figures.`)
+  if (notCollected > 0) out.push(`${nAccounts(notCollected)} ${notCollected === 1 ? 'was' : 'were'} scanned without patch compliance being collected and ${notCollected === 1 ? 'is' : 'are'} not in these figures.`)
+  if (partial > 0) {
+    const regions = [...new Set((ds.accounts_partial ?? []).flatMap((a) => a.gap?.regions ?? []))].sort()
+    out.push(`${nAccounts(partial)} ${partial === 1 ? 'was' : 'were'} read in part${regions.length ? `: ${regions.join(', ')} not read` : ''}. Instances there are missing from these figures.`)
+  }
+  return out
 }
 
 // ── age buckets (columns of the heatmap), mirroring days-since-release ─────────
@@ -84,8 +156,22 @@ export interface InstanceCard {
   counts: SevCount
   total: number
   oldestAgeDays: number | null
+  // The oldest missing patch OF EACH SEVERITY, null when the instance misses none of it
+  // (or when ages are withheld). A row for Critical must not print the age of a Low.
+  oldestBySeverity: Record<PatchSeverity, number | null>
   avgAgeDays: number | null
+  // true when the instance has missing patches but no scan time to measure them against
+  agesWithheld: boolean
 }
+
+/** The oldest age among several severities of one card (the "Other (med / low)" row). */
+export function oldestAmong(c: InstanceCard, sevs: readonly PatchSeverity[]): number | null {
+  const xs = sevs.map((s) => c.oldestBySeverity[s]).filter((x): x is number => x != null)
+  return xs.length ? Math.max(...xs) : null
+}
+
+/** Why an age is not shown, for the places that would otherwise print one. */
+export const AGE_WITHHELD = 'age not shown: the hub sent no scan time to measure it against'
 
 export interface PatchSummary {
   asOf: number
@@ -96,7 +182,11 @@ export interface PatchSummary {
   byEnvironment: { environment: string; count: number }[]
   osFamilies: { os_family: string; instances: number; missing: number }[]
   cards: InstanceCard[]
+  // missing patches left out of the age matrix because their scan time is unknown
+  unaged: number
   instanceCount: number
+  // instances Patch Manager manages: every state but UNMANAGED
+  managedCount: number
   compliant: number
   nonCompliant: number
   scanFailed: number
@@ -122,18 +212,24 @@ export function summarize(ds: PatchDataset): PatchSummary {
   const envMap = new Map<string, number>()
   const osMap = new Map<string, { instances: number; missing: number }>()
   const cards: InstanceCard[] = []
-  let compliant = 0, nonCompliant = 0, scanFailed = 0, unmanaged = 0
+  let compliant = 0, nonCompliant = 0, scanFailed = 0, unmanaged = 0, unaged = 0
 
   for (const inst of ds.instances) {
     const counts = zeroSev()
+    const oldestBySeverity: Record<PatchSeverity, number | null> = { CRITICAL: null, HIGH: null, MEDIUM: null, LOW: null }
+    // An instance's own scan time wins (the org view); 0 means none was sent, and an age
+    // measured against 0 is always 0 days: every patch would land in "<=30".
+    const asOf = inst.as_of_epoch || ds.as_of_epoch || 0
     let oldest = 0, ageSum = 0, n = 0
     for (const p of inst.missing) {
       counts[p.severity]++
       totals[p.severity]++
-      const days = ageDays(p.released_epoch, ds.as_of_epoch)
-      matrix[p.severity][ageBucketKey(days)]++
-      oldest = Math.max(oldest, days); ageSum += days; n++
       envMap.set(inst.environment, (envMap.get(inst.environment) ?? 0) + 1)
+      if (!asOf) { unaged++; continue }
+      const days = ageDays(p.released_epoch, asOf)
+      matrix[p.severity][ageBucketKey(days)]++
+      oldestBySeverity[p.severity] = Math.max(oldestBySeverity[p.severity] ?? 0, days)
+      oldest = Math.max(oldest, days); ageSum += days; n++
     }
     const os = osMap.get(inst.os_family) ?? { instances: 0, missing: 0 }
     os.instances++; os.missing += inst.missing.length
@@ -147,7 +243,9 @@ export function summarize(ds: PatchDataset): PatchSummary {
     }
     cards.push({
       instance: inst, counts, total: sevTotal(counts),
-      oldestAgeDays: n ? oldest : null, avgAgeDays: n ? Math.round(ageSum / n) : null,
+      oldestAgeDays: n ? oldest : null, oldestBySeverity,
+      avgAgeDays: n ? Math.round(ageSum / n) : null,
+      agesWithheld: inst.missing.length > 0 && !asOf,
     })
   }
 
@@ -168,8 +266,9 @@ export function summarize(ds: PatchDataset): PatchSummary {
 
   return {
     asOf: ds.as_of_epoch, totals, totalMissing: sevTotal(totals),
-    matrix, byEnvironment, osFamilies, cards,
+    matrix, byEnvironment, osFamilies, cards, unaged,
     instanceCount: ds.instances.length,
+    managedCount: ds.instances.length - unmanaged,
     compliant, nonCompliant, scanFailed, unmanaged,
   }
 }

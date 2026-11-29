@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import {
   ShieldPlus, Search, RotateCcw, Server, RefreshCw, CircleCheck, CircleAlert,
-  TriangleAlert, HelpCircle, ArrowRight,
+  TriangleAlert, HelpCircle, ArrowRight, ScanSearch,
 } from 'lucide-react'
 import { useScope, isOrgScope } from '../state/scope'
 import { useFetch } from '../lib/useFetch'
@@ -11,8 +11,8 @@ import { Card, Loader, ErrorNote, Empty, Chip } from '../components/ui'
 import { sevColor, relTime } from '../lib/format'
 import { instanceHref } from '../lib/surfaceDetail'
 import {
-  summarize, AGE_BUCKETS, PATCH_SEVERITIES, heatLevel,
-  type PatchSeverity, type PatchSummary, type PatchState, type InstanceCard, type HeatLevel,
+  summarize, AGE_BUCKETS, PATCH_SEVERITIES, heatLevel, patchCollection, orgPatchCoverage, oldestAmong, AGE_WITHHELD,
+  type PatchSeverity, type PatchSummary, type PatchState, type InstanceCard, type HeatLevel, type PatchCollection,
 } from '../lib/patch'
 
 const SEV_LABEL: Record<PatchSeverity, string> = { CRITICAL: 'Critical', HIGH: 'High', MEDIUM: 'Medium', LOW: 'Low' }
@@ -94,12 +94,17 @@ function Heatmap({ summary, sev }: { summary: PatchSummary; sev: PatchSeverity |
           </span>
         ))}
       </div>
+      {summary.unaged > 0 && (
+        <div className="mt-3 text-xs text-ink2">
+          {summary.unaged} missing patch{summary.unaged === 1 ? ' is' : 'es are'} not in this grid: the hub sent no scan time to measure {summary.unaged === 1 ? 'its' : 'their'} age against.
+        </div>
+      )}
     </Card>
   )
 }
 
 // ── missing patches by environment (single-measure bar chart) ──────────────────
-function EnvBars({ summary }: { summary: PatchSummary }) {
+function EnvBars({ summary, partial }: { summary: PatchSummary; partial: boolean }) {
   const rows = summary.byEnvironment
   const max = Math.max(1, ...rows.map((r) => r.count))
   const H = 150
@@ -107,7 +112,9 @@ function EnvBars({ summary }: { summary: PatchSummary }) {
     <Card className="p-5">
       <div className="text-sm font-bold text-ink mb-4">Missing patches by environment</div>
       {rows.length === 0
-        ? <Empty icon={<Server size={22} />}>No missing patches in scope.</Empty>
+        ? <Empty icon={<Server size={22} />}>{partial
+            ? 'No missing patches on the instances that were read. Some regions or accounts were not read (see the note above), so this is not the whole scope.'
+            : 'No missing patches in scope.'}</Empty>
         : (
           <div className="flex items-end gap-4 px-1" style={{ height: H + 34 }}>
             {rows.map((r) => (
@@ -127,7 +134,7 @@ function EnvBars({ summary }: { summary: PatchSummary }) {
 }
 
 // ── per-instance card ──────────────────────────────────────────────────────────
-function CardRow({ label, count, sevKey, oldest }: { label: string; count: number; sevKey: PatchSeverity; oldest: number | null }) {
+function CardRow({ label, count, sevKey, oldest, withheld }: { label: string; count: number; sevKey: PatchSeverity; oldest: number | null; withheld: boolean }) {
   const up = count === 0
   return (
     <div className="flex items-center justify-between text-xs py-1 border-t border-line/60 first:border-t-0">
@@ -136,7 +143,8 @@ function CardRow({ label, count, sevKey, oldest }: { label: string; count: numbe
         ? <span className="font-semibold" style={{ color: 'var(--low)' }}>Up to date</span>
         : (
           <span className="font-semibold tabular-nums" style={{ color: sevColor(sevKey) }}>
-            {count} missing{oldest != null ? <span className="text-ink3 font-normal"> · oldest {oldest}d</span> : null}
+            {count} missing{oldest != null ? <span className="text-ink3 font-normal"> · oldest {oldest}d</span>
+              : withheld ? <span className="text-ink3 font-normal" title={AGE_WITHHELD}> · age not shown</span> : null}
           </span>
         )}
     </div>
@@ -174,9 +182,9 @@ function InstanceCardView({ c }: { c: InstanceCard }) {
 
       {assessable ? (
         <div className="rounded-lg bg-panel2 px-3 py-1.5">
-          <CardRow label="Critical" count={c.counts.CRITICAL} sevKey="CRITICAL" oldest={c.counts.CRITICAL ? c.oldestAgeDays : null} />
-          <CardRow label="High severity" count={c.counts.HIGH} sevKey="HIGH" oldest={c.counts.HIGH ? c.oldestAgeDays : null} />
-          <CardRow label="Other (med / low)" count={other} sevKey="MEDIUM" oldest={other ? c.oldestAgeDays : null} />
+          <CardRow label="Critical" count={c.counts.CRITICAL} sevKey="CRITICAL" oldest={c.oldestBySeverity.CRITICAL} withheld={c.agesWithheld} />
+          <CardRow label="High severity" count={c.counts.HIGH} sevKey="HIGH" oldest={c.oldestBySeverity.HIGH} withheld={c.agesWithheld} />
+          <CardRow label="Other (med / low)" count={other} sevKey="MEDIUM" oldest={oldestAmong(c, ['MEDIUM', 'LOW'])} withheld={c.agesWithheld} />
         </div>
       ) : (
         <div className="rounded-lg px-3 py-2 text-xs" style={{ background: st.bg, color: st.fg }}>
@@ -185,7 +193,7 @@ function InstanceCardView({ c }: { c: InstanceCard }) {
       )}
 
       <div className="text-[12px] text-ink3 font-mono flex items-center justify-between">
-        <span>{c.total ? `${c.total} missing · avg ${c.avgAgeDays}d` : assessable ? 'fully patched' : 'not assessed'}</span>
+        <span title={c.agesWithheld ? AGE_WITHHELD : undefined}>{c.total ? (c.avgAgeDays != null ? `${c.total} missing · avg ${c.avgAgeDays}d` : `${c.total} missing · age not shown`) : assessable ? 'fully patched' : 'not assessed'}</span>
         <span>scanned {relTime(i.last_scan_epoch)}</span>
       </div>
       <div className="text-xs font-semibold text-accent inline-flex items-center gap-1">Asset, patches, vulnerabilities and misconfigurations <ArrowRight size={12} /></div>
@@ -210,6 +218,38 @@ function matches(c: InstanceCard, f: Filters): boolean {
   return true
 }
 
+// Patch state was not read. Drawn IN PLACE OF the dashboard (the NotScanned pattern):
+// a row of zero tiles would read as a patched fleet, and nothing was looked at.
+function NotCollected({ col, org }: { col: PatchCollection; org: boolean }) {
+  return (
+    <Card className="p-6">
+      <div className="flex items-start gap-3">
+        <ScanSearch size={20} className="text-accent mt-0.5 shrink-0" />
+        <div className="text-sm text-ink2 flex flex-col gap-2">
+          <div className="font-semibold text-ink">Patch compliance was not collected{org ? ' for any account in view' : ' by this scan'}</div>
+          <p>{col.reason}</p>
+          {col.missingActions.length > 0 && (
+            <p>Permissions the scanner role lacked: <span className="font-mono text-ink">{col.missingActions.join(', ')}</span></p>
+          )}
+          {col.regions.length > 0 && (
+            <p>Regions not read: <span className="font-mono text-ink">{col.regions.join(', ')}</span></p>
+          )}
+          <p className="text-xs text-ink3">Nothing here is patched and nothing is missing: there is no patch data until a scan reads AWS Systems Manager Patch Manager.</p>
+        </div>
+      </div>
+    </Card>
+  )
+}
+
+function Notes({ lines }: { lines: string[] }) {
+  if (lines.length === 0) return null
+  return (
+    <div className="mb-4 rounded-xl border px-4 py-3 text-xs text-ink2 flex flex-col gap-1" style={{ borderColor: 'var(--med)', background: 'var(--medbg)' }}>
+      {lines.map((l) => <div key={l} className="flex items-start gap-1.5"><TriangleAlert size={12} className="mt-0.5 shrink-0" style={{ color: 'var(--med)' }} /> {l}</div>)}
+    </div>
+  )
+}
+
 export function PatchManagement() {
   const { scope } = useScope()
   const org = isOrgScope(scope)
@@ -225,7 +265,36 @@ export function PatchManagement() {
 
   if (loading) return <Loader />
   if (error) return <ErrorNote msg={error} />
-  if (!summary) return null
+  if (!summary || !data) return null
+
+  const col = patchCollection(data)
+  const coverage = org ? orgPatchCoverage(data) : []
+  const notes = [
+    ...(col.state === 'partial'
+      ? [`This scan read patch compliance in part${col.regions.length ? `: ${col.regions.join(', ')} not read` : ''}. ${col.reason}${col.missingActions.length ? ` Missing permissions: ${col.missingActions.join(', ')}.` : ''} Instances there are missing from these figures.`]
+      : []),
+    ...coverage,
+  ]
+  const header = (
+    <div className="mb-5">
+      <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2">
+        <ShieldPlus size={22} className="text-accent" /> Patch Management
+      </h1>
+      <p className="text-ink2 text-sm mt-1">
+        Security patches missing on the SSM-managed instances across {org ? 'the scanned AWS accounts in view' : `account ${scope}`},
+        from AWS Systems Manager Patch Manager. They are shown by severity, by how long they have been missing, and by workload.
+      </p>
+    </div>
+  )
+  if (col.state === 'not_collected') {
+    return (
+      <div className="p-6 md:p-8 max-w-[1440px] mx-auto">
+        {header}
+        <Notes lines={coverage} />
+        <NotCollected col={col} org={org} />
+      </div>
+    )
+  }
 
   const KPIS: { key: PatchSeverity | 'ALL'; label: string; value: number; tone: string }[] = [
     { key: 'ALL', label: 'Total missing', value: summary.totalMissing, tone: 'var(--ink)' },
@@ -237,19 +306,12 @@ export function PatchManagement() {
 
   return (
     <div className="p-6 md:p-8 max-w-[1440px] mx-auto">
-      <div className="mb-5">
-        <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2">
-          <ShieldPlus size={22} className="text-accent" /> Patch Management
-        </h1>
-        <p className="text-ink2 text-sm mt-1">
-          Security patches missing on the SSM-managed instances across your {org ? 'entire estate' : `account ${scope}`},
-          from AWS Systems Manager Patch Manager. They are shown by severity, by how long they have been missing, and by workload.
-        </p>
-      </div>
+      {header}
+      <Notes lines={notes} />
 
       {/* fleet state banner */}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-1 mb-4 text-xs text-ink3">
-        <span><b className="text-ink2 tabular-nums">{summary.instanceCount}</b> managed instances</span>
+        <span><b className="text-ink2 tabular-nums">{summary.managedCount}</b> managed instance{summary.managedCount === 1 ? '' : 's'}</span>
         <span className="inline-flex items-center gap-1" style={{ color: 'var(--crit)' }}><CircleAlert size={12} /> {summary.nonCompliant} non-compliant</span>
         <span className="inline-flex items-center gap-1" style={{ color: 'var(--low)' }}><CircleCheck size={12} /> {summary.compliant} compliant</span>
         {summary.scanFailed > 0 && <span className="inline-flex items-center gap-1" style={{ color: 'var(--high)' }}><TriangleAlert size={12} /> {summary.scanFailed} scan failed</span>}
@@ -271,7 +333,7 @@ export function PatchManagement() {
       {/* charts */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-5">
         <Heatmap summary={summary} sev={f.sev} />
-        <EnvBars summary={summary} />
+        <EnvBars summary={summary} partial={notes.length > 0} />
       </div>
 
       {/* filter bar */}

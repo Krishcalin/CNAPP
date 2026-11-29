@@ -2869,32 +2869,100 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
             "posture_coverage": p.get("posture_coverage"),
         }
 
+    #: Said when a stored scan carries neither ``patch_compliance`` nor
+    #: ``patch_compliance_gap``: it was made by a scanner that did not read patch state.
+    PATCH_NOT_COLLECTED = (
+        "The latest stored scan of this account did not read AWS Systems Manager Patch "
+        "Manager, so MonitorCloud holds no patch compliance for it. Nothing here is "
+        "patched and nothing is missing: the data was not collected.")
+
+    @staticmethod
+    def _patch_gap(p: dict) -> Optional[dict]:
+        """The scan's own statement of the Patch Manager reads it could not make
+        (``patch_compliance_gap``), or None when it states none."""
+        g = p.get("patch_compliance_gap")
+        if not isinstance(g, dict):
+            return None
+        return {"reason": str(g.get("reason") or "A Systems Manager patch read was "
+                              "denied, throttled or failed."),
+                "missing_actions": [str(x) for x in (g.get("missing_actions") or [])],
+                "regions": [str(x) for x in (g.get("regions") or [])]}
+
+    def _patch_slice(self, p: dict) -> dict:
+        """One stored scan's patch answer, in one of three states. ``collected: true``
+        when the scan carries ``patch_compliance`` (zero instances is then a stated
+        zero), with ``gap`` beside it when some regions were not read. ``collected:
+        false`` with the gap's reason when every read failed, or with
+        ``PATCH_NOT_COLLECTED`` when the scan never tried. Never an empty fleet for
+        data that was not read (rule 2)."""
+        pc = p.get("patch_compliance")
+        gap = self._patch_gap(p)
+        if isinstance(pc, dict):
+            out = {"collected": True, "as_of_epoch": int(pc.get("as_of_epoch") or 0),
+                   "instances": list(pc.get("instances") or [])}
+            if gap:
+                out["gap"] = gap
+            return out
+        out = {"collected": False, "as_of_epoch": 0, "instances": [],
+               "reason": gap["reason"] if gap else self.PATCH_NOT_COLLECTED}
+        if gap:
+            out["gap"] = gap
+        return out
+
     def patch_overview(self, account_id: str) -> Optional[dict]:
         """The SSM Patch Manager compliance slice of an account's latest scan — managed
         instances and the patches missing on each. Feeds the per-account Patch Management
-        screen. None (→404) if the account has no scan; an empty {instances: []} if the
-        scan carried no patch data (the screen then renders an honest empty dashboard)."""
+        screen. None (→404) if the account has no scan. A scan that did not collect patch
+        state answers ``collected: false`` with the reason (``_patch_slice``), never an
+        empty fleet."""
         p = self.results.get_latest(account_id)
         if not p:
             return None
-        pc = p.get("patch_compliance") or {}
-        return {"as_of_epoch": int(pc.get("as_of_epoch") or 0),
-                "instances": list(pc.get("instances", []))}
+        return self._patch_slice(p)
 
     def org_patch(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
-        """Patch compliance merged across all active accounts — the fleet Patch Management
-        view. ``as_of`` is the most recent account scan's reference time. Scoped to
+        """Patch compliance merged across the active AWS accounts — the fleet Patch
+        Management view. Each instance carries its own account's ``as_of_epoch``, so a
+        patch's age is measured against the scan that reported it; the top-level
+        ``as_of_epoch`` is the most recent of them. The accounts the view does NOT cover
+        are declared: ``accounts_without_scan`` (no stored scan),
+        ``accounts_not_collected`` (a scan with no patch data, each with its reason) and
+        ``accounts_partial`` (patch data with regions not read). Scoped to
         ``workspace_id`` (a tenant); None => every workspace (superadmin/single-tenant)."""
         as_of = 0
         instances: List[dict] = []
+        unscanned: List[str] = []
+        not_collected: List[dict] = []
+        partial: List[dict] = []
+        n_collected = 0
         for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
-            p = self.results.get_latest(a["account_id"])
+            acct = a["account_id"]
+            p = self.results.get_latest(acct)
             if not p:
+                unscanned.append(acct)
                 continue
-            pc = p.get("patch_compliance") or {}
-            as_of = max(as_of, int(pc.get("as_of_epoch") or 0))
-            instances += list(pc.get("instances", []))
-        return {"as_of_epoch": as_of, "instances": instances}
+            sl = self._patch_slice(p)
+            if not sl["collected"]:
+                not_collected.append({"account": acct, "reason": sl["reason"],
+                                      **({"gap": sl["gap"]} if sl.get("gap") else {})})
+                continue
+            n_collected += 1
+            if sl.get("gap"):
+                partial.append({"account": acct, "gap": sl["gap"]})
+            as_of = max(as_of, sl["as_of_epoch"])
+            instances += [{**i, "as_of_epoch": sl["as_of_epoch"]} if isinstance(i, dict) else i
+                          for i in sl["instances"]]
+        out = {"collected": n_collected > 0, "as_of_epoch": as_of, "instances": instances,
+               "accounts_collected": n_collected,
+               **capped(unscanned, 50, "accounts_without_scan"),
+               **capped(not_collected, 50, "accounts_not_collected"),
+               **capped(partial, 50, "accounts_partial")}
+        if not n_collected:
+            out["reason"] = (
+                "No active AWS account in view has a stored scan that collected patch "
+                "compliance." if (unscanned or not_collected) else
+                "There is no active AWS account in view, so there is no patch compliance to show.")
+        return out
 
     def org_overview(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """Roll every active account's latest scan into an org posture summary.
