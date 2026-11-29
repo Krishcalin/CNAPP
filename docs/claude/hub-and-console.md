@@ -625,6 +625,22 @@ console says so.
   (`engine/cnapp_estate` coverage), capped pairs, and when it was computed. With no path
   and a search that did not finish, or did not say, a note says the list may not be whole.
 
+### Screens loaded on demand (2026-11-29)
+
+`frontend/src/App.tsx` imports only the shell, `Login`, `Overview` and `Placeholder`
+statically. Every other screen is declared on one line with
+`lazyRoute('<name shown on failure>', () => import('./routes/<File>'), '<export>')`
+(`lib/lazyRoute.ts`) and is its own content-hashed chunk under `dist/assets/`. Add a new
+screen the same way; `lib/chunkLoad.test.ts` reads those lines and fails on a static screen
+import, a dynamic import outside `lazyRoute`, or an export the file does not have.
+`lazyRoute` puts the console's `Loader` around the screen while it is fetched and
+`components/ScreenBoundary.tsx` around that: a failed fetch, or a screen that throws while
+drawing, shows its reason and a retry, never a blank area. The boundary is per screen
+instance, so it stays up when only a route parameter changes; the user retries or leaves.
+The hub answers a missing file under `/assets` with a 404, not with `index.html`
+(`cnapp_api._SPAStatics`, `tests/test_spa_build_mode.py`), so a chunk name from before a
+redeploy fails as a load error.
+
 ### Guards against a check that cannot work
 
 `tests/test_aws_api_names.py` holds two guards.

@@ -122,6 +122,20 @@ def test_index_html_is_never_cached_and_hashed_assets_are(tmp_path):
     assert asset.status_code == 200
     assert "immutable" in asset.headers.get("cache-control", "")
 
+    # A missing file under /assets is NOT a client-side route. The screens are
+    # separate content-hashed chunks, so a tab opened before a redeploy asks for
+    # names that no longer exist. index.html with a 200 there hands the browser
+    # HTML where it asked for a script; a 404 is what the console can show as
+    # "could not be loaded", with a retry and a reload.
+    for gone in ("/assets/Findings-0ld.js", "/assets/index-0ld.css",
+                 "/assets/nested/chunk-0ld.js"):
+        stale = client.get(gone)
+        assert stale.status_code == 404, gone
+        assert "<!doctype html>" not in stale.text, gone
+        assert "immutable" not in stale.headers.get("cache-control", ""), gone
+    # ...and a route whose name merely begins with "assets" is still a route.
+    assert client.get("/assets-inventory").status_code == 200
+
 
 # ---------------------------------------------------------------------------
 # THE ARTIFACT, NOT THE INSTRUCTIONS FOR BUILDING IT.

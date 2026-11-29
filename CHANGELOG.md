@@ -120,6 +120,29 @@ no hub route changed.
   returned to the AWS tab; the tab and the list or tree view are kept, and open panels are
   still closed.
 
+### Changed — the console loads each screen when it is opened
+
+The console built to one 1,809 kB script (483 kB gzip) for all of its routes, so opening
+the Overview downloaded every screen. Each screen is now its own file.
+
+- **What loads first.** The shell (sign-in gate, sidebar, top bar), the sign-in screen, the
+  Overview and the not-found screen: 616 kB (192 kB gzip) in six files, of which the entry
+  script is 471 kB (141 kB gzip). The other 60 screens are fetched when first opened; the
+  largest is 58 kB. `frontend/src/App.tsx` declares each with `lazyRoute`
+  (`lib/lazyRoute.ts`).
+- **While a screen loads** the console's own loader is shown inside the shell, with the
+  screen's name.
+- **A screen that cannot be loaded** shows "The Findings screen could not be loaded." with
+  the reason, a **Try again** button (a new request) and a **Reload the console** button.
+  It used to be impossible; without this it would be a blank area under a working sidebar,
+  which reads as an empty result. A screen that throws while drawing is shown the same way,
+  as "stopped with an error", and is not called a load failure
+  (`components/ScreenBoundary.tsx`, `lib/chunkLoad.ts`).
+- **Hub: a missing file under `/assets` is a 404.** The static mount answered every missing
+  path with `index.html` and a 200, which is right for a client-side route and wrong for a
+  script. A tab opened before a redeploy asks for chunk names that no longer exist; it now
+  gets a 404 (`cnapp_api._SPAStatics`). Client-side routes still get `index.html`.
+
 ### Added — PIM eligibility, Foundry agent deployments, agent checks, the Azure guard's full reach, DAST import and estate coverage in the console, the D4 REST guard
 
 - **PIM-eligible roles (Azure and Entra).** Azure role eligibility is read per subscription

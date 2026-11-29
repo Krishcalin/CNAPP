@@ -1,74 +1,87 @@
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router'
 import Login from './routes/Login'
 import AuthGate from './components/AuthGate'
-import Roles from './routes/Roles'
-import Security from './routes/Security'
 import { ScopeProvider } from './state/ScopeProvider'
 import { WorkspaceProvider } from './state/workspace'
 import { AppShell } from './components/AppShell'
 import { Overview } from './routes/Overview'
-import { AttackPaths } from './routes/AttackPaths'
-import { ToxicRisks } from './routes/ToxicRisks'
-import { CrossCloud } from './routes/CrossCloud'
-import { Clusters } from './routes/Clusters'
-import { ClusterDetail } from './routes/ClusterDetail'
-import { IaCScan } from './routes/IaCScan'
-import { AttackSurface } from './routes/AttackSurface'
-import { AttackSurfaceAsset } from './routes/AttackSurfaceAsset'
-import { ImageAssurance } from './routes/ImageAssurance'
-import { ThreatIntel } from './routes/ThreatIntel'
-import { CveDetail } from './routes/CveDetail'
-import { PenTest } from './routes/PenTest'
-import { NistCsf } from './routes/NistCsf'
-import { Sensors } from './routes/Sensors'
-import { AiDetections } from './routes/AiDetections'
-import { Correlation } from './routes/Correlation'
-import { WorkflowRules } from './routes/WorkflowRules'
-import { Admission } from './routes/Admission'
-import { Findings } from './routes/Findings'
-import { Vulnerabilities } from './routes/Vulnerabilities'
-import { Signatures } from './routes/Signatures'
-import { SupplyChain } from './routes/SupplyChain'
-import { Aspm } from './routes/Aspm'
-import { CloudAccounts } from './routes/CloudAccounts'
-import { AzureConsentReturn } from './routes/AzureConsentReturn'
-import { Inventory } from './routes/Inventory'
-import { Apis } from './routes/Apis'
-import { Identity } from './routes/Identity'
-import { Ciem } from './routes/Ciem'
-import { CodeFixes } from './routes/CodeFixes'
-import { Compliance } from './routes/Compliance'
-import { FrameworkDetail } from './routes/ComplianceFramework'
-import { CustomFrameworks } from './routes/CustomFrameworks'
-import { FrameworkDetail as CustomFrameworkDetail } from './routes/FrameworkDetail'
-import { Remediation } from './routes/Remediation'
-import { Reports } from './routes/Reports'
-import { Settings } from './routes/Settings'
-import { SsoSettings } from './routes/SsoSettings'
-import { VisibilityGroups } from './routes/VisibilityGroups'
-import { Coverage } from './routes/Coverage'
 import { Placeholder } from './routes/Placeholder'
-import { CategoryDashboard } from './routes/CategoryDashboard'
-import { ResourceDashboard } from './routes/ResourceDashboard'
-import { Projects, ProjectView } from './routes/Projects'
-import { Query } from './routes/Query'
-import { Explorer } from './routes/Explorer'
-import { Attack } from './routes/Attack'
-import { D3fend } from './routes/D3fend'
-import { Runtime } from './routes/Runtime'
-import { Data } from './routes/Data'
-import { PatchManagement } from './routes/PatchManagement'
-import { PatchInstance } from './routes/PatchInstance'
-import { Registries } from './routes/Registries'
-import { Applications } from './routes/Applications'
-import { Scorecards } from './routes/Scorecards'
-import { ApplicationFindings, ApplicationFinding } from './routes/ApplicationFindings'
-import { TopRisks } from './routes/TopRisks'
 import { DASHBOARDS } from './lib/dashboards'
+import { lazyRoute } from './lib/lazyRoute'
 import { TourProvider } from './lib/tour/TourProvider'
 import { TourOverlay } from './components/tour/TourOverlay'
 import { TourLauncher } from './components/tour/TourLauncher'
 import { CopilotPanel } from './components/CopilotPanel'
+
+// ── screens loaded on demand ─────────────────────────────────────────────────────
+// The shell (AuthGate, AppShell and its sidebar and top bar), the sign-in screen, the
+// landing screen (Overview) and the not-found screen are in the entry script. Every other
+// screen is its own chunk, fetched when it is first opened (lib/lazyRoute.ts): the console
+// was one 1.8 MB script, and opening the Overview paid for all 64 routes.
+//
+// The first argument is the name shown if the screen cannot be loaded; the last is the
+// module's export, checked against the module by the compiler. Keep one line per screen,
+// in this shape: lib/chunkLoad.test.ts reads them.
+const AttackPaths = lazyRoute('Attack Paths', () => import('./routes/AttackPaths'), 'AttackPaths')
+const ToxicRisks = lazyRoute('Toxic Risks', () => import('./routes/ToxicRisks'), 'ToxicRisks')
+const CrossCloud = lazyRoute('Cross-Cloud', () => import('./routes/CrossCloud'), 'CrossCloud')
+const Clusters = lazyRoute('Clusters', () => import('./routes/Clusters'), 'Clusters')
+const ClusterDetail = lazyRoute('Cluster', () => import('./routes/ClusterDetail'), 'ClusterDetail')
+const IaCScan = lazyRoute('IaC Scan', () => import('./routes/IaCScan'), 'IaCScan')
+const AttackSurface = lazyRoute('Attack Surface', () => import('./routes/AttackSurface'), 'AttackSurface')
+const AttackSurfaceAsset = lazyRoute('Attack Surface asset', () => import('./routes/AttackSurfaceAsset'), 'AttackSurfaceAsset')
+const ImageAssurance = lazyRoute('Image Assurance', () => import('./routes/ImageAssurance'), 'ImageAssurance')
+const ThreatIntel = lazyRoute('Threat Intel', () => import('./routes/ThreatIntel'), 'ThreatIntel')
+const CveDetail = lazyRoute('CVE', () => import('./routes/CveDetail'), 'CveDetail')
+const PenTest = lazyRoute('Pen Test Planner', () => import('./routes/PenTest'), 'PenTest')
+const NistCsf = lazyRoute('NIST CSF', () => import('./routes/NistCsf'), 'NistCsf')
+const Sensors = lazyRoute('Sensors', () => import('./routes/Sensors'), 'Sensors')
+const AiDetections = lazyRoute('AI Detections', () => import('./routes/AiDetections'), 'AiDetections')
+const Correlation = lazyRoute('Correlation', () => import('./routes/Correlation'), 'Correlation')
+const WorkflowRules = lazyRoute('Workflow Rules', () => import('./routes/WorkflowRules'), 'WorkflowRules')
+const Admission = lazyRoute('Admission Control', () => import('./routes/Admission'), 'Admission')
+const Findings = lazyRoute('Findings', () => import('./routes/Findings'), 'Findings')
+const Vulnerabilities = lazyRoute('Vulnerabilities', () => import('./routes/Vulnerabilities'), 'Vulnerabilities')
+const Signatures = lazyRoute('Signatures', () => import('./routes/Signatures'), 'Signatures')
+const SupplyChain = lazyRoute('Supply Chain', () => import('./routes/SupplyChain'), 'SupplyChain')
+const Aspm = lazyRoute('ASPM', () => import('./routes/Aspm'), 'Aspm')
+const CloudAccounts = lazyRoute('Cloud Accounts', () => import('./routes/CloudAccounts'), 'CloudAccounts')
+const AzureConsentReturn = lazyRoute('Connect Azure', () => import('./routes/AzureConsentReturn'), 'AzureConsentReturn')
+const Inventory = lazyRoute('Inventory', () => import('./routes/Inventory'), 'Inventory')
+const Apis = lazyRoute('APIs', () => import('./routes/Apis'), 'Apis')
+const Identity = lazyRoute('Identity', () => import('./routes/Identity'), 'Identity')
+const Ciem = lazyRoute('Effective Access', () => import('./routes/Ciem'), 'Ciem')
+const CodeFixes = lazyRoute('Code Fixes', () => import('./routes/CodeFixes'), 'CodeFixes')
+const Compliance = lazyRoute('Compliance', () => import('./routes/Compliance'), 'Compliance')
+const FrameworkDetail = lazyRoute('Compliance framework', () => import('./routes/ComplianceFramework'), 'FrameworkDetail')
+const CustomFrameworks = lazyRoute('Frameworks', () => import('./routes/CustomFrameworks'), 'CustomFrameworks')
+const CustomFrameworkDetail = lazyRoute('Framework', () => import('./routes/FrameworkDetail'), 'FrameworkDetail')
+const Remediation = lazyRoute('Remediation', () => import('./routes/Remediation'), 'Remediation')
+const Reports = lazyRoute('Reports', () => import('./routes/Reports'), 'Reports')
+const Settings = lazyRoute('Settings', () => import('./routes/Settings'), 'Settings')
+const Roles = lazyRoute('Roles & Access', () => import('./routes/Roles'), 'default')
+const SsoSettings = lazyRoute('Single Sign-On', () => import('./routes/SsoSettings'), 'SsoSettings')
+const VisibilityGroups = lazyRoute('Visibility Groups', () => import('./routes/VisibilityGroups'), 'VisibilityGroups')
+const Security = lazyRoute('My Security', () => import('./routes/Security'), 'default')
+const Coverage = lazyRoute('Coverage', () => import('./routes/Coverage'), 'Coverage')
+const CategoryDashboard = lazyRoute('risk dashboard', () => import('./routes/CategoryDashboard'), 'CategoryDashboard')
+const ResourceDashboard = lazyRoute('risk dashboard', () => import('./routes/ResourceDashboard'), 'ResourceDashboard')
+const Projects = lazyRoute('Projects', () => import('./routes/Projects'), 'Projects')
+const ProjectView = lazyRoute('Project', () => import('./routes/Projects'), 'ProjectView')
+const Query = lazyRoute('Query', () => import('./routes/Query'), 'Query')
+const Explorer = lazyRoute('Graph Explorer', () => import('./routes/Explorer'), 'Explorer')
+const Attack = lazyRoute('MITRE ATT&CK', () => import('./routes/Attack'), 'Attack')
+const D3fend = lazyRoute('MITRE D3FEND', () => import('./routes/D3fend'), 'D3fend')
+const Runtime = lazyRoute('Runtime', () => import('./routes/Runtime'), 'Runtime')
+const Data = lazyRoute('Data Security', () => import('./routes/Data'), 'Data')
+const PatchManagement = lazyRoute('Patch Management', () => import('./routes/PatchManagement'), 'PatchManagement')
+const PatchInstance = lazyRoute('Patch instance', () => import('./routes/PatchInstance'), 'PatchInstance')
+const Registries = lazyRoute('Registries', () => import('./routes/Registries'), 'Registries')
+const Applications = lazyRoute('Applications', () => import('./routes/Applications'), 'Applications')
+const Scorecards = lazyRoute('Scorecards', () => import('./routes/Scorecards'), 'Scorecards')
+const ApplicationFindings = lazyRoute('Application findings', () => import('./routes/ApplicationFindings'), 'ApplicationFindings')
+const ApplicationFinding = lazyRoute('Application finding', () => import('./routes/ApplicationFindings'), 'ApplicationFinding')
+const TopRisks = lazyRoute('Top Risks', () => import('./routes/TopRisks'), 'TopRisks')
 
 /** `/connections` was a screen of its own. It is the second tab of Cloud Accounts now, and
  *  a bookmark or an old link keeps its other parameters (scope, workspace). */

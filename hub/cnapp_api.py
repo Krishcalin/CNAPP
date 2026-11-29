@@ -3855,14 +3855,28 @@ def create_hosted_app(service, *, static_dir: Optional[str] = None, current_role
             # from the deep-link feature) 404'd, and the bug was invisible because
             # "/" is served directly and in-process tests exercise the API sub-app
             # rather than this mount.
+            #
+            # A missing file under /assets is NOT a client-side route. It is a
+            # script or stylesheet the page asked for by its content-hashed name,
+            # and the screens are separate chunks now (frontend lib/lazyRoute.ts):
+            # a tab opened before a redeploy asks for chunk names that no longer
+            # exist. Answering those with index.html and a 200 hands the browser
+            # HTML where it asked for a script. It stays a 404, which the console
+            # shows as "could not be loaded" with a retry and a reload.
+            @staticmethod
+            def _is_route(path):
+                return not str(path).replace("\\", "/").lstrip("/").startswith("assets/")
+
             async def get_response(self, path, scope):
                 try:
                     resp = await super().get_response(path, scope)
                 except _StarletteHTTPException as exc:
-                    if exc.status_code == 404 and os.path.isfile(index):
+                    if (exc.status_code == 404 and self._is_route(path)
+                            and os.path.isfile(index)):
                         return _index_response()
                     raise
-                if resp.status_code == 404 and os.path.isfile(index):
+                if (resp.status_code == 404 and self._is_route(path)
+                        and os.path.isfile(index)):
                     return _index_response()
                 # `html=True` serves index.html for a directory request, so the
                 # no-store rule has to be applied by PATH as well — otherwise "/"
