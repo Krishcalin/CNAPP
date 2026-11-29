@@ -11925,6 +11925,10 @@
    }
   ]
  },
+ "patch_compliance": {
+  "as_of_epoch": 1768478400,
+  "instances": []
+ },
  "permission_ledger": null,
  "posture_coverage": {
   "caveat": "12 of 120 checks were not evaluated (90% coverage). Had they all failed the score would be 0.0, so this posture is a ceiling rather than a measurement. Grade is provisional. Largest gaps: IAM-04 (the IAM credential report could not be read), IAM-06 (the IAM credential report could not be read), IDENTITY-01 (the IAM credential report could not be read).",

@@ -6442,6 +6442,18 @@ class AWSLiveScanner:
                     token = resp.get("NextToken")
                     if not token or not isinstance(token, str):
                         break
+                else:
+                    # pages remain: an id with no state yet was not answered, which is
+                    # not the same as Systems Manager holding no state for it
+                    pages = aws_patch.DETAIL_PAGE_CAP
+                    self._patch_problems.append({
+                        "region": region,
+                        "what": f"{region}: the patch states of a batch of instances are "
+                                f"read for at most {pages} pages and the listing has more, "
+                                f"so the state of some instances was not read"})
+                    state_unread.update({
+                        iid: f"only the first {pages} pages of the listing were read"
+                        for iid in batch if iid not in states})
             except Exception as e:
                 why, denied = self._patch_fail(
                     region, "DescribeInstancePatchStates", e,

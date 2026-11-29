@@ -127,6 +127,7 @@ FLOORS = {
     "test_aws_api_names.py": 5,
     "test_aws_golden_parity.py": 3,
     "test_aws_kube.py": 14,
+    "test_aws_patch.py": 30,
     "test_azure_agents.py": 9,
     "test_azure_ai.py": 21,
     "test_azure_arm.py": 18,

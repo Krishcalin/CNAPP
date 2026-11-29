@@ -152,10 +152,10 @@ _EXPOSED = {
         "ServerSideEncryptionConfigurationNotFoundError"),
 }
 
-# ── patched: four instances, to drive the patch compliance slice (engine/aws_patch) ──
+# ── patched: five instances, to drive the patch compliance slice (engine/aws_patch) ──
 # One compliant, one Linux and one Windows instance with missing patches of different
-# severities, one running instance Systems Manager does not hold, and one managed node
-# that has never reported a patch state. Nothing here is internet-facing.
+# severities, one managed node that has never reported a patch state, and one running
+# instance Systems Manager does not hold. Nothing here is internet-facing.
 def _patch_instance(iid, name, env, **extra):
     return {"InstanceId": iid, "ImageId": "ami-1", "State": {"Name": "running"},
             "PrivateIpAddress": "10.0.1.20", "LaunchTime": _dt(2025, 6, 1),

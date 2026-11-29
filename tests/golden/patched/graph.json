@@ -1,0 +1,44 @@
+{
+  "directed": true,
+  "multigraph": false,
+  "nodes": [
+    {
+      "account": "123456789012",
+      "id": "capability:admin:123456789012",
+      "kind": "AdminCapability"
+    },
+    {
+      "cidr": "0.0.0.0/0",
+      "id": "internet",
+      "kind": "InternetSource"
+    },
+    {
+      "instance_id": "i-0a000003",
+      "id": "arn:aws:ec2:us-east-1:123456789012:instance/i-0a000003",
+      "kind": "EC2Instance"
+    },
+    {
+      "severity": "CRITICAL",
+      "kev": false,
+      "fix_available": "YES",
+      "id": "CVE-2026-0010",
+      "kind": "Vulnerability"
+    }
+  ],
+  "edges": [
+    {
+      "cve": "CVE-2026-0010",
+      "severity": "CRITICAL",
+      "kev": false,
+      "fix_available": "YES",
+      "finding_arn": "side-scan::CVE-2026-0010",
+      "fixed_version": "KB5050001",
+      "package": "windows-kb:KB5050001",
+      "installed_version": "10.0.20348",
+      "scan_source": "ssm-patch",
+      "source": "arn:aws:ec2:us-east-1:123456789012:instance/i-0a000003",
+      "target": "CVE-2026-0010",
+      "kind": "HAS_VULN"
+    }
+  ]
+}
