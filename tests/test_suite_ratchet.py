@@ -407,7 +407,7 @@ FLOORS = {
     "test_marketplace_clients.py": 14,
     "test_marketplace_metering.py": 45,
     "test_marketplace_packaging.py": 30,
-    "test_mcp.py": 35,
+    "test_mcp.py": 70,
     "test_mcp_drift.py": 16,
     "test_mcp_provenance.py": 23,
     "test_mcp_registry.py": 26,
@@ -647,7 +647,7 @@ FLOORS = {
     "test_workflow_service.py": 31,
     "test_wql.py": 22,
     "test_wql_parity.py": 4,
-    "test_zero_telemetry.py": 48,
+    "test_zero_telemetry.py": 49,
     "test_ztmm.py": 28,
     "test_ztmm_wiring.py": 8,
 }  # @@FLOORS@@
