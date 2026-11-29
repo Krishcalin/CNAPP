@@ -2046,6 +2046,30 @@ export interface SbomEstate {
     managed_resources: number
     coverage_pct: number | null
   }
+  // GET /org/sbom/estate only: the active accounts the figures are summed over, and the
+  // ones with no stored scan, which add no workload to them (the list is cut at 50 by
+  // the hub, which declares the cut). Absent on the account view and on an older hub.
+  accounts_total?: number
+  accounts_without_scan?: string[]
+  accounts_without_scan_total?: number
+  accounts_without_scan_truncated?: boolean
+}
+
+// GET /accounts/{id}/sbom/components: the component list with its cut declared.
+// `components_total` is a count over every component, not the length of the list.
+export interface SbomComponentsView {
+  components: SbomComponent[]
+  components_total?: number
+  components_truncated?: boolean
+}
+
+// A /scopes/{uid}/... list answer: the rows under a head that says whether a scan has
+// reached the scope. `scanned: false` with no rows is "not looked at", never "none".
+export interface ScopeItems<T> {
+  scanned: boolean
+  items: T[]
+  scope_uid?: string
+  provider?: string
 }
 
 export interface SbomSnapshot {

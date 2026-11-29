@@ -219,7 +219,9 @@ class SupplyChainService:
             return []
         policy = self.license_policy
         out = []
-        for c in self.state.list_components(account_id):
+        # Every component, never the display cap: the list sorts permissive first, so a
+        # capped read dropped exactly the denied and unknown rows (review 2026-11-29, CB-2).
+        for c in self.state.list_components(account_id, limit=None):
             cat = c.get("license_category") or "unknown"
             spdx = c.get("license_spdx") or "UNKNOWN"
             verdict = aws_license.evaluate_license(spdx, cat, policy)
@@ -250,6 +252,25 @@ class SupplyChainService:
                             license: Optional[str] = None) -> List[dict]:
         return ([] if self.state is None
                 else self.state.list_components(account_id, snapshot_id=snapshot, license_category=license))
+
+    #: How many components ``sbom_components_view`` lists; the total beside them is a count.
+    SBOM_COMPONENTS_CAP = 5000
+
+    def sbom_components_view(self, account_id: str, snapshot: Optional[str] = None,
+                             license: Optional[str] = None) -> dict:
+        """``list_sbom_components`` with its cut declared: ``components``,
+        ``components_total`` (a COUNT over every component, not the length of the list)
+        and ``components_truncated``. The bare list above answers at most 5,000 rows and
+        cannot say so; the console's Components tab reads this one (CB-2)."""
+        if self.state is None:
+            return capped([], self.SBOM_COMPONENTS_CAP, "components")
+        rows = self.state.list_components(account_id, snapshot_id=snapshot,
+                                          license_category=license,
+                                          limit=self.SBOM_COMPONENTS_CAP)
+        total = self.state.count_components(account_id, snapshot_id=snapshot,
+                                            license_category=license)
+        return {"components": rows, "components_total": max(total, len(rows)),
+                "components_truncated": total > len(rows)}
 
     # ── one SBOM document: what it states, and the same as a CycloneDX file ──────
     #: How many components and CVE rows one document view lists. The counts beside the
@@ -355,10 +376,20 @@ class SupplyChainService:
             return aws_sbom_coverage.build_estate({}, [])
         kinds: List[dict] = []
         snaps: List[dict] = []
-        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
+        unscanned: List[str] = []
+        accounts = self._ws_accounts(workspace_id, visible, onboarding_status="active")
+        for a in accounts:
+            if not self.results.get_latest(a["account_id"]):
+                unscanned.append(a["account_id"])
             kinds.append(self._account_node_kinds(a["account_id"]))
             snaps.extend(self.state.list_sbom_snapshots(a["account_id"], limit=100000))
-        return aws_sbom_coverage.build_estate(aws_sbom_coverage.merge_node_kinds(kinds), snaps)
+        out = aws_sbom_coverage.build_estate(aws_sbom_coverage.merge_node_kinds(kinds), snaps)
+        # An account with no stored scan adds no workload to the sums above, so the
+        # coverage figure is over the scanned accounts only. Name the ones left out
+        # (review 2026-11-29, CB-16).
+        out["accounts_total"] = len(accounts)
+        out.update(capped(sorted(unscanned), 50, "accounts_without_scan"))
+        return out
 
     # ── Slice-5: agentless ECR registry views (derived from the persisted scan) ──
     def list_registry_images(self, account_id: str, repo: Optional[str] = None) -> List[dict]:

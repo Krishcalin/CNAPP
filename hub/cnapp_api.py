@@ -2403,6 +2403,13 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
     def components(account_id: str, snapshot: Optional[str] = None, license: Optional[str] = None):
         return service.list_sbom_components(account_id, snapshot=snapshot, license=license)
 
+    @app.get("/accounts/{account_id}/sbom/components",
+             dependencies=[Depends(account_gate("auditor"))])
+    def sbom_components_view(account_id: str, snapshot: Optional[str] = None,
+                             license: Optional[str] = None):
+        # the same rows as /components, with the cut declared (components_total is a count)
+        return service.sbom_components_view(account_id, snapshot=snapshot, license=license)
+
     @app.get("/accounts/{account_id}/license-findings", dependencies=[Depends(account_gate("auditor"))])
     def license_findings(account_id: str):
         return service.list_license_findings(account_id)

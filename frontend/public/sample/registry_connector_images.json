@@ -14,6 +14,8 @@
     "scan_sources": ["oci-sidescan:ghcr"],
     "components": 214,
     "subject_key": "oci-sidescan:ghcr.io/platform-org/checkout-api@sha256:5b1e9c",
+    "matched": true,
+    "match_note": "",
     "vuln_count": 3,
     "critical": 1,
     "high": 1
@@ -33,6 +35,8 @@
     "scan_sources": ["oci-sidescan:ghcr"],
     "components": 96,
     "subject_key": "oci-sidescan:ghcr.io/platform-org/edge-proxy@sha256:a7c440",
+    "matched": true,
+    "match_note": "",
     "vuln_count": 1,
     "critical": 0,
     "high": 1

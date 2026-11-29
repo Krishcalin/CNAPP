@@ -2982,19 +2982,21 @@ class StateStore:
         return [dict(r) for r in self._be.query_all(
             "SELECT * FROM sbom_snapshot_cves WHERE snapshot_id=?", (snapshot_id,))]
 
-    def list_components(self, account: str, snapshot_id: Optional[str] = None,
-                        license_category: Optional[str] = None, limit: int = 5000) -> List[Dict]:
-        """Components for one snapshot, or (default) the LATEST snapshot of every subject.
-        Both branches are account-scoped (a snapshot from another tenant returns nothing)."""
+    @staticmethod
+    def _components_from(account: str, snapshot_id: Optional[str],
+                         license_category: Optional[str]):
+        """The FROM and WHERE of a component read, and its parameters: one snapshot, or
+        (default) the LATEST snapshot of every subject. Both branches are account-scoped
+        (a snapshot from another tenant returns nothing)."""
         if snapshot_id:
             # JOIN + account predicate so a cross-account snapshot id reads nothing.
-            sql = ["SELECT c.* FROM sbom_components c JOIN sbom_snapshots s "
+            sql = ["FROM sbom_components c JOIN sbom_snapshots s "
                    "ON c.snapshot_id=s.snapshot_id WHERE c.snapshot_id=? AND s.account=?"]
             params: List = [snapshot_id, account]
         else:
             # exactly ONE latest snapshot per subject — tie-break on snapshot_id so two
             # snapshots sharing a (second-resolution) epoch never merge into a union.
-            sql = ["SELECT c.* FROM sbom_components c JOIN sbom_snapshots s "
+            sql = ["FROM sbom_components c JOIN sbom_snapshots s "
                    "ON c.snapshot_id=s.snapshot_id WHERE s.account=? AND s.snapshot_id=("
                    "  SELECT s2.snapshot_id FROM sbom_snapshots s2 "
                    "  WHERE s2.account=s.account AND s2.subject_key=s.subject_key "
@@ -3002,8 +3004,30 @@ class StateStore:
             params = [account]
         if license_category:
             sql.append("AND c.license_category=?"); params.append(license_category)
-        sql.append("ORDER BY c.license_category, c.name LIMIT ?"); params.append(int(limit))
-        return [dict(r) for r in self._be.query_all(" ".join(sql), tuple(params))]
+        return " ".join(sql), params
+
+    def list_components(self, account: str, snapshot_id: Optional[str] = None,
+                        license_category: Optional[str] = None,
+                        limit: Optional[int] = 5000) -> List[Dict]:
+        """Components for one snapshot, or (default) the LATEST snapshot of every subject.
+        Both branches are account-scoped (a snapshot from another tenant returns nothing).
+
+        ``limit`` is a DISPLAY cap: the rows sort by license category, so the cut removes
+        the categories that sort last. A caller that decides something over the components
+        (the license policy) passes ``limit=None`` and reads them all; a caller that lists
+        them reads ``count_components`` beside the list and says when it is cut."""
+        frm, params = self._components_from(account, snapshot_id, license_category)
+        sql = "SELECT c.* " + frm + " ORDER BY c.license_category, c.name"
+        if limit is not None:
+            sql += " LIMIT ?"; params.append(int(limit))
+        return [dict(r) for r in self._be.query_all(sql, tuple(params))]
+
+    def count_components(self, account: str, snapshot_id: Optional[str] = None,
+                         license_category: Optional[str] = None) -> int:
+        """How many components ``list_components`` would return with no limit."""
+        frm, params = self._components_from(account, snapshot_id, license_category)
+        r = self._be.query_one("SELECT COUNT(*) AS n " + frm, tuple(params))
+        return int(dict(r)["n"]) if r else 0
 
     def upsert_vex_statement(self, row: Dict) -> None:
         """Durable VEX ledger. PK (account,node_id,cve,purl_identity); '*'=product-wide.
