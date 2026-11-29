@@ -176,6 +176,18 @@ What changes for a user:
 - **API errors.** Some error details are worded differently. A client that matches
   on the text of an error, rather than on its status code, may need to change.
 
+### Changed — a Data finding shows each store, and says only what was read
+
+- **Each store, with its own facts.** A Data finding (DSPM-GAP, the DATA checks) shows a card per
+  store from the account's data inventory: a one-line headline, exposure, encryption, read
+  access, the data it holds, and why it is a crown jewel, in the Data Security screen's own
+  words. A store the inventory does not hold says so. Ten cards at most; the rest are counted.
+- **DSPM-GAP says what was read.** It called a store "internet-reachable" and asked to fix
+  "the exposed stores first" when no store was exposed; the text now follows the exposure.
+  Its first step names the Data Security screen, not an API path.
+- **A command box only for a command.** Remediation advice was drawn as "One-line CLI" and
+  cut off. A text that is not a command is shown as "How to fix".
+
 ### Added — test a fix on every cloud, one proof card per path, Google users, the vulnerability index on Windows
 
 - **Test a fix on every cloud.** `POST /scopes/{scope_uid}/paths/whatif` reruns each cloud's

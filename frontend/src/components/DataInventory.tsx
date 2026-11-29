@@ -6,6 +6,7 @@ import {
 } from 'lucide-react'
 import { Card, Empty, Chip, StackBar } from './ui'
 import { nodeMeta } from '../lib/nodes'
+import { HEAD, TILE_TONE } from '../lib/storeTone'
 import { useDeepLinkPanel } from '../lib/deeplink'
 import {
   basisText, byDataType, encryptionNotEstablished, encryptionOf, encryptionReason, filterStores,
@@ -103,13 +104,6 @@ function StoreCard({ s, org, onOpen }: { s: Store; org: boolean; onOpen: () => v
 // (four tiles), what it holds and why the scan thinks so, who and what can reach it, and
 // where to go next. A value the scan did not record is shown as not recorded, never as
 // "no" or "yes".
-const HEAD = {
-  bad: { fg: 'var(--crit)', bg: 'var(--critbg)', icon: ShieldAlert },
-  warn: { fg: 'var(--high)', bg: 'var(--highbg)', icon: ShieldAlert },
-  ok: { fg: 'var(--low)', bg: 'var(--lowbg)', icon: ShieldCheck },
-  unknown: { fg: 'var(--ink2)', bg: 'var(--panel2)', icon: HelpCircle },
-} as const
-const TILE_TONE = { bad: 'var(--crit)', warn: 'var(--high)', ok: 'var(--low)', unknown: 'var(--ink3)', neutral: 'var(--ink)' } as const
 
 function Block({ title, sub, icon, children }: { title: string; sub?: string; icon?: ReactNode; children: ReactNode }) {
   return (

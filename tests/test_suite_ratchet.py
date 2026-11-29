@@ -276,7 +276,7 @@ FLOORS = {
     "test_demo_samples_agree.py": 2,
     "test_dns_takeover.py": 8,
     "test_doc_references.py": 2,
-    "test_dspm.py": 12,
+    "test_dspm.py": 13,
     "test_dspm_content.py": 17,
     "test_dspm_sharing.py": 10,
     "test_dspm_surfaces.py": 5,

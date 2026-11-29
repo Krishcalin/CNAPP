@@ -197,6 +197,7 @@ const DISPLAY_ONLY: Record<string, string> = {
 
 /** `file: fragment` -> where the cut is stated to the reader, next to the list. */
 const DECLARED: Record<string, string> = {
+  'components/DataFindingStores.tsx: rows.slice(0, MAX_CARDS)': 'a Data finding draws ten store cards and says "+N more not shown here; Data Security lists every store" with capNote under the list.',
   'components/DashboardPanels.tsx: (data?.frameworks ?? []).slice(0, 8)': 'compliance by framework shows the eight highest failure rates and says "8 of N frameworks shown" with ofTotal under the list.',
   'components/DashboardPanels.tsx: (data?.top_endpoints ?? []).slice(0, 5)': 'the DAST panel shows five endpoints and says "5 of N endpoints shown" with ofTotal; the hub also declares top_endpoints_total.',
   'components/DashboardPanels.tsx: (data?.findings ?? []).slice(0, 6)': 'the code secrets panel shows six findings and says "6 of N shown" with ofTotal; the hub declares findings_total.',
