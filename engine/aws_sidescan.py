@@ -602,35 +602,103 @@ def parse_rpm_header_blob(blob: bytes) -> Optional[RpmHeader]:
                      arch=str(vals.get("arch", "")), sourcerpm=str(vals.get("sourcerpm", "")))
 
 
-def parse_rpmdb_sqlite(db_bytes: bytes, os: OSRelease) -> List[Package]:
+# The sqlite rpmdb is a file from a customer's disk or image, and sqlite runs whatever its
+# schema says: a ``Packages`` that is a view over an endless query never returns, and one
+# that yields a large blob per row exhausts memory. The read is therefore bounded three
+# ways, and every bound that trips is an Unsupported (a stated gap), never a hang.
+_RPMDB_SQLITE_PROGRESS_EVERY = 1000        # virtual-machine instructions per callback
+_RPMDB_SQLITE_MAX_CALLBACKS = 20_000       # so 20 million instructions for the whole read
+_RPMDB_SQLITE_MAX_ROWS = 200_000           # no host installs this many packages
+_RPMDB_SQLITE_SLACK_BYTES = 1_000_000      # header bytes may not exceed the file by more
+
+
+def parse_rpmdb_sqlite(db_bytes: bytes, os: OSRelease,
+                       notes: Optional[List[str]] = None) -> List[Package]:
     """Parse a modern (RPM 4.16+) sqlite rpmdb: SELECT the Packages blobs and
     decode each header. Raises :class:`Unsupported` for a file that is not sqlite (a
-    Berkeley DB rpmdb is read by :func:`parse_rpmdb_bdb` from its own path)."""
+    Berkeley DB rpmdb is read by :func:`parse_rpmdb_bdb` from its own path), and for one
+    sqlite cannot read within the bounds above: a corrupt file, a ``Packages`` that is not
+    an ordinary table, a query that runs past its step budget, more rows or more header
+    bytes than the file could hold. Rows that are not rpm headers are counted into
+    ``notes`` as a PARTIAL inventory, as the Berkeley DB reader does."""
     if db_bytes[:16] != b"SQLite format 3\x00":
         raise Unsupported("rpmdb is not sqlite (Berkeley-DB/NDB container)")
     import os as _os
     import sqlite3
     import tempfile
+    from pathlib import Path
+    max_bytes = len(db_bytes) + _RPMDB_SQLITE_SLACK_BYTES
+    blobs: List[bytes] = []
+    undecodable = 0
     fd, tmp = tempfile.mkstemp(suffix=".sqlite")
     try:
         with _os.fdopen(fd, "wb") as fh:
             fh.write(db_bytes)
-        conn = sqlite3.connect(tmp)
+        conn = None
         try:
-            rows = conn.execute("SELECT blob FROM Packages").fetchall()
+            # Read-only and immutable: nothing is written beside the copy, and a database
+            # left in WAL mode opens without its -wal and -shm files.
+            conn = sqlite3.connect(Path(tmp).as_uri() +
+                                   "?mode=ro&immutable=1", uri=True)
+            calls = [0]
+
+            def _budget() -> int:
+                calls[0] += 1
+                return 1 if calls[0] > _RPMDB_SQLITE_MAX_CALLBACKS else 0   # non-zero aborts
+
+            conn.set_progress_handler(_budget, _RPMDB_SQLITE_PROGRESS_EVERY)
+            kinds = conn.execute("SELECT type, sql FROM sqlite_master WHERE name = 'Packages'"
+                                 ).fetchmany(4)
+            if len(kinds) != 1 or kinds[0][0] != "table" or \
+                    str(kinds[0][1] or "").lstrip().upper().startswith("CREATE VIRTUAL"):
+                raise Unsupported("rpmdb.sqlite holds no ordinary table named Packages")
+            # length() does not materialise a value, so an oversized one is refused before
+            # sqlite builds it.
+            cur = conn.execute("SELECT typeof(blob), length(blob), CASE WHEN typeof(blob) = "
+                               "'blob' AND length(blob) <= ? THEN blob END FROM Packages",
+                               (max_bytes,))
+            rows = total = 0
+            for typ, size, blob in cur:
+                rows += 1
+                if rows > _RPMDB_SQLITE_MAX_ROWS:
+                    raise Unsupported(f"rpmdb.sqlite holds more than {_RPMDB_SQLITE_MAX_ROWS} "
+                                      "rows")
+                if typ != "blob" or blob is None:
+                    if typ == "blob":
+                        raise Unsupported("rpmdb.sqlite holds a header larger than the file")
+                    undecodable += 1
+                    continue
+                total += int(size or 0)
+                if total > max_bytes:
+                    raise Unsupported("rpmdb.sqlite yields more header bytes than the file "
+                                      "holds")
+                blobs.append(bytes(blob))
+        except (sqlite3.Error, sqlite3.Warning, MemoryError, OverflowError) as e:
+            raise Unsupported(f"rpmdb.sqlite not readable ({type(e).__name__}: "
+                              f"{str(e)[:120]})")
         finally:
-            conn.close()
+            if conn is not None:
+                try:
+                    conn.close()
+                except sqlite3.Error:
+                    pass
     finally:
         try:
             _os.unlink(tmp)
         except OSError:
             pass
     out: List[Package] = []
-    for (blob,) in rows:
-        h = parse_rpm_header_blob(blob if isinstance(blob, (bytes, bytearray)) else bytes(blob))
-        if h is None or h.name in ("gpg-pubkey",):
+    for blob in blobs:
+        h = parse_rpm_header_blob(blob)
+        if h is None:
+            undecodable += 1
+            continue
+        if h.name in ("gpg-pubkey",):
             continue
         out.append(_rpm_package(h, os))
+    if undecodable and notes is not None:
+        notes.append(f"rpmdb (sqlite): {undecodable} row(s) are not rpm headers -- the OS "
+                     "package inventory of this host is PARTIAL")
     return out
 
 
@@ -741,7 +809,7 @@ def collect_inventory(ext: FilesystemExtractor, os: OSRelease,
         for p in ("/var/lib/rpm/rpmdb.sqlite", "/usr/lib/sysimage/rpm/rpmdb.sqlite"):
             db = ext.read_file(p)
             if db:
-                return parse_rpmdb_sqlite(db, os)   # may raise Unsupported
+                return parse_rpmdb_sqlite(db, os, notes)   # may raise Unsupported
         for p in ("/var/lib/rpm/Packages.manifest", "/var/lib/rpm/.manifest"):
             man = ext.read_file(p)
             if man:

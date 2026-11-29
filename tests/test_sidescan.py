@@ -509,3 +509,115 @@ def test_sidescan_no_osrelease_no_hive_unchanged():
     res = ss.sidescan_filesystem(ext, None, {}, set(), instance_id="i-x", do_secrets=False)
     joined = " ".join(res.notes).lower()
     assert "os package inventory skipped" in joined    # unchanged for a genuine non-OS image
+
+
+# ── SS-1: the sqlite rpmdb is a file from a customer's disk; sqlite runs its schema ──
+def _sqlite_bytes(script, rows=()):
+    import sqlite3
+    import tempfile
+    d = tempfile.mkdtemp()
+    p = os.path.join(d, "rpmdb.sqlite")
+    c = sqlite3.connect(p)
+    c.executescript(script)
+    for r in rows:
+        c.execute("INSERT INTO Packages (blob) VALUES (?)", (r,))
+    c.commit()
+    c.close()
+    with open(p, "rb") as fh:
+        return fh.read()
+
+
+_RPM_TABLE = "CREATE TABLE Packages (hnum INTEGER PRIMARY KEY AUTOINCREMENT, blob BLOB NOT NULL);"
+_RHEL9 = b'ID=rhel\nVERSION_ID="9"\n'
+
+
+def _openssl_blob(name="openssl"):
+    return _build_rpm_blob([(1000, 6, name), (1001, 6, "3.0.7"), (1002, 6, "18.el9"),
+                            (1022, 6, "x86_64")])
+
+
+def test_parse_rpmdb_sqlite_reads_an_ordinary_packages_table():
+    osr = ss.parse_os_release(_RHEL9)
+    db = _sqlite_bytes(_RPM_TABLE, [_openssl_blob(), _openssl_blob("gpg-pubkey")])
+    notes = []
+    pkgs = ss.parse_rpmdb_sqlite(db, osr, notes)
+    assert [(p.name, p.version) for p in pkgs] == [("openssl", "3.0.7-18.el9")]
+    assert notes == []
+
+
+def test_parse_rpmdb_sqlite_reads_a_wal_mode_database_without_its_wal():
+    osr = ss.parse_os_release(_RHEL9)
+    db = _sqlite_bytes("PRAGMA journal_mode=WAL;" + _RPM_TABLE, [_openssl_blob()])
+    assert [p.name for p in ss.parse_rpmdb_sqlite(db, osr)] == ["openssl"]
+
+
+def test_parse_rpmdb_sqlite_refuses_a_packages_view_that_never_ends():
+    """A view over an endless recursive query used to run forever inside fetchall()."""
+    osr = ss.parse_os_release(_RHEL9)
+    db = _sqlite_bytes("CREATE VIEW Packages AS WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL "
+                       "SELECT x+1 FROM c) SELECT x AS blob FROM c WHERE x < 0;")
+    with pytest.raises(ss.Unsupported, match="no ordinary table"):
+        ss.parse_rpmdb_sqlite(db, osr)
+
+
+def test_parse_rpmdb_sqlite_stops_at_its_step_budget(monkeypatch):
+    osr = ss.parse_os_release(_RHEL9)
+    db = _sqlite_bytes(_RPM_TABLE, [_openssl_blob()] * 50)
+    monkeypatch.setattr(ss, "_RPMDB_SQLITE_PROGRESS_EVERY", 1)
+    monkeypatch.setattr(ss, "_RPMDB_SQLITE_MAX_CALLBACKS", 5)
+    with pytest.raises(ss.Unsupported, match="not readable"):
+        ss.parse_rpmdb_sqlite(db, osr)
+
+
+def test_parse_rpmdb_sqlite_stops_at_its_row_cap(monkeypatch):
+    osr = ss.parse_os_release(_RHEL9)
+    db = _sqlite_bytes(_RPM_TABLE, [_openssl_blob()] * 5)
+    monkeypatch.setattr(ss, "_RPMDB_SQLITE_MAX_ROWS", 3)
+    with pytest.raises(ss.Unsupported, match="more than 3 rows"):
+        ss.parse_rpmdb_sqlite(db, osr)
+
+
+def test_parse_rpmdb_sqlite_refuses_a_generated_blob_larger_than_the_file():
+    """A generated column can yield a value the file never stored; it is refused by its
+    length, before sqlite builds it."""
+    osr = ss.parse_os_release(_RHEL9)
+    db = _sqlite_bytes("CREATE TABLE Packages (hnum INTEGER PRIMARY KEY, blob BLOB GENERATED "
+                       "ALWAYS AS (zeroblob(50000000)) VIRTUAL); "
+                       "INSERT INTO Packages (hnum) VALUES (1);")
+    with pytest.raises(ss.Unsupported, match="larger than the file"):
+        ss.parse_rpmdb_sqlite(db, osr)
+
+
+@pytest.mark.parametrize("script", [
+    "CREATE TABLE Other (x);",                                    # no Packages at all
+    "CREATE TABLE Packages (hnum INTEGER PRIMARY KEY, other);",   # no blob column
+])
+def test_parse_rpmdb_sqlite_wrong_schema_is_unsupported(script):
+    osr = ss.parse_os_release(_RHEL9)
+    with pytest.raises(ss.Unsupported):
+        ss.parse_rpmdb_sqlite(_sqlite_bytes(script), osr)
+
+
+def test_parse_rpmdb_sqlite_garbage_after_the_magic_is_unsupported():
+    osr = ss.parse_os_release(_RHEL9)
+    with pytest.raises(ss.Unsupported, match="not readable"):
+        ss.parse_rpmdb_sqlite(b"SQLite format 3\x00" + b"\xff" * 4096, osr)
+
+
+def test_parse_rpmdb_sqlite_counts_rows_that_are_not_headers():
+    osr = ss.parse_os_release(_RHEL9)
+    db = _sqlite_bytes("CREATE TABLE Packages (hnum INTEGER PRIMARY KEY AUTOINCREMENT, blob);",
+                       [_openssl_blob(), "a string", b"\x00" * 40, None])
+    notes = []
+    pkgs = ss.parse_rpmdb_sqlite(db, osr, notes)
+    assert [p.name for p in pkgs] == ["openssl"]
+    assert len(notes) == 1 and "3 row(s) are not rpm headers" in notes[0] and "PARTIAL" in notes[0]
+
+
+def test_sidescan_states_an_unreadable_sqlite_rpmdb_instead_of_raising():
+    ext = ss.DictExtractor({"/etc/os-release": _RHEL9,
+                            "/var/lib/rpm/rpmdb.sqlite": b"SQLite format 3\x00" + b"\xff" * 4096})
+    res = ss.sidescan_filesystem(ext, None, {}, set())
+    assert res.packages == []
+    assert any("package DB not decodable" in n and "rpmdb.sqlite not readable" in n
+               for n in res.notes)
