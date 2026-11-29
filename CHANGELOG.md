@@ -6,6 +6,31 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased — AccuKnox parity
 
+### Added — Kubernetes node identity: which cloud instance a node is
+
+A cluster scan now reads which cloud instance each node runs on, and the cross-cloud view
+joins the node to that instance when the scope that holds it is connected.
+
+- **The read:** each node's name and `spec.providerID`, through the `nodes` list the reader
+  role already grants (D37). The role did not change.
+- **The shapes** are the ones the cloud providers' own code builds (cloud-provider-aws,
+  cloud-provider-gcp, cloud-provider-azure). `docs/MULTICLOUD_ROADMAP.md` §13 records each
+  file, commit and line. Any other value is reported as not established.
+- **A new check, `K8S-NI-01`** (LOW, a relationship to review). It reports the kinds of
+  instance the nodes are, and WARNs for a node that names none. It never fails. A cluster
+  whose role lacks `nodes` shows it as not evaluated and names the `list nodes` grant.
+- **A new node kind, `KubeNode`.** A pod's edge to its node is conditional, because whether
+  the pod can reach the instance metadata endpoint is not read. Only a `hostNetwork` pod's
+  edge is unconditional.
+- **The cross-cloud view** gains `node_links` and `node_link_counts`: every node, with the
+  instance it is or the reason none is joined.
+- **Changed output:** a cluster's stored graph now holds its nodes, the pods the internet
+  reaches and the `hostNetwork` pods outside the system namespaces. Its inventory gains
+  `node_identity`. Its results gain the `K8S-NI-01` rows.
+- **Not yet joined:** an AWS instance the AWS scan did not draw (it draws an instance's
+  profile only when the instance is internet-exposed), and an Azure scale set instance
+  (the Azure inventory reads virtual machines only). Both are listed with the reason.
+
 ### Changed — settings are named `MONITORCLOUD_*`; the `OVERWATCH_*` names are still read
 
 The rename to MonitorCloud left the product's own settings under the old name. They are now
