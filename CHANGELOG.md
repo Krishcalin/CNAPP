@@ -6,6 +6,20 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased — AccuKnox parity
 
+### Fixed — a new member is sent to change the issued password, not into an empty console
+
+A person created on the Roles screen, or whose password an administrator reset, holds a
+password somebody else knows. The hub shows that account no data until its owner changes
+the password (`hub/cnapp_authn_api.session_principal_dependency`). The console opened
+anyway, so the new member saw every screen empty and no reason.
+
+- **Sign-in** (`routes/Login.tsx`): when the account must change its password, the
+  change-password form opens instead of the console, with the username and current
+  password filled in and the reason stated.
+- **A session already open** (`components/AuthGate.tsx`) goes to `/login?change=1`.
+- **The rule** is `lib/signIn.afterSignIn`. The hub is unchanged: it still refuses data
+  to such an account.
+
 ### Added — the Onboarding Claims screen (review 2026-11-22, A-6)
 
 Onboarding claims had an API and no screen. A workspace saw its claims only through
