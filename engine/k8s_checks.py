@@ -17,9 +17,10 @@ namespace with no visible admission control may still have a cluster-wide defaul
 does not show) the row is WARN and says so.
 
 WHAT IS LEFT OUT. The system namespaces (``kube-*``) run the control plane and are
-excluded from workload findings, as on EKS; so are the subjects and bindings Kubernetes
-creates and reconciles itself (``system:`` subjects, and bindings labelled
-``kubernetes.io/bootstrapping: rbac-defaults``), which an operator cannot remove.
+excluded from workload findings, as on EKS; so are the RBAC grants Kubernetes creates and
+reconciles itself, which an operator cannot remove. Which grants those are is read from a
+table of what Kubernetes ships (``engine/k8s_rbac_defaults``): a ``system:`` name or the
+``kubernetes.io/bootstrapping: rbac-defaults`` label on a binding exempts nothing.
 
 Pure: no I/O.
 """
@@ -33,7 +34,8 @@ from engine import aws_checkdef as D
 from engine import aws_perm_ledger, cnapp_stig_map, k8s_cis, k8s_kiem, k8s_unused
 from engine import cnapp_finding
 from engine import k8s_core as C
-from engine import k8s_adapters, k8s_inventory, k8s_kubearmor, k8s_runner_checks
+from engine import k8s_adapters, k8s_inventory, k8s_kubearmor, k8s_rbac_defaults
+from engine import k8s_runner_checks
 from engine.k8s_source import RESOURCES, ClusterInfo, Collection
 from engine.k8s_source import resource as k8s_source_resource
 
@@ -812,8 +814,12 @@ def _builtin(obj: dict) -> bool:
     return labels.get("kubernetes.io/bootstrapping") == "rbac-defaults"
 
 
-def _operator_bindings(bindings: List[dict]) -> List[dict]:
-    return [b for b in bindings or [] if not _builtin(b)]
+def _operator_bindings(bindings: List[dict], cluster_scope: bool) -> List[dict]:
+    """The bindings without the grants Kubernetes itself ships. Read from the table of
+    what Kubernetes ships (``k8s_rbac_defaults``), never from the bootstrap label: a
+    subject added to a built-in binding, and a binding that only wears the label, are
+    judged like any other (adversarial review 2026-11-22, K-1)."""
+    return k8s_rbac_defaults.operator_grants(bindings, cluster_scope)
 
 
 def _binding_kind(scope: str) -> str:
@@ -827,13 +833,19 @@ def _binding_id(ctx: _Ctx, g: dict) -> str:
 
 def _cluster_admins(ctx: _Ctx) -> Set[tuple]:
     crs, crbs, roles, rbs = ctx.rbac()
-    ev = C.evaluate_rbac(crs, _operator_bindings(crbs), roles, _operator_bindings(rbs))
+    ev = C.evaluate_rbac(crs, _operator_bindings(crbs, True), roles,
+                         _operator_bindings(rbs, False))
     return set(ev["cluster_admin_subjects"])
 
 
 def _rbac_anonymous(ctx: _Ctx) -> List[Row]:
     crs, crbs, roles, rbs = ctx.rbac()
-    ev = C.evaluate_rbac(crs, _operator_bindings(crbs), roles, _operator_bindings(rbs))
+    # Kubernetes binds three of its own roles to the all-authenticated and unauthenticated
+    # groups itself (system:basic-user, system:discovery, system:public-info-viewer).
+    # Those exact grants are left out; the same groups added to another built-in binding,
+    # or a built-in name made again for another role, are not (K-1).
+    ev = C.evaluate_rbac(crs, _operator_bindings(crbs, True), roles,
+                         _operator_bindings(rbs, False))
     rows = []
     for a in ev["anonymous"]:
         rows.append(("FAIL", _binding_id(ctx, a),
@@ -845,12 +857,12 @@ def _rbac_anonymous(ctx: _Ctx) -> List[Row]:
 
 def _rbac_admin(ctx: _Ctx) -> List[Row]:
     crs, crbs, roles, rbs = ctx.rbac()
-    # EVERY binding, the bootstrap-labelled ones included. The label says Kubernetes
-    # made the binding, not that Kubernetes named every subject on it: a user added to
-    # the built-in cluster-admin binding is an administrator an operator made. The
-    # subject test below is what leaves Kubernetes' own (`system:` names) unreported
-    # (adversarial review 2026-11-22).
-    ev = C.evaluate_rbac(crs, crbs, roles, rbs)
+    # Every grant but the ones Kubernetes ships, whatever a binding's label says. A user
+    # added to the built-in cluster-admin binding is an administrator an operator made
+    # (adversarial review 2026-11-22, K-1), and so is `system:backdoor`: only the exact
+    # subject Kubernetes puts on the exact binding is its own (K-4).
+    ev = C.evaluate_rbac(crs, _operator_bindings(crbs, True), roles,
+                         _operator_bindings(rbs, False))
     rows = []
     for a in ev["cluster_admin"]:
         if C.is_component_admin(a["subject"]):
@@ -891,10 +903,11 @@ def _granted_any(specs, what: str):
         found: Dict[tuple, Tuple[dict, List[str]]] = {}
         for verbs, targets, label in specs:
             for group, resource in targets:
-                for g in C.subjects_granted(crs, _operator_bindings(crbs), roles,
-                                            _operator_bindings(rbs), verbs, group, resource):
+                for g in C.subjects_granted(crs, _operator_bindings(crbs, True), roles,
+                                            _operator_bindings(rbs, False), verbs, group,
+                                            resource):
                     s = g["subject"]
-                    if C.is_system_subject(s) or C._subject_key(s) in admins:
+                    if C.is_system_account(s) or C._subject_key(s) in admins:
                         continue            # admins are K8S-RBAC-02's; components are not findings
                     key = (C._subject_key(s), g["binding"], g["scope"])
                     labels = found.setdefault(key, (g, []))[1]

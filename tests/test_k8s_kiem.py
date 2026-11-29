@@ -98,11 +98,19 @@ def test_a_cluster_admin_is_not_kiems_finding_but_still_carries_the_edge():
 
 
 def test_kubernetes_own_components_and_reconciled_bindings_are_never_escalations():
+    """Kubernetes' own grant is the exact subject on the exact binding and role it ships
+    (``k8s_rbac_defaults``), and a system namespace's account. This test used to plant a
+    labelled binding to ``someone`` and an operator's binding to a ``system:`` user as
+    Kubernetes' own: both were the false clean of adversarial review 2026-11-22 (K-1,
+    K-4) and are now pinned as findings in tests/test_k8s_rbac_defaults.py."""
     a = _analyze(
-        clusterroles=[F.cluster_role("secret-reader", F.rule([""], ["secrets"], ["list"]))],
+        clusterroles=[
+            F.cluster_role("system:kube-controller-manager",
+                           F.rule([""], ["secrets"], ["list"]), builtin=True),
+            F.cluster_role("secret-reader", F.rule([""], ["secrets"], ["list"]))],
         clusterrolebindings=[
-            F.crb("builtin", "secret-reader", F.user("someone"), builtin=True),
-            F.crb("system", "secret-reader", F.user("system:kube-controller-manager")),
+            F.crb("system:kube-controller-manager", "system:kube-controller-manager",
+                  F.user("system:kube-controller-manager"), builtin=True),
             F.crb("kube-system-sa", "secret-reader", F.svc_account("coredns", "kube-system")),
         ])
     assert a.rows["subject"][0][0] == "PASS"

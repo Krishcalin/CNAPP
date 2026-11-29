@@ -37,8 +37,9 @@ subject travel on the graph so that join can match them.
 NEVER FALSE-CLEAN. The graph is built only from reads that completed; when an RBAC, pod or
 service-account read is missing the dependent checks are NOT EVALUATED by the caller
 (``engine/k8s_checks``) and no graph is built, so a refused read is never a clean cluster.
-Kubernetes' own components are excluded, exactly as the slice-2 checks exclude them; the
-``system:`` POPULATION groups are not components (``k8s_core.is_system_subject``), and a
+Kubernetes' own grants are excluded, exactly as the slice-2 checks exclude them: the
+subjects Kubernetes ships, on the bindings it ships them on (``k8s_rbac_defaults``), and
+the accounts of the system namespaces. A ``system:`` name exempts nothing, and a
 grant to ``system:serviceaccounts`` (or a namespace's, or ``system:authenticated``) is
 carried by every service account it covers, so their pods are followed like any other.
 
@@ -50,7 +51,7 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Set, Tuple
 
 from engine import aws_deepplane, cnapp_correlate as C, cnapp_estate
-from engine import k8s_core as K
+from engine import k8s_core as K, k8s_rbac_defaults as D
 from engine.aws_graph import SecurityGraph
 from engine.k8s_source import (ISSUER_READ, ClusterInfo, Collection, Issuer, admin_node_id,
                                as_issuer, cluster_scope_uid, node_id)
@@ -147,12 +148,14 @@ def reach_admin(crs, crbs, roles, rbs) -> Dict[tuple, _Reach]:
     """Every non-system subject that can reach cluster-admin, by its escalation primitives.
     A subject already holding cluster-admin is marked ``admin`` (the caller reports those
     under K8S-RBAC-02, not here, but the graph still carries the edge)."""
-    crbs, rbs = K.operator_bindings(crbs), K.operator_bindings(rbs)
+    # What Kubernetes ships is removed by the table of it, never by the bootstrap label or
+    # a `system:` name (adversarial review 2026-11-22, K-1 and K-4).
+    crbs, rbs = D.operator_grants(crbs, True), D.operator_grants(rbs, False)
     out: Dict[tuple, _Reach] = {}
 
     def _note(subject, primitive, scope, condition=None, force=False):
         # force: an operator-made cluster-admin grant to a kube-system service account
-        if K.is_system_subject(subject) and not force:
+        if K.is_system_account(subject) and not force:
             return
         key = K._subject_key(subject)
         r = out.get(key)

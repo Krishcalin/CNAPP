@@ -63,3 +63,9 @@ frontend/public/sample/crosswalk.json text eol=lf
 # The in-cluster runner image (deploy/cluster-runner): build.sh reads modules.txt line by
 # line on Linux, where a CR becomes part of the module name.
 deploy/cluster-runner/**        text eol=lf
+
+# Kubernetes' bootstrap RBAC bindings, vendored as fetched, and the table built from them.
+# tests/test_k8s_rbac_defaults.py holds each file to the sha256 the table records, and the
+# table to what the files build, byte for byte.
+tests/k8s_bootstrap_rbac/**     text eol=lf
+engine/k8s_rbac_defaults.json   text eol=lf

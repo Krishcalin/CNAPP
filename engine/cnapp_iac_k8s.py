@@ -17,7 +17,8 @@ Sources, all reduced to the manifest shape before any check runs:
     where a YAML manifest with none is not established (``kubectl -n`` decides it).
 
 Like the live checks, workloads in the system namespaces (``kube-*``) are not judged, and
-neither are RBAC objects Kubernetes creates for itself.
+neither are the RBAC grants Kubernetes creates for itself: the exact subjects it ships on
+its own bindings (``k8s_rbac_defaults``), and roles carrying its bootstrap label.
 
 One check has no live counterpart: ``IAC-K8S-01``, a container image with no tag or the
 ``latest`` tag (and no digest), so what runs is whatever the tag points at on the day.
@@ -30,7 +31,7 @@ import re
 from dataclasses import dataclass
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
-from engine import k8s_checks
+from engine import k8s_checks, k8s_rbac_defaults
 from engine import k8s_core as C
 from engine import cnapp_iac as I
 from engine.aws_codetocloud import Blocks, Unresolved
@@ -237,10 +238,18 @@ def _rbac(objs: Sequence[Obj], sink: I.Sink) -> None:
     crs, roles = docs("ClusterRole"), docs("Role", ns_fill=True)
     for kind in ("ClusterRoleBinding", "RoleBinding"):
         for o in by_kind.get(kind, []):
-            if builtin(o):
-                continue
             d = dict(o.doc)
             d["metadata"] = {**(d.get("metadata") or {}), "namespace": o.namespace}
+            # The grants Kubernetes itself ships are left out by the table of them, never
+            # by the bootstrap label, which a manifest may wear over any subject
+            # (adversarial review 2026-11-22, K-1). A value that is not stated matches no
+            # row, so it stays and is judged or left open below.
+            subjects = d.get("subjects")
+            if isinstance(subjects, list) and subjects:
+                d["subjects"] = [s for s in subjects if not k8s_rbac_defaults.is_shipped(
+                    d, s, kind == "ClusterRoleBinding")]
+                if not d["subjects"]:
+                    continue
             touched: List[str] = []
             tracked = I.track(d, touched)
             try:
@@ -259,8 +268,8 @@ def _rbac(objs: Sequence[Obj], sink: I.Sink) -> None:
                          f"{a['binding']} binds {a['role']} to {a['subject'].get('name')}"
                          + (" (an administrator role)" if a["admin"] else ""))
             for a in ev["cluster_admin"]:
-                if C.is_system_subject(a["subject"]):
-                    continue
+                if C.is_system_account(a["subject"]):
+                    continue        # a `system:` name is no exemption (K-4)
                 sink.add(I.FAIL, o.fmt, "K8S-RBAC-02", o.file, o.line, o.label,
                          f"{a['binding']} gives {C.subject_label(a['subject'])} cluster-wide "
                          f"administration ({a['role']})")

@@ -11,9 +11,10 @@ not hold, the finding is left **open** and says so.
 Status: **fixed** (in the commit that adds this file, with a regression test), **partly
 fixed**, or **open** (not changed; the reason is given).
 
-54 findings: 40 fixed, 3 partly fixed, 11 open. (The console findings C-7, C-8, C-9, C-12, C-15
-and C-22 were closed on 2026-11-29; each row below says what was already fixed by then and what
-that pass changed.)
+54 findings: 42 fixed, 3 partly fixed, 9 open. (On 2026-11-29 the console findings C-7, C-8, C-9,
+C-12, C-15 and C-22, the Google Cloud finding K-5 and the Kubernetes finding K-1 were closed, and
+K-4 was fixed everywhere except the two places its row names; each row below says what was
+already fixed by then and what that pass changed.)
 
 ## 1. Backend changes since the last review (`5faf3a5..f8c7154`)
 
@@ -54,10 +55,10 @@ that pass changed.)
 
 | Id | Sev | Finding | Status |
 |---|---|---|---|
-| K-1 | HIGH | K8S-RBAC-01/02 and K8S-KIEM-01 trusted a binding as Kubernetes' own on its bootstrap label alone, so a user added to the built-in `cluster-admin` binding passed. | partly fixed: K8S-RBAC-02 now judges every subject. K8S-RBAC-01 and K8S-KIEM-01 are open: exempting only the subjects Kubernetes ships needs a table of them that the repository does not hold. |
+| K-1 | HIGH | K8S-RBAC-01/02 and K8S-KIEM-01 trusted a binding as Kubernetes' own on its bootstrap label alone, so a user added to the built-in `cluster-admin` binding passed. | fixed (2026-11-29): the repository now holds that table, built from Kubernetes' own bootstrap policy at the release tags 1.26 to 1.37 (`engine/k8s_rbac_defaults.json`, sources in `tests/k8s_bootstrap_rbac/`). K8S-RBAC-01, K8S-RBAC-02, the K8S-RBAC grant checks and K8S-KIEM-01 exempt only the exact subject Kubernetes ships on the exact binding and role; the label is not read. `tests/test_k8s_rbac_defaults.py`. Not covered: a built-in role whose rules were changed. |
 | K-2 | HIGH | Any namespace named `kube-*` was skipped by every pod, PSA and NetworkPolicy check. | fixed: only `kube-system`, `kube-public`, `kube-node-lease` |
 | K-3 | HIGH | An operator-made binding that lets a `kube-system` ServiceAccount read Secrets passes K8S-RBAC-03. | **open**: `test_a_component_installed_into_kube_system_is_not_a_finding` pins this as a deliberate decision |
-| K-4 | HIGH | Any subject named `system:<anything>` is treated as a component, so `system:backdoor` holding cluster-admin passes K8S-RBAC-02. | **open**: needs an allowlist of real component names, a fact the repository does not hold |
+| K-4 | HIGH | Any subject named `system:<anything>` is treated as a component, so `system:backdoor` holding cluster-admin passes K8S-RBAC-02. | partly fixed (2026-11-29): fixed for the generic Kubernetes checks, the identity graph and the IaC checks: no `system:` name is a component. A user or group is exempt only as a row of the table of what Kubernetes ships (see K-1). The EKS path's `KSPM-03` in the AWS scanner and the unused-binding check still skip a `system:` name: **open** there. |
 | K-5 | MEDIUM | Google Cloud "not stated" WARN rows carry no NOT EVALUATED marker, so their controls count as failed and their checks as evaluated. | fixed: every Google Cloud WARN row is marked `NOT EVALUATED` where the row is made (`gcp_checks._result`, through `cnapp_finding.not_established`), the marker Azure's rows carry and `aws_state.is_not_evaluated` reads. No row changed between WARN and FAIL. Oracle Cloud had the same gap and takes the same line. Google Cloud scorecards change: controls that only such rows name move from failed to not evaluated, and checks with only such rows leave the evaluated count. |
 | K-6 | MEDIUM | AZ-AGW-02 raised (`min()` of nothing) on a gateway whose listeners name a profile the record does not list, aborting the scope's evaluation. | fixed |
 | K-7 | MEDIUM | GCP-VM-02 cites CIS-GCP 4.2 for any service account with the cloud-platform scope; 4.2 concerns the default account. | **open**: narrowing the check loses coverage; the citation is the owner's call |

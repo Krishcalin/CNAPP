@@ -235,6 +235,42 @@ What it does not do:
 - A node scan that cannot deliver still shows as a Running pod. Its log says why, and the
   hub reports the node as not reported.
 
+### Fixed — Kubernetes RBAC checks no longer trust a `system:` name or the bootstrap label (review 2026-11-22, K-1 and K-4)
+
+- **What was wrong.** A subject named `system:<anything>` was taken for a Kubernetes
+  component, so `system:backdoor` holding cluster-admin passed K8S-RBAC-02. A binding
+  carrying the label `kubernetes.io/bootstrapping: rbac-defaults` was taken for Kubernetes'
+  own, so a subject added to a built-in binding passed K8S-RBAC-01, the K8S-RBAC grant
+  checks and K8S-KIEM-01, and drew no path on the identity graph.
+- **The table.** `engine/k8s_rbac_defaults.json` holds every (binding, role, subject)
+  Kubernetes itself ships: 65 rows. It is built from Kubernetes' bootstrap policy test data
+  (`plugin/pkg/auth/authorizer/rbac/bootstrappolicy/testdata/` in kubernetes/kubernetes),
+  the three binding files at the `.0` release tag of each minor from 1.26 to 1.37. The
+  files are kept as fetched under `tests/k8s_bootstrap_rbac/`. The table records each
+  file's sha256 and the releases that ship each row. It is the union over those releases.
+- **The rule now.** A grant is Kubernetes' own only when the binding's kind, namespace and
+  name, its role, and the subject's kind, namespace and name equal one row
+  (`engine/k8s_rbac_defaults.py`). Neither the label nor the name is read. Any other
+  subject on a built-in binding, a built-in binding's name reused for another role, and a
+  `system:` name the table does not hold are judged like any other grant. The same rule
+  decides K8S-RBAC-01 and K8S-RBAC-02 over manifests and Terraform.
+- **What changes for a user.** A cluster can show new FAIL rows and new attack paths on
+  its next scan, and its posture score can fall:
+  - a user, group or service account added to a built-in binding;
+  - an operator-made binding to a `system:` user or group, `system:masters` included;
+  - a binding a release newer than 1.37 ships, or one behind a feature gate that is off
+    by default;
+  - a managed service's or a distribution's own component bindings to `system:` names
+    (they are not Kubernetes', so the table does not hold them).
+  The service accounts of the system namespaces are still left out (K-3, unchanged).
+- **Not changed.** The EKS checks inside the AWS scanner (`KSPM-03` still skips a
+  `system:` name) and the unused-binding check. A built-in role's rules are not compared
+  with what Kubernetes ships.
+- **Tests.** `tests/test_k8s_rbac_defaults.py` rebuilds the table from the vendored files,
+  holds each file to its sha256, and runs every covered release's real bindings through
+  the checks with no finding. `tests/_k8s_bootstrap_rbac_refresh.py` re-fetches the files
+  on a connected developer host (NETWORK.md lists the host).
+
 ### Added — PIM eligibility, Foundry agent deployments, agent checks, the Azure guard's full reach, DAST import and estate coverage in the console, the D4 REST guard
 
 - **PIM-eligible roles (Azure and Entra).** Azure role eligibility is read per subscription

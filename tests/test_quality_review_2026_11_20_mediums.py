@@ -377,7 +377,9 @@ def test_q51_an_operators_admin_account_in_kube_system_is_reported():
     from engine import k8s_core as C
     assert not C.is_component_admin({"kind": "ServiceAccount", "namespace": "kube-system",
                                      "name": "admin-user"})
-    assert C.is_component_admin({"kind": "Group", "name": "system:masters"})
+    # system:masters is Kubernetes' own only on the cluster-admin binding it ships, and
+    # k8s_rbac_defaults removes that grant before this is asked (review 2026-11-22, K-4)
+    assert not C.is_component_admin({"kind": "Group", "name": "system:masters"})
     assert not C.is_component_admin({"kind": "User", "name": "alice"})
 
 

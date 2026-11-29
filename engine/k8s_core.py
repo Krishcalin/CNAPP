@@ -435,15 +435,11 @@ def service_account_groups(namespace: str) -> Tuple[str, ...]:
             "system:authenticated")
 
 
-def is_system_subject(s: dict) -> bool:
-    """A Kubernetes component, not something an operator granted: ``system:`` users and
-    groups, and ServiceAccounts in the system namespaces.
-
-    Not every ``system:`` name is a component. The anonymous and authenticated groups, the
-    POPULATION groups (every service account, a namespace's service accounts, every node,
-    every bootstrap token) and a service account named as a user are who an operator's
-    binding reaches, so they are subjects like any other; only a population or account
-    of the system namespaces stays a component (review 2026-11-09, R-21)."""
+def _named_component(s: dict) -> Optional[bool]:
+    """Whether the subject's own words settle that it is, or is not, a component: a
+    service account, a namespace's service-account group or an account named as a user is
+    one when its namespace is a system namespace; everyone and the POPULATION groups never
+    are. None for any other name."""
     name = str(s.get("name") or "")
     if s.get("kind") == "ServiceAccount":
         return is_system_namespace(s.get("namespace"))
@@ -455,19 +451,55 @@ def is_system_subject(s: dict) -> bool:
     account = service_account_user(name)
     if account is not None:
         return is_system_namespace(account[0])
-    return name.startswith("system:")
+    return None
+
+
+def is_system_account(s: dict) -> bool:
+    """Is this subject a system namespace's service accounts: an account there, one named
+    as a user, or the namespace's whole group?
+
+    This is all the generic Kubernetes checks still take for a component on the subject's
+    own words. A ``system:`` NAME is not one: ``system:backdoor`` is a string anybody may
+    write in a binding, and it passed as a component (adversarial review 2026-11-22, K-4).
+    The users and groups Kubernetes really ships are exempt where Kubernetes ships them,
+    by ``engine/k8s_rbac_defaults``, before a check sees them."""
+    return bool(_named_component(s))
+
+
+def is_system_subject(s: dict) -> bool:
+    """A Kubernetes component, not something an operator granted: ``system:`` users and
+    groups, and ServiceAccounts in the system namespaces.
+
+    Not every ``system:`` name is a component. The anonymous and authenticated groups, the
+    POPULATION groups (every service account, a namespace's service accounts, every node,
+    every bootstrap token) and a service account named as a user are who an operator's
+    binding reaches, so they are subjects like any other; only a population or account
+    of the system namespaces stays a component (review 2026-11-09, R-21).
+
+    Any other ``system:`` name is still taken for a component HERE. The generic checks
+    and the identity graph no longer ask this: they read ``is_system_account`` over
+    ``k8s_rbac_defaults.operator_grants`` (K-4). What still does is the EKS path and the
+    unused-binding check."""
+    named = _named_component(s)
+    if named is not None:
+        return named
+    return str(s.get("name") or "").startswith("system:")
 
 
 def is_component_admin(s: dict) -> bool:
     """May this holder of cluster-admin be left unreported as one of Kubernetes' own?
-    Only a ``system:`` user or group. The bindings these checks read are the ones an
-    operator made (the bootstrap ones are filtered before), so a ServiceAccount named in
-    one was given cluster-admin by somebody, whatever namespace it lives in:
-    ``kube-system/admin-user`` (the dashboard and Helm 2 pattern) was passed as a
-    component (quality review 2026-11-20, #51)."""
+    Only a system namespace's service-account GROUP. The bindings these checks read are
+    what is left once the grants Kubernetes ships are removed
+    (``k8s_rbac_defaults.operator_grants``), so:
+
+    * a ServiceAccount named in one was given cluster-admin by somebody, whatever
+      namespace it lives in: ``kube-system/admin-user`` (the dashboard and Helm 2 pattern)
+      was passed as a component (quality review 2026-11-20, #51);
+    * a ``system:`` user or group named in one is not Kubernetes' grant either, whatever
+      its name says (adversarial review 2026-11-22, K-4)."""
     if s.get("kind") == "ServiceAccount" or service_account_user(str(s.get("name") or "")):
         return False
-    return is_system_subject(s)
+    return is_system_account(s)
 
 
 def subject_label(s: dict) -> str:

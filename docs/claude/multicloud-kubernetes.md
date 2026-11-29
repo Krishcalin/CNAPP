@@ -33,6 +33,31 @@ Moved out of `CLAUDE.md`. `CLAUDE.md` holds the rules every task needs. The EKS 
   - Adding a node kind means changing `cnapp_kinds`, `frontend/src/lib/nodes.ts`, `explorer.ts` and
     `tests/test_console_node_parity.KNOWN_KINDS` together.
 
+## Which RBAC grants are Kubernetes' own (2026-11-29)
+
+`engine/k8s_rbac_defaults.py` answers it from a table, `engine/k8s_rbac_defaults.json`.
+- **The rule.** A subject is Kubernetes' own only when the binding's kind, namespace and
+  name, the role it refers to, and the subject's kind, namespace and name equal one row.
+  The `kubernetes.io/bootstrapping: rbac-defaults` label on a binding and a `system:` name
+  exempt nothing. `operator_grants` removes the shipped grants; the `K8S-RBAC` checks,
+  `k8s_kiem.reach_admin` and the IaC RBAC checks judge what is left.
+- **Still exempt on the subject alone:** the service accounts of the system namespaces
+  (`k8s_core.is_system_account`). That is K-3, the owner's decision.
+- **The source.** Kubernetes' bootstrap policy test data
+  (`plugin/pkg/auth/authorizer/rbac/bootstrappolicy/testdata/` in kubernetes/kubernetes),
+  the three binding files at the `.0` tag of each minor from 1.26 to 1.37. They are kept as
+  fetched in `tests/k8s_bootstrap_rbac/<tag>/`. The table records each file's sha256 and
+  each row's releases, and is the union over those releases.
+- **To add a release:** add its tag to `TAGS` in `tests/_k8s_bootstrap_rbac_refresh.py`
+  and run it on a connected host. Never edit the table by hand, and never add a row from
+  memory. `tests/test_k8s_rbac_defaults.py` rebuilds the table from the files.
+- **What it does not cover.** A release newer than the table, a patch release that
+  changed the policy, a feature gate that is off by default, and a distribution's own
+  component bindings are not in the table, so their grants are reported. A built-in
+  ROLE's rules are not compared with what Kubernetes ships.
+- **Not moved onto the table:** the EKS path (`KSPM-03` in `aws_live_scanner.py`) and
+  `k8s_unused` still read `k8s_core.is_system_subject`, which trusts a `system:` name.
+
 ## Running images and their CVEs (2026-11-28)
 
 - **What a cluster runs.** The cluster inventory stores `running_images`. These are the
