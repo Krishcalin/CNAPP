@@ -25,8 +25,9 @@ def test_a_store_with_no_record_is_not_known_unencrypted_and_not_known_private()
     stores, inv = _inv(bare={"name": "bare"})
     s = stores["bare"]
     assert s["encryption_known"] is False and s["public_known"] is False
-    # the booleans stay for older readers, but neither is a finding
-    assert s["encrypted"] is False and s["public"] is False
+    # C-18 (2026-11-29): an unrecorded encryption is served as None with its reason, never
+    # as False. ``public`` stays a boolean, qualified by ``public_known``.
+    assert s["encrypted"] is None and s["encrypted_reason"] and s["public"] is False
     assert inv["unencrypted"] == 0
 
 
