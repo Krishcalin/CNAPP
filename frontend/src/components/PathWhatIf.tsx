@@ -36,7 +36,8 @@ function PathList({ title, paths, tone }: { title: string; paths: WhatIfResult['
   )
 }
 
-export function PathWhatIf({ path, chokes, account }: { path: AttackPath; chokes: ChokePoint[]; account: string | null }) {
+/** `account` is the AWS account the path belongs to; `scope` any other cloud's scope. */
+export function PathWhatIf({ path, chokes, account, scope = null }: { path: AttackPath; chokes: ChokePoint[]; account: string | null; scope?: string | null }) {
   const [picked, setPicked] = useState<Candidate | null>(null)
   const [result, setResult] = useState<WhatIfResult | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -44,9 +45,9 @@ export function PathWhatIf({ path, chokes, account }: { path: AttackPath; chokes
   const options = candidates(path, chokes)
 
   function run(c: Candidate) {
-    if (!account) return
+    if (!account && !scope) return
     setPicked(c); setBusy(true); setError(null); setResult(null)
-    api.pathWhatIf(account, [c.change])
+    ;(account ? api.pathWhatIf(account, [c.change]) : api.scopePathWhatIf(scope as string, [c.change]))
       .then(setResult)
       .catch((e: unknown) => setError((e as Error)?.message ?? String(e)))
       .finally(() => setBusy(false))
@@ -56,8 +57,8 @@ export function PathWhatIf({ path, chokes, account }: { path: AttackPath; chokes
     <Card dataTour="path-whatif" className="p-5">
       <div className="text-sm font-bold text-ink mb-1 flex items-center gap-1.5"><FlaskConical size={15} className="text-ink3" /> Test a fix</div>
       <p className="text-[12px] text-ink3 mb-3">Pick a hop or a choke point. The hub removes it from a copy of this scan’s graph, runs the path search again, and reports what that severs. Nothing is changed in your cloud or in the stored scan.</p>
-      {!account ? (
-        <div className="text-sm text-ink3">A fix can be tested on an AWS account’s stored graph so far. This path belongs to another kind of scope.</div>
+      {!account && !scope ? (
+        <div className="text-sm text-ink3">This path names no account or scope, so there is no stored graph to test a fix on.</div>
       ) : options.length === 0 ? (
         <div className="text-sm text-ink3">This path records no hop kind, so there is no hop to name to the hub.</div>
       ) : (

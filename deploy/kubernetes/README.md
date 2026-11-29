@@ -17,7 +17,7 @@ account. It needs no agent, never reads a Secret, and never reaches a node.
    | `admissionregistration.k8s.io` | validatingwebhookconfigurations |
 
    Never Secrets, because listing them returns their values. Never `nodes/proxy`, because
-   it reaches the kubelet. `tests/test_k8s_iac.py` fails if the role and the reads are
+   it reaches the kubelet. `tests/test_k8s_plugin.py` fails if the role and the reads are
    different.
 
    Services and Ingresses are read only for their load balancers' addresses and host

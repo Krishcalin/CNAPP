@@ -89,6 +89,8 @@ KNOWN_KINDS = frozenset({
     "CloudRunService", "CloudFunction", "GkeCluster",
     # GCP review fix R-06: a workload identity pool's principals bound directly.
     "GcpFederatedPrincipal",
+    # A Google account that holds a role (engine/gcp_graph K_USER).
+    "GcpUser",
     # Phase 2, the cross-cloud stitcher (engine/cnapp_stitch): one node per (issuer,
     # subject) a federation trust names, shared by every cloud that trusts it.
     "FederatedSubject",

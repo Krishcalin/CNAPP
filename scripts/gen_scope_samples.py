@@ -37,6 +37,10 @@ Writes, under frontend/public/sample/:
                                                            reads that as "not scanned"
   scope_<uid>_code-remediations.json  GET /scopes/{uid}/code-remediations (P1.3: the
                                Azure tenant with a demo IaC repo connected, and the cluster)
+  scope_<uid>_paths-proof.json GET /scopes/{uid}/paths/proof  each scanned scope's per-hop
+                               proof, by that cloud's own rules
+  account_<id>_paths-proof.json  GET /accounts/{id}/paths/proof  each AWS sample account's,
+                               from its own fixture graph and paths
 
     python scripts/gen_scope_samples.py            # regenerate
     python scripts/gen_scope_samples.py --check    # exit 1 if the committed files differ
@@ -111,12 +115,14 @@ def build() -> Dict[str, object]:
 
     reg = AccountRegistry.open(":memory:")
     results = InMemoryResultStore()
+    aws_accounts = []
     for a in _read("accounts.json"):
         reg.upsert_account(a["account_id"], now_epoch=NOW, alias=a.get("alias") or "")
         reg.set_onboarding_status(a["account_id"], a.get("onboarding_status") or "active", NOW)
         payload = _aws_payload(a["account_id"])
         if payload:
             results.put(a["account_id"], payload)
+            aws_accounts.append(a["account_id"])
 
     # Connection ids are minted by the store (twelve hex digits of a uuid4 by default);
     # counted here instead, in the same form, so the fixtures are the same bytes on
@@ -184,6 +190,8 @@ def build() -> Dict[str, object]:
         out[f"scope_{uid}_summary.json"] = svc.scope_summary(uid)
         out[f"scope_{uid}_catalog.json"] = svc.scope_catalog(uid)
         out[f"scope_{uid}_paths.json"] = svc.scope_paths(uid)
+        # what was read for each hop, by the scope's own cloud rules (the live route's answer)
+        out[f"scope_{uid}_paths-proof.json"] = svc.scope_path_proofs(uid)
         out[f"scope_{uid}_graph.json"] = svc.scope_graph(uid)
         # the Attack Surface screen under a non-AWS scope (attack surface feature 2)
         out[f"scope_{uid}_external-surface.json"] = svc.scope_external_surface(uid)
@@ -206,6 +214,9 @@ def build() -> Dict[str, object]:
                 "org_running-vulnerable-images.json": svc.org_running_vulnerable_images()})
     out[f"scope_{SA.CLUSTER_SCOPE}_code-remediations.json"] = \
         svc.scope_code_remediations(SA.CLUSTER_SCOPE)
+    # each AWS sample account's proof, from its own fixture graph and paths
+    for acct in aws_accounts:
+        out[f"account_{acct}_paths-proof.json"] = svc.path_proofs(acct)
     return out
 
 

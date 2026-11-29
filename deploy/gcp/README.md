@@ -44,7 +44,14 @@ never returns it. The connection is marked as using a long-lived secret. Rotate 
 A key connection can also turn on the Google Workspace directory read (2-step
 verification and super administrators). It is off unless you choose it. It needs
 domain-wide delegation for the scanner account, the Workspace customer id, and an
-administrator for the account to act as.
+administrator for the account to act as. Authorise these scopes for the scanner account's
+client id in the Admin console (Security > API controls > Domain-wide delegation):
+
+- `https://www.googleapis.com/auth/admin.directory.user.readonly`: the users read;
+- `https://www.googleapis.com/auth/admin.directory.group.member.readonly`: whether a user
+  is a member of a group a VPC Service Controls ingress rule names (`members.hasMember`).
+  It is requested on its own token, so leaving it out stops only that check. Each ingress
+  decision it would settle then stays conditioned and says the membership was not read.
 
 ## What is granted
 

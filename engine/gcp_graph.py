@@ -100,6 +100,8 @@ K_SA = "GcpServiceAccount"
 K_WIF = "GcpWorkloadIdentityProvider"
 K_FEDERATED = "GcpFederatedPrincipal"
 K_WORKFORCE = "GcpWorkforceGroup"
+#: A Google account (a Workspace or Cloud Identity user) that holds a role.
+K_USER = "GcpUser"
 K_ANYONE = "GcpAnyUser"
 K_BUCKET = "GcsBucket"
 K_DATASET = "BigQueryDataset"
@@ -141,6 +143,10 @@ def admin_node(project: str) -> str:
 
 
 ANYONE = "ow:gcp:anyone"
+
+
+def user_node(email: str) -> str:
+    return f"ow:gcp:user:{str(email or '').strip().lower()}"
 
 
 def federated_node(member: str) -> str:
@@ -1901,6 +1907,28 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
     ingress_note: Dict[str, str] = {}
     perimeter_closed: Dict[str, Tuple[str, str]] = {}
 
+    def group_admits(groups: Sequence[str], member: str) -> Tuple[str, str]:
+        """Does one of ``groups`` (IAM v1 ``group:`` members) hold ``member``? "yes" with
+        the group, "no", or "unknown" with why, from engine/gcp_reads
+        workspace_group_member (members.hasMember: direct or nested)."""
+        if not member.startswith("user:"):
+            return "unknown", ("Google's group membership check (members.hasMember) covers "
+                               "users only")
+        rows = (getattr(snap, "reads", None) or {}).get("workspace_group_member")
+        if rows is None:
+            return "unknown", ("its members are not read (the connection has not opted in to "
+                               "the Workspace directory read)")
+        user, gaps = member[len("user:"):], []
+        for grp in groups:
+            row = next((r for r in rows if r.get("target") == f"{grp[len('group:'):]}/{user}"), None)
+            if row is None or "item" not in row:
+                gaps.append(f"{grp}: {(row or {}).get('gap') or 'no answer recorded'}")
+            elif (row["item"] or {}).get("isMember") is True:
+                return "yes", grp
+        if gaps:
+            return "unknown", "its membership could not be read (" + "; ".join(gaps) + ")"
+        return "no", ""
+
     def ingress_verdict(perim: str, project: str, service: str,
                         member: Optional[str] = None) -> Tuple[str, str]:
         """Whether the perimeter's ingress rules admit an unauthenticated request from the
@@ -1917,6 +1945,8 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
         # there admits its members, whose membership is not read: conditioned.
         held = {f"projects/{project}"} | set(snap.ancestors.get(project, []))
         who = member or "unauthenticated requests"
+        group_why = ""
+        named_groups: List[str] = []
         best, why = "closed", (f"no ingress rule admits {who} from outside" if member else
                                "no ingress rule admits unauthenticated requests from outside")
         for pol in ingress.get(perim, []):
@@ -1931,9 +1961,14 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
             elif not (kind == "ANY_IDENTITY" or member in named
                       or (kind == "ANY_SERVICE_ACCOUNT" and member.startswith("serviceAccount:"))
                       or (kind == "ANY_USER_ACCOUNT" and member.startswith("user:"))):
-                if not any(i.startswith("group:") for i in named):
+                named_groups = sorted(i for i in named if i.startswith("group:"))
+                if not named_groups:
                     continue
-                via_group = True
+                answer, about = group_admits(named_groups, member)
+                if answer == "no":
+                    continue
+                via_group = answer != "yes"
+                group_why = about
             levels = [str(s.get("accessLevel")) for s in frm.get("sources") or ()
                       if isinstance(s, Mapping) and s.get("accessLevel")]
             if not levels:
@@ -1952,7 +1987,7 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
                 str((m or {}).get("method") or "") == "*" for m in o.get("methodSelectors") or ())
                 for o in ops)
             if via_group:
-                best, why = "cond", (f"{title} admits a group whose members are not read, "
+                best, why = "cond", (f"{title} admits {', '.join(named_groups)}: {group_why}, "
                                      f"so whether it admits {who} is not established")
                 continue
             if "*" in levels and whole:
@@ -2147,13 +2182,15 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
             verdict, why = (ingress_verdict(perim, project, service) if member == PUBLIC
                             else ingress_verdict(perim, project, service, member) if member
                             else ("cond", "the identity's member is not known here"))
-            bridge = "" if verdict == "open" or member == PUBLIC else bridge_between(home, project)
+            # the public and a person have no project, so no bridge can connect them
+            projectless = member == PUBLIC or str(member or "").startswith("user:")
+            bridge = "" if verdict == "open" or projectless else bridge_between(home, project)
             if verdict == "open":
                 outside = False
             elif bridge:
                 outside = False
                 bridged = {"perimeter": perim, "bridge": bridge}
-            elif verdict == "closed" and member != PUBLIC:
+            elif verdict == "closed" and not projectless:
                 why += "; " + bridge_note(home, project)
         add_cap_edge(ident, store, "CAN_READ_DATA", conditioned or outside, capability=cap,
                      deny_by=deny_by, why=why_grant if conditioned else (),
@@ -2321,6 +2358,22 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
                 drawn.add((sa_node(email), p))
                 identity_edges(sa_node(email), member, p, f"service account {email}")
         resource_edges(sa_node(email), member)
+
+    # Google accounts that hold a role: identities, drawn with the holdings the snapshot
+    # shows for them. A person's sign-in is not an entry here, so they start no ranked
+    # path; their edges say what each person can reach, and a read from outside a perimeter
+    # is decided by the ingress rules for THAT user (a group a rule names is checked with
+    # engine/gcp_reads workspace_group_member when the connection opts in).
+    for member in sorted(set(hier) | set(res)):
+        if not member.startswith("user:"):
+            continue
+        email = member_email(member)
+        if not email:
+            continue
+        uid = node(user_node(email), K_USER, email=email, name=email)
+        for p in snap.projects:
+            identity_edges(uid, member, p, f"user {email}")
+        resource_edges(uid, member)
 
     # ── workloads ──
     exposed: Dict[str, str] = {}

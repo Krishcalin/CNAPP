@@ -52,7 +52,7 @@ const BAND_ORDER = [
   'AzureAgentApplication',
   'VertexAiEndpoint', 'VertexWorkbenchInstance', 'VertexAgentEngine', 'DialogflowAgent',
   'InstanceProfile', 'KubeServiceAccount', 'KubeUser', 'KubeGroup', 'ServicePrincipal',
-  'IAMUser', 'IAMRole', 'IAMPrincipal', 'GcpFederatedPrincipal', 'GcpServiceAccount', 'EntraUser', 'EntraServicePrincipal',
+  'IAMUser', 'IAMRole', 'IAMPrincipal', 'GcpFederatedPrincipal', 'GcpServiceAccount', 'GcpUser', 'EntraUser', 'EntraServicePrincipal',
   'EntraAgentIdentity', 'GcpAgentIdentity',
   'OracleUser', 'OracleDynamicGroup', 'OracleGroup',
   'EntraGroup', 'IdentityCenterGroup', 'GcpWorkforceGroup', 'IdentityCenterInstance',

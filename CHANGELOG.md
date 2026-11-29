@@ -176,6 +176,34 @@ What changes for a user:
 - **API errors.** Some error details are worded differently. A client that matches
   on the text of an error, rather than on its status code, may need to change.
 
+### Added — test a fix on every cloud, one proof card per path, Google users, the vulnerability index on Windows
+
+- **Test a fix on every cloud.** `POST /scopes/{scope_uid}/paths/whatif` reruns each cloud's
+  own path search on a copy of the stored graph (`engine/cnapp_whatif_scopes.py`). On each
+  cloud's golden estate it reproduces the stored paths exactly. A Kubernetes path starts at
+  a pod holding a token, and the "can it still be reached" walk starts there.
+- **One proof card per path.** A non-AWS path's proof lists, in each hop, why it is
+  conditional, read back from the hop's own facts. The separate reasons card is gone.
+- **Wider proof coverage.**
+  - Kubernetes: pod exposure, pods running as a service account, image vulnerabilities.
+  - Azure: public blob containers, load balancer and gateway fronts, and Entra directory
+    hops (roles, Graph permissions, owners, group membership).
+  - Google Cloud: federated, workforce and user identities.
+  - Oracle: group membership.
+  - Three more commands, each checked against the vendor's reference: `az network lb
+    show`, `az network application-gateway show`, `oci iam group list-users`.
+- **Proofs in sample mode.** The sample generator saves each sample account's and scope's
+  proof, computed by the real hub.
+- **Google users.** Every `user:` member that holds a role is drawn as a `GcpUser` with its
+  role edges. No ranked path or finding changes. A group named in an ingress rule is now
+  checked for the user (`members.hasMember`), under the Workspace opt-in, on its own scope.
+- **The vulnerability index on Windows.** Windows refuses to rename over an index a reader
+  holds open; the new index is then published beside it (`<index>.g<n>`), and the reader
+  opens whichever one vouches for the bundle. The build lock uses `msvcrt` on Windows. POSIX
+  behaviour is unchanged.
+- **A guard on dead references.** `tests/test_doc_references.py` fails when a document names
+  a file, module or name that does not exist. Two dead references are fixed.
+
 ### Changed — the documents describe what the product does today
 
 - The README no longer says MonitorCloud scans AWS only. It names the clouds it scans, and what their attack paths

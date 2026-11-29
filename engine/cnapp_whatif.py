@@ -97,14 +97,16 @@ def apply(graph: dict, changes: Sequence[dict]) -> dict:
     }
 
 
-def reachable(graph: dict, start: str, kinds: Iterable[str]) -> set:
-    """Every node reachable from ``start`` over edges of ``kinds``. Unbounded."""
+def reachable(graph: dict, start, kinds: Iterable[str]) -> set:
+    """Every node reachable from ``start`` (one node id, or several) over edges of
+    ``kinds``. Unbounded."""
     kinds = set(kinds)
     out: Dict[str, List[str]] = {}
     for e in graph.get("edges", []):
         if e.get("kind") in kinds:
             out.setdefault(e.get("source"), []).append(e.get("target"))
-    seen, stack = {start}, [start]
+    starts = [start] if isinstance(start, str) else list(start)
+    seen, stack = set(starts), list(starts)
     while stack:
         for nxt in out.get(stack.pop(), ()):
             if nxt not in seen:
@@ -121,11 +123,15 @@ def _describe(c: dict) -> str:
 
 def simulate(graph: Optional[dict], stored_paths: Sequence[dict], changes: Sequence[dict], *,
              evaluate: Callable[[dict], List[dict]], path_kinds: Iterable[str],
-             entry: str = "internet") -> dict:
+             entry: str = "internet", entries: Optional[Sequence[str]] = None) -> dict:
     """What ``changes`` would do to the ranked paths of ``graph``.
 
     ``evaluate`` is the scan's own path search over a node-link graph; ``path_kinds`` the
-    edge kinds a path may walk."""
+    edge kinds a path may walk. ``entries`` are where the provider's paths start when that
+    is more than ``entry`` (a Kubernetes path starts at a pod holding a token); the
+    reachability walk starts from all of them."""
+    starts = list(entries) if entries else [entry]
+    where = entry if starts == [entry] else "any of its starting points"
     if graph is None:
         raise ChangeError("this scan stored no graph, so a change cannot be simulated")
     norm = validate(changes, graph)
@@ -140,8 +146,8 @@ def simulate(graph: Optional[dict], stored_paths: Sequence[dict], changes: Seque
     surfaced = [_brief(p) for k, p in a_keys.items() if k not in b_keys]
 
     after_graph = apply(graph, norm)
-    reach_before = reachable(graph, entry, path_kinds)
-    reach_after = reachable(after_graph, entry, path_kinds)
+    reach_before = reachable(graph, starts, path_kinds)
+    reach_after = reachable(after_graph, starts, path_kinds)
     terminals = []
     for t in sorted({p.get("terminal") for p in before if p.get("terminal")}):
         n_before = sum(1 for p in before if p.get("terminal") == t)
@@ -168,7 +174,7 @@ def simulate(graph: Optional[dict], stored_paths: Sequence[dict], changes: Seque
         if cut_off:
             verdict += (f" {len(cut_off)} of {len(terminals)} "
                         f"target{'' if len(terminals) == 1 else 's'} can no longer be reached "
-                        f"from {entry} at all.")
+                        f"from {where} at all.")
         elif surviving or surfaced:
             verdict += " Every target it touches can still be reached another way."
     if surfaced:

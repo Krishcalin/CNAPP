@@ -1,0 +1,38 @@
+{
+  "provider": "kubernetes",
+  "environment": "default",
+  "scope_uid": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+  "scope_path": [
+    "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b"
+  ],
+  "scanned": true,
+  "account": "k8s.cluster.6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+  "graph_held": true,
+  "strengths": [
+    {
+      "id": "unknown",
+      "meaning": "The stored graph holds no edge for this hop."
+    },
+    {
+      "id": "assumed",
+      "meaning": "Modelled, not read: the scan read a condition that makes this step possible, and did not observe the step itself."
+    },
+    {
+      "id": "unverified",
+      "meaning": "Derived from configuration the scanner itself marks as not confirmed."
+    },
+    {
+      "id": "conditioned",
+      "meaning": "Holds only if an attacker can satisfy a policy or trust condition."
+    },
+    {
+      "id": "established",
+      "meaning": "Read from configuration, with no condition recorded on it."
+    },
+    {
+      "id": "observed",
+      "meaning": "Read from configuration, and traffic matching it was seen in flow logs."
+    }
+  ],
+  "paths": []
+}

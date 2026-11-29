@@ -2662,6 +2662,28 @@ class PlatformService(AspmService):
         return {**self._scope_head(scope_uid, p),
                 **(body or {"graph_held": False, "strengths": [], "paths": []})}
 
+    def scope_path_whatif(self, scope_uid: str, changes: List[dict]) -> Optional[dict]:
+        """``path_whatif`` for any scope: an AWS account through ``aws_correlate``, every
+        other cloud through its own search rebuilt from the stored graph
+        (``engine/cnapp_whatif_scopes``). None (a 404) when no scan has reached the scope.
+        Raises ``cnapp_whatif.ChangeError`` for a change the graph cannot take, or for a
+        cloud with no search to run."""
+        from engine import cnapp_whatif, cnapp_whatif_scopes
+        if not changes:
+            raise cnapp_whatif.ChangeError("no change was given")
+        provider = self._scope_provider(scope_uid)
+        if provider == "aws":
+            return self.path_whatif(scope_uid, changes)
+        p = self.results.get_latest(scope_uid)
+        if not p:
+            return None
+        if not cnapp_whatif_scopes.supported(provider):
+            raise cnapp_whatif.ChangeError(f"a fix cannot be tested on a {provider} scope: "
+                                           f"there is no path search for it here")
+        return {**self._scope_head(scope_uid, p), "provider": provider,
+                **cnapp_whatif_scopes.simulate(provider, p.get("graph_full"),
+                                               p.get("attack_paths", []), changes)}
+
     def path_whatif(self, account_id: str, changes: List[dict]) -> Optional[dict]:
         """What a proposed fix would sever: ``changes`` applied to a COPY of the account's
         stored graph, the scan's own path search run on it, and the result compared with
