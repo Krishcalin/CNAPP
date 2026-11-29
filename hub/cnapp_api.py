@@ -2925,7 +2925,7 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
         Verify it with `scripts/overwatch_evidence.py verify --in <file> --pub <key>`,
         which is stdlib-only and needs no MonitorCloud install."""
         import time as _time
-        from engine import aws_evidence_bundle
+        from engine import aws_evidence_bundle, cnapp_envname
 
         try:
             seed = aws_evidence_bundle.seed_from_text(
