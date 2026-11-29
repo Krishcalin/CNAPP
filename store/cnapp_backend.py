@@ -470,6 +470,10 @@ class SqliteBackend(Backend):
 #: integer works; this one spells "OWMIGR".
 MIGRATION_LOCK_KEY = 0x4F574D494752
 
+#: Seconds a statement waits for a free pooled connection unless CNAPP_DB_POOL_TIMEOUT
+#: says otherwise (psycopg_pool's own default).
+POOL_WAIT_SECONDS = 30.0
+
 
 class PostgresBackend(Backend):
     """Pooled psycopg3 in production (a ``psycopg_pool.ConnectionPool`` built by
@@ -505,9 +509,20 @@ class PostgresBackend(Backend):
         try:
             min_size = int(os.getenv("CNAPP_DB_POOL_MIN", "2"))
             max_size = max(min_size, int(os.getenv("CNAPP_DB_POOL_MAX", "10")))
+            # How long a statement waits for a free pooled connection. It was the 3-second
+            # CONNECT timeout, so a burst of more slow statements than the pool holds
+            # failed with PoolTimeout after 3 seconds (review PG-7). Reaching the server
+            # at startup keeps the short timeout below.
+            wait = float(os.getenv("CNAPP_DB_POOL_TIMEOUT", "") or POOL_WAIT_SECONDS)
+            if wait <= 0:
+                raise ValueError("CNAPP_DB_POOL_TIMEOUT must be a positive number of seconds")
             pool = psycopg_pool.ConnectionPool(
                 conninfo=dsn, min_size=min_size, max_size=max_size,
-                timeout=connect_timeout, open=False, configure=_configure)
+                timeout=wait, open=False, configure=_configure,
+                # Test a connection before handing it out. A database restart, a failover
+                # or a proxy's idle timeout leaves every pooled connection dead, and
+                # without this the next statement on each one failed.
+                check=psycopg_pool.ConnectionPool.check_connection)
             pool.open(wait=True, timeout=connect_timeout)   # fail loud at startup if unreachable
         except StateBackendUnavailable:
             raise

@@ -254,6 +254,11 @@ def test_connect_builds_pool_configure_forces_autocommit(monkeypatch):
 
         def open(self, **kw):
             captured["opened"] = True
+            captured["open_kw"] = kw
+
+        @staticmethod
+        def check_connection(conn):
+            pass
 
     monkeypatch.setattr(psycopg_pool, "ConnectionPool", FakePool)
     be = B.PostgresBackend.connect("postgresql://u@h/db")
@@ -263,6 +268,26 @@ def test_connect_builds_pool_configure_forces_autocommit(monkeypatch):
     fc = FakeConn()
     captured["configure"](fc)
     assert fc.autocommit is True and fc.row_factory is not None
+    # review PG-7: a connection is tested before it is handed out (after a database
+    # restart every pooled one is dead), and a statement waits for a free connection for
+    # the pool's own timeout, not the 3-second connect timeout.
+    assert captured["check"] is not None
+    assert captured["check"] == FakePool.check_connection
+    assert captured["timeout"] == B.POOL_WAIT_SECONDS == 30
+    assert captured["open_kw"] == {"wait": True, "timeout": 3}   # startup still fails fast
+    monkeypatch.setenv("CNAPP_DB_POOL_TIMEOUT", "7.5")
+    B.PostgresBackend.connect("postgresql://u@h/db")
+    assert captured["timeout"] == 7.5
+    for bad in ("0", "-1", "soon"):
+        monkeypatch.setenv("CNAPP_DB_POOL_TIMEOUT", bad)
+        with pytest.raises(D.StateBackendUnavailable):
+            B.PostgresBackend.connect("postgresql://u@h/db")
+
+
+def test_the_pool_check_is_the_installed_pools_own():
+    """The name is read from the installed psycopg_pool, not from memory."""
+    import psycopg_pool
+    assert callable(psycopg_pool.ConnectionPool.check_connection)
 
 
 def test_transaction_goes_through_psycopg_transaction_cm():
