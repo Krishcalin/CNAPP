@@ -22,6 +22,11 @@ reconciles itself, which an operator cannot remove. Which grants those are is re
 table of what Kubernetes ships (``engine/k8s_rbac_defaults``): a ``system:`` name or the
 ``kubernetes.io/bootstrapping: rbac-defaults`` label on a binding exempts nothing.
 
+A grant that a binding Kubernetes does NOT ship gives a system namespace's service account
+is not a FAIL (a component installed there is expected to hold grants, and the API does
+not say which is one), and it is not passed in silence: it is a WARN row marked NOT
+EVALUATED that names the binding, the role and the account (K-3, ``_system_account_row``).
+
 Pure: no I/O.
 """
 from __future__ import annotations
@@ -865,11 +870,14 @@ def _rbac_admin(ctx: _Ctx) -> List[Row]:
                          _operator_bindings(rbs, False))
     rows = []
     for a in ev["cluster_admin"]:
+        rid = ctx.obj_id("ClusterRoleBinding", {"name": a["binding"]})
+        said = (f"{a['binding']} gives {C.subject_label(a['subject'])} cluster-wide "
+                f"administration ({a['role']})")
         if C.is_component_admin(a["subject"]):
+            # A system namespace's service-account group: not a FAIL, and said (K-3).
+            rows.append(("WARN", rid, _system_account_row(said)))
             continue
-        rows.append(("FAIL", ctx.obj_id("ClusterRoleBinding", {"name": a["binding"]}),
-                     f"{a['binding']} gives {C.subject_label(a['subject'])} cluster-wide "
-                     f"administration ({a['role']})"))
+        rows.append(("FAIL", rid, said))
     return rows or [("PASS", ctx.cluster_id, "No operator-made binding gives a user, a "
                      "group or a service account cluster-wide administration")]
 
@@ -888,8 +896,34 @@ def _rbac_wildcard(ctx: _Ctx) -> List[Row]:
     return rows or [("PASS", ctx.cluster_id, "No operator-defined role uses a wildcard")]
 
 
+#: Why a system namespace's service account that holds a grant is neither failed nor
+#: passed (adversarial review 2026-11-22, K-3; the owner's decision of 2026-11-29).
+_SYSTEM_ACCOUNT_WHY = (
+    "This is not reported as a failure. A component installed into a system namespace "
+    "(kube-system, kube-public, kube-node-lease) is expected to hold grants, and the scan "
+    "cannot tell a component from a grant an operator made. Kubernetes itself does not "
+    f"ship this grant ({k8s_rbac_defaults.COVERS}), so somebody installed it: confirm "
+    "that the binding belongs to a component you run.")
+
+
+def _system_account_row(grant: str) -> str:
+    """The message of the WARN row for a grant an operator-made binding gives a system
+    namespace's service account (or that namespace's service-account group).
+
+    The grant used to pass in silence. It is marked NOT EVALUATED, the words every reader
+    takes for "no verdict" (``cnapp_finding.not_established``), because that is what it
+    is: the grant is read, but whether it is a component's or an operator's is not in the
+    API. An unmarked WARN would count the check's controls as failed, which the decision
+    rules out, and a PASS beside it would be the clean result it also rules out. A grant
+    Kubernetes ships never reaches here (``k8s_rbac_defaults``)."""
+    return cnapp_finding.not_established(
+        f"whether this is a component's grant is not established: {grant}. "
+        f"{_SYSTEM_ACCOUNT_WHY}")
+
+
 def _granted(verbs: Set[str], targets: Tuple[Tuple[str, str], ...], what: str):
-    """A check that some non-system subject holds ``verbs`` on any of ``targets``."""
+    """A check that some subject outside the system namespaces holds ``verbs`` on any of
+    ``targets``; a system namespace's account that holds it is a WARN row (K-3)."""
     return _granted_any(((verbs, targets, what),), what)
 
 
@@ -901,22 +935,30 @@ def _granted_any(specs, what: str):
         crs, crbs, roles, rbs = ctx.rbac()
         admins = _cluster_admins(ctx)
         found: Dict[tuple, Tuple[dict, List[str]]] = {}
+        system: Dict[tuple, Tuple[dict, List[str]]] = {}
         for verbs, targets, label in specs:
             for group, resource in targets:
                 for g in C.subjects_granted(crs, _operator_bindings(crbs, True), roles,
                                             _operator_bindings(rbs, False), verbs, group,
                                             resource):
                     s = g["subject"]
-                    if C.is_system_account(s) or C._subject_key(s) in admins:
-                        continue            # admins are K8S-RBAC-02's; components are not findings
+                    if C._subject_key(s) in admins:
+                        continue            # admins are K8S-RBAC-02's
+                    # A system namespace's service account is not failed, and not passed
+                    # in silence either: its grant is a row of its own (K-3).
+                    held = system if C.is_system_account(s) else found
                     key = (C._subject_key(s), g["binding"], g["scope"])
-                    labels = found.setdefault(key, (g, []))[1]
+                    labels = held.setdefault(key, (g, []))[1]
                     if label not in labels:
                         labels.append(label)
-        rows = [("FAIL", _binding_id(ctx, g),
-                 f"{C.subject_label(g['subject'])} can {' and '.join(labels)} through "
-                 f"{g['binding']} ({g['role']}, {g['scope']})")
+
+        def said(g, labels):
+            return (f"{C.subject_label(g['subject'])} can {' and '.join(labels)} through "
+                    f"{g['binding']} ({g['role']}, {g['scope']})")
+        rows = [("FAIL", _binding_id(ctx, g), said(g, labels))
                 for g, labels in found.values()]
+        rows += [("WARN", _binding_id(ctx, g), _system_account_row(said(g, labels)))
+                 for g, labels in system.values()]
         return rows or [("PASS", ctx.cluster_id, f"No operator-granted subject can {what}")]
     return check
 
@@ -1087,9 +1129,9 @@ def _privesc(ctx: _Ctx) -> List[Row]:
     rows = _granted({"bind", "escalate"}, _ESCALATION_RESOURCES,
                     "bind or escalate roles")(ctx)
     rows += _granted({"impersonate"}, _IMPERSONATE, "impersonate others")(ctx)
-    fails = [r for r in rows if r[0] == "FAIL"]
-    return fails or [("PASS", ctx.cluster_id, "No operator-granted subject can bind, "
-                      "escalate or impersonate")]
+    flagged = [r for r in rows if r[0] in ("FAIL", "WARN")]
+    return flagged or [("PASS", ctx.cluster_id, "No operator-granted subject can bind, "
+                        "escalate or impersonate")]
 
 
 _ANY = {"get", "list", "watch", "create", "update", "patch", "delete", "deletecollection"}

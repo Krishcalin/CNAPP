@@ -377,7 +377,7 @@ FLOORS = {
     "test_k8s_adapters.py": 25,
     "test_k8s_audit_feed.py": 10,
     "test_k8s_azure_review_regressions.py": 27,
-    "test_k8s_checks.py": 32,
+    "test_k8s_checks.py": 39,
     "test_k8s_image_paths.py": 6,
     "test_k8s_kiem.py": 21,
     "test_k8s_kubearmor.py": 12,
