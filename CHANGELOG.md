@@ -73,6 +73,17 @@ minute before the hub answered.
 - A refresh of one feed (for example KEV) now writes the feed and builds the index
   again: 76 to 118 seconds on that feed, at under 450 MB.
 
+### Fixed — four findings the 2026-11-22 review left open (A-4, I-6, A-8, C-18)
+
+- **A-4, hidden scopes in configuration.** A member restricted to visibility groups
+  could read the id of a hidden Azure subscription, Google Cloud project, Kubernetes
+  cluster or Oracle tenancy from a connector rule or an application's resource ids,
+  because the scrub looked only for 12-digit AWS account ids. The scrub now reads the
+  workspace's scopes from the scope store and withholds any string that names a hidden
+  one, by its scope uid or its native id, in any letter case. An id that is only part of
+  a visible scope's longer id is not withheld. If the scope store cannot be read, the
+  scrub withholds every string.
+
 ### Changed — plain English in the product and its documents
 
 The text a person reads is now written in short, plain sentences with no idioms,

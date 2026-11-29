@@ -930,7 +930,17 @@ class PlatformService(AspmService):
         store = getattr(self.workspaces, "visibility", None)
         if store is None:
             return None
-        return store.resolve(workspace_id, subject or "", ancestors=self._scope_ancestors)
+        return store.resolve(workspace_id, subject or "", ancestors=self._scope_ancestors,
+                             scopes=lambda: self._scope_native_ids(workspace_id))
+
+    def _scope_native_ids(self, workspace_id: str) -> List[tuple]:
+        """Every non-AWS scope of the workspace as ``(scope_uid, native_id)``, read from
+        the scope store: what the visibility scrub needs to recognise a hidden
+        subscription, project, cluster or tenancy named inside configuration."""
+        if self.scopes is None:
+            return []
+        return [(s["scope_uid"], s.get("native_id") or "")
+                for s in self.scopes.list_scopes(workspace_id)]
 
     def _scope_ancestors(self, uid: str) -> List[str]:
         if self.scopes is None or cnapp_ref.provider_of_scope(uid) == "aws":
