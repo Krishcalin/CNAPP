@@ -164,6 +164,27 @@ def clean_params(params):
     return params
 
 
+def int4_or_none(value) -> Optional[int]:
+    """``value`` when it fits a 32-bit INTEGER column, else None. SQLite's type affinity
+    stores any integer (and any text) in such a column; PostgreSQL refuses a value out
+    of range, so the same row must be storable on both (review PG-8)."""
+    if isinstance(value, int) and not isinstance(value, bool) and -2 ** 31 <= value < 2 ** 31:
+        return value
+    return None
+
+
+def real_or_none(value) -> Optional[float]:
+    """``value`` as a finite float for a REAL / DOUBLE PRECISION column, else None.
+    SQLite stores the text 'HIGH' in a REAL column unchanged; PostgreSQL refuses it."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if number == number and abs(number) != float("inf") else None
+
+
 def canonicalize_resource(resource: str) -> str:
     """Stabilize a resource identifier so the finding key is reproducible across
     scans. Intentionally minimal (strip only) — the key must stay stable, and a
@@ -2731,7 +2752,8 @@ class StateStore:
             (acct, node, wid, row.get("node_kind"), row.get("rule_id"),
              row.get("rule_name"), row.get("message"), row.get("severity"),
              row.get("cvss_base"), row.get("cwe"), row.get("location"),
-             row.get("start_line"), row.get("source_tool"), json.dumps(sorted(sources)),
+             int4_or_none(row.get("start_line")), row.get("source_tool"),
+             json.dumps(sorted(sources)),
              int(bool(row.get("suppressed"))), row.get("mapping_status", "resolved"),
              first, int(row["last_seen_epoch"]), row.get("doc_id"),
              (None if row.get("code_reachable") is None else int(bool(row.get("code_reachable")))),
@@ -3129,7 +3151,8 @@ class StateStore:
             self._CDR_COLS[2:],
             (account, did, v.get("source"), v.get("type"), v.get("title"),
              v.get("node_id"), v.get("node_kind"), v.get("node_key"),
-             v.get("mapping_status", "resolved"), v.get("severity"), v.get("band"),
+             v.get("mapping_status", "resolved"), real_or_none(v.get("severity")),
+             v.get("band"),
              int(bool(v.get("on_attack_path"))), int(bool(v.get("reaches_crown"))),
              int(bool(v.get("hits_crown_node"))), int(bool(v.get("reachable_from_internet"))),
              int(bool(v.get("incident"))), int(v.get("priority_score") or 0),

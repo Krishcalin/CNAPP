@@ -132,3 +132,36 @@ def test_postgres_ddl_has_ingest_twins():
     assert "first_ingested_epoch BIGINT" in ddl and "cvss_base DOUBLE PRECISION" in ddl
     assert "BOOLEAN" not in ddl.split("ingested_vulns", 1)[1].split(")")[0]
     assert "PRIMARY KEY(account, node_id, cve)" in ddl
+
+
+# ── review PG-8: a start line the 32-bit column cannot hold ──────────────────
+def _sarif_result(line):
+    return {"locations": [{"physicalLocation": {"region": {"startLine": line}}}]}
+
+
+def test_a_sarif_start_line_is_kept_only_when_a_32_bit_column_can_hold_it():
+    """sast_findings.start_line is INTEGER. SQLite stored 3,000,000,000 and PostgreSQL
+    refused it ("integer out of range"), failing the upload."""
+    from engine import aws_ingest
+    assert aws_ingest._sast_startline(_sarif_result(42)) == 42
+    assert aws_ingest._sast_startline(_sarif_result(2 ** 31 - 1)) == 2 ** 31 - 1
+    for bad in (3_000_000_000, 2 ** 31, 0, -5, True, "12", 4.0, None):
+        assert aws_ingest._sast_startline(_sarif_result(bad)) is None, bad
+    # the first usable location wins, as before
+    two = {"locations": _sarif_result(2 ** 40)["locations"] + _sarif_result(7)["locations"]}
+    assert aws_ingest._sast_startline(two) == 7
+
+
+def test_the_store_does_not_pass_an_out_of_range_start_line_to_the_database():
+    """Other writers (a scanner pull) build the row themselves, so the store guards the
+    column too: an unstorable line is no line, and the finding is still stored."""
+    s = _store()
+    base = dict(account="111122223333", node_id="n", rule_id="r", source_tool="semgrep",
+                last_seen_epoch=5, message="m")
+    s.upsert_sast_finding({**base, "weakness_id": "w-big", "start_line": 3_000_000_000})
+    s.upsert_sast_finding({**base, "weakness_id": "w-ok", "start_line": 42})
+    got = {r[0]: r[1] for r in s._be.query_all(
+        "SELECT weakness_id, start_line FROM sast_findings WHERE account=?",
+        ("111122223333",))}
+    assert got == {"w-big": None, "w-ok": 42}
+    assert aws_state.int4_or_none(-2 ** 31) == -2 ** 31 and aws_state.int4_or_none("7") is None
