@@ -304,3 +304,75 @@ def test_statestore_legacy_raw_conn_path_works():
     st = S.StateStore(sqlite3.connect(":memory:"))
     st._migrate()
     assert st.open_findings("acct") == []          # dict(row) access must not raise
+
+
+# ── review PG-2: a NUL character in stored text ──────────────────────────────
+NUL = chr(0)
+REPL = chr(0xFFFD)
+
+
+def test_nul_is_replaced_in_every_parameter_path_on_postgres():
+    """Postgres refuses U+0000 in TEXT, so one such string was a 500, and inside
+    classify_and_diff it aborted the transaction and none of the scan was stored. Every
+    way a parameter reaches the driver replaces it."""
+    fc = FakeConn()
+    fc.stub("RETURNING id", ["id"], [(7,)])
+    be = _pg(fc)
+    bad, good = "a" + NUL + "b", "a" + REPL + "b"
+    be.execute("UPDATE t SET a=? WHERE b=?", (bad, 1))
+    be.executemany("INSERT INTO t(a) VALUES(?)", [(bad,), ("plain",)])
+    be.query_one("SELECT 1 FROM t WHERE a=?", [bad])
+    be.query_all("SELECT 1 FROM t WHERE a=?", (bad,))
+    be.scalar("SELECT 1 FROM t WHERE a=?", (bad,))
+    be.upsert("t", ["k", "v"], ["k"], ["v"], (bad, b"\x00raw"))
+    be.upsert_many("t", ["k", "v"], ["k"], ["v"], [(bad, 2)])
+    be.insert_returning_id("INSERT INTO t(a) VALUES(?)", (bad,))
+    with be.transaction():
+        be.lock_key(bad)
+    assert len(fc.execute_log) == 10
+    for sql, params in fc.execute_log:
+        assert not any(isinstance(p, str) and NUL in p for p in params), sql
+    assert [p for _, ps in fc.execute_log for p in ps if isinstance(p, str)].count(good) == 9
+    assert (fc.execute_log[6][1][1]) == b"\x00raw"       # bytes are not text: untouched
+
+
+def test_nul_is_replaced_the_same_way_on_sqlite_and_clean_parameters_are_untouched():
+    """Both engines store the same text. A parameter list with no NUL is passed through
+    as the very same object, so nothing changes for an ordinary statement."""
+    params = ("plain", 1, None, b"\x00")
+    assert S.clean_params(params) is params
+    assert S.clean_params({"a": "x"}) == {"a": "x"}
+    assert S.clean_params({"a": "x" + NUL}) == {"a": "x" + REPL}
+    assert S.clean_params(["x" + NUL, 2]) == ("x" + REPL, 2)
+    be = B.backend_for(":memory:")
+    try:
+        be.execute("INSERT INTO workspaces(workspace_id,name,slug,status,created_at,updated_at) "
+                   "VALUES(?,?,?,?,?,?)", ("ws-1", "prod" + NUL, "ws-1", "active", 1, 1))
+        assert be.scalar("SELECT name FROM workspaces WHERE name=?",
+                         ("prod" + NUL,)) == "prod" + REPL
+    finally:
+        be.close()
+
+
+def test_a_scan_with_a_nul_in_a_message_or_a_resource_keeps_its_findings():
+    """The finding key is computed in Python and compared with the key read back from
+    the row, so the key replaces the character exactly as the stored parameter does:
+    a second identical scan must report nothing new and nothing resolved."""
+    from types import SimpleNamespace as NS
+    st = S.StateStore(B.backend_for(":memory:"))
+    rows = [NS(check_id="S3-001", resource="bucket-1", status="FAIL", severity="HIGH",
+               message="tag value a" + NUL + "b", section="S3"),
+            NS(check_id="S3-002", resource="bucket" + NUL + "2", status="FAIL",
+               severity="HIGH", message="m", section="S3")]
+    assert S.finding_key("S3-002", "bucket" + NUL + "2") == "S3-002|bucket" + REPL + "2"
+    ts = S.make_scan_ts(1000)
+    st.record_scan("111111111111", "s1", ts, 50.0, {})
+    d1 = st.classify_and_diff("111111111111", "s1", ts, rows)
+    assert len(d1["new"]) == 2
+    ts2 = S.make_scan_ts(2000)
+    st.record_scan("111111111111", "s2", ts2, 50.0, {})
+    d2 = st.classify_and_diff("111111111111", "s2", ts2, rows)
+    assert d2["new"] == [] and d2["resolved"] == [] and d2["still_open"] == 2
+    stored = {f["finding_key"]: f for f in st.open_findings("111111111111")}
+    assert set(stored) == {"S3-001|bucket-1", "S3-002|bucket" + REPL + "2"}
+    assert stored["S3-001|bucket-1"]["message"] == "tag value a" + REPL + "b"

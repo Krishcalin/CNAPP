@@ -137,11 +137,40 @@ def make_scan_ts(epoch: int) -> ScanTs:
     return ScanTs(int(epoch), iso)
 
 
+#: What a NUL character is stored as. Postgres refuses U+0000 in TEXT ("text fields cannot
+#: contain NUL (0x00) bytes") and SQLite accepts it, so the backend replaces it on both and
+#: the two engines hold the same text (review PG-2).
+NUL_REPLACEMENT = "\ufffd"
+
+
+def clean_text(value):
+    """``value`` with every NUL character replaced, when it is a ``str`` that holds one;
+    anything else is returned as it is (the same object)."""
+    if type(value) is str and "\x00" in value:
+        return value.replace("\x00", NUL_REPLACEMENT)
+    return value
+
+
+def clean_params(params):
+    """A statement's parameters as the database will store them (``clean_text`` on each).
+    The same object is returned when nothing changes, which is every ordinary call."""
+    if isinstance(params, dict):
+        if any(type(v) is str and "\x00" in v for v in params.values()):
+            return {k: clean_text(v) for k, v in params.items()}
+        return params
+    if isinstance(params, (list, tuple)):
+        if any(type(v) is str and "\x00" in v for v in params):
+            return tuple(clean_text(v) for v in params)
+    return params
+
+
 def canonicalize_resource(resource: str) -> str:
     """Stabilize a resource identifier so the finding key is reproducible across
     scans. Intentionally minimal (strip only) — the key must stay stable, and a
-    lossy normalization would collapse distinct resources."""
-    return (resource or "").strip()
+    lossy normalization would collapse distinct resources. A NUL character is replaced
+    exactly as the backend replaces it in a stored parameter, so the key computed here
+    equals the key read back from the row."""
+    return clean_text(resource or "").strip()
 
 
 def finding_key(check_id: str, resource: str) -> str:

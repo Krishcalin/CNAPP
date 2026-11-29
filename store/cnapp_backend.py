@@ -41,6 +41,7 @@ from typing import Any, Iterable, Iterator, List, Optional, Sequence
 from store.aws_state_dialect import (PG_ADVISORY_LOCK, PG_LOCK_CLASS, PostgresDialect,
                                SqliteDialect, StateBackendUnavailable, build_upsert,
                                hybrid_row_factory, parse_state_url)
+from store.aws_state import clean_params
 
 
 @dataclass
@@ -109,7 +110,7 @@ class Backend(ABC):
     # ── shared surface (identical behavior on both engines) ─────────────────
     def execute(self, sql: str, params: Sequence = ()) -> ExecResult:
         with self._conn() as c:
-            cur = self._exec(c, self.dialect.convert(sql), params)
+            cur = self._exec(c, self.dialect.convert(sql), clean_params(params))
             if not self._in_txn():
                 c.commit()
             return ExecResult(getattr(cur, "lastrowid", None),
@@ -117,17 +118,17 @@ class Backend(ABC):
 
     def executemany(self, sql: str, seq: Iterable[Sequence]) -> None:
         with self._conn() as c:
-            self._execmany(c, self.dialect.convert(sql), list(seq))
+            self._execmany(c, self.dialect.convert(sql), [clean_params(p) for p in seq])
             if not self._in_txn():
                 c.commit()
 
     def query_one(self, sql: str, params: Sequence = ()):
         with self._conn() as c:
-            return self._exec(c, self.dialect.convert(sql), params).fetchone()
+            return self._exec(c, self.dialect.convert(sql), clean_params(params)).fetchone()
 
     def query_all(self, sql: str, params: Sequence = ()) -> list:
         with self._conn() as c:
-            return self._exec(c, self.dialect.convert(sql), params).fetchall()
+            return self._exec(c, self.dialect.convert(sql), clean_params(params)).fetchall()
 
     def scalar(self, sql: str, params: Sequence = ()) -> Any:
         row = self.query_one(sql, params)
@@ -146,7 +147,7 @@ class Backend(ABC):
         sql = build_upsert(table, cols, conflict_cols, update_cols, reset_cols,
                            returning, ph=self._ph)
         with self._conn() as c:
-            cur = self._exec(c, sql, params)
+            cur = self._exec(c, sql, clean_params(params))
             row = cur.fetchone() if returning else None
             if not self._in_txn():
                 c.commit()
@@ -157,7 +158,7 @@ class Backend(ABC):
         sql = build_upsert(table, cols, conflict_cols, update_cols, reset_cols,
                            ph=self._ph)
         with self._conn() as c:
-            self._execmany(c, sql, list(seq))
+            self._execmany(c, sql, [clean_params(p) for p in seq])
             if not self._in_txn():
                 c.commit()
 
@@ -261,7 +262,7 @@ class SqliteBackend(Backend):
 
     def insert_returning_id(self, sql, params, id_col="id") -> int:
         with self._conn() as c:
-            cur = self._exec(c, self.dialect.convert(sql), params)
+            cur = self._exec(c, self.dialect.convert(sql), clean_params(params))
             if not self._in_txn():
                 c.commit()
             return cur.lastrowid
@@ -525,12 +526,12 @@ class PostgresBackend(Backend):
         return conn.transaction()                # psycopg's own BEGIN/COMMIT/ROLLBACK
 
     def _lock_key(self, conn, name):
-        conn.execute(PG_ADVISORY_LOCK, (PG_LOCK_CLASS, name.replace("\x00", "�")))
+        conn.execute(PG_ADVISORY_LOCK, clean_params((PG_LOCK_CLASS, name)))
 
     def insert_returning_id(self, sql, params, id_col="id") -> int:
         rsql = self.dialect.convert(sql) + f" RETURNING {id_col}"
         with self._conn() as c:
-            row = c.execute(rsql, params).fetchone()
+            row = c.execute(rsql, clean_params(params)).fetchone()
             if not self._in_txn():
                 c.commit()
             return row[0]
