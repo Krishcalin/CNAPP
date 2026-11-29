@@ -115,6 +115,48 @@ def test_graph_props_keep_their_types_and_reserved_names_stay_reserved():
     assert edge["conditioned"] is False and edge["roles"] == ["Owner"]
 
 
+# ── review PG-4: a key column holds at most what a Postgres index row can ────
+def _long_id(n, tail):
+    """An id of ``n`` characters that does not compress (Postgres compresses an index
+    value before it measures it), ending in ``tail``."""
+    import hashlib
+    body = "".join(hashlib.sha256(str(i).encode()).hexdigest() for i in range(n // 64 + 1))
+    return body[:n - len(tail)] + tail
+
+
+@pytest.mark.parametrize("backend", BACKENDS, indirect=True)
+def test_a_very_long_node_id_is_stored_bounded_and_read_back_whole(backend):
+    """A 10,000-character node id was a ProgramLimitExceeded on graph_nodes_pkey, which
+    failed the whole stored scan. The key column holds a bounded form; the graph that is
+    read back is the graph that was written, so every edge still names its nodes."""
+    be, tag = backend
+    rows, key = ES.GraphRows(be), f"t{tag}-long"
+    a, b = _long_id(10_000, "-a"), _long_id(10_000, "-b")      # differ only at the end
+    gd = {"nodes": [{"id": a, "kind": "X", "n": 1}, {"id": b, "kind": "X"},
+                    {"id": "short", "kind": "Y"}],
+          "edges": [{"source": a, "target": b, "kind": "REACHES", "via": "p"},
+                    {"source": b, "target": a, "kind": "REACHES"},
+                    {"source": "short", "target": a, "kind": "REACHES"}]}
+    rows.replace(key, gd, now=1)
+    stored = [dict(r) for r in be.query_all(
+        "SELECT node_id, props_json FROM graph_nodes WHERE scope_uid=?", (key,))]
+    ids = sorted(r["node_id"] for r in stored)
+    assert len(ids) == 3 and len(set(ids)) == 3, "two long ids must not share a key"
+    assert all(len(i.encode()) <= ES.GRAPH_ID_MAX_BYTES for i in ids)
+    for r in be.query_all("SELECT src, dst FROM graph_edges WHERE scope_uid=?", (key,)):
+        r = dict(r)
+        assert len(r["src"].encode()) <= ES.GRAPH_ID_MAX_BYTES
+        assert len(r["dst"].encode()) <= ES.GRAPH_ID_MAX_BYTES
+        assert r["src"] in ids and r["dst"] in ids      # an edge's key is its node's key
+    # a short id is stored exactly as before, with nothing added to its props
+    (short,) = [r for r in stored if r["node_id"] == "short"]
+    assert short["props_json"] == "{}"
+    back = rows.graphs([key])[key]
+    assert _norm(back) == _norm(gd)
+    assert not any(k.startswith("__full") for row in back["nodes"] + back["edges"]
+                   for k in row)
+
+
 # ── the estate cache and its job: the backend store and its in-memory twin ────
 STORES = ["sqlite", "memory"]
 

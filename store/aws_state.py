@@ -173,12 +173,37 @@ def canonicalize_resource(resource: str) -> str:
     return clean_text(resource or "").strip()
 
 
+#: The longest key stored in an indexed column, in UTF-8 bytes. A PostgreSQL B-tree index
+#: row is limited to 2704 bytes ("index row size ... exceeds btree version 4 maximum
+#: 2704"), so one long resource name failed the INSERT and with it the whole scan's
+#: transaction (review PG-4). SQLite has no such limit; the bound is applied on both so a
+#: key means the same row on either engine.
+KEY_MAX_BYTES = 2000
+#: What marks a bounded key: the SHA-256 of the whole value follows it.
+KEY_DIGEST_MARK = "~sha256:"
+
+
+def bound_key(value: str, limit: int = KEY_MAX_BYTES) -> str:
+    """``value`` as it is stored in an indexed column: unchanged when it fits in
+    ``limit`` UTF-8 bytes (so every existing row keeps its identity), otherwise its
+    leading bytes followed by the SHA-256 of the whole value. Two long values that
+    differ anywhere get different keys, and the result is never over ``limit`` bytes.
+    The full value belongs in a column that is not indexed."""
+    raw = value.encode("utf-8", "surrogatepass")
+    if len(raw) <= limit:
+        return value
+    tail = KEY_DIGEST_MARK + hashlib.sha256(raw).hexdigest()
+    return raw[:limit - len(tail)].decode("utf-8", "ignore") + tail
+
+
 def finding_key(check_id: str, resource: str) -> str:
     """Stable finding identity — mirrors ``aws_live_scanner.finding_key`` format
     (``check_id|resource``) with a canonicalized resource. ``KEY_VERSION`` is
     persisted so any future canonicalization change is a migration, never an
-    in-place hash swap."""
-    return f"{check_id}|{canonicalize_resource(resource)}"
+    in-place hash swap. A key over ``KEY_MAX_BYTES`` is bounded (``bound_key``): the
+    check id still leads it, and the whole resource stays in the row's ``resource``
+    column."""
+    return bound_key(f"{check_id}|{canonicalize_resource(resource)}")
 
 
 #: The fingerprint scheme. A stored fingerprint without this prefix was computed by an
