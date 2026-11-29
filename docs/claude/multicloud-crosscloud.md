@@ -85,7 +85,10 @@ Moved out of `CLAUDE.md`. `CLAUDE.md` holds the rules every task needs.
   - **Cross-cloud console screen:** `routes/CrossCloud.tsx` + `lib/crosscloud.ts`. A node's
     cloud is the one the hub states (`nodes` in the view, `cnapp_stitch.node_rows`). It is
     never guessed from an id. `/cross-cloud` is in `SCOPE_AWARE_ROUTES` because it is the
-    same under every scope. Raise `ESTATE_VIEW` when the view reads more (it is 5).
+    same under every scope. Raise `ESTATE_VIEW` when the view reads more (it is 6). The view names the connected
+    accounts and scopes with no stored scan (`scopes_without_scan`, set in
+    `PlatformService.estate`), and `coverage.complete` is false while there are any: the
+    screen says "Every connected scope was joined" only of the connected ones.
 - **Contract v2 (decision #7, 2026-11-24):** AWS output changed on purpose, in one release.
   - **Federation facts and Identity Center are on by default** (see above).
   - **EKS nodes name their twin.**

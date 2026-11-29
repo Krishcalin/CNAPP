@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   bannerText, EMPTY_FORM, formProblems, formToBody, globProblem, groupToForm, memberProblem,
-  restrictionGroupNames, selectorPhrases, selectsSummary, setByLabel, splitList,
+  listState, restrictionGroupNames, selectorPhrases, selectsSummary, setByLabel, splitList,
   type VisibilityGroup,
 } from './visibility'
 
@@ -120,5 +120,25 @@ describe('the banner says a view is a subset', () => {
   it('says plainly when the member sees nothing at all', () => {
     expect(bannerText({ workspace_id: 'ws-a', restricted: true, groups: [] }))
       .toMatch(/see no account or scope/)
+  })
+})
+
+// ── review 2026-11-29, CB-8: a failed read is not an empty list ───────────────
+describe('listState (CB-8)', () => {
+  it('a failed read is an error, never "nobody is restricted"', () => {
+    expect(listState(null, '502 Bad Gateway')).toBe('error')
+    // even if a stale list is still held, the failure is what is shown
+    expect(listState([], '502 Bad Gateway')).toBe('error')
+  })
+  it('tells loading, empty and rows apart', () => {
+    expect(listState(null, '')).toBe('loading')
+    expect(listState(undefined, null)).toBe('loading')
+    expect(listState([], '')).toBe('empty')
+    expect(listState([1], '')).toBe('rows')
+  })
+  it('with the group list unread, an unmatched id is not called a deleted group', () => {
+    const r = { workspace_id: 'ws-a', principal: 'alice', set_by: 'root', group_ids: ['vg-000000000001'] }
+    expect(restrictionGroupNames(r, [], false)).toEqual(['vg-000000000001 (group names not loaded)'])
+    expect(restrictionGroupNames(r, [], true)).toEqual(['vg-000000000001 (deleted)'])
   })
 })

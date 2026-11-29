@@ -354,3 +354,40 @@ def test_the_empty_view_carries_the_nodes_key():
     svc, client = _estate(aws=[(ACCT_A, "ws-a", None)], scan=False)
     out = H._paths(client)
     assert out["nodes"] == {}
+
+
+# ── review 2026-11-29, CB-5: connected and never scanned is not "joined" ─────
+def _connect_unscanned(svc, account, workspace="ws-a"):
+    svc.registry.upsert_account(account, now_epoch=1000, role_arn="r",
+                                external_id_ref="ssm://x")
+    svc.registry.set_onboarding_status(account, "active", 1000)
+    svc.registry.bind_account(account, workspace, 1000)
+
+
+def test_a_connected_account_with_no_scan_makes_the_view_incomplete_and_is_named():
+    svc, client = _estate(aws=[(ACCT_A, "ws-a", _trusts_entra())])
+    whole = H._paths(client)
+    assert whole["coverage"]["complete"] is True and whole["scopes_without_scan"] == []
+    _connect_unscanned(svc, ACCT_B)                       # connected, never scanned
+    out = H._paths(client)
+    assert out["scopes_without_scan"] == [ACCT_B]
+    assert out["scopes_without_scan_total"] == 1 and out["scopes_without_scan_truncated"] is False
+    assert out["coverage"]["complete"] is False
+    assert ACCT_B not in out["accounts"]                  # it was not joined, and is not listed as joined
+    # scanning it makes the view whole again
+    _add_account(svc, ACCT_B, "ws-a", _trusts_entra())
+    out = H._paths(client)
+    assert out["scopes_without_scan"] == [] and out["coverage"]["complete"] is True
+
+
+def test_the_view_that_cannot_be_built_still_names_the_unscanned_scopes():
+    svc, client = _estate(scan=False, aws=[(ACCT_A, "ws-a", _ANY_GITHUB)])
+    _connect_unscanned(svc, ACCT_B)
+    out = H._paths(client)
+    assert "at least two scanned scopes" in out["note"]
+    assert out["scopes_without_scan"] == [ACCT_B]
+
+
+def test_the_estate_view_version_covers_the_unscanned_scopes():
+    from hub import cnapp_service
+    assert cnapp_service.ESTATE_VIEW >= 6
