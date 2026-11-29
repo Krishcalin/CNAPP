@@ -11,7 +11,7 @@ import {
   type GroupForm, type MyVisibility, type Restriction, type VisibilityGroup,
 } from '../lib/visibility'
 import { useWorkspace } from '../state/workspaceContext'
-import { ALL_WORKSPACES } from '../lib/workspace'
+import { adminWorkspace } from '../lib/workspace'
 import { confirmed } from '../lib/runAction'
 
 /**
@@ -52,8 +52,7 @@ export function VisibilityGroups() {
   const { active, options } = useWorkspace()
   // The workspace on screen; when the hub decides (one membership), the caller's own,
   // and on a single-tenant install the default one.
-  const workspace = active && active !== ALL_WORKSPACES ? active
-    : (options.find(o => o.id !== ALL_WORKSPACES)?.id ?? 'ws-default')
+  const workspace = adminWorkspace(active, options)
   const [mine, setMine] = useState<MyVisibility | null>(null)
   const [groups, setGroups] = useState<VisibilityGroup[] | null>(null)
   const [restrictions, setRestrictions] = useState<Restriction[] | null>(null)

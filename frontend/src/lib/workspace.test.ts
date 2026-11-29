@@ -9,7 +9,7 @@
  * the header is sent. With one workspace nothing changes: no header, no picker.
  */
 import { describe, it, expect } from 'vitest'
-import { chooseWorkspace, workspaceHeaders, isWorkspaceId, ALL_WORKSPACES } from './workspace'
+import { accountsRefusedQuietly, adminWorkspace, chooseWorkspace, workspaceHeaders, isWorkspaceId, ALL_WORKSPACES } from './workspace'
 
 const me = (memberships: Record<string, string>, is_superadmin = false) => ({ memberships, is_superadmin })
 const choose = (over: Partial<Parameters<typeof chooseWorkspace>[0]>) =>
@@ -123,5 +123,51 @@ describe('R-60 workspace ids', () => {
   it('isWorkspaceId takes the ids the hub mints and nothing a header or path could abuse', () => {
     for (const ok of ['ws-default', 'ws-acme', 'ws_1', 'acme.prod']) expect(isWorkspaceId(ok), ok).toBe(true)
     for (const bad of ['', '*', 'a b', 'a/b', 'a\r\nX-Evil: 1', '..', 'x'.repeat(129)]) expect(isWorkspaceId(bad), bad).toBe(false)
+  })
+})
+
+// ── review 2026-11-29, CB-9: an administration screen acts on the workspace on screen ──
+describe('adminWorkspace (CB-9)', () => {
+  const opt = (id: string) => ({ id, label: id, role: null })
+
+  it('a platform administrator who picked a workspace manages that one, not ws-default', () => {
+    // memberships {} is the superadmin case the Roles screen got wrong
+    const w = choose({ me: me({}, true), all: ['ws-acme', 'ws-default'], requested: 'ws-acme' })
+    expect(w.active).toBe('ws-acme')
+    expect(adminWorkspace(w.active, w.options)).toBe('ws-acme')
+  })
+
+  it('with "all workspaces" on screen it is the first real workspace, never the "*" view', () => {
+    const w = choose({ me: me({}, true), all: ['ws-acme', 'ws-default'] })
+    expect(w.active).toBe(ALL_WORKSPACES)
+    expect(adminWorkspace(w.active, w.options)).toBe('ws-acme')
+  })
+
+  it('a sole membership (the hub decides) is that membership', () => {
+    const w = choose({ me: me({ 'ws-acme': 'admin' }) })
+    expect(w.active).toBeNull()
+    expect(adminWorkspace(w.active, w.options)).toBe('ws-acme')
+  })
+
+  it('a member of several manages the one that is selected', () => {
+    const w = choose({ me: me({ 'ws-globex': 'admin', 'ws-acme': 'admin' }), requested: 'ws-globex' })
+    expect(adminWorkspace(w.active, w.options)).toBe('ws-globex')
+  })
+
+  it('no identity and no option is the single-tenant default', () => {
+    expect(adminWorkspace(null, [])).toBe('ws-default')
+    expect(adminWorkspace(ALL_WORKSPACES, [opt(ALL_WORKSPACES)])).toBe('ws-default')
+  })
+})
+
+describe('accountsRefusedQuietly (CB-12)', () => {
+  it('hides the accounts card only for the plain not-an-administrator refusal', () => {
+    expect(accountsRefusedQuietly('requires workspace admin')).toBe(true)
+    expect(accountsRefusedQuietly('403 Forbidden')).toBe(true)
+  })
+  it('shows every other failure', () => {
+    expect(accountsRefusedQuietly('502 Bad Gateway')).toBe(false)
+    expect(accountsRefusedQuietly('change your password before managing users')).toBe(false)
+    expect(accountsRefusedQuietly('the request failed')).toBe(false)
   })
 })

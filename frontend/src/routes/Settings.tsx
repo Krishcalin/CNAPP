@@ -8,7 +8,7 @@ import { useFetch } from '../lib/useFetch'
 import { api } from '../api/client'
 import { Card, Loader, ErrorNote, Empty, SevDot } from '../components/ui'
 import { useDeepLinkPanel } from '../lib/deeplink'
-import { capNote } from '../lib/cap'
+import { cap, capNote } from '../lib/cap'
 import { fromFormValues, toFormValues, type FieldSpec } from '../lib/connectorConfig'
 import { disagreements, noteCell, scanCell, STATE_LABEL } from '../lib/tickets'
 import { runAction } from '../lib/runAction'
@@ -645,13 +645,22 @@ function ConnectorRow({ c, previewAccount, accountScoped, onChanged, onEdit, dat
 function statusColor(s: string): string {
   return s === 'sent' ? 'var(--low)' : s === 'failed' ? 'var(--crit)' : 'var(--ink3)'
 }
+const DELIVERY_ROWS = 500
 function DeliveriesTab() {
   const { data, loading, error } = useFetch<Delivery[]>(() => api.listDeliveries(), [])
   if (loading) return <Loader />
   if (error) return <ErrorNote msg={error} />
   if (!data || data.length === 0) return <Card className="p-2"><Empty icon={<Bell size={26} />}>No deliveries yet. Enable a connector, add a rule, then run a scan.</Empty></Card>
+  // The hub's delivery log has no limit. The newest DELIVERY_ROWS are drawn, and the cut
+  // is stated beside the table (lib/cap).
+  const shown = cap(data, DELIVERY_ROWS)
   return (
     <Card className="overflow-hidden">
+      {shown.note && (
+        <div role="status" className="px-4 py-2.5 text-xs text-ink2 border-b border-line">
+          Showing the {shown.shown.length.toLocaleString()} most recent of {shown.total.toLocaleString()} deliveries ({shown.note}).
+        </div>
+      )}
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
@@ -665,7 +674,7 @@ function DeliveriesTab() {
             </tr>
           </thead>
           <tbody>
-            {data.map((d) => (
+            {shown.shown.map((d) => (
               <tr key={d.id} className="border-b border-line2 last:border-0">
                 <td className="px-4 py-2.5"><span className="inline-flex items-center gap-1.5 font-semibold text-xs" style={{ color: statusColor(d.status) }}><span className="h-2 w-2 rounded-full" style={{ background: statusColor(d.status) }} />{d.status}</span></td>
                 <td className="px-4 py-2.5 font-mono text-xs text-ink2">{d.account}</td>

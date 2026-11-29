@@ -6,6 +6,8 @@ import {
 } from '../api/sso'
 import { ASSIGNABLE_ROLES, redirectUriFor, validateIdpForm, type IdpForm } from '../lib/sso'
 import { splitList } from '../lib/visibility'
+import { confirmed } from '../lib/runAction'
+import { policyCardState, policyConfirmText } from '../lib/ssoPolicy'
 import { Card, Chip, Empty, ErrorNote, Loader } from '../components/ui'
 
 /**
@@ -185,6 +187,7 @@ function Mappings({ idp }: { idp: Idp }) {
   }
 
   async function remove(m: Mapping) {
+    if (!confirmed(`Delete the mapping of ${m.claim} = ${m.value} to ${m.role} in ${m.workspace_id}? People who sign in only through it get no access at their next sign-in.`)) return
     setError('')
     try { await sso.deleteMapping(idp.idp_id, m.mapping_id); load() } catch (err) { setError(message(err)) }
   }
@@ -268,11 +271,17 @@ function IdpCard({ idp, onEdit, onChanged }: { idp: Idp; onEdit: () => void; onC
         <div className="ml-auto flex gap-1.5">
           <button className={BTN} disabled={busy} onClick={doTest}><RefreshCw size={13} /> Test</button>
           <button className={BTN} disabled={busy} onClick={onEdit}>Edit</button>
-          <button className={BTN} disabled={busy} onClick={() => run(() => sso.setEnabled(idp.idp_id, !idp.enabled))}>
+          <button className={BTN} disabled={busy} onClick={() => {
+            if (idp.enabled && !confirmed(`Disable ${idp.display_name}? Everyone who signed in through it is signed out now, and nobody can sign in through it until it is enabled again.`)) return
+            run(() => sso.setEnabled(idp.idp_id, !idp.enabled))
+          }}>
             {idp.enabled ? <><Lock size={13} /> Disable</> : <><LockOpen size={13} /> Enable</>}
           </button>
           <button className={BTN} disabled={busy || idp.enabled} title={idp.enabled ? 'Disable it first' : ''}
-                  onClick={() => run(() => sso.deleteIdp(idp.idp_id))}><Trash2 size={13} /></button>
+                  onClick={() => {
+                    if (!confirmed(`Delete the identity provider ${idp.display_name} and its mappings? This cannot be undone.`)) return
+                    run(() => sso.deleteIdp(idp.idp_id))
+                  }}><Trash2 size={13} /></button>
         </div>
       </div>
       <div className="mt-1 font-mono text-xs text-ink2 break-all">{idp.issuer}</div>
@@ -294,12 +303,16 @@ function PolicyCard({ idps }: { idps: Idp[] }) {
   const [names, setNames] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  useEffect(() => {
+  const load = useCallback(() => {
+    setError('')
     sso.getPolicy().then((p) => { setPolicy(p); setNames(p.break_glass.join(', ')) })
       .catch((e) => setError(message(e)))
   }, [])
+  useEffect(load, [load])
 
   async function save(required: boolean) {
+    const ask = policyConfirmText(policy, required)
+    if (ask && !confirmed(ask)) return
     setBusy(true); setError('')
     try {
       const p = await sso.putPolicy({
@@ -321,7 +334,17 @@ function PolicyCard({ idps }: { idps: Idp[] }) {
         applies to them. At least one must be a platform superadmin, so that an identity-provider
         outage cannot block every sign-in. Turning this on ends every other password session.
       </p>
-      {policy == null && !error ? <Loader /> : (
+      {/* An unread policy is not "not required": with the read failed, the card drew the
+          Require button and an empty break-glass box, as if single sign-on were off and
+          nobody were exempt (review 2026-11-29, CB-14). Only the error and a retry. */}
+      {policyCardState(policy, error) === 'loading' ? <Loader />
+        : policyCardState(policy, error) === 'unread' ? (
+          <div className="mt-3 flex flex-col gap-2">
+            <ErrorNote msg={error} title="The sign-in policy did not load." />
+            <p className="text-xs text-ink3">Whether single sign-on is required, and which accounts are break-glass, is not known until it loads.</p>
+            <div><button className={BTN} onClick={load}>Try again</button></div>
+          </div>
+        ) : (
         <div className="mt-3 flex flex-wrap items-end gap-3">
           <Field label="Break-glass accounts (local usernames, comma-separated)">
             <input className={`${INPUT} min-w-[18rem]`} value={names} onChange={(e) => setNames(e.target.value)} />
@@ -340,7 +363,7 @@ function PolicyCard({ idps }: { idps: Idp[] }) {
           )}
         </div>
       )}
-      {error && <div className="mt-2"><ErrorNote msg={error} /></div>}
+      {error && policy != null && <div className="mt-2"><ErrorNote msg={error} /></div>}
     </Card>
   )
 }
