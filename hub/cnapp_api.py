@@ -144,7 +144,7 @@ READ_ONLY_POSTS = frozenset({
 })
 
 #: Path parameters that name an object some workspace owns (``service.owner_block``).
-OWNED_PATH_PARAMS = ("account_id", "scope_uid", "connector_id", "connection_id")
+OWNED_PATH_PARAMS = ("account_id", "scope_uid", "connector_id", "connection_id", "claim_id")
 
 
 def is_write_request(method: str, route_path: str) -> bool:
@@ -872,14 +872,80 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
                            or "is onboarded in AWS partition" in msg) else 400
             raise HTTPException(status_code=code, detail=msg)
 
-    @app.post("/accounts/{account_id}/validate", dependencies=[Depends(account_gate("admin"))])
-    def validate(account_id: str, org_mode: bool = Query(False)):
+    @app.post("/accounts/{account_id}/validate")
+    def validate(account_id: str, org_mode: bool = Query(False),
+                 scope: Scope = Depends(require("admin", object_scoped=True))):
+        # ``account_gate``, plus one more way in (A-6): a workspace with a live claim on an
+        # account whose records ANOTHER workspace holds validates its own claim here, with
+        # its own ExternalId. Everyone else gets the gate's 404, worded the same.
+        from hub import cnapp_claims
+        awaiting = getattr(service, "claim_awaiting_validation", None)
+        claim = awaiting(account_id, scope.workspace_id) if callable(awaiting) else None
         try:
+            if claim is not None and visible(scope, account_id):
+                return service.validate_claimed_account(account_id, scope.workspace_id,
+                                                        org_mode=org_mode)
+            if not service.account_in_scope(account_id, workspace_id=scope.workspace_id,
+                                            is_superadmin=scope.principal.is_superadmin) \
+                    or not visible(scope, account_id):
+                raise HTTPException(status_code=404, detail="account not found")
             return service.validate_account(account_id, org_mode=org_mode)
         except KeyError as e:
             raise HTTPException(status_code=404, detail=str(e))
+        except cnapp_claims.ClaimError as e:
+            raise HTTPException(status_code=409, detail=str(e))
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
+
+    # ── onboarding claims (review 2026-11-22, A-6) ────────────────────────────
+    # An account id or a root scope uid is CLAIMED at onboarding and bound only once the
+    # connection validates (hub/cnapp_claims.py). A claim is its workspace's: another
+    # workspace's claim id is a 404, never a 403, and the list shows only the caller's.
+    # A restricted member sees and acts on the claims whose account or scope their
+    # groups grant.
+    def _claim_or_404(claim_id: str, scope: Scope) -> dict:
+        claim = service.get_claim(claim_id, workspace_id=scope.workspace_id)
+        if claim is None or not visible(scope, claim["subject"]):
+            raise HTTPException(status_code=404, detail="claim not found")
+        return claim
+
+    def _claim_call(fn):
+        from hub import cnapp_claims, cnapp_scopes
+        try:
+            return fn()
+        except KeyError:
+            raise HTTPException(status_code=404, detail="claim not found")
+        except (cnapp_claims.ClaimError, cnapp_scopes.ScopeConflict) as e:
+            raise HTTPException(status_code=409, detail=str(e))
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+    @app.get("/claims")
+    def list_claims(scope: Scope = Depends(require("auditor"))):
+        return visible_rows(scope, service.list_claims(workspace_id=scope.workspace_id),
+                            key="subject")
+
+    @app.get("/claims/{claim_id}")
+    def get_claim(claim_id: str, scope: Scope = Depends(require("auditor"))):
+        return _claim_or_404(claim_id, scope)
+
+    @app.post("/claims/{claim_id}/validate")
+    def validate_claim(claim_id: str,
+                       scope: Scope = Depends(require("admin", object_scoped=True))):
+        """Prove the claim: assume the role, or read the scope, with the trust deployed
+        for THIS claim. Success binds the id to the caller's workspace."""
+        claim = _claim_or_404(claim_id, scope)
+        return _claim_call(lambda: service.validate_claim(
+            claim_id, workspace_id=claim["workspace_id"]))
+
+    @app.post("/claims/{claim_id}/release")
+    def release_claim(claim_id: str,
+                      scope: Scope = Depends(require("admin", object_scoped=True))):
+        """Give the claim up. Scanning stops; what was stored stays in this workspace."""
+        claim = _claim_or_404(claim_id, scope)
+        return _claim_call(lambda: service.release_claim(
+            claim_id, workspace_id=claim["workspace_id"],
+            released_by=scope.principal.subject))
 
     # ── inventory (viewer) ────────────────────────────────────────────────────
     @app.get("/accounts")
@@ -1427,15 +1493,19 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
                 writer=getattr(service, "secret_writer", None)))
             if name is None or hub_owned or \
                     _connector_secret_named(key) or \
-                    _scope_store().credential_ref_used_elsewhere(_conn_ws(scope), str(ref)):
+                    _scope_store().credential_ref_used_elsewhere(_conn_ws(scope), str(ref)) or \
+                    service.claim_ref_used_elsewhere(_conn_ws(scope), str(ref)):
                 raise HTTPException(
                     status_code=400,
                     detail="that credential_ref cannot be used by this workspace. Store the "
                            "credential under a name that you choose, or connect through the "
                            "provider's onboarding.")
+        _scope_store()
         try:
-            out = _scope_store().create_connection(_conn_ws(scope), body.model_dump(),
-                                                   created_by=scope.principal.subject)
+            # Through the claim: a root scope another workspace holds without having
+            # validated it is answered with a pending claim, not a conflict (A-6).
+            out = service.claim_connection(_conn_ws(scope), body.model_dump(),
+                                           created_by=scope.principal.subject)
         except cnapp_scopes.ScopeConflict as e:
             raise HTTPException(status_code=409, detail=str(e))
         except cnapp_scopes.ScopeError as e:

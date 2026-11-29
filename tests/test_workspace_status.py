@@ -69,6 +69,9 @@ def hub():
     conn = client("ws-a").post("/connections", json=_azure()).json()
     client.scope_uid = conn["root_scope_uid"]
     client.connection_id = conn["connection_id"]
+    # an onboarding claim of ws-a's (A-6), for the /claims/{claim_id} routes
+    client.claim_id = client("ws-a").post("/accounts", json={
+        "account_id": "444444444444"}).json()["claim"]["claim_id"]
     return client
 
 
@@ -107,14 +110,16 @@ def _routes(app):
 
 def _fill(path, client):
     values = {"account_id": A_ACCT, "scope_uid": client.scope_uid, "ws_id": "ws-a",
-              "workspace_id": "ws-a", "connection_id": client.connection_id}
+              "workspace_id": "ws-a", "connection_id": client.connection_id,
+              "claim_id": client.claim_id}
     # any other id: the status is refused before the object is looked up
     return re.sub(r"{(\w+)}", lambda m: values.get(m.group(1), "1"), path)
 
 
 def _owned(path):
     return any("{%s}" % n in path for n in
-               ("account_id", "scope_uid", "ws_id", "workspace_id", "connection_id"))
+               ("account_id", "scope_uid", "ws_id", "workspace_id", "connection_id",
+                "claim_id"))
 
 
 # ── the walk ─────────────────────────────────────────────────────────────────
@@ -217,7 +222,7 @@ def test_a_suspended_workspace_is_readable_and_says_it_is_suspended(hub):
     _set(hub, "ws-a", "suspended")
     a = hub("ws-a")
     r = a.get("/accounts")
-    assert r.status_code == 200 and [x["account_id"] for x in r.json()] == [A_ACCT]
+    assert r.status_code == 200 and A_ACCT in [x["account_id"] for x in r.json()]
     assert r.headers[cnapp_api.WORKSPACE_STATUS_HEADER] == "suspended"
     assert a.get(f"/scopes/{hub.scope_uid}").status_code == 200
     assert a.get("/workspaces/ws-a").json()["status"] == "suspended"
@@ -247,13 +252,13 @@ def test_only_a_platform_administrator_restores_and_then_everything_works(hub):
 
 def test_the_all_workspaces_view_leaves_an_archived_workspace_out(hub):
     root = _super(hub)
-    assert {x["account_id"] for x in root.get("/accounts").json()} == {A_ACCT, B_ACCT}
+    assert {x["account_id"] for x in root.get("/accounts").json()} >= {A_ACCT, B_ACCT}
     assert hub.scope_uid in root.get("/scopes").text
     _set(hub, "ws-a", "archived")
     assert {x["account_id"] for x in root.get("/accounts").json()} == {B_ACCT}
     assert hub.scope_uid not in root.get("/scopes").text
     _set(hub, "ws-a", "suspended")                           # suspended stays readable
-    assert {x["account_id"] for x in root.get("/accounts").json()} == {A_ACCT, B_ACCT}
+    assert {x["account_id"] for x in root.get("/accounts").json()} >= {A_ACCT, B_ACCT}
 
 
 def test_a_superadmins_sweep_names_the_accounts_it_did_not_scan(hub):

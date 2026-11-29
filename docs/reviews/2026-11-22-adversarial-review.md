@@ -11,11 +11,12 @@ not hold, the finding is left **open** and says so.
 Status: **fixed** (in the commit that adds this file, with a regression test), **partly
 fixed**, or **open** (not changed; the reason is given).
 
-54 findings: 46 fixed, 3 partly fixed, 5 open. (On 2026-11-29 the console findings C-7, C-8, C-9,
+54 findings: 48 fixed, 3 partly fixed, 3 open. (On 2026-11-29 the console findings C-7, C-8, C-9,
 C-12, C-15, C-18 and C-22, the hub findings A-4, A-8 and I-6, the Google Cloud finding K-5 and the
 Kubernetes finding K-1 were closed, and K-4 was fixed everywhere except the two places its row
-names; each row below says what was already fixed by then and what that pass changed. Still
-open, each for an owner's decision: A-3, A-6, K-3, K-7, K-8.)
+names; each row below says what was already fixed by then and what that pass changed. The
+owner then decided A-3 and A-6, which were implemented the same day. Still open, each for an
+owner's decision: K-3, K-7, K-8.)
 
 ## 1. Backend changes since the last review (`5faf3a5..f8c7154`)
 
@@ -34,7 +35,7 @@ open, each for an owner's decision: A-3, A-6, K-3, K-7, K-8.)
 | A-3 | MEDIUM | Workspace status `suspended` / `archived` is stored and enforced nowhere. | fixed (2026-11-29, by the owner's decision): `suspended` stays readable and refuses every write, scan and delivery; `archived` refuses everything except the platform administrator's workspace routes, which is how it is restored. Enforced where a request's workspace is resolved (`cnapp_api.enforce_workspace_status`, HTTP 423 with the reason), by the scheduler, the worker and every outbound delivery (`PlatformService.workspace_block`). A platform administrator is not exempt. A scan that was not run is a failed job or a `held` entry that says why. `tests/test_workspace_status.py` walks the route table. |
 | A-4 | MEDIUM | The visibility scrub recognises only 12-digit AWS ids, so a restricted member reads hidden Azure/GCP/Kubernetes scope ids from connector rules and application ARNs. | fixed (2026-11-29): the scrub reads the workspace's scopes from the scope store and withholds a string naming a hidden one by scope uid or native id (`Visibility.names_hidden_scope`); it withholds everything when the store cannot be read. A connection's `trust_binding` values (a tenant id beside a subscription) are not scope records and are not matched. |
 | A-5 | MEDIUM | A platform administrator with no workspace selected writes into `ws-default`; a report schedule could join one tenant's connector to another's account. | partly fixed: a schedule's connector and account must belong to the schedule's workspace. Connectors and accounts created with no workspace selected still bind to `ws-default`. |
-| A-6 | MEDIUM | Onboarding binds an account id or scope uid to the first caller, with no proof of control and no release route. | **open**: design (bind on validation, expiry, a release route) |
+| A-6 | MEDIUM | Onboarding binds an account id or scope uid to the first caller, with no proof of control and no release route. | fixed (2026-11-29, by the owner's decision; schema v60): onboarding makes a `pending` claim (`onboarding_claims`, `hub/cnapp_claims.py`) and only a claim the hub has validated keeps another workspace out. A second workspace gets its own claim and its own secret; the first to validate owns the id and the others end `refused` with the reason. A pending claim expires after `MONITORCLOUD_CLAIM_TTL_HOURS` (default 168). `POST /claims/{id}/release` gives a claim up; what was stored stays in the releasing workspace. For AWS accounts and every other cloud's root scope. Not done: an id that was validated and then released still cannot go to another workspace, because the hub has no complete purge of one id's stored history yet. |
 | A-7 | LOW | A visibility restriction was accepted for a principal who is not a member, and then restricted nobody. | fixed |
 | A-8 | LOW | Connector names are unique hub-wide, so a tenant can test for another tenant's connector name. | fixed (2026-11-29, schema v59): the name is unique inside the workspace (`connectors.workspace_id`, `ix_conn_ws_name`); the hub-wide `ix_conn_name` is dropped on both engines. No code looks a connector up by name. A rename onto a taken name is a 400 (it was an unhandled error). |
 

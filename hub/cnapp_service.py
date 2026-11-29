@@ -100,6 +100,7 @@ from hub.cnapp_service_supplychain import SupplyChainService
 from hub.cnapp_service_onboarding import (  # noqa: F401
     CloudOnboardingService, _GCP_SERVICE_ACCOUNT, _GCP_WORKSPACE_CUSTOMER, gcp_scope_problem)
 from hub.cnapp_service_clusters import ClustersService
+from hub.cnapp_service_claims import OnboardingClaimsService
 from engine import cnapp_attest
 from hub.cnapp_validate import ConnectionHealth
 
@@ -440,7 +441,10 @@ def default_scan_runner(session, spec: ScanSpec):
 # ── the service ───────────────────────────────────────────────────────────────
 class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionService,
                       FindingWorkflowService, SupplyChainService, CloudOnboardingService,
-                      ClustersService):
+                      ClustersService, OnboardingClaimsService):
+    #: The provider plugins, for a mixin module (a mixin never imports this module).
+    _provider_registry = staticmethod(provider_registry)
+
     def __init__(self, *, registry, results: ResultStore, hub_role_arn: str,
                  cfn_template_url: str, secret_writer: cnapp_onboarding.SecretWriter,
                  secret_reader: cnapp_onboarding.SecretReader,
@@ -491,8 +495,12 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
                  syslog_send: Optional[Callable] = None,
                  aws_partitions: Optional[Dict[str, Dict[str, str]]] = None,
                  attestation_trust=None,
+                 claim_ttl_seconds: Optional[int] = None,
                  clock: Callable[[], int] = None):
         import time
+        # A-6: how long a pending onboarding claim lasts (MONITORCLOUD_CLAIM_TTL_HOURS,
+        # read by cnapp_server). None is the default, 168 hours.
+        self.claim_ttl_seconds = claim_ttl_seconds
         # P1.8: the keys attestations are verified against, from configuration only
         # (CNAPP_ATTESTATION_TRUST). A TrustRoot, or its config; None verifies nothing,
         # and every attestation is then recorded and stated UNVERIFIED.
@@ -803,6 +811,16 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
         hub_role_arn, template_url = self._hub_for(partition)
         now = self.clock()
         ws = workspace_id or DEFAULT_WORKSPACE
+        # A-6: ANOTHER WORKSPACE HOLDS THIS ACCOUNT. If it validated, this is the same
+        # conflict as before. If it did not, naming the id first proved nothing: this
+        # workspace gets a claim of its own, with its own ExternalId, and whichever
+        # validates first owns the account (hub/cnapp_service_claims.py). Before the
+        # partition check below, which would tell this caller where the holder's is.
+        claimed = self._onboard_as_claimant(
+            account_id, ws, region=region, method=method, alias=alias, partition=partition,
+            hub_role_arn=hub_role_arn, template_url=template_url)
+        if claimed is not None:
+            return claimed
         existing = self.registry.get_account(account_id)
         if existing and existing.get("role_arn") \
                 and self._account_partition(existing) != partition:
@@ -827,7 +845,8 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
                     "cfn_launch_url": cnapp_onboarding.build_launch_url(
                         template_url, hub_role_arn, external_id, region),
                     "cli": cnapp_onboarding.build_cli(
-                        template_url, hub_role_arn, external_id, region)}
+                        template_url, hub_role_arn, external_id, region),
+                    **self._claim_block(account_id, ws)}
         init = cnapp_onboarding.init_onboarding(
             account_id, region, id_gen=self.id_gen, secret_writer=self.secret_writer,
             hub_role_arn=hub_role_arn, cfn_template_url=template_url)
@@ -849,7 +868,15 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
         return {"account_id": account_id, "role_name": init.role_name,
                 "external_id_ref": init.external_id_ref, "reused": False,
                 "partition": partition,
-                "cfn_launch_url": init.cfn_launch_url, "cli": init.cli}
+                "cfn_launch_url": init.cfn_launch_url, "cli": init.cli,
+                **self._claim_block(account_id, ws)}
+
+    def _claim_block(self, account_id: str, ws: str) -> dict:
+        """``{"claim": ...}`` for the workspace that holds the account: its onboarding
+        claim, made or renewed (A-6). Empty on a single-tenant hub, which has no claims,
+        so its onboarding answer is what it always was."""
+        claim = self._note_holder_claim(account_id, ws)
+        return {"claim": claim} if claim is not None else {}
 
     # ── validation ────────────────────────────────────────────────────────────
     def validate_account(self, account_id: str, *, org_mode: bool = False,
@@ -864,6 +891,10 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
         acct = self.registry.get_account(account_id)
         if not acct:
             raise KeyError(f"account {account_id} is not onboarded")
+        # A-6: an expired or released claim is validated only after onboarding again.
+        ended = self.claim_allows_validation(account_id)
+        if ended:
+            raise ValueError(ended)
         partition = self._account_partition(acct)
         self._hub_for(partition)
         region = self._validation_region(acct, region)
@@ -879,6 +910,9 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
                                     region=region, org_mode=org_mode)
         if result.health == ConnectionHealth.HEALTHY:
             self.registry.set_onboarding_status(account_id, "active", now)
+            # A-6: this is the proof. The claim is validated and now keeps other
+            # workspaces out; their pending claims on the account end refused.
+            self.claim_validated(account_id)
         elif result.health == ConnectionHealth.UNAUTHORIZED:
             self.registry.set_onboarding_status(account_id, "denied", now)
         # VALIDATING / DEGRADED leave the status as-is (still pending / previously active)
@@ -1132,6 +1166,8 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
         if kind == "connection_id" and self.scopes is not None:
             conn = self.scopes.get_connection(None, object_id)
             return self.workspace_block(conn["workspace_id"], write=write) if conn else None
+        if kind == "claim_id":
+            return self.workspace_block(self.claim_workspace(object_id), write=write)
         return None
 
     def _archived_workspaces(self) -> set:
@@ -1540,6 +1576,9 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
         if conn["status"] == "disabled":
             # A success below would mark it active: re-enabling is not validation's call.
             raise ValueError("the connection is disabled")
+        ended = self.claim_allows_validation(conn["root_scope_uid"])      # A-6
+        if ended:
+            raise ValueError(ended)
         try:
             plugin = provider_registry().for_scope(conn["root_scope_uid"])
         except cnapp_provider.UnknownProvider as e:
@@ -1568,6 +1607,7 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
         seen = dict(seen)
         healthy, detail = bool(seen.pop("healthy", False)), str(seen.pop("detail", ""))
         out = record("healthy" if healthy else "degraded", detail[:500], "active")
+        self.claim_validated(conn["root_scope_uid"])      # A-6: the read is the proof
         return {**out, **seen}
 
     def trigger_scope_scan(self, scope_uid: str, *, requested_by: str = "",

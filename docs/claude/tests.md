@@ -79,3 +79,15 @@ Coverage includes:
   dedup/severity-rank/count/distinct builder, light-theme HTML + CLI fallback, and the
   content-accuracy regressions (invalid-CLI-token denylist, backup-before-notebook-delete,
   distinct-vs-finding-count)
+- **Workspace status** (`test_workspace_status.py`, review A-3): walks the route table.
+  Every write refuses (423) in a suspended workspace and every route in an archived one,
+  for a member, a platform administrator and one with no workspace selected. Also the
+  scheduler's `held` list, a queued job that fails with the reason and stores nothing,
+  and each delivery that sends nothing. A route that belongs to no workspace must be
+  named in `PLATFORM_ROUTES`; a read-only POST in `cnapp_api.READ_ONLY_POSTS`.
+- **Onboarding claims** (`test_onboarding_claims.py`, review A-6): pending until
+  validated, two workspaces claiming one id, the take-over and what it clears, expiry and
+  renewal, release, the cross-workspace 404s, and the v59 → v60 migration on SQLite with
+  the Postgres twin checked statement by statement (a real Postgres when
+  `CNAPP_TEST_POSTGRES_URL` is set). The `/claims` routes are in the `test_api_v2.py`
+  walk.

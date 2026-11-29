@@ -377,6 +377,22 @@ def _persist_sidescan_sboms(svc, account_id: str, sc) -> None:
             pass
 
 
+def _claim_validated(svc, subject: str) -> None:
+    """The hub just reached this account or root scope with the trust its workspace
+    deployed: that is the proof an onboarding claim waits for (review 2026-11-22, A-6).
+    Bookkeeping, so a failure here never fails the validation or the scan that proved it;
+    the claim is brought up to date the next time it is read."""
+    note = getattr(svc, "claim_validated", None)
+    if not callable(note):
+        return
+    try:
+        note(subject)
+    except (KeyboardInterrupt, SystemExit):
+        raise
+    except Exception:                                 # noqa: BLE001
+        pass
+
+
 def _workspace_hold(svc, scope_key: str) -> Optional[str]:
     """Why this account's or scope's workspace takes no scan (it is suspended or
     archived), or None. A service without the method (a test double) holds nothing."""
@@ -848,6 +864,7 @@ def run_scope_job(svc, job: dict) -> dict:
         health="healthy" if coverage.get("complete", True) else "degraded",
         detail=None if coverage.get("complete", True)
         else f"{blind} check(s) not evaluated; see the scan's coverage", now=svc.clock())
+    _claim_validated(svc, conn["root_scope_uid"])     # a finished scan is the proof (A-6)
     # The finding workflow (parity plan P0.5), best-effort, as after an AWS scan, and only
     # while the job is still this worker's (R-30).
     if (getattr(svc, "workflow", None) is not None
@@ -940,10 +957,16 @@ def revalidate_denied(svc, *, limit: int = REVALIDATE_PER_TICK) -> dict:
             continue
         if _workspace_hold(svc, aid):
             continue                  # no call is made for a suspended workspace (A-3)
+        # A-6: an expired or released onboarding claim is validated only after its
+        # workspace onboards again, never by the hub on its own.
+        allowed = getattr(svc, "claim_allows_validation", None)
+        if callable(allowed) and allowed(aid):
+            continue
         out = _open_verified(svc, aid)
         _record_connection(svc, aid, acct, out, svc.clock())
         if out.kind == "ok":
             reg.set_onboarding_status(aid, "active", svc.clock())
+            _claim_validated(svc, aid)
             restored.append(aid)
         else:
             still.append(aid)

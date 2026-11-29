@@ -30,9 +30,11 @@ Postgres ``%s`` and corrupt the statement.
 """
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 import threading
+import time
 from abc import ABC, abstractmethod
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -297,6 +299,12 @@ class SqliteBackend(Backend):
         # v28: the scan-job lease on an existing scan_jobs table.
         if aws_state_dialect.sqlite_needs_scan_job_heartbeat(self.raw):
             self.raw.execute("ALTER TABLE scan_jobs ADD COLUMN heartbeat_at INTEGER")
+            self.raw.commit()
+        # v60 (review 2026-11-22, A-6): onboarding_claims. Additive, keyed on the table's
+        # existence; its rows for existing accounts are written by
+        # backfill_onboarding_claims, on every open.
+        if aws_state_dialect.sqlite_needs_onboarding_claims(self.raw):
+            self.raw.executescript(aws_state.ONBOARDING_CLAIMS_DDL)
             self.raw.commit()
         # v33 (review R-54): hub_health. Additive, and keyed on the table's existence.
         if aws_state_dialect.sqlite_needs_hub_health(self.raw):
@@ -603,6 +611,106 @@ def _seed_default_workspace(be: Backend) -> None:
         pass
 
 
+# ── v60: onboarding claims for what was onboarded before claims existed ───────
+#: How long a pending onboarding claim lasts before it expires, in hours, and the
+#: setting that changes it. Seven days: long enough for a change-controlled stack
+#: deployment, short enough that a claim nobody proved does not sit there for a quarter.
+CLAIM_TTL_ENV = "MONITORCLOUD_CLAIM_TTL_HOURS"
+CLAIM_TTL_DEFAULT_HOURS = 168
+CLAIM_TTL_MIN_HOURS, CLAIM_TTL_MAX_HOURS = 1, 24 * 90
+
+
+def claim_ttl_seconds(env=None) -> int:
+    """The pending-claim lifetime in seconds, from ``MONITORCLOUD_CLAIM_TTL_HOURS``
+    (default 168). A value that is not a whole number of hours between 1 and 2160 is a
+    ValueError: a typo must not silently become "claims never expire"."""
+    raw = ((os.environ if env is None else env).get(CLAIM_TTL_ENV) or "").strip()
+    if not raw:
+        return CLAIM_TTL_DEFAULT_HOURS * 3600
+    if not raw.isdigit() or not CLAIM_TTL_MIN_HOURS <= int(raw) <= CLAIM_TTL_MAX_HOURS:
+        raise ValueError(f"{CLAIM_TTL_ENV} must be a whole number of hours from "
+                         f"{CLAIM_TTL_MIN_HOURS} to {CLAIM_TTL_MAX_HOURS}, not {raw!r}")
+    return int(raw) * 3600
+
+
+#: Bindings that have no claim row yet, each with whether the hub has in fact reached it.
+#: An AWS account counts as validated when it is active (only a successful validation
+#: makes it so), has a successful scan, or has a healthy validation on record. Another
+#: cloud's root scope counts when its connection is active or one of its scans finished.
+#: Anything else is a claim nobody proved, and starts pending.
+_UNCLAIMED_ACCOUNTS = (
+    "SELECT wa.account_id AS subject, wa.workspace_id AS workspace_id, "
+    "CASE WHEN a.onboarding_status = 'active' OR a.last_scan_at IS NOT NULL "
+    "  OR EXISTS (SELECT 1 FROM scan_jobs j WHERE j.account_id = a.account_id "
+    "             AND j.status = 'done') "
+    "  OR EXISTS (SELECT 1 FROM connection_health h WHERE h.account = a.account_id "
+    "             AND h.health = 'healthy') "
+    "THEN 1 ELSE 0 END AS proved "
+    "FROM workspace_accounts wa JOIN accounts a ON a.account_id = wa.account_id "
+    "WHERE NOT EXISTS (SELECT 1 FROM onboarding_claims c WHERE c.subject = wa.account_id "
+    "                  AND c.workspace_id = wa.workspace_id)")
+_UNCLAIMED_SCOPES = (
+    "SELECT c.root_scope_uid AS subject, c.workspace_id AS workspace_id, "
+    "c.provider AS provider, c.connection_id AS connection_id, "
+    "CASE WHEN c.status = 'active' "
+    "  OR EXISTS (SELECT 1 FROM scope_jobs j JOIN scopes s ON s.scope_uid = j.scope_uid "
+    "             WHERE s.connection_id = c.connection_id AND j.status = 'done') "
+    "THEN 1 ELSE 0 END AS proved "
+    "FROM cloud_connections c "
+    "WHERE NOT EXISTS (SELECT 1 FROM onboarding_claims k WHERE k.subject = c.root_scope_uid "
+    "                  AND k.workspace_id = c.workspace_id)")
+
+
+def backfill_onboarding_claims(be: Backend, *, now: Optional[int] = None,
+                               ttl: Optional[int] = None,
+                               subject: Optional[str] = None) -> int:
+    """Write a claim for every bound account and every connection that has none (the
+    v59 -> v60 data migration), and return how many were written.
+
+    A binding the hub has in fact reached becomes a ``validated`` claim; any other
+    becomes ``pending`` with a fresh expiry, so an account that was only ever named keeps
+    working for its workspace and no longer keeps another workspace out. Safe to repeat:
+    a binding that has a claim row, in any status, is left alone. ``subject`` narrows it
+    to one id (the hub calls it for a binding made outside onboarding)."""
+    import uuid
+    ts = int(time.time()) if now is None else int(now)
+    life = claim_ttl_seconds() if ttl is None else int(ttl)
+    written = 0
+    for sql, col in ((_UNCLAIMED_ACCOUNTS, "wa.account_id"),
+                     (_UNCLAIMED_SCOPES, "c.root_scope_uid")):
+        args: tuple = ()
+        if subject is not None:
+            sql, args = f"{sql} AND {col} = ?", (subject,)
+        for row in be.query_all(sql, args):
+            r = dict(row)
+            proved = bool(r["proved"])
+            material = ({"connection_id": r["connection_id"]} if r.get("connection_id")
+                        else {})
+            res = be.execute(
+                "INSERT INTO onboarding_claims(claim_id, subject, provider, workspace_id, "
+                "status, reason, expires_at, material_json, created_by, created_at, "
+                "updated_at, validated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?) "
+                "ON CONFLICT DO NOTHING",
+                ("clm-" + uuid.uuid4().hex[:12], r["subject"], r.get("provider") or "aws",
+                 r["workspace_id"], "validated" if proved else "pending", None,
+                 None if proved else ts + life, json.dumps(material), None, ts, ts,
+                 ts if proved else None))
+            written += int(res.rowcount == 1)
+    return written
+
+
+def _backfill_claims_on_open(be: Backend) -> None:
+    """Run the v60 backfill at the connect chokepoint, like the default-workspace seed:
+    it is DML, it is idempotent, and it must never make ``backend_for`` fail to open."""
+    try:
+        with be.transaction():
+            backfill_onboarding_claims(be)
+    except (KeyboardInterrupt, SystemExit):
+        raise
+    except Exception:
+        pass
+
+
 def backend_for(url: str, *, check_same_thread: bool = True) -> Backend:
     """Connect + migrate the right backend for a state URL. Postgres failures
     (driver or server) surface as `StateBackendUnavailable`; sqlite keeps the
@@ -612,6 +720,7 @@ def backend_for(url: str, *, check_same_thread: bool = True) -> Backend:
         be = PostgresBackend.connect(url)
         be.migrate()
         _seed_default_workspace(be)
+        _backfill_claims_on_open(be)
         return be
     # ON CONFLICT upserts (record_scan/coverage/usage + the whole registry) need
     # SQLite >= 3.24 (2018). Fail LOUD + pre-flight here rather than with an opaque
@@ -633,4 +742,5 @@ def backend_for(url: str, *, check_same_thread: bool = True) -> Backend:
         except Exception:
             pass
     _seed_default_workspace(be)
+    _backfill_claims_on_open(be)
     return be

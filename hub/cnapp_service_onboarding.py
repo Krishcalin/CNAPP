@@ -126,15 +126,17 @@ class CloudOnboardingService:
                              "which a federated credential cannot use. Connect with a "
                              "service account key to turn this read on")
         root = cnapp_ref.scope_uid("gcp", kind, native)
-        if self.scopes.get_scope(root) is not None:
-            raise cnapp_scopes.ScopeConflict(f"scope {root} is already connected")
+        # A-6: ScopeConflict here, before the key is stored, when the scope cannot be
+        # claimed; a suffix when another workspace holds it without having validated, so
+        # this key never overwrites the holder's (``claim_secret_suffix``).
+        suffix = self.claim_secret_suffix(root, workspace_id)
         if method == "service_account_key":
             try:
-                ref = self.secret_writer(f"gcp-{kind}-{native}", raw)
+                ref = self.secret_writer(f"gcp-{kind}-{native}{suffix}", raw)
             except Exception as e:                            # noqa: BLE001
                 # The writers never put the value in their messages (hub/cnapp_secrets).
                 raise ValueError(f"the key could not be stored: {e}") from None
-        return self.scopes.create_connection(workspace_id, {
+        return self.claim_connection(workspace_id, {
             "provider": "gcp", "environment": "public",
             "root_scope_kind": kind, "root_scope_native_id": native,
             "auth_method": method, "credential_ref": ref, "trust_binding": trust,
@@ -164,14 +166,13 @@ class CloudOnboardingService:
         if problem:
             raise ValueError(problem)
         root = cnapp_ref.scope_uid("oracle", "tenancy", tenancy)
-        if self.scopes.get_scope(root) is not None:
-            raise cnapp_scopes.ScopeConflict(f"scope {root} is already connected")
+        suffix = self.claim_secret_suffix(root, workspace_id)         # A-6, as connect_gcp
         try:
-            ref = self.secret_writer(f"oracle-tenancy-{tenancy}", key)
+            ref = self.secret_writer(f"oracle-tenancy-{tenancy}{suffix}", key)
         except Exception as e:                                # noqa: BLE001
             # The writers never put the value in their messages (hub/cnapp_secrets).
             raise ValueError(f"the key could not be stored: {e}") from None
-        return self.scopes.create_connection(workspace_id, {
+        return self.claim_connection(workspace_id, {
             "provider": "oracle", "environment": realm,
             "root_scope_kind": "tenancy", "root_scope_native_id": tenancy,
             "auth_method": "api_key", "credential_ref": ref,
@@ -211,15 +212,14 @@ class CloudOnboardingService:
         except (ReadThrottled, ReadUnavailable) as e:
             raise ValueError(f"could not identify the cluster: {e}") from None
         root = k8s_source.cluster_scope_uid(cluster.uid)
-        if self.scopes.get_scope(root) is not None:
-            raise cnapp_scopes.ScopeConflict(f"scope {root} is already connected")
+        suffix = self.claim_secret_suffix(root, workspace_id)         # A-6, as connect_gcp
         try:
-            ref = self.secret_writer(f"k8s-{cluster.uid}",
+            ref = self.secret_writer(f"k8s-{cluster.uid}{suffix}",
                                      json.dumps({"token": token, "ca_pem": pem}))
         except Exception as e:                            # noqa: BLE001
             # The writers never put the value in their messages (hub/cnapp_secrets).
             raise ValueError(f"the token could not be stored: {e}") from None
-        return self.scopes.create_connection(workspace_id, {
+        return self.claim_connection(workspace_id, {
             "provider": "kubernetes", "environment": "default",
             "root_scope_kind": "cluster", "root_scope_native_id": cluster.uid,
             "auth_method": "registered_token", "credential_ref": ref,
@@ -280,12 +280,16 @@ class CloudOnboardingService:
         if not client_id:
             raise cnapp_consent.ConsentError(400, f"no MonitorCloud app registration is "
                                                   f"configured for {rec['environment']}")
-        conn = self.scopes.create_connection(workspace_id, {
+        # A-6: the redirect's tenant is what the caller posted, so consent is a claim like
+        # any other: pending until the hub reads the tenant, and a claim without a
+        # connection when another workspace holds the tenant's record unvalidated.
+        conn = self.claim_connection(workspace_id, {
             "provider": "azure", "environment": rec["environment"],
             "root_scope_kind": "tenant", "root_scope_native_id": tenant,
             "auth_method": self.azure_auth.get("method") or "federated_credential",
             "credential_ref": self.azure_auth.get("credential_ref"),
             "trust_binding": {"tenant_id": tenant, "client_id": client_id},
             "display_name": f"Azure tenant {tenant}"}, created_by=created_by)
-        self.consents.bind(state, conn["connection_id"])
+        if conn.get("connection_id"):
+            self.consents.bind(state, conn["connection_id"])
         return conn

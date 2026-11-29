@@ -79,6 +79,11 @@ Environment:
                          deploy/helm/overwatch-hub sets them on the worker only.
   MONITORCLOUD_AIRGAP    "1" documents the sealed posture — no behavioural branch (all
                          optional seams already default off); the runbook enforces it.
+  MONITORCLOUD_CLAIM_TTL_HOURS  how long a PENDING onboarding claim (an account id or a
+                         root scope uid a workspace named and has not validated yet)
+                         lasts before it expires. Whole hours, 1 to 2160; default 168
+                         (seven days). An expired claim is renewed by onboarding again
+                         (hub/cnapp_claims.py; review 2026-11-22, A-6).
 
 AUTH IS FAIL-CLOSED. A production deployment MUST pass a ``current_principal`` dependency
 that maps the authenticated caller (IdP/JWT claims) to a ``cnapp_api.Principal``. Left
@@ -501,6 +506,9 @@ def build_service():
         aws_identity_center=identity_center_enabled(
             os.environ.get("CNAPP_AWS_IDENTITY_CENTER")),
         workspaces=cnapp_workspace.WorkspaceStore(be),
+        # A-6: how long a pending onboarding claim lasts before it expires
+        # (MONITORCLOUD_CLAIM_TTL_HOURS, default 168). A bad value stops the hub here.
+        claim_ttl_seconds=cnapp_backend.claim_ttl_seconds(os.environ),
         metering=cnapp_metering.MeteringStore(be),
         connectors=cnapp_connectors.ConnectorStore(be),
         projects=_load_projects(),

@@ -97,7 +97,12 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 # its place. Applied on any open that finds the column or the index missing
 # (aws_state_dialect.CONNECTOR_NAME_UPGRADE), whatever the version stamp says. The index
 # is NOT in _DDL: _DDL runs before the column is added to an existing table.
-SCHEMA_VERSION = 59
+# v60 (adversarial review 2026-11-22, A-6): onboarding_claims (ONBOARDING_CLAIMS_DDL).
+# An account id or a root scope uid is CLAIMED at onboarding and bound only once the
+# connection validates. Created on every open when absent, like hub_health; the rows for
+# accounts and connections that already exist are written by
+# cnapp_backend.backfill_onboarding_claims on every open.
+SCHEMA_VERSION = 60
 KEY_VERSION = 1
 
 #: Every connector type the hub can route findings to, and the ONE place the list lives.
@@ -1153,6 +1158,44 @@ CREATE TABLE IF NOT EXISTS hub_health(
   updated_epoch INTEGER NOT NULL);
 """
 _DDL += HUB_HEALTH_DDL
+
+#: v60 (adversarial review 2026-11-22, A-6; decided 2026-11-29): who has CLAIMED an AWS
+#: account id or a root scope uid (``subject``), and whether the claim was proved.
+#:
+#: Onboarding used to bind the id to the first workspace that named it, with no proof of
+#: control and no way to give it up. A claim is now ``pending`` until the connection
+#: validates (the hub assumes the role, or reads the scope, with the trust the customer
+#: deployed), and only a ``validated`` claim keeps another workspace out: the first
+#: partial unique index is that rule. A pending claim that does not validate becomes
+#: ``expired``; one that lost to another workspace's validation becomes ``refused``; one
+#: its workspace gave up is ``released``. ``reason`` says why for all three.
+#:
+#: ``material_json`` is what a claim that is not the id's current holder needs in order
+#: to validate later: secret REFERENCES and non-secret configuration, never a value.
+#: Kept as its own script so ``cnapp_backend.migrate`` creates it on any open that finds
+#: it missing, whatever the stored version stamp says. BIGINT twin in POSTGRES_DDL.
+ONBOARDING_CLAIMS_DDL = """
+CREATE TABLE IF NOT EXISTS onboarding_claims(
+  claim_id TEXT PRIMARY KEY,
+  subject TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(workspace_id),
+  status TEXT NOT NULL DEFAULT 'pending'
+         CHECK(status IN ('pending','validated','refused','expired','released')),
+  reason TEXT,
+  expires_at INTEGER,
+  material_json TEXT NOT NULL DEFAULT '{}',
+  created_by TEXT,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+  validated_at INTEGER);
+CREATE UNIQUE INDEX IF NOT EXISTS ix_claim_validated ON onboarding_claims(subject)
+  WHERE status = 'validated';
+CREATE UNIQUE INDEX IF NOT EXISTS ix_claim_live ON onboarding_claims(subject, workspace_id)
+  WHERE status IN ('pending','validated');
+CREATE INDEX IF NOT EXISTS ix_claim_ws ON onboarding_claims(workspace_id);
+CREATE INDEX IF NOT EXISTS ix_claim_subject ON onboarding_claims(subject);
+"""
+_DDL += ONBOARDING_CLAIMS_DDL
 
 #: v35 (P0.3, hub/cnapp_sso.py): single sign-on. Kept as its own script, like
 #: HUB_HEALTH_DDL, so ``cnapp_backend.migrate`` creates it on any open that finds it

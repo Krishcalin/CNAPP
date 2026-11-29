@@ -32,7 +32,8 @@ arguments. It can be tested offline, and the pure path has no boto3, psycopg or 
   `consecutive_failures` read-modify-write atomic.
 - **`cnapp_service.py`** — `PlatformService` (injected registry/results/session_factory/
   clock/…). **`init_onboarding` is idempotent and REUSES the ExternalId** on re-onboard.
-  It never rotates the ExternalId, so it never breaks the deployed trust.
+  It never rotates the ExternalId, so it never breaks the deployed trust. It makes or
+  renews an onboarding claim, which only validation binds (A-6, below).
   `serialize_scanner` gives the same output as `save_json` + `graph_full`. `org_overview`
   aggregates active accounts.
   - **It is split into mixin modules** (2026-11-29). `PlatformService` inherits each one,
@@ -45,6 +46,8 @@ arguments. It can be tested offline, and the pure path has no boto3, psycopg or 
     - `cnapp_service_onboarding.py`: connecting a cloud that is not AWS
       (`connect_gcp`, `connect_oracle`, `connect_kubernetes`, the Azure consent);
     - `cnapp_service_clusters.py`: the Clusters screen;
+    - `cnapp_service_claims.py`: onboarding claims (who holds an account id or a root
+      scope uid, taking one over, releasing one);
     - `cnapp_service_shared.py`: `capped`, `DEFAULT_WORKSPACE`, `SLA_DAYS`, which
       `cnapp_service` re-exports. It imports nothing from the hub.
   - A mixin module never imports `cnapp_service`. A guard that reads the service's
@@ -864,6 +867,79 @@ its reason above every screen. It reads the header or the 423 from `GET /me/visi
 finding workflow is stopped only because scans are (no guard of its own). With no
 workspace selected, a platform administrator's write to an object named by another id
 (a report schedule, a workflow rule) is checked against `ws-default` only.
+
+### Review 2026-11-22: onboarding claims (A-6, decided 2026-11-29, schema v60)
+
+Onboarding bound an AWS account id, or another cloud's root scope uid, to the first
+workspace that named it. Now the id is **claimed**, and bound only by proof.
+`hub/cnapp_claims.py` is the store (`onboarding_claims`); `hub/cnapp_service_claims.py`
+decides what a claim does to the records.
+
+**A claim's status.** `pending` → `validated`, or it ends `expired`, `refused` or
+`released`, each with a `reason`.
+- **Bind on validation.** A claim is pending until the connection validates: the hub
+  assumes the role, or reads the scope, with the trust the customer deployed
+  (`validate_account`, `validate_connection`, the worker's re-validation, a finished scope
+  scan). Only a validated claim keeps another workspace out. The database holds that
+  rule: `ix_claim_validated` is unique on `subject` where `status = 'validated'`.
+- **Expiry.** A pending claim lasts `MONITORCLOUD_CLAIM_TTL_HOURS` (whole hours, 1 to
+  2160, **default 168**). An expired claim is not validated, by a person or by the worker.
+  Onboarding again renews it (same ExternalId, `init_onboarding` is still idempotent).
+- **Two workspaces, one id.** A pending or expired claim stops nobody. The second
+  workspace gets its own claim with its **own secret under its own name**
+  (`<account>-c<hex>`, `gcp-<kind>-<id>-c<hex>`), so it never learns or overwrites the
+  first one's. Whichever validates first owns the id. Every other pending claim on it
+  ends `refused`: "another workspace proved control of this account first".
+- **Release.** `POST /claims/{claim_id}/release` (workspace admin). Scanning stops: the
+  account or the connection is `disabled`, its schedule is removed, and an AWS account's
+  ExternalId reference is dropped, so validating again needs a new onboarding and a new
+  ExternalId.
+
+**The holder.** Every other table keys an account or a scope by its id alone, so an id's
+records exist once and one workspace holds them: the first to onboard it, as before.
+- A workspace that is not the holder has a claim and **no records**: no account row, no
+  connection, nothing in its lists. `POST /accounts` answers it the launch URL for its own
+  ExternalId; a connect route answers the connection's shape with `connection_id: null`
+  and `pending_claim: true`.
+- When it validates, the records are rewritten from its claim and bound to it
+  (`_take_over_account`, `_take_over_scope`). Everything stored under the id by the
+  earlier holder is deleted first (`_purge_unproved`): every table that has an `account`,
+  `account_id` or `scope_uid` column, read from the database, except `PURGE_KEEP`.
+- **This only ever happens to a holder that never validated.** What it stored is nobody's
+  findings.
+
+**What release does to stored findings and history.** They stay in the releasing
+workspace and are never moved to the next claimant.
+- Released before ever validating: another workspace may claim the id and take it over.
+- Released after validating: the findings stay readable in the releasing workspace, which
+  may claim the id again. **Another workspace is still refused (409).** The hub cannot yet
+  delete one owner's stored history for an id with the completeness a hand-over needs.
+  That purge is the next slice; until then a scanned id changes workspace only by a
+  platform operator's own means.
+
+**Routes** (all in the `tests/test_api_v2.py` route walk; another workspace's claim is a
+404):
+- `GET /claims`, `GET /claims/{claim_id}` (auditor). A claim never shows its secret
+  references.
+- `POST /claims/{claim_id}/validate`, `POST /claims/{claim_id}/release` (admin).
+- `POST /accounts/{account_id}/validate` also validates the caller's own claim on an
+  account another workspace holds.
+- `POST /accounts`, `POST /connections` and the connect routes answer `claim`.
+
+**Migration.** `cnapp_backend.backfill_onboarding_claims` runs on every open, on both
+engines. A binding with no claim gets one: `validated` when the hub has in fact reached
+it (an active account, a successful scan, a healthy validation on record; an active
+connection or a finished scope scan), otherwise `pending` with a fresh expiry. A binding
+made outside onboarding (a test, a seed) gets its claim the first time it is read
+(`_holder_claim`). A single-tenant hub (no `WorkspaceStore`) has no claims at all.
+
+**To add a connect route** for a new provider: call `claim_secret_suffix(root, ws)` before
+storing a credential and add it to the secret's name, then `claim_connection`, never
+`scopes.create_connection`.
+
+**Not done.** The console has no claims screen: a second claimant sees its claim only
+through `GET /claims`. A released or refused claim's secret stays in the secret store.
+The purge that would let a validated-then-released id go to another workspace.
 
 ### What the figures rest on, and what to do first (the five AWS slices)
 

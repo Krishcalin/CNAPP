@@ -27,7 +27,7 @@ from hub import cnapp_consent                                            # noqa:
 from providers import azure_plugin                                       # noqa: E402
 
 #: The v2 surface. A new prefix joins this tuple when its first route lands.
-V2_PREFIXES = ("/connections", "/scopes", "/workflow")
+V2_PREFIXES = ("/connections", "/scopes", "/workflow", "/claims")
 MG = "contoso-prod"
 MG_UID = f"azure.mg.{MG}"
 CHILD_UID = f"azure.sub.{SUB}"
@@ -65,7 +65,30 @@ def estate():
         "name": "crit triage", "match": {"severities": ["CRITICAL"]},
         "actions": [{"type": "set_status", "status_id": sid}]}).json()["id"]
     client.workflow_ids = {"status_id": [sid], "rule_id": [rid]}
+    # An onboarding claim of ws-a's that nothing else in the walk depends on (A-6).
+    svc.secret_writer = lambda scope_id, value: f"secretsmanager://ow/{scope_id}"
+    client.claim_id = a.post("/accounts", json={"account_id": "444444444444"}).json()[
+        "claim"]["claim_id"]
     return client, sub_conn, mg_conn
+
+
+def _validated(svc, connection_id):
+    """What a successful validation or scan leaves behind: the connection is active and
+    its workspace's claim on the root scope is validated (hub/cnapp_service_claims.py)."""
+    svc.scopes.set_connection_health(connection_id, health="healthy", status="active")
+    svc.claim_validated(svc.scopes.connection_for_scan(connection_id)["root_scope_uid"])
+
+
+def _claims_are_their_workspaces(claim_id):
+    """The two claim actions: another tenant gets a 404 and changes nothing; the owner
+    can release its claim."""
+    def proof(a, b):
+        for action in ("validate", "release"):
+            r = b.post(f"/claims/{claim_id}/{action}")
+            assert r.status_code == 404, f"{action}: another tenant got {r.status_code}"
+        assert a.get(f"/claims/{claim_id}").json()["status"] == "pending"
+        assert a.post(f"/claims/{claim_id}/release").json()["status"] == "released"
+    return proof
 
 
 def _workflow_objects_are_bound_to_their_workspace(ids):
@@ -116,49 +139,58 @@ def _consent_is_bound_to_the_workspace_that_asked(a, b):
         assert owner.post("/connections/azure/consent/complete", json=done).status_code == 201
 
 
-def _cluster_belongs_to_the_workspace_that_connected_it(a, b):
-    """POST /connections/kubernetes takes no id: the cluster names itself, by its
-    kube-system UID. Connected in ws-a, the same cluster is a 409 for ws-b that does not
-    say who has it, and ws-b's list does not show it."""
-    body = {"api_server": K8.API, "ca_data": K8.CA, "token": K8.TOKEN}
-    r = a.post("/connections/kubernetes", json=body)
-    assert r.status_code == 201, r.text
-    cid = r.json()["connection_id"]
-    other = b.post("/connections/kubernetes", json=body)
-    assert other.status_code == 409 and "ws-a" not in other.text and "Acme" not in other.text
-    assert cid not in b.get("/connections").text and K8.TOKEN not in r.text
+def _root_belongs_to_the_workspace_that_validated_it(svc, route, body, secret):
+    """A connect route that takes no id: the root scope names itself. Connected in ws-a
+    and not yet validated, the same root gives ws-b a pending CLAIM and nothing of
+    ws-a's (A-6): no connection, no row in its list, no name. Once ws-a validates, ws-b's
+    claim is refused and connecting again is a 409 that does not say who has it. The
+    credential is never returned."""
+    def proof(a, b):
+        r = a.post(route, json=body)
+        assert r.status_code == 201, r.text
+        cid = r.json()["connection_id"]
+        other = b.post(route, json=body)
+        assert other.status_code == 201 and other.json()["pending_claim"] is True, other.text
+        assert other.json()["connection_id"] is None
+        for text in (other.text, b.get("/connections").text, b.get("/claims").text):
+            assert cid not in text and "ws-a" not in text and "Acme" not in text
+        assert secret not in r.text + other.text
+        _validated(svc, cid)
+        theirs = b.get(f"/claims/{other.json()['claim']['claim_id']}").json()
+        assert theirs["status"] == "refused" and "ws-a" not in theirs["reason"]
+        again = b.post(route, json=body)
+        assert again.status_code == 409 and "ws-a" not in again.text and "Acme" not in again.text
+        assert cid not in b.get("/connections").text
+    return proof
 
 
-def _gcp_scope_belongs_to_the_workspace_that_connected_it(a, b):
-    """POST /connections/gcp names its own root. Connected in ws-a, the same organization
-    is a 409 for ws-b that does not say who has it, and ws-b's list does not show it."""
+def _cluster_proof(svc):
+    """POST /connections/kubernetes: the cluster names itself, by its kube-system UID."""
+    return _root_belongs_to_the_workspace_that_validated_it(
+        svc, "/connections/kubernetes",
+        {"api_server": K8.API, "ca_data": K8.CA, "token": K8.TOKEN}, K8.TOKEN)
+
+
+def _gcp_proof(svc):
+    """POST /connections/gcp names its own root."""
     import json as _json
     email = "overwatch-scanner@acme-sec.iam.gserviceaccount.com"
-    body = {"root_scope_kind": "org", "root_scope_native_id": "424242424242",
-            "service_account_email": email, "auth_method": "service_account_key",
-            "key_json": _json.dumps({"type": "service_account", "client_email": email,
-                                     "private_key": "NOT-A-KEY"})}
-    r = a.post("/connections/gcp", json=body)
-    assert r.status_code == 201, r.text
-    cid = r.json()["connection_id"]
-    other = b.post("/connections/gcp", json=body)
-    assert other.status_code == 409 and "ws-a" not in other.text and "Acme" not in other.text
-    assert cid not in b.get("/connections").text and "NOT-A-KEY" not in r.text
+    return _root_belongs_to_the_workspace_that_validated_it(
+        svc, "/connections/gcp",
+        {"root_scope_kind": "org", "root_scope_native_id": "424242424242",
+         "service_account_email": email, "auth_method": "service_account_key",
+         "key_json": _json.dumps({"type": "service_account", "client_email": email,
+                                  "private_key": "NOT-A-KEY"})}, "NOT-A-KEY")
 
 
-def _oracle_tenancy_belongs_to_the_workspace_that_connected_it(a, b):
-    """POST /connections/oracle names its own root. Connected in ws-a, the same tenancy is
-    a 409 for ws-b that does not say who has it, and the key is never returned."""
+def _oracle_proof(svc):
+    """POST /connections/oracle names its own root, and the key is never returned."""
     pem = "-----BEGIN PRIVATE KEY-----\nNOT-A-REAL-KEY\n-----END PRIVATE KEY-----\n"
-    body = {"tenancy_ocid": "ocid1.tenancy.oc1..aaaaaaaawalk", "user_ocid":
-            "ocid1.user.oc1..aaaaaaaascanner", "fingerprint": ":".join(["ab"] * 16),
-            "region": "us-ashburn-1", "private_key_pem": pem}
-    r = a.post("/connections/oracle", json=body)
-    assert r.status_code == 201, r.text
-    cid = r.json()["connection_id"]
-    other = b.post("/connections/oracle", json=body)
-    assert other.status_code == 409 and "ws-a" not in other.text and "Acme" not in other.text
-    assert cid not in b.get("/connections").text and "NOT-A-REAL-KEY" not in r.text
+    return _root_belongs_to_the_workspace_that_validated_it(
+        svc, "/connections/oracle",
+        {"tenancy_ocid": "ocid1.tenancy.oc1..aaaaaaaawalk", "user_ocid":
+         "ocid1.user.oc1..aaaaaaaascanner", "fingerprint": ":".join(["ab"] * 16),
+         "region": "us-ashburn-1", "private_key_pem": pem}, "NOT-A-REAL-KEY")
 
 
 def _scope_schedule_is_the_owners(scope_uids):
@@ -246,6 +278,7 @@ def test_every_v2_route_is_isolated_between_tenants(estate):
     owned = {
         "scope_uid": ["111111111111", sub_conn["root_scope_uid"], MG_UID, CHILD_UID],
         "connection_id": [sub_conn["connection_id"], mg_conn["connection_id"]],
+        "claim_id": [client.claim_id],
         **client.workflow_ids,
     }
     secrets_of_a = [v for vs in owned.values() for v in vs]
@@ -259,12 +292,9 @@ def test_every_v2_route_is_isolated_between_tenants(estate):
                   _consent_is_bound_to_the_workspace_that_asked,
               ("POST", "/connections/azure/consent/complete"):
                   _consent_is_bound_to_the_workspace_that_asked,
-              ("POST", "/connections/kubernetes"):
-                  _cluster_belongs_to_the_workspace_that_connected_it,
-              ("POST", "/connections/gcp"):
-                  _gcp_scope_belongs_to_the_workspace_that_connected_it,
-              ("POST", "/connections/oracle"):
-                  _oracle_tenancy_belongs_to_the_workspace_that_connected_it,
+              ("POST", "/connections/kubernetes"): _cluster_proof(client.service),
+              ("POST", "/connections/gcp"): _gcp_proof(client.service),
+              ("POST", "/connections/oracle"): _oracle_proof(client.service),
               ("PUT", "/scopes/{scope_uid}/schedule"):
                   _scope_schedule_is_the_owners(owned["scope_uid"]),
               ("PUT", "/scopes/{scope_uid}/tags"):
@@ -275,6 +305,10 @@ def test_every_v2_route_is_isolated_between_tenants(estate):
                   ("PUT", "/workflow/statuses/{status_id}"),
                   ("DELETE", "/workflow/statuses/{status_id}")):
         taught[route] = workflow_proof
+    claim_proof = _claims_are_their_workspaces(client.claim_id)
+    for route in (("POST", "/claims/{claim_id}/validate"),
+                  ("POST", "/claims/{claim_id}/release")):
+        taught[route] = claim_proof
     proved = set()
     for method, path in routes:
         if method == "GET" and "{" in path:
@@ -287,7 +321,7 @@ def test_every_v2_route_is_isolated_between_tenants(estate):
                 f"{path}: the owner's own rows are missing, so this check proves nothing"
             leaked = [s for s in secrets_of_a if s in b.get(path).text]
             assert not leaked, f"{path}: another tenant can see {leaked}"
-        elif method == "POST" and "{" in path:
+        elif method == "POST" and "{" in path and (method, path) not in taught:
             # a write on a named object: another tenant cannot even learn it exists
             for p in _fill(path, owned):
                 r = b.post(p)
@@ -305,15 +339,22 @@ def test_every_v2_route_is_isolated_between_tenants(estate):
 
 
 def test_connecting_another_tenants_scope_conflicts_without_naming_them(estate):
+    """A scope another tenant has VALIDATED is a conflict that does not name them. One
+    they only named is not theirs yet: the second workspace gets a pending claim (A-6)."""
     client, sub_conn, *_ = estate
-    r = client("ws-b").post("/connections", json=_azure(
-        root_scope_native_id="0b1f6471-1bf0-4dda-aec3-999988887777"))
+    body = _azure(root_scope_native_id="0b1f6471-1bf0-4dda-aec3-999988887777")
+    r = client("ws-b").post("/connections", json=body)
+    assert r.status_code == 201 and r.json()["pending_claim"] is True
+    assert "ws-a" not in r.text and "Acme" not in r.text
+    assert sub_conn["connection_id"] not in r.text
+    _validated(client.service, sub_conn["connection_id"])
+    r = client("ws-b").post("/connections", json=body)
     assert r.status_code == 409 and "ws-a" not in r.text and "Acme" not in r.text
 
 
 def test_onboarding_another_tenants_aws_account_does_not_name_them():
-    """Pre-v2, but the same rule: the 409 is unavoidable while an account belongs to
-    exactly one workspace, and naming that workspace is not."""
+    """Pre-v2, but the same rule: the 409 is unavoidable while a VALIDATED account belongs
+    to exactly one workspace, and naming that workspace is not."""
     r = _api()("ws-b").post("/accounts", json={"account_id": "111111111111"})
     assert r.status_code == 409 and "ws-a" not in r.text
     assert "another workspace" in r.json()["detail"]

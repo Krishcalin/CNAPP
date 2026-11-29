@@ -286,6 +286,83 @@ class ScopeStore:
             self._event(conn_id, ts, None, "pending", None, "unknown", "connection created")
         return self.get_connection(workspace_id, conn_id)
 
+    # ── onboarding claims (v60, hub/cnapp_service_claims.py) ─────────────────
+    def check_connection(self, body: dict) -> dict:
+        """Validate a connection body without storing it, and return the record
+        ``create_connection`` would store (its ``root_scope_uid`` included). ScopeError
+        for anything the caller can fix."""
+        return _validate_connection(body, self._schemes)
+
+    def root_connection(self, root_scope_uid: str) -> Optional[dict]:
+        """The connection ROOTED at this scope, credential reference and workspace
+        included, or None (also for a scope that was only discovered under a root)."""
+        r = self._be.query_one("SELECT %s FROM cloud_connections WHERE root_scope_uid = ?"
+                               % ", ".join(CONN_COLS), (root_scope_uid,))
+        return dict(r) if r else None
+
+    def descendants(self, scope_uid: str) -> List[str]:
+        """The scope and everything recorded under it, nearest first."""
+        return [dict(r)["descendant_uid"] for r in self._be.query_all(
+            "SELECT descendant_uid FROM scope_closure WHERE ancestor_uid = ? "
+            "ORDER BY depth, descendant_uid", (scope_uid,))]
+
+    def pending_view(self, workspace_id: str, rec: dict, *, created_by: str = "",
+                     at: Optional[int] = None) -> dict:
+        """A validated connection body in the shape of a stored connection, for a claim
+        that has no connection yet (another workspace holds the scope's record)."""
+        ts = self._now() if at is None else int(at)
+        return self._conn_row({
+            "connection_id": None, "workspace_id": workspace_id,
+            "provider": rec["provider"], "environment": rec["environment"],
+            "root_scope_uid": rec["root_scope_uid"], "display_name": rec["display_name"],
+            "auth_method": rec["auth_method"], "credential_ref": rec["credential_ref"],
+            "trust_binding_json": rec["trust_binding_json"], "status": "pending",
+            "health": "unknown", "health_detail": None, "created_by": created_by,
+            "created_at": ts, "updated_at": ts})
+
+    def replace_connection(self, connection_id: str, workspace_id: str, rec: dict, *,
+                           created_by: str = "", status: str = "pending",
+                           health: str = "unknown", detail: Optional[str] = None,
+                           now: Optional[int] = None) -> dict:
+        """Rewrite a connection from another claim's record and bind it, with its root
+        scope, to ``workspace_id``: what a workspace that validated a scope does to the
+        connection of a holder that never did, and what a workspace does to its own
+        connection when it claims a scope again after releasing it.
+
+        The connection's schedules, labels, queued and past scan jobs and history are
+        the earlier claim's, so they go; the scopes recorded under the root are facts
+        about the cloud and stay. ``rec`` is ``check_connection``'s record."""
+        if status not in CONNECTION_STATUS or health not in CONNECTION_HEALTH:
+            raise ScopeError("unknown connection status or health")
+        ts = self._now() if now is None else int(now)
+        with self._be.transaction():
+            before = self._be.query_one(
+                "SELECT root_scope_uid FROM cloud_connections WHERE connection_id = ?",
+                (connection_id,))
+            if before is None:
+                raise ScopeError(f"connection {connection_id} does not exist")
+            root = dict(before)["root_scope_uid"]
+            self._be.execute(
+                "UPDATE cloud_connections SET workspace_id = ?, environment = ?, "
+                "display_name = ?, auth_method = ?, credential_ref = ?, "
+                "trust_binding_json = ?, status = ?, health = ?, health_detail = ?, "
+                "created_by = ?, created_at = ?, updated_at = ? WHERE connection_id = ?",
+                (workspace_id, rec["environment"], rec["display_name"], rec["auth_method"],
+                 rec["credential_ref"], rec["trust_binding_json"], status, health,
+                 (detail or "")[:500] or None, created_by, ts, ts, connection_id))
+            self._be.execute("UPDATE workspace_scopes SET workspace_id = ?, created_at = ? "
+                             "WHERE scope_uid = ?", (workspace_id, ts, root))
+            self._be.execute("UPDATE scopes SET display_name = ?, updated_at = ? "
+                             "WHERE scope_uid = ?", (rec["display_name"][:200], ts, root))
+            for uid in self.descendants(root):
+                for table in ("scope_schedules", "scope_tags", "scope_jobs"):
+                    self._be.execute(f"DELETE FROM {table} WHERE scope_uid = ?", (uid,))
+            self._be.execute("DELETE FROM connection_events WHERE connection_id = ?",
+                             (connection_id,))
+            self._event(connection_id, ts, None, status, None, health,
+                        "connection claimed by its workspace")
+        return self.get_connection(workspace_id, connection_id)
+
     # ── history (v54) ───────────────────────────────────────────────────────
     def _event(self, connection_id, at, status_from, status_to, health_from, health_to,
                detail) -> None:
