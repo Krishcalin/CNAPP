@@ -60,6 +60,20 @@ nothing until a platform superadmin configures it under **Single Sign-On** in th
    Only a superadmin can grant it, and only explicitly.
 4. **Test**, then **enable**.
 
+Three rules to know before you change a provider that people already use:
+
+- **One provider entry for each issuer.** The hub refuses a second entry with an issuer
+  that another entry already has. To grant more roles to the same people, add mappings to
+  the existing entry. If your hub already has two entries with one issuer, both keep
+  working. When you disable one of them, the hub withdraws the roles it granted, and you
+  cannot enable it again while the other is enabled.
+- **Deleting a mapping signs people out.** The hub withdraws every role that provider
+  granted in the mapping's workspace and ends those people's sessions. When they sign in
+  again, they get the roles that the remaining mappings give them. Roles that an
+  administrator granted by hand are not changed.
+- **A new superadmin must change the issued password first.** Until then, that account
+  cannot open the Single Sign-On settings or set up an authenticator.
+
 For an IdP on a private network, you must approve its host name:
 
 ```
@@ -74,7 +88,9 @@ local accounts (`PUT /api/admin/sso/policy`). These named accounts are the break
 accounts. The hub refuses this unless a provider is enabled and at least one break-glass
 account is a platform superadmin. This way an IdP outage cannot stop everybody from
 signing in. Turning it on ends every other password session. Break-glass accounts keep
-their password, their second factor and the sign-in throttle (R-03).
+their password, their second factor and the sign-in throttle (R-03). Only a platform
+superadmin can reset the password of a break-glass account, disable it or create it. A
+workspace admin cannot, even when the account is a member of their workspace.
 
 **SAML 2.0 is not available** yet. It needs an XML-signature library, and adding one is
 the owner's decision (docs/DECISIONS.md, D24). For an IdP that supports only SAML,
