@@ -14,7 +14,8 @@ the directory:
     required whatever Conditional Access says; only when they are off does an unreadable
     Conditional Access make the verdict NOT EVALUATED.
   * Role assignments are ACTIVE assignments. A Privileged Identity Management eligible
-    assignment is not counted yet, and the Global Administrator count says so.
+    assignment (``role_eligibility``) is reported beside the active count, never added to
+    it: Microsoft's "fewer than five" guidance does not say whether it counts them.
 
 Pure: no SDK, no I/O.
 """
@@ -328,22 +329,37 @@ def _holders(snap) -> Tuple[Dict[str, Tuple[dict, Optional[dict]]], List[dict]]:
     return out, unread
 
 
+def _eligible_note(snap) -> str:
+    """The PIM-eligible tenant-wide Global Administrators, in words, or why they are not
+    known. A group that is eligible counts once: its members are not expanded."""
+    if "role_eligibility" in snap.gaps:
+        return f"PIM-eligible assignments could not be read ({snap.gaps['role_eligibility']})"
+    if "role_eligibility" not in snap.rows:
+        return "PIM-eligible assignments were not read"
+    k = len({str(a.get("principalId")) for a in snap.rows["role_eligibility"]
+             if a.get("roleDefinitionId") == GLOBAL_ADMIN
+             and (a.get("directoryScopeId") or "/") == "/"})
+    return (f"{k} more principal(s) are PIM-eligible for it, counted apart" if k else
+            "no principal is PIM-eligible for it")
+
+
 def _ga_count(snap, tenant) -> List[_Row]:
     held, unread = _holders(snap)
+    note = _eligible_note(snap)
     if not held and not unread:
-        return [("WARN", tenant, "No active Global Administrator assignment was visible; "
-                                 "PIM-eligible assignments are not read yet")]
+        return [("WARN", tenant, f"No active Global Administrator assignment was visible; "
+                                 f"{note}")]
     n = len(held)
     groups = len(unread)
     if n > MAX_GLOBAL_ADMINS:
         return [("FAIL", tenant, f"{n} active Global Administrator(s); Microsoft recommends "
-                                 f"fewer than five (PIM-eligible assignments are not counted)")]
+                                 f"fewer than five ({note})")]
     if groups:
         return [("WARN", tenant, f"NOT EVALUATED — {n} principal(s) hold Global "
                                  f"Administrator, and {groups} group(s) hold it whose members "
                                  f"could not be read, so the number could be higher than five")]
     return [("PASS", tenant, f"{n} active Global Administrator(s); Microsoft recommends "
-                             f"fewer than five (PIM-eligible assignments are not counted)")]
+                             f"fewer than five ({note})")]
 
 
 def _ga_kind(snap, tenant) -> List[_Row]:

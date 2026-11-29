@@ -15,6 +15,7 @@ import type {
 } from '../api/types'
 import { relTime } from '../lib/format'
 import { coverageGaps, emptySurfaceText } from '../lib/easm'
+import { DAST_FORMATS, dastBody, dastImportedLine, type DastFormat } from '../lib/dastImport'
 import { PROVIDER_LABEL, providerOf, scopeCaption, type Provider } from '../lib/scopes'
 
 const SEV: Record<string, { fg: string; bg: string }> = {
@@ -78,6 +79,52 @@ const OI_ROW_LABEL: Record<OutsideInRow['label'], string> = {
   agrees_closed: 'Closed, as configured',
 }
 const OI_ROWS = 10
+
+/** Import a DAST report for this scope (D38: a report the customer's own scanner wrote;
+ *  MonitorCloud never probes an application). The latest report per scope is kept. */
+function DastImportPanel({ scope }: { scope: string }) {
+  const [fmt, setFmt] = useState<DastFormat>('zap')
+  const [msg, setMsg] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  async function onFile(e: ChangeEvent<HTMLInputElement>) {
+    const f = e.target.files?.[0]
+    e.target.value = ''
+    if (!f) return
+    setBusy(true)
+    setMsg(null)
+    try {
+      const r = await api.importDast(scope, dastBody(fmt, await f.text()))
+      setMsg(dastImportedLine(r))
+    } catch (err) {
+      setMsg(String((err as Error)?.message ?? err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Card className="p-4 mb-4">
+      <div className="font-bold text-ink text-sm">DAST report</div>
+      <p className="text-ink2 text-sm mt-0.5">
+        Import a report your own scanner wrote (ZAP, Nuclei or Burp). MonitorCloud never probes an application
+        itself. Requests, responses, query strings and the data a scan found are dropped as the report is read; the
+        latest report per scope is kept and shown on the Overview.
+      </p>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <select id="dast-format" aria-label="DAST format" value={fmt} onChange={(e) => setFmt(e.target.value as DastFormat)}
+                className="rounded-lg border border-line bg-panel2 px-3 py-1.5 text-sm text-ink2 focus:outline-none focus:border-accent">
+          {DAST_FORMATS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </select>
+        <label className={`inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-sm font-semibold text-ink2 ${busy ? 'opacity-50' : 'cursor-pointer hover:bg-panel2'}`}>
+          {busy ? 'Importing' : 'Choose file'}
+          <input id="dast-file" type="file" accept={fmt === 'burp' ? '.xml' : '.json'} className="sr-only" disabled={busy} onChange={onFile} />
+        </label>
+      </div>
+      {msg && <div className="mt-2 text-xs text-ink2">{msg}</div>}
+    </Card>
+  )
+}
 
 function OutsideInPanel({ scope }: { scope: string }) {
   const [tick, setTick] = useState(0)
@@ -730,6 +777,7 @@ export function AttackSurface() {
       <HistoryNote h={data.history} />
       <LimitedExposureNote le={data.limited_exposure} />
       {!org && <OutsideInPanel scope={scope} />}
+      {!org && <DastImportPanel scope={scope} />}
       {(org || providerOf(scope) === 'aws') && <OutsideEstateSection scope={scope} org={org} />}
 
       {/* assets */}

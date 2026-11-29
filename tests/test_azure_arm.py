@@ -36,7 +36,12 @@ def test_every_read_is_a_declared_read_action_with_a_unique_name():
     for r in A.READS.values():
         D.Perm(r.action, "validated as an Azure read by aws_checkdef's grammar",
                provider="azure")
-        assert r.parent in (A.SUBSCRIPTION, A.TENANT) or r.parent in I.QUERIES
+        names = list(A.READS)
+        # a parent is a subscription, the tenant, a Resource Graph family, or a read
+        # declared EARLIER (it has run) whose items' type the read names
+        assert (r.parent in (A.SUBSCRIPTION, A.TENANT) or r.parent in I.QUERIES
+                or (r.parent in A.READS and r.parent_kind
+                    and names.index(r.parent) < names.index(r.name))), r.name
         assert r.suffix.startswith("/")
     assert A.ALLOWED and not A.ALLOWED & A.TENANT_PATHS
 

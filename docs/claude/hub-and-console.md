@@ -615,6 +615,16 @@ console says so.
   - a schedule with an account is refused;
   - `report_inputs` sets `scanned` to every cloud's scanned scopes.
 
+### DAST import and estate coverage in the console (2026-11-29)
+
+- **DAST import.** The Attack Surface page's `DastImportPanel` imports a ZAP, Nuclei or Burp
+  report for a scope. `lib/dastImport.dastBody` builds the body the hub routes on, and says
+  in plain words why a file is not the chosen format.
+- **Estate coverage.** On Attack Paths at organization scope, the cross-account paths carry
+  `lib/estateCoverage.estateCoverageNotes`: whether the estate search finished
+  (`engine/cnapp_estate` coverage), capped pairs, and when it was computed. With no path
+  and a search that did not finish, or did not say, a note says the list may not be whole.
+
 ### Guards against a check that cannot work
 
 `tests/test_aws_api_names.py` holds two guards.

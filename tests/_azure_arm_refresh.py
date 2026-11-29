@@ -90,7 +90,9 @@ def refresh() -> int:
         return docs[file]
 
     defs: Dict[str, dict] = {}
-    todo = [S.root_ref(t) for t in sorted(S.ROOTS)]
+    todo = [S.root_ref(t) for t in sorted(S.ROOTS)] + \
+        [S.arm_root_ref(r) for r in sorted(S.ARM_ROOTS)] + \
+        [f"{f}#{d}" for f, d in (S.SOURCE_ROOTS[k] for k in sorted(S.SOURCE_ROOTS))]
     problems = 0
     while todo:
         ref = todo.pop()
@@ -113,6 +115,7 @@ def refresh() -> int:
     out = {"source": "azure-rest-api-specs", "pin": S.PIN,
            "fetched": _dt.date.today().isoformat(),
            "roots": {t: S.root_ref(t) for t in sorted(S.ROOTS)},
+           "arm_roots": {r: S.arm_root_ref(r) for r in sorted(S.ARM_ROOTS)},
            "files": sorted(docs), "definitions": dict(sorted(defs.items()))}
     os.makedirs(os.path.dirname(S.DATA), exist_ok=True)
     with open(S.DATA, "w", encoding="utf-8", newline="\n") as fh:

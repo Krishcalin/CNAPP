@@ -2002,127 +2002,127 @@
         {
           "resource": "/subscriptions/00000000-0000-0007-0000-000000000001",
           "status": "FAIL",
-          "message": "1 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once)"
+          "message": "1 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once); none is PIM-eligible for Owner"
         },
         {
           "resource": "/subscriptions/00000000-0000-0007-0000-000000000002",
           "status": "FAIL",
-          "message": "1 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once)"
+          "message": "1 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once); none is PIM-eligible for Owner"
         },
         {
           "resource": "/subscriptions/00000000-0000-0007-0000-000000000003",
           "status": "FAIL",
-          "message": "0 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once)"
+          "message": "0 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once); none is PIM-eligible for Owner"
         },
         {
           "resource": "/subscriptions/00000000-0000-0007-0000-000000000004",
           "status": "FAIL",
-          "message": "0 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once)"
+          "message": "0 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once); none is PIM-eligible for Owner"
         },
         {
           "resource": "/subscriptions/00000000-0000-0007-0000-000000000005",
           "status": "FAIL",
-          "message": "0 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once)"
+          "message": "0 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once); none is PIM-eligible for Owner"
         },
         {
           "resource": "/subscriptions/00000000-0000-0007-0000-000000000006",
           "status": "FAIL",
-          "message": "0 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once)"
+          "message": "0 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once); none is PIM-eligible for Owner"
         },
         {
           "resource": "/subscriptions/00000000-0000-0007-0000-000000000007",
           "status": "FAIL",
-          "message": "0 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once)"
+          "message": "0 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once); none is PIM-eligible for Owner"
         },
         {
           "resource": "/subscriptions/00000000-0000-0007-0000-000000000008",
           "status": "FAIL",
-          "message": "0 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once)"
+          "message": "0 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once); none is PIM-eligible for Owner"
         },
         {
           "resource": "/subscriptions/00000000-0000-0007-0000-000000000009",
           "status": "FAIL",
-          "message": "1 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once)"
+          "message": "1 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once); none is PIM-eligible for Owner"
         },
         {
           "resource": "/subscriptions/00000000-0000-0007-0000-00000000000a",
           "status": "FAIL",
-          "message": "0 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once)"
+          "message": "0 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once); none is PIM-eligible for Owner"
         },
         {
           "resource": "/subscriptions/00000000-0000-0007-0000-00000000000b",
           "status": "FAIL",
-          "message": "0 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once)"
+          "message": "0 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once); none is PIM-eligible for Owner"
         },
         {
           "resource": "/subscriptions/00000000-0000-0007-0000-00000000000c",
           "status": "FAIL",
-          "message": "0 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once)"
+          "message": "0 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once); none is PIM-eligible for Owner"
         },
         {
           "resource": "/subscriptions/00000000-0000-0007-0000-00000000000d",
           "status": "FAIL",
-          "message": "1 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once)"
+          "message": "1 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once); none is PIM-eligible for Owner"
         },
         {
           "resource": "/subscriptions/00000000-0000-0007-0000-00000000000e",
           "status": "FAIL",
-          "message": "0 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once)"
+          "message": "0 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once); none is PIM-eligible for Owner"
         },
         {
           "resource": "/subscriptions/00000000-0000-0007-0000-00000000000f",
           "status": "FAIL",
-          "message": "0 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once)"
+          "message": "0 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once); none is PIM-eligible for Owner"
         },
         {
           "resource": "/subscriptions/00000000-0000-0007-0000-000000000010",
           "status": "FAIL",
-          "message": "0 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once)"
+          "message": "0 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once); none is PIM-eligible for Owner"
         },
         {
           "resource": "/subscriptions/00000000-0000-0007-0000-000000000011",
           "status": "FAIL",
-          "message": "0 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once)"
+          "message": "0 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once); none is PIM-eligible for Owner"
         },
         {
           "resource": "/subscriptions/00000000-0000-0007-0000-000000000012",
           "status": "FAIL",
-          "message": "1 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once)"
+          "message": "1 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once); none is PIM-eligible for Owner"
         },
         {
           "resource": "/subscriptions/00000000-0000-0007-0000-000000000013",
           "status": "FAIL",
-          "message": "1 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once)"
+          "message": "1 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once); none is PIM-eligible for Owner"
         },
         {
           "resource": "/subscriptions/00000000-0000-0007-0000-000000000014",
           "status": "FAIL",
-          "message": "0 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once)"
+          "message": "0 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once); none is PIM-eligible for Owner"
         },
         {
           "resource": "/subscriptions/00000000-0000-0007-0000-000000000015",
           "status": "FAIL",
-          "message": "0 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once)"
+          "message": "0 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once); none is PIM-eligible for Owner"
         },
         {
           "resource": "/subscriptions/00000000-0000-0007-0000-000000000016",
           "status": "FAIL",
-          "message": "0 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once)"
+          "message": "0 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once); none is PIM-eligible for Owner"
         },
         {
           "resource": "/subscriptions/00000000-0000-0007-0000-000000000017",
           "status": "FAIL",
-          "message": "0 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once)"
+          "message": "0 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once); none is PIM-eligible for Owner"
         },
         {
           "resource": "/subscriptions/00000000-0000-0007-0000-000000000018",
           "status": "FAIL",
-          "message": "0 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once)"
+          "message": "0 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once); none is PIM-eligible for Owner"
         },
         {
           "resource": "/subscriptions/00000000-0000-0007-0000-000000000019",
           "status": "FAIL",
-          "message": "1 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once)"
+          "message": "1 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once); none is PIM-eligible for Owner"
         }
       ],
       "provider": "azure",

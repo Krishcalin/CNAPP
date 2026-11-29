@@ -866,6 +866,10 @@ export interface OrgAttackPaths {
   paths_total?: number
   paths_truncated?: boolean
   note: string
+  /** whether the estate search finished (engine/cnapp_estate coverage), and when the
+   *  materialised estate was computed; absent on an older hub */
+  coverage?: import('../lib/estateCoverage').EstateCoverage
+  computed_at?: number
 }
 
 // ── MITRE ATT&CK / D3FEND alignment ──────────────────────────────────────────

@@ -18902,6 +18902,70 @@
   },
   {
    "affected": [
+    "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/reasoningEngines/ops-agent"
+   ],
+   "check_id": "GCP-AI-24",
+   "compliance": {
+    "HIPAA": "164.308(a)(5)",
+    "NIST": "IA-5",
+    "PCI-DSS": "8.3.9",
+    "SOC2": "CC6.1"
+   },
+   "count": 1,
+   "distinct": 1,
+   "evidence": [
+    {
+     "message": "literal values in secret-named variables: TICKETS_API_KEY | ops-agent",
+     "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/reasoningEngines/ops-agent",
+     "status": "FAIL"
+    }
+   ],
+   "impact": "A credential the agent uses is readable by everyone who can view its configuration.",
+   "remediation_cmd": "gcloud secrets create <SECRET> --data-file=-, then move the variable from spec.deploymentSpec.env to spec.deploymentSpec.secretEnv (UpdateReasoningEngine)",
+   "risk": "The Vertex AI Agent Engine agent sets an environment variable whose name says it is a secret (a key, token, password or credential) with a literal value. The deployment spec, with every variable's value, is returned to anyone who can read the agent, and it is exported by Cloud Asset Inventory. An agent's tools run with that credential, and a prompt injection that reaches a tool can use it. secretEnv reads the value from Secret Manager instead, which keeps it out of configuration and audits every read. This check matches the variable NAME only and never records the value.",
+   "section": "GCP-AI",
+   "severity": "MEDIUM",
+   "status": "FAIL",
+   "steps": [
+    "Create the secret in Secret Manager and grant the AI Platform service agent roles/secretmanager.secretAccessor on it.",
+    "Update the agent so the variable is in secretEnv (secretRef to the secret) and not in env, then rotate the exposed credential.",
+    "Re-run the scan."
+   ]
+  },
+  {
+   "affected": [
+    "//dialogflow.googleapis.com/projects/987654321098/locations/global/agents/open-desk"
+   ],
+   "check_id": "GCP-AI-25",
+   "compliance": {
+    "HIPAA": "164.312(c)(1)",
+    "NIST": "CM-6",
+    "PCI-DSS": "2.2",
+    "SOC2": "CC7.1"
+   },
+   "count": 1,
+   "distinct": 1,
+   "evidence": [
+    {
+     "message": "Cloud Logging and interaction logging on, and no security settings (redaction, retention) are named; per-parameter redaction is not read | open-desk",
+     "resource": "//dialogflow.googleapis.com/projects/987654321098/locations/global/agents/open-desk",
+     "status": "FAIL"
+    }
+   ],
+   "impact": "End users' conversations are kept in logs with no agent-level redaction or retention policy.",
+   "remediation_cmd": "gcloud logging buckets update _Default --location=global --retention-days=<DAYS>, then set the agent's securitySettings to a SecuritySettings with redaction and retention (agents.patch, updateMask=securitySettings)",
+   "risk": "The Dialogflow CX agent writes conversations to logs (Cloud Logging, or Dialogflow interaction logging) and names no security settings. Google's security settings are what control how data is redacted in Cloud Logging and in the conversation history, and how long it is kept. Without them, what end users type (account numbers, addresses, health details) is logged as it was said, under the log bucket's own retention, and is readable by everyone who can read those logs. Per-parameter redaction is configured on the agent's parameters and is not read by this check.",
+   "section": "GCP-AI",
+   "severity": "MEDIUM",
+   "status": "FAIL",
+   "steps": [
+    "Create a SecuritySettings in the agent's location with a redaction strategy (Sensitive Data Protection templates) and a retention window.",
+    "Set it on the agent (Agent settings, Security; or agents.patch with updateMask=securitySettings).",
+    "If the logs are not needed, turn Cloud Logging and interaction logging off."
+   ]
+  },
+  {
+   "affected": [
     "//artifactregistry.googleapis.com/projects/acme-prod/locations/us/repositories/legacy-images"
    ],
    "check_id": "GCP-AR-04",
@@ -24613,6 +24677,44 @@
     "Create a key in the index's region and grant the Vertex AI service agent the encrypter/decrypter role.",
     "Rebuild the index with the key and redeploy it.",
     "Scope to indexes built from regulated documents."
+   ]
+  },
+  {
+   "affected": [
+    "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/reasoningEngines/ops-agent",
+    "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/reasoningEngines/draft-agent"
+   ],
+   "check_id": "GCP-AI-23",
+   "compliance": {
+    "HIPAA": "164.312(a)(2)(iv)",
+    "NIST": "SC-28",
+    "PCI-DSS": "3.4",
+    "SOC2": "CC6.1"
+   },
+   "count": 2,
+   "distinct": 2,
+   "evidence": [
+    {
+     "message": "Google-managed encryption only | ops-agent",
+     "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/reasoningEngines/ops-agent",
+     "status": "FAIL"
+    },
+    {
+     "message": "Google-managed encryption only | draft-agent",
+     "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/reasoningEngines/draft-agent",
+     "status": "FAIL"
+    }
+   ],
+   "impact": "An agent's stored conversations cannot be revoked or audited through a key the organization holds.",
+   "remediation_cmd": "gcloud kms keys create <KEY> --keyring=<KEYRING> --location=<REGION> --purpose=encryption, then recreate the agent with encryptionSpec.kmsKeyName set to that key (CreateReasoningEngine)",
+   "risk": "The Vertex AI Agent Engine agent has no customer-managed encryption key. The ReasoningEngine's encryptionSpec, when set, protects the agent and all its sub-resources (its sessions and memories among them) with a key the organization holds. Without it they are encrypted with Google-managed keys only, so the organization cannot revoke access to them or audit their decryption. This check reads the agent's configuration. No session or memory is read.",
+   "section": "GCP-AI",
+   "severity": "LOW",
+   "status": "FAIL",
+   "steps": [
+    "Create a key in the agent's region and grant the Vertex AI service agent the encrypter/decrypter role on it.",
+    "Recreate the agent with encryptionSpec.kmsKeyName set to the key, and move its traffic to the new agent.",
+    "Re-run the scan."
    ]
   },
   {
@@ -31050,7 +31152,7 @@
    "CloudFunction": 5,
    "CloudRunService": 6,
    "CloudSqlInstance": 11,
-   "DialogflowAgent": 1,
+   "DialogflowAgent": 2,
    "GceInstance": 8,
    "GcpAnyUser": 1,
    "GcpSecret": 4,
@@ -31064,7 +31166,7 @@
    "VertexWorkbenchInstance": 6,
    "Vulnerability": 2
   },
-  "nodes": 105
+  "nodes": 106
  },
  "graph_full": {
   "directed": true,
@@ -32946,6 +33048,13 @@
     "project": "987654321098"
    },
    {
+    "ai_kind": "dialogflow_cx_agent",
+    "id": "//dialogflow.googleapis.com/projects/987654321098/locations/global/agents/open-desk",
+    "kind": "DialogflowAgent",
+    "name": "open-desk",
+    "project": "987654321098"
+   },
+   {
     "active": true,
     "id": "//iam.googleapis.com/projects/987654321098/locations/global/workloadIdentityPools/ci-pool/providers/github-any",
     "issuer": "https://token.actions.githubusercontent.com",
@@ -32998,7 +33107,7 @@
  "permission_ledger": null,
  "posture_coverage": {
   "caveat": "",
-  "checks_evaluated": 381,
+  "checks_evaluated": 384,
   "checks_not_evaluated": 0,
   "coverage_pct": 100.0,
   "posture_grade": "F",
@@ -62025,6 +62134,126 @@
    "status": "FAIL"
   },
   {
+   "check_id": "GCP-AI-23",
+   "compliance": {
+    "HIPAA": "164.312(a)(2)(iv)",
+    "NIST": "SC-28",
+    "PCI-DSS": "3.4",
+    "SOC2": "CC6.1"
+   },
+   "message": "customer-managed key | support-agent",
+   "remediation_cmd": "",
+   "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/reasoningEngines/support-agent",
+   "section": "GCP-AI",
+   "severity": "",
+   "status": "PASS"
+  },
+  {
+   "check_id": "GCP-AI-23",
+   "compliance": {
+    "HIPAA": "164.312(a)(2)(iv)",
+    "NIST": "SC-28",
+    "PCI-DSS": "3.4",
+    "SOC2": "CC6.1"
+   },
+   "message": "Google-managed encryption only | ops-agent",
+   "remediation_cmd": "gcloud kms keys create <KEY> --keyring=<KEYRING> --location=<REGION> --purpose=encryption, then recreate the agent with encryptionSpec.kmsKeyName set to that key (CreateReasoningEngine)",
+   "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/reasoningEngines/ops-agent",
+   "section": "GCP-AI",
+   "severity": "LOW",
+   "status": "FAIL"
+  },
+  {
+   "check_id": "GCP-AI-23",
+   "compliance": {
+    "HIPAA": "164.312(a)(2)(iv)",
+    "NIST": "SC-28",
+    "PCI-DSS": "3.4",
+    "SOC2": "CC6.1"
+   },
+   "message": "Google-managed encryption only | draft-agent",
+   "remediation_cmd": "gcloud kms keys create <KEY> --keyring=<KEYRING> --location=<REGION> --purpose=encryption, then recreate the agent with encryptionSpec.kmsKeyName set to that key (CreateReasoningEngine)",
+   "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/reasoningEngines/draft-agent",
+   "section": "GCP-AI",
+   "severity": "LOW",
+   "status": "FAIL"
+  },
+  {
+   "check_id": "GCP-AI-24",
+   "compliance": {
+    "HIPAA": "164.308(a)(5)",
+    "NIST": "IA-5",
+    "PCI-DSS": "8.3.9",
+    "SOC2": "CC6.1"
+   },
+   "message": "no secret-named variable holds a literal value | support-agent",
+   "remediation_cmd": "",
+   "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/reasoningEngines/support-agent",
+   "section": "GCP-AI",
+   "severity": "",
+   "status": "PASS"
+  },
+  {
+   "check_id": "GCP-AI-24",
+   "compliance": {
+    "HIPAA": "164.308(a)(5)",
+    "NIST": "IA-5",
+    "PCI-DSS": "8.3.9",
+    "SOC2": "CC6.1"
+   },
+   "message": "literal values in secret-named variables: TICKETS_API_KEY | ops-agent",
+   "remediation_cmd": "gcloud secrets create <SECRET> --data-file=-, then move the variable from spec.deploymentSpec.env to spec.deploymentSpec.secretEnv (UpdateReasoningEngine)",
+   "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/reasoningEngines/ops-agent",
+   "section": "GCP-AI",
+   "severity": "MEDIUM",
+   "status": "FAIL"
+  },
+  {
+   "check_id": "GCP-AI-24",
+   "compliance": {
+    "HIPAA": "164.308(a)(5)",
+    "NIST": "IA-5",
+    "PCI-DSS": "8.3.9",
+    "SOC2": "CC6.1"
+   },
+   "message": "no deployment spec, so no environment variable is set | draft-agent",
+   "remediation_cmd": "",
+   "resource": "//aiplatform.googleapis.com/projects/987654321098/locations/us-central1/reasoningEngines/draft-agent",
+   "section": "GCP-AI",
+   "severity": "",
+   "status": "PASS"
+  },
+  {
+   "check_id": "GCP-AI-25",
+   "compliance": {
+    "HIPAA": "164.312(c)(1)",
+    "NIST": "CM-6",
+    "PCI-DSS": "2.2",
+    "SOC2": "CC7.1"
+   },
+   "message": "Cloud Logging on, with security settings redact-pii | help-desk",
+   "remediation_cmd": "",
+   "resource": "//dialogflow.googleapis.com/projects/987654321098/locations/global/agents/help-desk",
+   "section": "GCP-AI",
+   "severity": "",
+   "status": "PASS"
+  },
+  {
+   "check_id": "GCP-AI-25",
+   "compliance": {
+    "HIPAA": "164.312(c)(1)",
+    "NIST": "CM-6",
+    "PCI-DSS": "2.2",
+    "SOC2": "CC7.1"
+   },
+   "message": "Cloud Logging and interaction logging on, and no security settings (redaction, retention) are named; per-parameter redaction is not read | open-desk",
+   "remediation_cmd": "gcloud logging buckets update _Default --location=global --retention-days=<DAYS>, then set the agent's securitySettings to a SecuritySettings with redaction and retention (agents.patch, updateMask=securitySettings)",
+   "resource": "//dialogflow.googleapis.com/projects/987654321098/locations/global/agents/open-desk",
+   "section": "GCP-AI",
+   "severity": "MEDIUM",
+   "status": "FAIL"
+  },
+  {
    "check_id": "GCP-VPCSC-02",
    "compliance": {
     "HIPAA": "164.312(e)(1)",
@@ -68148,9 +68377,9 @@
   }
  ],
  "summary": {
-  "FAIL": 638,
+  "FAIL": 642,
   "INFO": 0,
-  "PASS": 1505,
+  "PASS": 1509,
   "WARN": 160
  }
 }

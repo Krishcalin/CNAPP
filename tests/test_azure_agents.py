@@ -103,3 +103,38 @@ def test_the_reader_sends_the_child_path_and_only_under_a_project():
     assert not C._parent_is(acct, "microsoft.cognitiveservices/accounts/projects")
     assert ("/applications", "2025-12-01", "microsoft.cognitiveservices/accounts/projects") \
         in A.ALLOWED
+
+
+# ── agent deployments: a third level of Resource Manager reads ───────────────
+def test_an_application_carries_its_deployments_and_whether_one_runs():
+    app = F.agent_application(PROJECT["id"], "triage-app", blueprint="pid-agent")
+    dep = F.agent_deployment(app["id"], "prod", state="Stopped", protocols=("A2A",))
+    snap = I.collect(F.FakeResourceGraph(_estate()), F.SCOPE)
+    A.collect(F.FakeArm({"ai_agent_applications": {PID: [app]},
+                         "ai_agent_deployments": {app["id"].lower(): [dep]}}), snap)
+    (node,) = G.analyze(snap).graph.nodes(G.K_AGENT_APP)
+    assert node["props"]["running"] is False
+    assert node["props"]["deployments"] == [{"name": "prod", "state": "Stopped",
+                                             "type": "Managed", "protocols": ["A2A"],
+                                             "agents": ["triage:3"]}]
+
+
+def test_unread_deployments_are_unknown_never_not_running():
+    app = F.agent_application(PROJECT["id"], "triage-app", blueprint="pid-agent")
+    snap = I.collect(F.FakeResourceGraph(_estate()), F.SCOPE)
+    A.collect(F.FakeArm({"ai_agent_applications": {PID: [app]}},
+                        deny={"ai_agent_deployments"}), snap)
+    (node,) = G.analyze(snap).graph.nodes(G.K_AGENT_APP)
+    # None is not stored on a node: "running" is absent, and the reason is there
+    assert node["props"].get("running") is None
+    assert "refused" in node["props"]["deployments_why"]
+    assert snap.gaps["ai_agent_deployments"]
+
+
+def test_the_deployment_read_is_bound_under_an_application_only():
+    r = A.READS["ai_agent_deployments"]
+    assert A.parent_type(r) == "microsoft.cognitiveservices/accounts/projects/applications"
+    assert A.parent_noun(r) == "agent applications"
+    from providers import azure_client as C
+    app = PID + "/applications/x"
+    assert C._parent_is(app, A.parent_type(r)) and not C._parent_is(PID, A.parent_type(r))

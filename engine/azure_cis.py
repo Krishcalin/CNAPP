@@ -1257,6 +1257,23 @@ def _lock_role(ctx):
     return out or [("INFO", ctx.scope, "No subscription is visible in scope")]
 
 
+def _eligible_owners(ctx, sub) -> str:
+    """The PIM-eligible Owners of a subscription, beside the active count and never added
+    to it (an eligible role is held only once activated), or why they are not known."""
+    if "rbac_eligibility" not in ctx.snap.arm:
+        return "; PIM-eligible Owners were not read"
+    items, why = ctx.arm("rbac_eligibility", f"/subscriptions/{sub}")
+    if why:
+        return f"; PIM-eligible Owners could not be read ({why})"
+    anc = ctx.snap.ancestors.get(sub, [])
+    k = len({_low((e.get("properties") or {}).get("principalId")) for e in items or ()
+             if _low((e.get("properties") or {}).get("roleDefinitionId")).rsplit("/", 1)[-1]
+             == _OWNER and azure_graph._covers((e.get("properties") or {}).get("scope"), sub,
+                                               anc)})
+    return f"; {k} more are PIM-eligible for Owner, counted apart" if k else \
+        "; none is PIM-eligible for Owner"
+
+
 def _owners(ctx):
     if not ctx.inv.get("role_assignments"):
         return _no_assignments(ctx)
@@ -1279,7 +1296,7 @@ def _owners(ctx):
                     f"two or three; a group counts once)"
                     + (f": {len(direct)} assigned at the subscription and {len(inherited)} "
                        f"inherited from a management group or the tenant root"
-                       if inherited else "")))
+                       if inherited else "") + _eligible_owners(ctx, sub)))
     return out or [("INFO", ctx.scope, "No subscription is visible in scope")]
 
 

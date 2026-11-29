@@ -71,6 +71,12 @@ QUERIES: Dict[str, GraphQuery] = {q.name: q for q in (
                "Policy.Read.All"),
     GraphQuery("role_assignments", "/roleManagement/directory/roleAssignments",
                "RoleManagement.Read.Directory", params=(("$expand", "principal"),)),
+    # PIM-eligible directory role assignments (rbacApplication: list
+    # roleEligibilityScheduleInstances). Microsoft's permissions table lists
+    # RoleManagement.Read.Directory among the permissions that allow it, the one the app
+    # already holds for the active assignments.
+    GraphQuery("role_eligibility", "/roleManagement/directory/roleEligibilityScheduleInstances",
+               "RoleManagement.Read.Directory"),
     GraphQuery("applications", "/applications", "Application.Read.All",
                params=(("$select", "id,appId,displayName,passwordCredentials"),)),
     GraphQuery("graph_sp", "/servicePrincipals", "Application.Read.All",

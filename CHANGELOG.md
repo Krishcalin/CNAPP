@@ -45,6 +45,40 @@ What changes for a user:
 - **API errors.** Some error details are worded differently. A client that matches
   on the text of an error, rather than on its status code, may need to change.
 
+### Added — PIM eligibility, Foundry agent deployments, agent checks, the Azure guard's full reach, DAST import and estate coverage in the console, the D4 REST guard
+
+- **PIM-eligible roles (Azure and Entra).** Azure role eligibility is read per subscription
+  (Microsoft.Authorization roleEligibilityScheduleInstances, 2020-10-01, which Reader covers),
+  and Entra directory-role eligibility through Microsoft Graph under the app's existing
+  RoleManagement.Read.Directory. An eligible role is drawn only as a CONDITIONED privilege
+  edge, because it is held once activated and the activation rules are not read. The Owner
+  and Global Administrator counts keep their verdicts on active holders and report eligible
+  ones beside them, or why they are not known. A PASS on the paths says when eligibility was
+  not read.
+- **Foundry agent deployments.** Each agent application's deployments are read
+  (.../agentDeployments, 2025-12-01): state, protocols (Agent, A2A, Responses) and agent
+  versions, with `running` on the application. The ARM collector now reads a child of
+  another read's items.
+- **Agent checks.** GCP-AI-23 (an Agent Engine agent with no customer-managed key),
+  GCP-AI-24 (a secret-named variable with a literal value in its deployment spec, names
+  only) and GCP-AI-25 (a Dialogflow CX agent that logs conversations with no security
+  settings). gcloud has no command group for either service, so each fix names the gcloud
+  step that exists and the API field.
+- **The Azure field guard reaches further.** It now checks the answers to every Resource
+  Manager read, against the definition at that read's own api-version, and sweeps the string
+  keys of the resource modules for branches the fixtures do not reach. It recorded one
+  divergence: the security-contacts check's fallback for the older alertNotifications shape.
+- **DAST import in the console.** The Attack Surface page imports a ZAP, Nuclei or Burp report
+  for a scope.
+- **Estate coverage on Attack Paths.** The cross-account paths say whether the estate search
+  finished and when it was computed. An empty list from an unfinished search is said to be
+  possibly incomplete, never shown as none.
+- **D4 at the REST layer.** A test fails if a transport builds a URL that runs a model or an
+  agent (Azure OpenAI, Vertex AI and Agent Engine, PAI-EAS, OCI Generative AI), each path from
+  the vendor's own definition.
+- **Not built**: a Kubernetes connect form (it already existed; the roadmap line was stale),
+  and the cloud-side redeploys (no AWS, OCI or cluster credentials on the build host).
+
 ### Added — agents on Google Cloud and Azure, Burp import, a field guard for Azure
 
 - **Google Cloud agents.** Vertex AI Agent Engine agents (`aiplatform.googleapis.com/ReasoningEngine`)

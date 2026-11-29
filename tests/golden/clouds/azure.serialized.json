@@ -13803,7 +13803,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "4 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once)",
+     "message": "4 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once); PIM-eligible Owners were not read",
      "resource": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333",
      "status": "FAIL"
     }
@@ -16131,7 +16131,7 @@
     "PCI-DSS": "7.1.1",
     "SOC2": "CC6.3"
    },
-   "message": "Machine Learning workspace ml-locked's managed identity cannot make itself Owner of any subscription in scope; Microsoft Graph permissions are read only on the connection's root scope",
+   "message": "Machine Learning workspace ml-locked's managed identity cannot make itself Owner of any subscription in scope; PIM-eligible role assignments were not read; Microsoft Graph permissions are read only on the connection's root scope",
    "remediation_cmd": "",
    "resource": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourceGroups/rg-app/providers/Microsoft.MachineLearningServices/workspaces/ml-locked",
    "section": "AZ-AI",
@@ -16146,7 +16146,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.1"
    },
-   "message": "Machine Learning workspace ml-locked's managed identity cannot read a classified store through the control plane (listKeys, vault access policies); data-plane role assignments are not modelled yet",
+   "message": "Machine Learning workspace ml-locked's managed identity cannot read a classified store through the control plane (listKeys, vault access policies); data-plane role assignments are not modelled yet; PIM-eligible role assignments were not read",
    "remediation_cmd": "",
    "resource": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourceGroups/rg-app/providers/Microsoft.MachineLearningServices/workspaces/ml-locked",
    "section": "AZ-AI",
@@ -16251,7 +16251,7 @@
     "PCI-DSS": "7.1.1",
     "SOC2": "CC6.3"
    },
-   "message": "AI Foundry project support-bot's managed identity cannot make itself Owner of any subscription in scope; Microsoft Graph permissions are read only on the connection's root scope",
+   "message": "AI Foundry project support-bot's managed identity cannot make itself Owner of any subscription in scope; PIM-eligible role assignments were not read; Microsoft Graph permissions are read only on the connection's root scope",
    "remediation_cmd": "",
    "resource": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourceGroups/rg-app/providers/Microsoft.CognitiveServices/accounts/foundry-open/projects/support-bot",
    "section": "AZ-AI",
@@ -16266,7 +16266,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.1"
    },
-   "message": "AI Foundry project support-bot's managed identity cannot read a classified store through the control plane (listKeys, vault access policies); data-plane role assignments are not modelled yet",
+   "message": "AI Foundry project support-bot's managed identity cannot read a classified store through the control plane (listKeys, vault access policies); data-plane role assignments are not modelled yet; PIM-eligible role assignments were not read",
    "remediation_cmd": "",
    "resource": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourceGroups/rg-app/providers/Microsoft.CognitiveServices/accounts/foundry-open/projects/support-bot",
    "section": "AZ-AI",
@@ -17262,7 +17262,7 @@
     "PCI-DSS": "7.2.2",
     "SOC2": "CC6.3"
    },
-   "message": "4 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once)",
+   "message": "4 principal(s) hold Owner at the subscription (the benchmark asks for two or three; a group counts once); PIM-eligible Owners were not read",
    "remediation_cmd": "az role assignment create --assignee <PRINCIPAL_ID> --role Owner --scope /subscriptions/<SUBSCRIPTION_ID>",
    "resource": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333",
    "section": "AZ-RBAC",
