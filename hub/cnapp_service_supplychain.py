@@ -1217,6 +1217,25 @@ class SupplyChainService:
         return [aws_reachability.stamp_code_to_cloud(aws_threatintel.enrich_vuln(feed, r))
                 for r in self.state.list_ingested_vulns(account_id, **filters)]
 
+    #: A limit no account's inventory reaches: "every row", for a view that then cuts
+    #: the list itself and says so. The store applies its limit after reading the rows.
+    VULN_VIEW_ALL = 10 ** 9
+
+    def list_vulns_view(self, account_id: str, *, limit: int = 2000, **filters) -> dict:
+        """``list_vulns`` under a DECLARED cap: ``vulns`` (at most ``limit`` rows, in the
+        requested order), ``vulns_total`` (how many matched the filters) and
+        ``vulns_truncated``. The bare list cannot say it was cut at ``limit``; a screen
+        that counts it would present the first 2000 as the whole."""
+        return capped(self.list_vulns(account_id, limit=self.VULN_VIEW_ALL, **filters),
+                      limit, "vulns")
+
+    def org_vulns_view(self, *, workspace_id: Optional[str] = None, visible=None,
+                       limit: int = 2000, **filters) -> dict:
+        """``org_vulns`` under a declared cap, over every active account's rows: the cap
+        is applied once, after the rows of all accounts are ranked together."""
+        return capped(self.org_vulns(workspace_id=workspace_id, visible=visible,
+                                     limit=self.VULN_VIEW_ALL, **filters), limit, "vulns")
+
     def get_vuln(self, account_id: str, cve: str) -> List[dict]:
         if self.state is None:
             return []
