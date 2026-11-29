@@ -306,3 +306,38 @@ def test_lmb07_is_registered_in_every_metadata_map():
     assert REMEDIATION_MAP["LMB-07"]
     detail = aws_finding_detail.FINDING_DETAIL["LMB-07"]
     assert detail["risk"] and detail["impact"] and len(detail["steps"]) >= 4
+
+
+# ── the gaps of the scan itself reach a finding, and a failure is NOT EVALUATED ──
+def test_what_the_artifact_scan_could_not_read_is_reported():
+    """Only the notes of the unzip were emitted; those of the scan (a manifest that would
+    not parse) were dropped, so a function with an unread lockfile looked fully scanned."""
+    art = _zip({"node_modules/lodash/package.json": b'{"name":"lodash","version":"4.17.20"}',
+                "package-lock.json": b"{ this is not json"})
+    s = _scanner(_lambda_client(), on=True, artifact=art)
+    s._check_lambda()
+    infos = [r.message for r in _of(s) if r.status == "INFO"]
+    assert any("package-lock.json" in m and "| api" in m for m in infos), infos
+    assert not any("os-release" in m or "no vulnerability feed" in m for m in infos), infos
+    assert _has_vuln(s)                                    # the readable part still counts
+
+
+def test_a_scan_that_raises_is_not_evaluated_for_that_function_only():
+    funcs = [{"FunctionName": n, "FunctionArn": f"arn:aws:lambda:us-east-1:111122223333:function:{n}"}
+             for n in ("first", "second")]
+    s = _scanner(_lambda_client(funcs=funcs), on=True)
+    real = aws_sidescan.sidescan_filesystem
+    calls = []
+
+    def flaky(*a, **kw):
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("boom")
+        return real(*a, **kw)
+
+    with patch.object(aws_sidescan, "sidescan_filesystem", flaky):
+        s._check_lambda()
+    warns = [r for r in _of(s) if r.status == "WARN"]
+    assert len(warns) == 1 and warns[0].resource == "first"
+    assert "NOT EVALUATED" in warns[0].message and "boom" in warns[0].message
+    assert any(r.status == "FAIL" and r.resource == "second" for r in _of(s))

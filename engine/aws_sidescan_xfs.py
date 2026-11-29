@@ -42,8 +42,8 @@ import stat as _stat
 import struct
 from typing import List, Optional, Tuple
 
-from engine.aws_sidescan_vfs import (LRU, MAX_DIR_BYTES, MAX_MAP_BLOCKS, BlockDev, FsCorrupt,
-                                     FsUnsupported, Node, crc32c)
+from engine.aws_sidescan_vfs import (LRU, MAP_CACHE_EXTENTS, MAX_DIR_BYTES, MAX_MAP_BLOCKS,
+                                     BlockDev, FsCorrupt, FsUnsupported, Node, crc32c)
 
 XFS_SB_MAGIC = b"XFSB"
 DINODE_MAGIC = 0x494E
@@ -342,7 +342,8 @@ class XfsFs:
         if len(out) != ii.nextents:
             raise FsCorrupt(f"inode {ii.ino}: found {len(out)} extents, inode records "
                             f"{ii.nextents}")
-        ii.map = out
+        if len(out) <= MAP_CACHE_EXTENTS:
+            ii.map = out
         return out
 
     def _bmbt(self, ii: _Ino, fsb: int, level: int, out: list, seen: set) -> None:
@@ -503,6 +504,11 @@ class XfsFs:
                     raise FsCorrupt(f"directory {ii.ino}: malformed free region")
                 pos += ln
                 continue
+            if pos + 9 > end:
+                # An entry head is nine bytes (inode number, name length). Eight bytes left
+                # hold a free region but not an entry: reading the length would run off the
+                # block (review finding SS-3).
+                raise FsCorrupt(f"directory {ii.ino}: truncated entry at {pos}")
             ino = _b64(buf, pos)
             nl = buf[pos + 8]
             ent = (8 + 1 + nl + (1 if self.ftype else 0) + 2 + 7) & ~7

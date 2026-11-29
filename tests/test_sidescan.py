@@ -509,3 +509,194 @@ def test_sidescan_no_osrelease_no_hive_unchanged():
     res = ss.sidescan_filesystem(ext, None, {}, set(), instance_id="i-x", do_secrets=False)
     joined = " ".join(res.notes).lower()
     assert "os package inventory skipped" in joined    # unchanged for a genuine non-OS image
+
+
+# ── SS-1: the sqlite rpmdb is a file from a customer's disk; sqlite runs its schema ──
+def _sqlite_bytes(script, rows=()):
+    import sqlite3
+    import tempfile
+    d = tempfile.mkdtemp()
+    p = os.path.join(d, "rpmdb.sqlite")
+    c = sqlite3.connect(p)
+    c.executescript(script)
+    for r in rows:
+        c.execute("INSERT INTO Packages (blob) VALUES (?)", (r,))
+    c.commit()
+    c.close()
+    with open(p, "rb") as fh:
+        return fh.read()
+
+
+_RPM_TABLE = "CREATE TABLE Packages (hnum INTEGER PRIMARY KEY AUTOINCREMENT, blob BLOB NOT NULL);"
+_RHEL9 = b'ID=rhel\nVERSION_ID="9"\n'
+
+
+def _openssl_blob(name="openssl"):
+    return _build_rpm_blob([(1000, 6, name), (1001, 6, "3.0.7"), (1002, 6, "18.el9"),
+                            (1022, 6, "x86_64")])
+
+
+def test_parse_rpmdb_sqlite_reads_an_ordinary_packages_table():
+    osr = ss.parse_os_release(_RHEL9)
+    db = _sqlite_bytes(_RPM_TABLE, [_openssl_blob(), _openssl_blob("gpg-pubkey")])
+    notes = []
+    pkgs = ss.parse_rpmdb_sqlite(db, osr, notes)
+    assert [(p.name, p.version) for p in pkgs] == [("openssl", "3.0.7-18.el9")]
+    assert notes == []
+
+
+def test_parse_rpmdb_sqlite_reads_a_wal_mode_database_without_its_wal():
+    osr = ss.parse_os_release(_RHEL9)
+    db = _sqlite_bytes("PRAGMA journal_mode=WAL;" + _RPM_TABLE, [_openssl_blob()])
+    assert [p.name for p in ss.parse_rpmdb_sqlite(db, osr)] == ["openssl"]
+
+
+def test_parse_rpmdb_sqlite_refuses_a_packages_view_that_never_ends():
+    """A view over an endless recursive query used to run forever inside fetchall()."""
+    osr = ss.parse_os_release(_RHEL9)
+    db = _sqlite_bytes("CREATE VIEW Packages AS WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL "
+                       "SELECT x+1 FROM c) SELECT x AS blob FROM c WHERE x < 0;")
+    with pytest.raises(ss.Unsupported, match="no ordinary table"):
+        ss.parse_rpmdb_sqlite(db, osr)
+
+
+def test_parse_rpmdb_sqlite_stops_at_its_step_budget(monkeypatch):
+    osr = ss.parse_os_release(_RHEL9)
+    db = _sqlite_bytes(_RPM_TABLE, [_openssl_blob()] * 50)
+    monkeypatch.setattr(ss, "_RPMDB_SQLITE_PROGRESS_EVERY", 1)
+    monkeypatch.setattr(ss, "_RPMDB_SQLITE_MAX_CALLBACKS", 5)
+    with pytest.raises(ss.Unsupported, match="not readable"):
+        ss.parse_rpmdb_sqlite(db, osr)
+
+
+def test_parse_rpmdb_sqlite_stops_at_its_row_cap(monkeypatch):
+    osr = ss.parse_os_release(_RHEL9)
+    db = _sqlite_bytes(_RPM_TABLE, [_openssl_blob()] * 5)
+    monkeypatch.setattr(ss, "_RPMDB_SQLITE_MAX_ROWS", 3)
+    with pytest.raises(ss.Unsupported, match="more than 3 rows"):
+        ss.parse_rpmdb_sqlite(db, osr)
+
+
+def test_parse_rpmdb_sqlite_refuses_a_generated_blob_larger_than_the_file():
+    """A generated column can yield a value the file never stored; it is refused by its
+    length, before sqlite builds it."""
+    osr = ss.parse_os_release(_RHEL9)
+    db = _sqlite_bytes("CREATE TABLE Packages (hnum INTEGER PRIMARY KEY, blob BLOB GENERATED "
+                       "ALWAYS AS (zeroblob(50000000)) VIRTUAL); "
+                       "INSERT INTO Packages (hnum) VALUES (1);")
+    with pytest.raises(ss.Unsupported, match="larger than the file"):
+        ss.parse_rpmdb_sqlite(db, osr)
+
+
+@pytest.mark.parametrize("script", [
+    "CREATE TABLE Other (x);",                                    # no Packages at all
+    "CREATE TABLE Packages (hnum INTEGER PRIMARY KEY, other);",   # no blob column
+])
+def test_parse_rpmdb_sqlite_wrong_schema_is_unsupported(script):
+    osr = ss.parse_os_release(_RHEL9)
+    with pytest.raises(ss.Unsupported):
+        ss.parse_rpmdb_sqlite(_sqlite_bytes(script), osr)
+
+
+def test_parse_rpmdb_sqlite_garbage_after_the_magic_is_unsupported():
+    osr = ss.parse_os_release(_RHEL9)
+    with pytest.raises(ss.Unsupported, match="not readable"):
+        ss.parse_rpmdb_sqlite(b"SQLite format 3\x00" + b"\xff" * 4096, osr)
+
+
+def test_parse_rpmdb_sqlite_counts_rows_that_are_not_headers():
+    osr = ss.parse_os_release(_RHEL9)
+    db = _sqlite_bytes("CREATE TABLE Packages (hnum INTEGER PRIMARY KEY AUTOINCREMENT, blob);",
+                       [_openssl_blob(), "a string", b"\x00" * 40, None])
+    notes = []
+    pkgs = ss.parse_rpmdb_sqlite(db, osr, notes)
+    assert [p.name for p in pkgs] == ["openssl"]
+    assert len(notes) == 1 and "3 row(s) are not rpm headers" in notes[0] and "PARTIAL" in notes[0]
+
+
+def test_sidescan_states_an_unreadable_sqlite_rpmdb_instead_of_raising():
+    ext = ss.DictExtractor({"/etc/os-release": _RHEL9,
+                            "/var/lib/rpm/rpmdb.sqlite": b"SQLite format 3\x00" + b"\xff" * 4096})
+    res = ss.sidescan_filesystem(ext, None, {}, set())
+    assert res.packages == []
+    assert any("package DB not decodable" in n and "rpmdb.sqlite not readable" in n
+               for n in res.notes)
+
+
+# ── SS-4: the poetry.lock reader is one pass over the lines ──────────────────
+def test_parse_poetry_lock_reads_a_file_that_is_mostly_blank_lines():
+    """The reader used to search each block with a multi-line pattern, quadratic in a run of
+    blank lines: this input took minutes. No timing is asserted; it has to parse."""
+    lock = ('[[package]]\nname = "Requests"\n' + "\n" * 300_000 + 'version = "2.19.0"\n\n'
+            '[[package]]\nname = "localdep"\nversion = "0.1"\n' + "   \n" * 100_000 +
+            '[package.source]\ntype = "directory"\nurl = "../localdep"\n\n'
+            '[[package]]\r\nname = "zope.interface"\r\nversion = "5.0"\r\n'
+            '[package.dependencies]\nname = "not-the-name"\n\n[metadata]\nlock-version = "2.0"\n')
+    pkgs = ss.parse_poetry_lock(lock.encode())
+    assert [(p.name, p.version) for p in pkgs] == [("requests", "2.19.0"),
+                                                   ("zope-interface", "5.0")]
+
+
+def test_parse_poetry_lock_ignores_fields_outside_a_package_block():
+    assert ss.parse_poetry_lock(b'name = "x"\nversion = "1"\n') == []
+    assert ss.parse_poetry_lock(b' [[package]]\nname = "x"\nversion = "1"\n') == []
+    assert ss.parse_poetry_lock(b'[[package]]\nname = "x"\n') == []
+
+
+# ── a file budget that runs out says where it stopped ────────────────────────
+def test_scan_secrets_says_where_its_file_budget_ran_out():
+    ext = ss.DictExtractor({"/home/a/1": b"x", "/home/a/2": b"x", "/home/a/3": b"x",
+                            "/root/.aws/credentials": b"[default]\n"})
+    notes = []
+    found = ss.scan_secrets(ext, max_files=2, notes=notes)
+    assert found == []                                   # /root was never reached
+    assert len(notes) == 1 and "secret scan stopped at its 2-file budget under /home" in notes[0]
+    assert "/root" in notes[0] and "NOT scanned" in notes[0]
+
+
+def test_scan_secrets_within_its_budget_leaves_no_note():
+    ext = ss.DictExtractor({"/home/a/1": b"x", "/root/.aws/credentials": b"[default]\n"})
+    notes = []
+    assert [f.kind for f in ss.scan_secrets(ext, max_files=2, notes=notes)] == ["aws-credentials"]
+    assert notes == []
+
+
+# ── a version is package-supplied text; a comparator must not end the match ───
+@pytest.mark.parametrize("a,b,exp", [("1.2abc", "1.3", -1), ("1.x.3", "1.0.2", 1),
+                                     ("1.2-r1x", "1.2", 0)])
+def test_apk_vercmp_does_not_raise_on_a_malformed_version(a, b, exp):
+    assert ss.apk_vercmp(a, b) == exp
+
+
+def test_semver_prerelease_with_a_non_ascii_digit_does_not_raise():
+    assert ss.semver_vercmp("1.0.0-\u00b2", "1.0.0-1") == 1      # not a number: alphanumeric
+
+
+def _raising_cmp(a, b):
+    raise ValueError("Exceeds the limit (4300 digits) for integer string conversion")
+
+
+def test_match_vulns_notes_a_version_it_cannot_compare_and_matches_the_rest(monkeypatch):
+    real = ss.cmp_for
+    monkeypatch.setattr(ss, "cmp_for", lambda origin: _raising_cmp if origin == "pypi" else real(origin))
+    feed = ss.OSVFeed.from_records([
+        _osv("CVE-2099-1", "PyPI", "requests", "0", "3.0"),
+        _osv("CVE-2099-2", "Debian:12", "openssl", "0", "9.0")])
+    osr = ss.parse_os_release(b'ID=debian\nVERSION_ID="12"\n')
+    inv = [ss._lang_pkg("pypi", "requests", "2.19.0"),
+           ss.Package("openssl", "3.0.1", "amd64", "openssl", "3.0.1", osr.ecosystem, "", "dpkg")]
+    notes = []
+    got = ss.match_vulns(inv, feed, {}, set(), notes=notes)
+    assert [m.cve for m in got] == ["CVE-2099-2"]
+    assert len(notes) == 1 and "1 package version(s) could not be compared" in notes[0]
+    assert "requests 2.19.0 (ValueError)" in notes[0] and "NOT CVE-matched" in notes[0]
+    with pytest.raises(ValueError):                      # no notes: nothing would carry the gap
+        ss.match_vulns(inv, feed, {}, set())
+
+
+def test_sidescan_filesystem_reports_an_uncomparable_version_as_a_note(monkeypatch):
+    monkeypatch.setattr(ss, "cmp_for", lambda origin: _raising_cmp)
+    ext = ss.DictExtractor({"/app/requirements.txt": b"requests==2.19.0\n"})
+    feed = ss.OSVFeed.from_records([_osv("CVE-2099-1", "PyPI", "requests", "0", "3.0")])
+    res = ss.sidescan_filesystem(ext, feed, {}, set())
+    assert res.vulns == [] and any("could not be compared" in n for n in res.notes)

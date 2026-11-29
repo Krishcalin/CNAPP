@@ -7538,6 +7538,11 @@ class AWSLiveScanner:
                 self._add("FAIL", "CWPP-07", "ECR", f"{rname}{tag_s}",
                           f"malware ({mal.kind}) in image layer at {mal.path}. Matched rule {mal.rule} "
                           f"[sha256 {mal.sha256[:12]}] | {rname}@{r.digest[:19]}")
+            # What the scan of this image did NOT read (the feed's absence is said once above).
+            for note in r.result.notes:
+                if not note.startswith("no vulnerability feed"):
+                    self._add("INFO", "CWPP-04", "ECR", f"{rname}{tag_s}",
+                              f"{note} | {rname}@{r.digest[:19]}")
             # stash the FULL SBOM (all components, not just the sev-filtered CVEs) so the hosted
             # worker persists it as a durable snapshot (diff / license / VEX), best-effort.
             if r.components:
@@ -10126,13 +10131,21 @@ class AWSLiveScanner:
                           f"{'; '.join(notes) or 'no artifact bytes returned'}")
                 continue
 
-            ext = aws_sidescan_lambda.LambdaArtifactExtractor(
-                fn_zip, layer_zips, notes=notes)
             # do_secrets=False deliberately: scan_secrets' roots do not include
             # /var/task, so it would search the layer half only and present a partial
             # result as a complete one. Secrets in Lambda configuration are LMB-03.
-            res = aws_sidescan.sidescan_filesystem(
-                ext, feed, epss, kev, exploits, do_secrets=False)
+            try:
+                ext = aws_sidescan_lambda.LambdaArtifactExtractor(
+                    fn_zip, layer_zips, notes=notes)
+                res = aws_sidescan.sidescan_filesystem(
+                    ext, feed, epss, kev, exploits, do_secrets=False)
+            except Exception as e:
+                self._add("WARN", "LMB-07", "LAMBDA", fname,
+                          f"NOT EVALUATED — artifact side-scan of {fname} failed: {e}")
+                continue
+            # The scan's own gaps too; a zip has no os-release and the feed is said above.
+            notes.extend(n for n in res.notes if n not in notes and not n.startswith(
+                ("no /etc/os-release readable", "no vulnerability feed")))
             # The registry path's severity bar, so the same CVE is reported at the same
             # level whichever artefact carries it.
             sev_vulns = [m for m in res.vulns
@@ -23769,6 +23782,7 @@ class AWSLiveScanner:
                     # The host benchmark reads the same mounted snapshot, so it runs
                     # INSIDE the with-block: the snapshot is cleaned up on exit.
                     host_cis = self._host_benchmark(extractor, res)
+                    whole = getattr(extractor, "complete", True) is not False
             except aws_sidescan_ebs.SideScanUnavailable as e:
                 if isinstance(e, aws_sidescan_ebs.SideScanDenied):
                     denied.setdefault(e.action, []).append(iid)
@@ -23827,7 +23841,7 @@ class AWSLiveScanner:
                 "edges_added": n_edges, "notes": res.notes,
                 "snapshot_id": getattr(cm, "snapshot_id", None),
                 "blocks_fetched": getattr(cm, "fetches", None),
-                "complete": stopped is None,
+                "complete": stopped is None and whole,
                 "cis_al2": {"assessed": host_cis.applicable,
                             **({k.lower(): v for k, v in host_cis.counts().items()}
                                if host_cis.applicable else {})}})

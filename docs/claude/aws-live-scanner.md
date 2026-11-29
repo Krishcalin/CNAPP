@@ -195,6 +195,48 @@ parsers live in `aws_deepplane.py`.
 - **Verification.** A read-only adversarial review found 3 defects (a HIGH dpkg-comparator
   missed-CVE FN, a MEDIUM `backend`-key default-path JSON leak, a LOW latent delta-cap
   stale-bytes defect). All were fixed + regression-tested before merge.
+- **What a corrupt, oversized or unreadable input becomes (side-scan gaps).** The parsers
+  read a customer's disk, image or zip, so every bound and every failure is a stated gap
+  that reaches a finding or the coverage block, never a hang, an exception that ends the
+  scan, or zero packages:
+  - *sqlite rpmdb* (`parse_rpmdb_sqlite`): opened read-only and immutable; `Packages` must
+    be an ordinary table; a progress handler stops the query at a step budget; rows and
+    header bytes are capped by what the file could hold. Any sqlite error or tripped bound
+    is `Unsupported`, reported as "package DB not decodable". Rows that are not rpm
+    headers are counted into a PARTIAL note.
+  - *image layers* (`merge_layers`): a member over the per-file cap, past the total cap,
+    behind a hard link that resolves in no layer, or unreadable is counted in `stats`
+    (`skipped_oversize`, `skipped_total_cap`, `unresolved_links`, `skipped_unreadable`) and
+    stated in one note per reason. It hides the lower layer's copy. A package database
+    behind a directory symlink is followed. `stats["skipped_package_db"]` lists the
+    `OS_INVENTORY_PATHS` among the skipped, and `aws_registry_sbom.scan_pulled_layers`
+    fails the image closed on it (`package-db-unread: <path>`), as it does for a dropped
+    layer. The per-file cap is 10,000,000 bytes, so an image whose `rpmdb.sqlite` is
+    larger is reported as not scanned rather than as having no packages.
+  - *a known distribution with no package read* gets its own note from
+    `sidescan_filesystem` ("this is not a clean result"): a distroless layout, a database
+    that is not where the parsers look, an empty one.
+  - *ECR layer pull* (`aws_sidescan_image.fetch_ecr_layers`): a zstd layer, more than
+    `max_layers` layers, or a layer with no digest raises `ImageFetchUnavailable`, as
+    `aws_registry_oci.pull_layers` does, so the image is a "side-scan skipped" row.
+  - *filesystem readers* (`aws_sidescan_vfs.FsExtractor`): any exception from the ext4 or
+    XFS reader that is not already a `SideScanUnavailable` becomes `FsCorrupt` and is
+    counted as a gap. A block map is kept on a cached inode only up to
+    `MAP_CACHE_EXTENTS` extents; the ext indirect walk refuses a pointer block reached
+    twice.
+  - *file budgets*: `scan_secrets` and `scan_malware` share one `max_files` budget across
+    their roots and say where it ran out and which roots were never reached. The
+    app-package walk notes a root whose walk stopped on an error.
+  - *Lambda zips* (`merge_lambda_artifact`): entries are capped in number, bytes read
+    count toward the total cap whether kept or not, and an entry that cannot be read is
+    counted and named.
+  - *version comparison*: `match_vulns(notes=...)` does not let one version a comparator
+    refuses end the match; the package is named as NOT CVE-matched.
+  - *where the notes go*: every `SideScanResult.notes` entry is an INFO row. `CWPP-04`
+    under SIDESCAN for an instance and under ECR for a registry image, `LMB-07` for a
+    Lambda artifact (a scan that raises there is a WARN `NOT EVALUATED` for that
+    function). `per_instance[].complete` in the side-scan report is False when the block
+    read stopped part-way or the extractor recorded any gap.
 
 ### CNAPP Phase 7 additions (v2.8.0) — remediation + code-to-cloud ("close the loop")
 

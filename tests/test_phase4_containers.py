@@ -262,18 +262,106 @@ def test_fetch_ecr_layers_manifest_list_selects_amd64():
     assert layers == [b"CL"]                                # amd64 child selected
 
 
-def test_fetch_ecr_layers_skips_foreign_and_zstd():
+def _ecr_with_layers(layers):
     ecr = MagicMock()
-    manifest = json.dumps({"mediaType": "application/vnd.oci.image.manifest.v1+json", "layers": [
-        {"mediaType": "application/vnd.oci.image.layer.nondistributable.v1.tar+gzip", "digest": "sha256:f"},
-        {"mediaType": "application/vnd.oci.image.layer.v1.tar+zstd", "digest": "sha256:z"},
-        {"mediaType": "application/vnd.oci.image.layer.v1.tar+gzip", "digest": "sha256:good"}]})
+    manifest = json.dumps({"mediaType": "application/vnd.oci.image.manifest.v1+json",
+                           "layers": layers})
     ecr.batch_get_image.return_value = {"images": [{"imageManifest": manifest}]}
     ecr.get_download_url_for_layer.return_value = {"downloadUrl": "https://good"}
+    return ecr
+
+
+_GZ = "application/vnd.oci.image.layer.v1.tar+gzip"
+
+
+def test_fetch_ecr_layers_skips_a_foreign_layer():
+    ecr = _ecr_with_layers([
+        {"mediaType": "application/vnd.oci.image.layer.nondistributable.v1.tar+gzip", "digest": "sha256:f"},
+        {"mediaType": _GZ, "digest": "sha256:good"}])
+    layers = img.fetch_ecr_layers(ecr, "app", {"imageDigest": "d"}, http_get=lambda u: b"GOOD")
+    assert layers == [b"GOOD"]
+
+
+def test_fetch_ecr_layers_refuses_a_zstd_layer_rather_than_scan_a_partial_rootfs():
+    """It used to skip the layer with a note the ECR caller threw away, and the rest of
+    the image was scanned as if it were the whole of it."""
+    import pytest
+    ecr = _ecr_with_layers([
+        {"mediaType": "application/vnd.oci.image.layer.v1.tar+zstd", "digest": "sha256:z"},
+        {"mediaType": _GZ, "digest": "sha256:good"}])
+    with pytest.raises(img.ImageFetchUnavailable, match="zstd"):
+        img.fetch_ecr_layers(ecr, "app", {"imageDigest": "d"}, http_get=lambda u: b"GOOD")
+
+
+def test_fetch_ecr_layers_refuses_more_layers_than_it_will_pull():
+    import pytest
+    ecr = _ecr_with_layers([{"mediaType": _GZ, "digest": f"sha256:{i}"} for i in range(4)])
+    with pytest.raises(img.ImageFetchUnavailable, match="4 layers"):
+        img.fetch_ecr_layers(ecr, "app", {"imageDigest": "d"}, http_get=lambda u: b"L",
+                             max_layers=3)
+    assert len(img.fetch_ecr_layers(ecr, "app", {"imageDigest": "d"}, http_get=lambda u: b"L",
+                                    max_layers=4)) == 4
+
+
+def test_fetch_ecr_layers_refuses_a_layer_with_no_digest():
+    import pytest
+    ecr = _ecr_with_layers([{"mediaType": _GZ}, {"mediaType": _GZ, "digest": "sha256:good"}])
+    with pytest.raises(img.ImageFetchUnavailable, match="no digest"):
+        img.fetch_ecr_layers(ecr, "app", {"imageDigest": "d"}, http_get=lambda u: b"L")
+
+
+def test_merge_layers_many_whiteouts_are_applied_in_one_pass():
+    """Each whiteout used to scan the whole merged map: 20,000 of them over 20,000 files
+    was 400 million comparisons. No timing is asserted; the semantics are."""
+    n = 20000
+    files = {f"d/f{i:05d}": b"x" for i in range(n)}
+    files.update({"d/keep": b"k", "e/sub/a": b"1", "e/subway": b"2"})
+    upper = _layer(whiteouts=[f"d/f{i:05d}" for i in range(n)] + ["e/sub"])
+    m = ss.merge_layers([_layer(files), upper])
+    assert sorted(m) == ["/d/keep", "/e/subway"]          # a name sharing a prefix is kept
+
+
+def test_merge_layers_root_opaque_clears_everything_below():
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+        tf.addfile(tarfile.TarInfo(".wh..wh..opq"))
+        ti = tarfile.TarInfo("new")
+        ti.size = 1
+        tf.addfile(ti, io.BytesIO(b"n"))
+    m = ss.merge_layers([_layer({"a/b": b"1", "c": b"2"}), buf.getvalue()])
+    assert sorted(m) == ["/new"]
+
+
+def test_lambda_artifact_entry_that_cannot_be_read_is_counted_and_named():
+    stored = io.BytesIO()
+    with zipfile.ZipFile(stored, "w", zipfile.ZIP_STORED) as zf:
+        zf.writestr("ok.py", b"y" * 64)
+        zf.writestr("node_modules/lodash/package.json", b'{"name":"lodash","version":"4.17.20"}')
+    blob = bytearray(stored.getvalue())
+    at = bytes(blob).index(b'{"name"')
+    blob[at + 2] ^= 0xFF                                  # the CRC of the entry no longer holds
     notes = []
-    layers = img.fetch_ecr_layers(ecr, "app", {"imageDigest": "d"},
-                                  http_get=lambda u: b"GOOD", notes=notes)
-    assert layers == [b"GOOD"] and any("zstd" in n for n in notes)
+    m = lam.merge_lambda_artifact(bytes(blob), notes=notes)
+    assert sorted(m) == ["/var/task/ok.py"]
+    assert len(notes) == 1 and "1 lambda artifact entry could not be read" in notes[0]
+    assert "node_modules/lodash/package.json" in notes[0] and "NOT scanned" in notes[0]
+
+
+def test_lambda_artifact_oversize_entries_count_toward_the_total_cap():
+    files = {f"big{i}.bin": b"x" * 2000 for i in range(5)}
+    files["z_last/requirements.txt"] = b"requests==2.19.0"
+    notes = []
+    m = lam.merge_lambda_artifact(_zip(files), max_file_bytes=1000, max_total_bytes=3000,
+                                  notes=notes)
+    assert m == {}                                        # the cap stopped it before the last
+    assert any("total cap 3000 reached" in n for n in notes)
+
+
+def test_lambda_artifact_entry_count_is_capped_and_said():
+    notes = []
+    m = lam.merge_lambda_artifact(_zip({f"f{i}": b"x" for i in range(10)}), max_entries=4,
+                                  notes=notes)
+    assert len(m) == 4 and any("entry cap 4 reached" in n for n in notes)
 
 
 def test_fetch_ecr_layers_image_not_found_raises():

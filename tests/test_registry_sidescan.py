@@ -145,3 +145,183 @@ def test_registry_only_image_stays_off_attack_path():
                           if e["target"] == _NODE and e["kind"] in aws_correlate.E_PATH]
     assert inbound_path_edges == []                             # nothing routes INTO the image
     assert s.graph.node("internet") is None                    # no entry seed -> no path at all
+
+
+# ── SS-2: a layer member the overlay cannot keep is stated, never a silent zero ──
+from engine import aws_registry_sbom
+
+_DEB12 = b'ID=debian\nVERSION_ID="12"\n'
+_STATUS = (b"Package: openssl\nStatus: install ok installed\nArchitecture: amd64\n"
+           b"Version: 3.0.1\n\n")
+_OPENSSL_OSV = {"id": "CVE-2099-0001", "aliases": ["CVE-2099-0001"],
+                "database_specific": {"severity": "CRITICAL"},
+                "affected": [{"package": {"ecosystem": "Debian:12", "name": "openssl"},
+                              "ranges": [{"type": "ECOSYSTEM",
+                                          "events": [{"introduced": "0"}, {"fixed": "9.0"}]}]}]}
+
+
+def _layer2(files=None, symlinks=(), hardlinks=()):
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+        for path, data in (files or {}).items():
+            ti = tarfile.TarInfo(path)
+            ti.size = len(data)
+            tf.addfile(ti, io.BytesIO(data))
+        for kind, pairs in ((tarfile.SYMTYPE, symlinks), (tarfile.LNKTYPE, hardlinks)):
+            for path, target in pairs:
+                ti = tarfile.TarInfo(path)
+                ti.type, ti.linkname = kind, target
+                tf.addfile(ti)
+    return buf.getvalue()
+
+
+def _pulled(layers, notes=None):
+    return aws_registry_sbom.scan_pulled_layers(
+        layers, repo="app", repo_uri=_URI, digest="sha256:img", tags=["v1"], node_id=_NODE,
+        feed=aws_sidescan.OSVFeed.from_records([_OPENSSL_OSV]), epss={}, kev=set(),
+        notes=notes if notes is not None else [])
+
+
+def test_a_small_package_database_is_read_and_matched():
+    r = _pulled([_layer2({"etc/os-release": _DEB12, "var/lib/dpkg/status": _STATUS})])
+    assert r.ok and [v.cve for v in r.result.vulns] == ["CVE-2099-0001"]
+
+
+def test_a_package_database_over_the_file_cap_fails_closed_never_zero_packages():
+    """It used to be skipped with a bare continue: ok=True, no package, no CVE, no note."""
+    big = _STATUS + b"#" * 10_000_001
+    notes = []
+    r = _pulled([_layer2({"etc/os-release": _DEB12, "var/lib/dpkg/status": big})], notes)
+    assert not r.ok and r.result is None
+    assert r.note == "package-db-unread: /var/lib/dpkg/status"
+    assert any("per-file cap" in n and "/var/lib/dpkg/status" in n for n in notes)
+
+
+def test_the_ecr_scan_reports_an_unread_package_database_as_a_skipped_image():
+    big = _STATUS + b"#" * 10_000_001
+    ecr = _ecr({"findings": []})
+    s = _scanner(ecr, images_on=True)
+    s._layer_get = lambda u: _layer2({"etc/os-release": _DEB12, "var/lib/dpkg/status": big})
+    s._check_ecr()
+    rows = [r for r in s.results if r.check_id == "CWPP-04"]
+    assert any(r.status == "INFO" and "skipped" in r.message
+               and "package-db-unread: /var/lib/dpkg/status" in r.message for r in rows)
+    assert not any(r.check_id in ("CWPP-05", "CWPP-06") for r in s.results)
+    assert s.registry_sboms == []
+
+
+def test_a_skipped_file_that_is_no_package_database_is_a_note_on_the_result():
+    notes = []
+    r = _pulled([_layer2({"etc/os-release": _DEB12, "var/lib/dpkg/status": _STATUS,
+                          "opt/model.bin": b"\x00" * 10_000_001})], notes)
+    assert r.ok and len(r.result.packages) == 1
+    assert any("1 image file(s) not read" in n and "/opt/model.bin" in n
+               for n in r.result.notes)
+    assert any("/opt/model.bin" in n for n in notes)
+
+
+def test_a_package_database_behind_a_directory_symlink_is_read():
+    r = _pulled([_layer2({"etc/os-release": _DEB12, "usr/share/dpkgdb/status": _STATUS},
+                         symlinks=[("var/lib/dpkg", "../../usr/share/dpkgdb")])])
+    assert r.ok and [p.name for p in r.result.packages] == ["openssl"]
+
+
+def test_a_directory_symlink_loop_on_the_way_to_a_package_database_fails_closed():
+    r = _pulled([_layer2({"etc/os-release": _DEB12},
+                         symlinks=[("var/lib/dpkg", "../../srv/a"), ("srv/a", "../var/lib/dpkg")])])
+    assert not r.ok and r.note.startswith("package-db-unread")
+
+
+def test_files_past_the_total_cap_are_counted_and_named():
+    stats, notes = {}, []
+    merged = aws_sidescan.merge_layers(
+        [_layer2({"big/blob": b"x" * 2000}),
+         _layer2({"etc/os-release": _DEB12, "var/lib/dpkg/status": _STATUS})],
+        max_total_bytes=1000, notes=notes, stats=stats)
+    assert sorted(merged) == ["/big/blob"]
+    assert stats == {"skipped_total_cap": 2,
+                     "skipped_package_db": ["/etc/os-release", "/var/lib/dpkg/status"]}
+    assert len(notes) == 1 and "2 image file(s) not read" in notes[0] and "whole image" in notes[0]
+
+
+def test_a_hard_link_to_a_lower_layer_file_resolves_and_one_to_nowhere_is_counted():
+    stats, notes = {}, []
+    merged = aws_sidescan.merge_layers(
+        [_layer2({"usr/lib/a": _STATUS}),
+         _layer2(hardlinks=[("var/lib/dpkg/status", "usr/lib/a"), ("opt/x", "no/such/file")])],
+        notes=notes, stats=stats)
+    assert merged["/var/lib/dpkg/status"] == _STATUS and "/opt/x" not in merged
+    assert stats == {"unresolved_links": 1}
+    assert len(notes) == 1 and "/opt/x" in notes[0]
+
+    stats = {}
+    aws_sidescan.merge_layers([_layer2(hardlinks=[("var/lib/dpkg/status", "gone")])], stats=stats)
+    assert stats == {"unresolved_links": 1, "skipped_package_db": ["/var/lib/dpkg/status"]}
+
+
+def test_a_skipped_file_hides_the_lower_layers_copy_and_an_upper_file_replaces_a_skip():
+    big = b"#" * 2000
+    # the upper layer's oversize status must not leave the base layer's stale one in place
+    stats = {}
+    merged = aws_sidescan.merge_layers(
+        [_layer2({"var/lib/dpkg/status": _STATUS}), _layer2({"var/lib/dpkg/status": big})],
+        max_file_bytes=1000, stats=stats)
+    assert "/var/lib/dpkg/status" not in merged
+    assert stats == {"skipped_oversize": 1, "skipped_package_db": ["/var/lib/dpkg/status"]}
+    # the other way round, the final filesystem holds the readable file: nothing was skipped
+    stats, notes = {}, []
+    merged = aws_sidescan.merge_layers(
+        [_layer2({"var/lib/dpkg/status": big}), _layer2({"var/lib/dpkg/status": _STATUS})],
+        max_file_bytes=1000, notes=notes, stats=stats)
+    assert merged["/var/lib/dpkg/status"] == _STATUS and stats == {} and notes == []
+
+
+def test_a_known_distribution_with_no_package_read_says_so():
+    r = _pulled([_layer2({"etc/os-release": _DEB12, "app/x": b"1"})])
+    assert r.ok and r.result.packages == []
+    assert any("dpkg distribution" in n and "not a clean result" in n for n in r.result.notes)
+    # a database that could not be decoded has its own note, not this one as well
+    ext = aws_sidescan.DictExtractor({"/etc/os-release": b"ID=centos\nVERSION_ID=7\n",
+                                      "/var/lib/rpm/Packages": b"\x00bdb"})
+    notes = aws_sidescan.sidescan_filesystem(ext, None, {}, set()).notes
+    assert any("not decodable" in n for n in notes)
+    assert not any("not a clean result" in n for n in notes)
+
+
+# ── the ECR path reports what a scanned image did NOT read ───────────────────
+def test_the_ecr_scan_emits_the_notes_of_an_image_it_did_scan():
+    """The notes were collected into a throwaway list, so a partly read image had no row."""
+    ecr = _ecr({"findings": []})
+    s = _scanner(ecr, images_on=True)
+    s._layer_get = lambda u: _layer2({"etc/os-release": _DEB12,
+                                      "app/node_modules/lodash/package.json":
+                                      b'{"name":"lodash","version":"4.17.20"}',
+                                      "opt/model.bin": b"\x00" * 10_000_001})
+    s._check_ecr()
+    assert any(r.check_id == "CWPP-05" for r in s.results)            # it was scanned
+    infos = [r.message for r in s.results if r.check_id == "CWPP-04" and r.status == "INFO"]
+    assert any("not a clean result" in m and "app@sha256:img" in m for m in infos), infos
+    assert any("1 image file(s) not read" in m and "/opt/model.bin" in m for m in infos), infos
+    assert not any("no vulnerability feed" in m for m in infos)
+
+
+def test_the_ecr_scan_reports_a_zstd_layer_as_an_image_not_scanned():
+    ecr = _ecr({"findings": []})
+    manifest = json.loads(ecr.batch_get_image.return_value["images"][0]["imageManifest"])
+    manifest["layers"].append({"mediaType": "application/vnd.oci.image.layer.v1.tar+zstd",
+                               "digest": "sha256:Z"})
+    ecr.batch_get_image.return_value = {"images": [{"imageManifest": json.dumps(manifest)}]}
+    s = _scanner(ecr, images_on=True)
+    s._check_ecr()
+    assert any(r.check_id == "CWPP-04" and r.status == "INFO" and "skipped" in r.message
+               and "zstd" in r.message for r in s.results)
+    assert not any(r.check_id in ("CWPP-05", "CWPP-06") for r in s.results)
+
+
+def test_the_notes_of_one_image_are_not_copied_onto_the_result_of_the_next():
+    shared = []
+    first = _pulled([_layer2({"etc/os-release": _DEB12, "var/lib/dpkg/status": _STATUS,
+                              "opt/model.bin": b"\x00" * 10_000_001})], shared)
+    second = _pulled([_layer2({"etc/os-release": _DEB12, "var/lib/dpkg/status": _STATUS})], shared)
+    assert any("/opt/model.bin" in n for n in first.result.notes)
+    assert not any("/opt/model.bin" in n for n in second.result.notes)

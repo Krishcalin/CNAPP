@@ -319,6 +319,11 @@ DEFAULT_MAX_DEPTH = 256
 MAX_DIR_BYTES = 64 * 1024 * 1024
 #: Index / btree blocks a single file's block map may visit before it is refused.
 MAX_MAP_BLOCKS = 65536
+#: A file's block map is kept on its cached inode only up to this many extents. A reader
+#: caches thousands of inodes and one map may hold a million extents, so a volume of files
+#: fragmented on purpose would otherwise hold them all at once; a larger map is rebuilt
+#: for each read instead.
+MAP_CACHE_EXTENTS = 256
 #: Directory names held in the listing cache, across all cached directories.
 DIR_CACHE_NAMES = 1_000_000
 _GAP_DETAIL = 12                     # how many unreadable entries are named individually
@@ -341,6 +346,33 @@ def _decode(name: bytes) -> Optional[str]:
         return name.decode("utf-8", "backslashreplace")
 
 
+class _Guarded:
+    """A filesystem reader as :class:`FsExtractor` calls it: every call either returns or
+    raises a :class:`SideScanUnavailable`. The readers parse a customer's disk, and a bounds
+    check one byte short (an IndexError, a struct.error) is the same thing as the corruption
+    they do name: a structure that could not be read. It becomes :class:`FsCorrupt`, so the
+    extractor records a gap instead of letting the exception end the scan of the host."""
+
+    def __init__(self, fs):
+        self._fs = fs
+
+    def __getattr__(self, name):
+        attr = getattr(self._fs, name)
+        if not callable(attr):
+            return attr
+
+        def call(*args, **kwargs):
+            try:
+                return attr(*args, **kwargs)
+            except SideScanUnavailable:
+                raise
+            except Exception as e:
+                raise FsCorrupt(f"the {getattr(self._fs, 'name', 'filesystem')} reader could "
+                                f"not parse this structure ({type(e).__name__}: "
+                                f"{str(e)[:120]})") from None
+        return call
+
+
 class FsExtractor:
     """The side-scan's :class:`aws_sidescan.FilesystemExtractor` over one root filesystem
     and the filesystems mounted under it (``mounts``: canonical mount point -> fs)."""
@@ -351,10 +383,10 @@ class FsExtractor:
                  max_depth: int = DEFAULT_MAX_DEPTH,
                  notes: Optional[List[str]] = None,
                  partial: Optional[List[str]] = None):
-        self._fss: List[object] = [root_fs]
+        self._fss: List[object] = [_Guarded(root_fs)]
         self._mounts: Dict[str, int] = {}
         for mp, fs in sorted((mounts or {}).items()):
-            self._fss.append(fs)
+            self._fss.append(_Guarded(fs))
             self._mounts["/" + "/".join(_split(mp))] = len(self._fss) - 1
         self.max_file_bytes = int(max_file_bytes)
         self.max_walk_entries = int(max_walk_entries)

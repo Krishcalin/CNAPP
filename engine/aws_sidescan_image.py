@@ -47,8 +47,14 @@ def fetch_ecr_layers(ecr_client, repository_name: str, image_id: Dict, *,
                      notes: Optional[List[str]] = None) -> List[bytes]:
     """Return an ECR image's ordered filesystem-layer bytes (bottom-to-top) for
     ImageLayerExtractor. image_id is a boto3 ecr imageId dict, e.g. {'imageDigest': ...}
-    or {'imageTag': ...}. Resolves a manifest list to linux/amd64; skips config/foreign/
-    zstd layers. Fail-open (a failed layer is a note, not a crash)."""
+    or {'imageTag': ...}. Resolves a manifest list to linux/amd64; skips config and foreign
+    layers, which are no part of a linux rootfs.
+
+    FAIL-CLOSED on anything that would leave a partial rootfs to be scanned as a whole one:
+    a zstd layer (tarfile has no zstd codec), a manifest of more than ``max_layers``
+    layers, a layer with no digest, a layer that will not download. Each raises
+    :class:`ImageFetchUnavailable`, as ``aws_registry_oci.pull_layers`` does for the same
+    four, so the image is reported as not scanned with the reason."""
     def _manifest(iid: Dict):
         resp = ecr_client.batch_get_image(
             repositoryName=repository_name, imageIds=[iid],
@@ -77,17 +83,20 @@ def fetch_ecr_layers(ecr_client, repository_name: str, image_id: Dict, *,
         if man is None:
             return []
     layers: List[bytes] = []
-    for layer in (man.get("layers", []) or [])[:max_layers]:
+    declared = man.get("layers", []) or []
+    if len(declared) > max_layers:                 # the upper layers would be dropped unsaid
+        raise ImageFetchUnavailable(f"manifest declares {len(declared)} layers "
+                                    f"(more than max_layers={max_layers})")
+    for layer in declared:
         lmt = layer.get("mediaType", "")
         if lmt in _CONFIG_TYPES or lmt in _SKIP_LAYER_TYPES:
             continue
         if lmt.endswith("+zstd"):
-            if notes is not None:
-                notes.append(f"zstd layer skipped ({layer.get('digest')})")
-            continue
+            raise ImageFetchUnavailable(
+                f"zstd layer cannot be decompressed ({layer.get('digest')})")
         digest = layer.get("digest")
         if not digest:
-            continue
+            raise ImageFetchUnavailable("a rootfs layer entry has no digest")
         # FAIL-CLOSED: a dropped middle layer silently corrupts the overlay (stale
         # vulnerable version => false alarm; missing package DB => false clean), so a
         # layer download failure aborts the whole image scan rather than returning a
