@@ -3,11 +3,18 @@
 #     docker compose -f deploy/local/docker-compose.yml up --build
 #     open http://127.0.0.1:8080
 #
-# DEVELOPMENT ONLY. The app container runs `deploy/local/local_server.py`, which
-# authenticates every request as an unauthenticated superadmin. Both published
-# ports are therefore bound to 127.0.0.1 EXPLICITLY rather than the compose default
-# of 0.0.0.0 — the default would put an admin console with no login on every
-# interface the laptop is attached to, including hotel and conference wifi.
+# DEVELOPMENT ONLY. The app container runs the hub with its built-in sign-in
+# (`hub.cnapp_server:create_app_with_local_auth`, the image's CMD): every request
+# needs a session, and the first administrator is the MONITORCLOUD_BOOTSTRAP_USER /
+# MONITORCLOUD_BOOTSTRAP_PASSWORD pair below. That password, and the database's, are
+# written in this file, so anyone who can reach the ports can sign in as a platform
+# administrator. Both published ports are therefore bound to 127.0.0.1 EXPLICITLY
+# rather than the compose default of 0.0.0.0, which would put the console and the
+# database on every interface the laptop is attached to, including hotel and
+# conference wifi.
+#
+# `deploy/local/local_server.py` (every request is a superadmin, no sign-in) is still
+# in the image for a smoke test. It is not what this file starts.
 
 name: monitorcloud-local
 
@@ -46,7 +53,7 @@ services:
       # the ws-default workspace.
       CNAPP_DB_URL: postgresql://overwatch:overwatch-local-only@db:5432/overwatch
       CNAPP_STATIC_DIR: /app/frontend/dist
-      MONITORCLOUD_LOCAL_DEV: "1"          # only used by the no-login smoke entrypoint
+      MONITORCLOUD_LOCAL_DEV: "1"          # read only by local_server.py, which this file does not start
       # First administrator, applied ONCE against an empty user table and ignored
       # thereafter (cnapp_authn.bootstrap_admin). There is no default credential and
       # nothing is printed to the log. Change these before you use this anywhere but
