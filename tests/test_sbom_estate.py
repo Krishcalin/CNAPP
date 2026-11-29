@@ -175,3 +175,26 @@ def test_api_estate_routes():
     svcs = {s["service"]: s for s in r.json()["services"]}
     assert svcs["EC2"]["with_sbom"] == 1 and svcs["S3"]["status"] == "managed"
     assert c.get("/org/sbom/estate").status_code == 200
+
+
+# ── review 2026-11-29, CB-16: the org figure names the accounts it could not include ──
+def test_org_estate_names_the_accounts_with_no_stored_scan():
+    svc, reg = _svc_with_state()
+    _seed_account(svc, reg, "111111111111", {"EC2Instance": 1}, [_snap("i-1", "ebs-sidescan", 5)])
+    for acct in ("222222222222", "333333333333"):         # active, never scanned
+        reg.upsert_account(acct, now_epoch=1)
+        reg.set_onboarding_status(acct, "active", 1)
+    est = svc.org_sbom_estate()
+    assert est["accounts_total"] == 3
+    assert est["accounts_without_scan"] == ["222222222222", "333333333333"]
+    assert est["accounts_without_scan_total"] == 2
+    assert est["accounts_without_scan_truncated"] is False
+    assert est["totals"]["workloads_total"] == 1          # the sum is over the scanned one
+
+
+def test_org_estate_with_every_account_scanned_names_none():
+    svc, reg = _svc_with_state()
+    _seed_account(svc, reg, "111111111111", {"EC2Instance": 1}, [])
+    est = svc.org_sbom_estate()
+    assert est["accounts_total"] == 1 and est["accounts_without_scan"] == []
+    assert est["accounts_without_scan_total"] == 0

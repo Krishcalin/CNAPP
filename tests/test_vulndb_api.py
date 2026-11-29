@@ -218,3 +218,37 @@ def test_build_service_reads_cnapp_vuln_db(tmp_path, monkeypatch):
     svc = built[0] if isinstance(built, tuple) else built
     assert len(svc._vuln_bundle()["records"]) == 1
     assert svc.vulndb_status()["has_signatures"] is True
+
+
+# ── CB-18: a feed whose update failed is marked on its own row ────────────────
+def test_a_failed_feed_keeps_its_data_and_its_row_says_the_update_failed():
+    ok = _fetcher()
+
+    def flaky(sources=None, ecosystems=None, *, only=None, now=None):
+        res = ok(sources, ecosystems, only=only, now=now)
+        res.feed["kev"] = []                                   # KEV could not be fetched
+        res.manifest["kev_count"] = 0
+        res.manifest["any_source_failed"] = True
+        res.manifest["sources"] = [
+            {"name": n, "ok": n != "kev", "detail": "timed out" if n == "kev" else "", "bytes": 1}
+            for n in ("epss", "kev", "osv")]
+        return res
+
+    calls = {"n": 0}
+
+    def fetch(sources=None, ecosystems=None, *, only=None, now=None):
+        calls["n"] += 1
+        return (ok if calls["n"] == 1 else flaky)(sources, ecosystems, only=only, now=now)
+
+    r = R.VulnDbRefresher(fetcher=fetch)
+    first = {f["key"]: f for f in r.refresh()["feeds"]}
+    assert first["kev"]["ok"] is True and first["kev"]["record_count"] == 1
+    st = r.refresh()
+    rows = {f["key"]: f for f in st["feeds"]}
+    assert st["any_source_failed"] is True and st["kev_count"] == 1      # the held data stays
+    assert rows["kev"]["ok"] is False and rows["kev"]["record_count"] == 1
+    assert "the last update failed: timed out" in rows["kev"]["detail"]
+    assert rows["osv"]["ok"] is True and rows["epss"]["ok"] is True
+    # the next good refresh clears the mark
+    calls["n"] = 0
+    assert {f["key"]: f for f in r.refresh()["feeds"]}["kev"]["ok"] is True

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
-  coverageRows, cvesByComponent, dependencyText, estateNotes, exportFileName, FIELD_HELP, licenseText,
-  matchesComponent, metaRows, noMetaReason, NOT_STATED, subjectText, typeText,
+  componentsCapNote, coverageRows, coverageTile, cvesByComponent, dependencyText, estateNotes, estateUnscannedNote,
+  exportFileName, FIELD_HELP, licenseText, matchesComponent, metaRows, noMetaReason, NOT_RUN_HERE, NOT_STATED,
+  subjectText, typeText,
 } from './sbomDocument'
 import type { SbomComponentRow, SbomDocument, SbomEstate } from '../api/types'
 
@@ -155,5 +156,59 @@ describe('estateNotes', () => {
   it('explains managed resources only when there are some', () => {
     expect(estateNotes(estate()).join(' ')).not.toMatch(/fully managed/)
     expect(estateNotes(estate({ managed_resources: 3 })).join(' ')).toMatch(/3 fully managed resources/)
+  })
+})
+
+// ── review 2026-11-29, CB-2 / CB-10 / CB-16 ───────────────────────────────────
+describe('componentsCapNote (CB-2)', () => {
+  const rows = (n: number) => Array.from({ length: n }, () => comp())
+
+  it('says the list is cut, by how much, and that the cut removes the last categories', () => {
+    const note = componentsCapNote({ components: rows(5), components_total: 5103 })
+    expect(note).toMatch(/^Showing 5 of 5,103 components \(\+5098 more\)\./)
+    expect(note).toMatch(/sorted by license category/)
+    expect(note).toMatch(/license policy figures are calculated over every component/)
+  })
+
+  it('says nothing for a whole list, and nothing when the hub declares no total', () => {
+    expect(componentsCapNote({ components: rows(3), components_total: 3 })).toBeNull()
+    expect(componentsCapNote({ components: rows(3) })).toBeNull()
+  })
+})
+
+describe('the estate figures (CB-16)', () => {
+  const totals = { sbom_subjects: 1, components: 9, workloads_total: 4, workloads_with_sbom: 2, managed_resources: 0, coverage_pct: 50 }
+
+  it('a withheld coverage figure carries its reason, never a dash', () => {
+    const t = coverageTile({ totals: { ...totals, workloads_total: 0, workloads_with_sbom: 0, coverage_pct: null } })
+    expect(t.value).toBeNull()
+    expect(t.why).toMatch(/^no figure: no EC2 instance, Lambda function or container/)
+    expect(coverageTile({ totals })).toEqual({ value: '50%', why: '' })
+  })
+
+  it('an organization figure over scanned accounts only says so and names the rest', () => {
+    const est = { totals, accounts_total: 3, accounts_without_scan: ['222222222222'], accounts_without_scan_total: 1 }
+    expect(coverageTile(est)).toEqual({ value: '50%', why: 'over the scanned accounts only' })
+    expect(estateUnscannedNote(est)).toBe(
+      '1 of 3 accounts has no stored scan (222222222222). Its workloads are not in any figure here: the coverage is over the scanned accounts only.')
+    const cut = estateUnscannedNote({ accounts_total: 80, accounts_without_scan: ['a', 'b'], accounts_without_scan_total: 60 })
+    expect(cut).toMatch(/^60 of 80 accounts have no stored scan \(a, b, \+58 more\)\. Their workloads/)
+  })
+
+  it('says nothing when every account is scanned or the hub does not say', () => {
+    expect(estateUnscannedNote({ accounts_total: 3, accounts_without_scan: [], accounts_without_scan_total: 0 })).toBeNull()
+    expect(estateUnscannedNote({})).toBeNull()
+  })
+
+  it('estateNotes leads with the unscanned accounts', () => {
+    const notes = estateNotes({ services: [], managed_gaps: [], totals, accounts_total: 2, accounts_without_scan: ['9'], accounts_without_scan_total: 1 })
+    expect(notes[0]).toMatch(/^1 of 2 accounts has no stored scan \(9\)/)
+  })
+})
+
+describe('registry wording (CB-10)', () => {
+  it('does not call an image unreachable on the strength of one account’s scan', () => {
+    expect(NOT_RUN_HERE).toBe('no workload in this account’s scan runs it')
+    expect(NOT_RUN_HERE).not.toMatch(/reachable/)
   })
 })

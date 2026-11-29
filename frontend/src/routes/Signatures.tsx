@@ -4,6 +4,7 @@ import {
 } from 'lucide-react'
 import { api } from '../api/client'
 import { Card, Loader, ErrorNote, CopyField } from '../components/ui'
+import { failedSources, noSignaturesNote, offlineBundleNote } from '../lib/signatures'
 import type { VulnDbStatus, VulnDbFeed } from '../api/types'
 
 // "N days old" freshness, matching the per-feed age the console shows.
@@ -65,8 +66,11 @@ export function Signatures() {
       if (feed && (st.any_source_failed || !one || !one.ok)) {
         setMsg({ ok: false, feed, text: `${label} was not updated: the feed could not be fetched${one?.detail ? ` (${one.detail})` : ''}. The data shown is what was held before.` })
       } else {
+        const failed = failedSources(st)
         setMsg(st.any_source_failed
-          ? { ok: false, feed: 'all', text: 'Updated, but one or more feeds could not be reached.' }
+          ? { ok: false, feed: 'all', text: failed.length
+              ? `Updated, but ${failed.length} source${failed.length === 1 ? '' : 's'} could not be reached: ${failed.join('; ')}. Their data is what was held before.`
+              : 'Updated, but one or more feeds could not be reached. The hub did not say which.' }
           : { ok: true, feed: feed ?? 'all', text: `${label} updated.` })
       }
     } catch (e) {
@@ -108,6 +112,13 @@ export function Signatures() {
         <Loader label="Loading signature status…" />
       ) : (
         <div className="space-y-6">
+          {noSignaturesNote(status) && (
+            <div role="alert" className="flex items-start gap-2.5 rounded-xl border px-4 py-3 text-sm"
+              style={{ borderColor: 'var(--crit)', background: 'var(--critbg)', color: 'var(--crit)' }}>
+              <AlertTriangle size={16} className="mt-0.5 shrink-0" />
+              <div>{noSignaturesNote(status)}</div>
+            </div>
+          )}
           {msg && msg.feed === 'all' && (
             <div className="text-xs px-3 py-2 rounded-lg"
               style={{ color: msg.ok ? 'var(--low)' : 'var(--crit)', background: msg.ok ? 'var(--lowbg)' : 'var(--critbg)' }}>
@@ -141,6 +152,7 @@ export function Signatures() {
                             {f.name}
                             {!f.ok && <AlertTriangle size={13} style={{ color: 'var(--crit)' }} />}
                           </div>
+                          {!f.ok && <div className="text-xs mt-0.5" style={{ color: 'var(--crit)' }}>{f.detail || 'The last update of this feed failed.'}</div>}
                           <div className="text-xs text-ink2">{f.provider}</div>
                           <div className="text-xs text-ink3 mt-0.5">{f.description}</div>
                           <div className="text-[12px] text-ink3 mt-1">Licence: {f.licence}</div>
@@ -212,12 +224,18 @@ export function Signatures() {
               <p className="text-xs text-ink2">
                 The feeds above are listed from the catalogue but have not been fetched. To turn on live
                 fetching, set <code className="font-mono text-ink">CNAPP_VULNDB_LIVE_FETCH=1</code> on the hub.
-                To stay offline, load a signed offline bundle with <code className="font-mono text-ink">CNAPP_VULN_DB</code>.
                 Updating a feed connects to the public internet and changes a database shared by the whole platform, so only a
                 platform superadmin can do it.
               </p>
             </Card>
           )}
+
+          <Card className="p-5">
+            <div className="text-sm font-bold text-ink mb-2">Offline bundle (<code className="font-mono">CNAPP_VULN_DB</code>)</div>
+            <p className="text-xs" style={{ color: offlineBundleNote(status).tone === 'crit' ? 'var(--crit)' : 'var(--ink2)' }}>
+              {offlineBundleNote(status).text}
+            </p>
+          </Card>
 
           {status.last_error && (
             <div className="text-[12px] text-ink3">Last error: {status.last_error}</div>

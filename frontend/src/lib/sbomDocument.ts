@@ -191,7 +191,8 @@ export function estateUnscannedNote(est: Pick<SbomEstate, 'accounts_total' | 'ac
   if (!n) return null
   const more = serverCapNote(ids.length, n)
   const of = typeof est.accounts_total === 'number' ? ` of ${est.accounts_total.toLocaleString()}` : ''
-  return `${n.toLocaleString()}${of} account${n === 1 ? ' has' : 's have'} no stored scan (${ids.join(', ')}${more ? `, ${more}` : ''}). ` +
+  const noun = (typeof est.accounts_total === 'number' ? est.accounts_total : n) === 1 ? 'account' : 'accounts'
+  return `${n.toLocaleString()}${of} ${noun} ${n === 1 ? 'has' : 'have'} no stored scan (${ids.join(', ')}${more ? `, ${more}` : ''}). ` +
     `${n === 1 ? 'Its' : 'Their'} workloads are not in any figure here: the coverage is over the scanned accounts only.`
 }
 

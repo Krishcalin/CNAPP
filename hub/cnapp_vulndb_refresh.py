@@ -306,6 +306,19 @@ class VulnDbRefresher:
                 "ok": bool(src.get("ok", True)),
                 "detail": src.get("detail", ""),
             }
+        # A feed this refresh asked for and did not get keeps the data it held, and its row
+        # says the update failed. The row used to stay as it was, so "one or more feeds
+        # could not be reached" named none of them (review 2026-11-29, CB-18).
+        asked = set(comp_key) if want is None else set(want)
+        for key in sorted(asked - applied):
+            src = by_name.get(key)
+            if src is None or src.get("ok", True):
+                continue                        # not attempted, or fetched and simply empty
+            held = dict(self._feeds.get(key) or {})
+            held.update(ok=False, detail=("the last update failed: "
+                                          + (str(src.get("detail") or "no reason given"))
+                                          + "; the data shown is what was held before"))
+            self._feeds[key] = held
 
     # -- status --------------------------------------------------------------------
     def status(self) -> dict:

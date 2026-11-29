@@ -1929,6 +1929,18 @@ export interface VulnDbStatus {
   sources: VulnDbSource[]
   triggered_by: string
   feeds: VulnDbFeed[]
+  // what the hub did with CNAPP_VULN_DB; null or absent when the setting is not set
+  offline_bundle?: VulnDbOfflineBundle | null
+}
+
+export interface VulnDbOfflineBundle {
+  path: string
+  loaded: boolean
+  signed: boolean
+  error: string | null
+  // why the file was not read at all (live fetch is on), else null
+  ignored: string | null
+  sha256?: string | null
 }
 
 export interface IngestDoc {
