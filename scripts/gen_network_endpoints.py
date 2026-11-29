@@ -38,8 +38,18 @@ def called_roles() -> dict:
             for name in registry.names()}
 
 
+def refused_environments() -> dict:
+    """provider -> the environments its plugin refuses to open (a connection there can be
+    stored and is never scanned), so the column cannot claim their hosts are called."""
+    from hub import cnapp_service
+    registry = cnapp_service.provider_registry()
+    return {name: tuple(getattr(registry.get(name), "refused_environments", ()))
+            for name in registry.names()}
+
+
 def render() -> str:
     called = called_roles()
+    refused = refused_environments()
     out = [
         BEGIN,
         "**Called today** names the roles a shipped provider plugin reaches when one of",
@@ -53,9 +63,10 @@ def render() -> str:
     for provider, envs in E.ENVIRONMENTS.items():
         roles = ", ".join(called.get(provider, ())) or "—"
         for env in envs:
+            mine = "—" if env.name in refused.get(provider, ()) else roles
             out.append(f"| {provider} | {env.name} | {env.partition or '—'} | "
                        f"{_cell(env.token)} | {_cell(env.inventory)} | "
-                       f"{_cell(env.directory)} | {roles} | {env.note} |")
+                       f"{_cell(env.directory)} | {mine} | {env.note} |")
     out.append(END)
     return "\n".join(out)
 
