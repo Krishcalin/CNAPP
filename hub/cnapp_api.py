@@ -1472,6 +1472,11 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
     def scope_paths(scope_uid: str):
         return service.scope_paths(scope_uid)
 
+    @app.get("/scopes/{scope_uid}/paths/proof", dependencies=[Depends(scope_gate("auditor"))])
+    def scope_path_proofs(scope_uid: str):
+        # any scope's twin of /accounts/{id}/paths/proof: each cloud's own proof rules
+        return service.scope_path_proofs(scope_uid)
+
     @app.get("/scopes/{scope_uid}/graph", dependencies=[Depends(scope_gate("auditor"))])
     def scope_graph(scope_uid: str):
         return service.scope_graph(scope_uid)

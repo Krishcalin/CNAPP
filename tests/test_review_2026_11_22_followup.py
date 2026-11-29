@@ -170,16 +170,28 @@ def test_pp1_a_hop_no_rule_judges_is_not_counted_firm():
     assert h["rule_written"] is False and h["strength"] == "unverified"
 
 
-def test_pp1_the_proof_route_refuses_a_scope_it_has_no_rules_for():
+def test_pp1_the_proof_route_uses_each_clouds_own_rules_never_the_aws_ones():
     from hub.cnapp_service import PlatformService
+    nic = "/subscriptions/s1/resourcegroups/rg/providers/microsoft.network/networkinterfaces/n1"
+    graph = {"nodes": [{"id": "internet", "kind": "InternetSource"},
+                       {"id": nic, "kind": "AzureNetworkInterface", "name": "n1"}],
+             "edges": [{"source": "internet", "target": nic, "kind": "EXPOSED_TO",
+                        "conditioned": False, "ports": "tcp/22"}]}
+    path = {"nodes": ["internet", nic], "edges": [["internet", nic, "EXPOSED_TO"]]}
 
     class R:
         def get_latest(self, _):
-            return {"attack_paths": [], "graph_full": {"nodes": [], "edges": []}}
+            return {"attack_paths": [path], "graph_full": graph}
     svc = PlatformService.__new__(PlatformService)
     svc.results = R()
-    with pytest.raises(ValueError):
-        svc.path_proofs("azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55")
+    out = svc.path_proofs("azure.tenant.0c5e8f3a-7d21-4b6e-9a40-3f1d2c8b7e55")
+    (hop,) = out["paths"][0]["hops"]
+    assert out["provider"] == "azure" and hop["rule_written"] is True
+    assert hop["verify"][0]["command"] == f"az network nic show --ids {nic}"
+    # a cloud with no rule table proves nothing as firm
+    from engine import cnapp_pathproof_clouds as PC
+    (hop,) = PC.prove_scope_paths("alibaba", [path], graph)[0]["hops"]
+    assert hop["rule_written"] is False and hop["strength"] == "unverified"
 
 
 def test_pp2_an_api_whose_auth_was_not_read_is_not_established():

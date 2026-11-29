@@ -18941,7 +18941,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "Cloud Logging and interaction logging on, and no security settings (redaction, retention) are named; per-parameter redaction not read: the session has no API read source (grant roles/dialogflow.reader and scan through the hub) | open-desk",
+     "message": "Cloud Logging and interaction logging on, and no security settings (redaction, retention) are named; per-parameter redaction not read: the session has no API read source (grant roles/dialogflow.reader and scan through the hub); consent-based redaction is off | open-desk",
      "resource": "//dialogflow.googleapis.com/projects/987654321098/locations/global/agents/open-desk",
      "status": "FAIL"
     }
@@ -31565,6 +31565,9 @@
     "target": "//cloudsql.googleapis.com/projects/acme-prod/instances/pii-db",
     "unreadable": [
      "deny-policies"
+    ],
+    "why_conditioned": [
+     "the role lets it connect to the Cloud SQL instance (cloudsql.instances.connect); reading the data also needs a database login"
     ]
    },
    {
@@ -31685,6 +31688,9 @@
     "target": "//cloudsql.googleapis.com/projects/acme-prod/instances/pii-db",
     "unreadable": [
      "deny-policies"
+    ],
+    "why_conditioned": [
+     "the role lets it connect to the Cloud SQL instance (cloudsql.instances.connect); reading the data also needs a database login"
     ]
    },
    {
@@ -31815,6 +31821,9 @@
     "target": "//cloudsql.googleapis.com/projects/acme-prod/instances/pii-db",
     "unreadable": [
      "deny-policies"
+    ],
+    "why_conditioned": [
+     "the role lets it connect to the Cloud SQL instance (cloudsql.instances.connect); reading the data also needs a database login"
     ]
    },
    {
@@ -31935,6 +31944,9 @@
     "target": "//cloudsql.googleapis.com/projects/acme-prod/instances/pii-db",
     "unreadable": [
      "deny-policies"
+    ],
+    "why_conditioned": [
+     "the role lets it connect to the Cloud SQL instance (cloudsql.instances.connect); reading the data also needs a database login"
     ]
    },
    {
@@ -32278,6 +32290,9 @@
     "target": "ow:gcp:sa:ci-deploy@acme-prod.iam.gserviceaccount.com",
     "unreadable": [
      "deny-policies"
+    ],
+    "why_conditioned": [
+     "the provider admits nobody this scan can name"
     ]
    },
    {
@@ -32313,7 +32328,7 @@
    {
     "capability": "read_bq",
     "conditioned": true,
-    "ingress": "no ingress rule admits unauthenticated requests from outside; a perimeter bridge is not read",
+    "ingress": "no ingress rule admits unauthenticated requests from outside",
     "kind": "CAN_READ_DATA",
     "perimeter": "accessPolicies/123456/servicePerimeters/prod",
     "source": "ow:gcp:anyone",
@@ -62218,7 +62233,7 @@
     "PCI-DSS": "2.2",
     "SOC2": "CC7.1"
    },
-   "message": "Cloud Logging on, with security settings redact-pii; per-parameter redaction not read: the session has no API read source (grant roles/dialogflow.reader and scan through the hub) | help-desk",
+   "message": "Cloud Logging on, with security settings redact-pii; per-parameter redaction not read: the session has no API read source (grant roles/dialogflow.reader and scan through the hub); consent-based redaction is off | help-desk",
    "remediation_cmd": "",
    "resource": "//dialogflow.googleapis.com/projects/987654321098/locations/global/agents/help-desk",
    "section": "GCP-AI",
@@ -62233,7 +62248,7 @@
     "PCI-DSS": "2.2",
     "SOC2": "CC7.1"
    },
-   "message": "Cloud Logging and interaction logging on, and no security settings (redaction, retention) are named; per-parameter redaction not read: the session has no API read source (grant roles/dialogflow.reader and scan through the hub) | open-desk",
+   "message": "Cloud Logging and interaction logging on, and no security settings (redaction, retention) are named; per-parameter redaction not read: the session has no API read source (grant roles/dialogflow.reader and scan through the hub); consent-based redaction is off | open-desk",
    "remediation_cmd": "gcloud logging buckets update _Default --location=global --retention-days=<DAYS>, then set the agent's securitySettings to a SecuritySettings with redaction and retention (agents.patch, updateMask=securitySettings)",
    "resource": "//dialogflow.googleapis.com/projects/987654321098/locations/global/agents/open-desk",
    "section": "GCP-AI",

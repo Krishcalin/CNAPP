@@ -690,11 +690,12 @@ def _cx_redaction(rec: AssetRecord) -> str:
     if not got:
         return "per-parameter redaction not read: the agent's name is not one the read accepts"
     project, location, agent = got
-    if location != "global":
-        return (f"per-parameter redaction not read: the agent is in {location}, which Google "
-                f"serves from {location}-dialogflow.googleapis.com, a host the scan does not "
-                f"reach")
-    key = f"{project}/{agent}"
+    from engine.cnapp_endpoints import DIALOGFLOW_REGIONS
+    if location != "global" and location not in DIALOGFLOW_REGIONS:
+        return (f"per-parameter redaction not read: the agent is in {location}, a location "
+                f"Google's Dialogflow region list does not name, so no host is registered "
+                f"for it")
+    key = f"{project}/{location}/{agent}"
     lists = {}
     for name in ("dialogflow_intents", "dialogflow_entity_types", "dialogflow_flows"):
         items, why = _cx_rows(name, key)
@@ -734,18 +735,32 @@ def _cx_redaction(rec: AssetRecord) -> str:
             + (f"; not redacted: {shown}" if open_ else "") + gap)
 
 
+def _cx_consent(rec: AssetRecord) -> str:
+    """advancedSettings.loggingSettings.enableConsentBasedRedaction: "if true, a pre-defined
+    session parameter $session.params.conversation-redaction will be used to determine if
+    the utterance should be redacted". Omitted when false (proto3 JSON)."""
+    logging = G.prop(rec, "advancedSettings", "loggingSettings") or {}
+    if logging.get("enableConsentBasedRedaction") is True:
+        return ("consent-based redaction is on: the session parameter "
+                "$session.params.conversation-redaction decides, per conversation, whether "
+                "what the user types is redacted")
+    return "consent-based redaction is off"
+
+
 def _cx_logging_unprotected(rec: AssetRecord) -> Tuple[str, str]:
     """Logging on (``cx_logging_on``) and no securitySettings, the agent's
-    SecuritySettings, is the FAIL. The parameters' redaction is stated beside the verdict."""
+    SecuritySettings, is the FAIL. The parameters' redaction and consent-based redaction
+    are stated beside the verdict."""
     on = cx_logging_on(rec)
     settings = str(G.prop(rec, "securitySettings") or "").strip()
     if not on:
         return "PASS", "conversations are not logged"
     if settings:
         return "PASS", (f"{' and '.join(on)} on, with security settings "
-                        f"{settings.rsplit('/', 1)[-1]}; {_cx_redaction(rec)}")
+                        f"{settings.rsplit('/', 1)[-1]}; {_cx_redaction(rec)}; "
+                        f"{_cx_consent(rec)}")
     return "FAIL", (f"{' and '.join(on)} on, and no security settings (redaction, retention) "
-                    f"are named; {_cx_redaction(rec)}")
+                    f"are named; {_cx_redaction(rec)}; {_cx_consent(rec)}")
 
 
 CHECKS: Dict[str, tuple] = {

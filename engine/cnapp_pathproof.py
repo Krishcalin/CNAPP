@@ -629,7 +629,10 @@ def _rules_detail(ids: Iterable[str], catalogue: Sequence[dict]) -> List[dict]:
 
 
 def prove_hop(src: str, dst: str, kind: Optional[str], edge: Optional[dict],
-              nodes: Dict[str, dict], privesc_rules: Sequence[dict] = ()) -> dict:
+              nodes: Dict[str, dict], privesc_rules: Sequence[dict] = (),
+              rules: Optional[Sequence] = None) -> dict:
+    """``rules`` is the rule table (``RULES``, AWS, by default; another cloud's from
+    ``engine/cnapp_pathproof_clouds``)."""
     strength, why = _strength(edge)
     out = {"from": src, "to": dst, "kind": kind or (edge or {}).get("kind") or "",
            "known": edge is not None, "strength": strength, "strength_reason": why,
@@ -641,7 +644,7 @@ def prove_hop(src: str, dst: str, kind: Optional[str], edge: Optional[dict],
                         "there is nothing to state about how it was established.")
         return out
     c = _Ctx(src, dst, out["kind"], edge, nodes)
-    for (k, basis), applies, rule in RULES:
+    for (k, basis), applies, rule in (RULES if rules is None else rules):
         if k == c.kind and basis == edge.get("basis") and applies(c):
             claim, reads, verify, limits = rule(c)
             out.update(claim=claim, reads=list(reads), limits=list(limits), rule_written=True,
@@ -709,7 +712,8 @@ def _terminal(node_id: str, node: Optional[dict], terminal_kind: str) -> dict:
                          "records no crown-jewel mark on the node."}
 
 
-def prove_path(path: dict, graph: Optional[dict], privesc_rules: Sequence[dict] = ()) -> dict:
+def prove_path(path: dict, graph: Optional[dict], privesc_rules: Sequence[dict] = (),
+               rules: Optional[Sequence] = None) -> dict:
     """The proof of one stored path against one stored graph."""
     nodes = {n.get("id"): n for n in (graph or {}).get("nodes", [])}
     by_pair: Dict[Tuple[str, str], List[dict]] = {}
@@ -720,7 +724,7 @@ def prove_path(path: dict, graph: Optional[dict], privesc_rules: Sequence[dict] 
         src, dst = h[0], h[1]
         kind = h[2] if len(h) > 2 else None
         hops.append(prove_hop(src, dst, kind, _find_edge(by_pair, src, dst, kind), nodes,
-                              privesc_rules))
+                              privesc_rules, rules))
     counts = {s: sum(1 for h in hops if h["strength"] == s) for s in STRENGTH_ORDER}
     weakest = min(range(len(hops)), key=lambda i: STRENGTH_ORDER.index(hops[i]["strength"]),
                   default=None)
@@ -740,5 +744,5 @@ def prove_path(path: dict, graph: Optional[dict], privesc_rules: Sequence[dict] 
 
 
 def prove_paths(paths: Sequence[dict], graph: Optional[dict],
-                privesc_rules: Sequence[dict] = ()) -> List[dict]:
-    return [prove_path(p, graph, privesc_rules) for p in paths or []]
+                privesc_rules: Sequence[dict] = (), rules: Optional[Sequence] = None) -> List[dict]:
+    return [prove_path(p, graph, privesc_rules, rules) for p in paths or []]

@@ -51,6 +51,9 @@ export function edgeReasons(e: GEdge): string[] {
   if (condition) out.push(`Condition: ${condition}.`)
   const reason = str(e.reason)
   if (reason) out.push(`Needs: ${reason}.`)
+  const why = str(e.why)
+  if (why) out.push(`Why: ${why}.`)
+  for (const w of list(e.why_conditioned)) out.push(`Conditional: ${w}.`)
   if (e.scopes_ceiling === true) {
     out.push("The instance's access scopes do not include cloud-platform, so they may limit what its service account can do.")
   }
@@ -66,6 +69,11 @@ export function edgeReasons(e: GEdge): string[] {
  * the stored graph, with why. Hops with nothing to say are left out.
  */
 export function hopConditions(path: Pick<AttackPath, 'edges'>, graph: GraphFull | null): HopCondition[] {
+  return conditionsByHop(path, graph).filter((h): h is HopCondition => h !== null)
+}
+
+/** The same, one entry per hop in path order: null for a hop with nothing to say. */
+export function conditionsByHop(path: Pick<AttackPath, 'edges'>, graph: GraphFull | null): (HopCondition | null)[] {
   const byPair = new Map<string, GEdge[]>()
   for (const e of graph?.edges ?? []) {
     const k = `${e.source}\u0000${e.target}`
@@ -73,7 +81,7 @@ export function hopConditions(path: Pick<AttackPath, 'edges'>, graph: GraphFull 
     if (l) l.push(e)
     else byPair.set(k, [e])
   }
-  const out: HopCondition[] = []
+  const out: (HopCondition | null)[] = []
   for (const [from, to, rel] of path.edges) {
     const candidates = byPair.get(`${from}\u0000${to}`) ?? []
     const e = candidates.find((c) => c.kind === rel) ?? candidates[0]
@@ -84,7 +92,10 @@ export function hopConditions(path: Pick<AttackPath, 'edges'>, graph: GraphFull 
     }
     const conditioned = e.conditioned === true
     const reasons = edgeReasons(e)
-    if (!conditioned && !list(e.unreadable).length) continue
+    if (!conditioned && !list(e.unreadable).length) {
+      out.push(null)
+      continue
+    }
     if (conditioned && !reasons.length) {
       reasons.push('The scan marked this hop conditional but stored no reason on it.')
     }

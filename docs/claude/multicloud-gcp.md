@@ -171,8 +171,9 @@ Moved out of `CLAUDE.md`. `CLAUDE.md` holds the rules every task needs.
       table with its capabilities (or `_NONE`). Do not make a guess wider.
     - A binding covers a project when its node is the project or an ancestor. A condition
       downgrades the edge.
-    - IAM deny policies are not read yet, and every decision carries that layer as
-      UNREADABLE (the messages say so).
+    - IAM deny policies are read (`gcp_reads` `deny_policies`, see below). Where they
+      could not be read, the decision carries that layer as UNREADABLE (the messages say
+      so).
     - `iam.disableServiceAccountKeyCreation` enforced on the project or its nearest
       ancestor removes the key-creation edge. It is a ceiling that provably removes it.
     - Act-as escalates only with a deploy permission. Editor assumes every account in the
@@ -292,8 +293,10 @@ Moved out of `CLAUDE.md`. `CLAUDE.md` holds the rules every task needs.
     restricting its service. `GCP-VPCSC-02` is a dry-run-only perimeter. The graph counts
     a perimeter as a CONDITION:
     - an outside identity's read of a store inside one is conditioned;
-    - a public bucket or dataset inside one is `GCP-PATH-04` WARN, because its ingress
-      rules are not read;
+    - a public bucket or dataset inside one is decided by the perimeter's ingress rules
+      (see "Role-precise deny and VPC Service Controls ingress" below): `GCP-PATH-04`
+      FAILs when a rule admits anyone from any origin, WARNs when one admits it only in
+      part, and PASSes, saying why, when none does;
     - a Cloud SQL public address is not changed, because a perimeter restricts the API,
       not a TCP connection to the database.
   - The CAI-only invariant became: every check reads at least one CAI listing, and any
@@ -391,15 +394,16 @@ Moved out of `CLAUDE.md`. `CLAUDE.md` holds the rules every task needs.
   `identities` gives "cond", because its members are not read. `read_edge` uses it when the
   identity's home project is outside the store's perimeter:
   - "open" makes the read unconditioned;
-  - "cond" and "closed" leave it conditioned. "Closed" adds "a perimeter bridge is not
-    read".
+  - "cond" and "closed" leave it conditioned, unless a perimeter bridge connects the two
+    projects (see "Perimeter bridges" below). "Closed" adds why no bridge applies.
 
   The edge carries `perimeter` and `ingress` (the why). A conditioned public edge carries
   `ingress` too.
 - **Dialogflow parameter redaction.** `gcp_reads` declares `dialogflow_intents`,
   `dialogflow_entity_types`, `dialogflow_flows` and `dialogflow_pages` (Dialogflow CX v3
   list methods, `dialogflow.<kind>.list`, all in `roles/dialogflow.reader`):
-  - `collect_dialogflow` reads only global agents that log (`gcp_checks_ai.cx_logging_on`);
+  - `collect_dialogflow` reads only agents that log (`gcp_checks_ai.cx_logging_on`), in
+    `global` or a region of `cnapp_endpoints.DIALOGFLOW_REGIONS` (see below);
   - it keeps only names and redact flags (`_slim`);
   - `gcp_checks_ai.bind` gives GCP-AI-25 the snapshot's reads.
 
@@ -408,3 +412,23 @@ Moved out of `CLAUDE.md`. `CLAUDE.md` holds the rules every task needs.
   parameter level redaction or entity type level redaction is enabled". A system entity
   type (`projects/-/...`) has no flag of its own. The vendored discovery document holds the
   four list responses (`tests/_gcp_discovery.EXTRA_DOCUMENTS`).
+
+
+## Perimeter bridges, regional Dialogflow agents, why a hop is conditional (2026-11-29)
+
+- **Perimeter bridges.** `gcp_checks_governance.bridges_by_project` maps a project to the
+  enforced bridges (`PERIMETER_TYPE_BRIDGE`) that hold it. `perimeters_by_project` no
+  longer counts a bridge, which restricts nothing. In `read_edge`, a bridge that holds
+  both projects makes the read unconditioned (`bridge` on the edge). Google's rules:
+  - a project must belong to a service perimeter before a bridge can connect it;
+  - bridges are bidirectional;
+  - a project in one perimeter cannot indirectly reach a project in another.
+
+  Otherwise `bridge_note` says why no bridge applies.
+- **Regional Dialogflow agents.** `ApiRead.regional` names the parameter that picks a
+  regional host. `ApiReadSource.host_for` sends `location=X` to `X-dialogflow`, and
+  `global` to `dialogflow`. The host must still be registered.
+- **Consent-based redaction.** `_cx_consent` states
+  `loggingSettings.enableConsentBasedRedaction` beside the verdict.
+- **Why conditioned.** `add_cap_edge(..., why=)` stores the reasons as `why_conditioned`
+  when the edge ends up conditioned. A conditional deny (DENIES_COND) adds its own.

@@ -90,8 +90,9 @@
   - **Graph** (`engine/oracle_graph.py`): internet -EXPOSED_TO-> `OracleVnic`
     -ATTACHED_TO-> `OracleInstance` -HAS_ROLE-> `OracleDynamicGroup` -CAN_PRIVESC_TO->
     `AdminCapability`; `OracleUser` -HAS_ROLE-> `OracleGroup` -CAN_PRIVESC_TO-> admin.
-    Exposure is a public IP plus a security list rule from 0.0.0.0/0 or ::/0, conditioned
-    because the route table is not read; NSG-only VNICs are undetermined (D36). Dynamic
+    Exposure is a public IP plus a security list rule from 0.0.0.0/0 or ::/0, decided by
+    the subnet's routes (`internet_route`, see "Routes to an internet gateway" below);
+    NSG-only VNICs are undetermined (D36). Dynamic
     group rules: `any|all {...}` over `instance.id`, `instance.compartment.id` and
     `tag.<ns>.<key>.value`; anything else is undetermined. Administration is a
     root-compartment `manage all-resources|policies in tenancy`; a `where` clause

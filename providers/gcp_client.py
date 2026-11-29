@@ -34,7 +34,7 @@ import base64
 import json
 import os
 import re
-from typing import Callable, Optional, Sequence
+from typing import Callable, Mapping, Optional, Sequence
 
 from google.api_core import exceptions as gexc
 from google.api_core.client_options import ClientOptions
@@ -212,13 +212,20 @@ class ApiReadSource:
         self._session = session if session is not None else AuthorizedSession(cred)
         self._bucket = bucket or TokenBucket(*DEFAULT_BUCKET)
 
-    def host_for(self, read) -> str:
+    def host_for(self, read, params: Optional[Mapping[str, str]] = None) -> str:
+        """The registered host for ``read``: ``<host_prefix>``, or for a regional read
+        ``<location>-<host_prefix>`` unless the location is ``global``. A host the
+        environment does not register is refused."""
+        prefix = read.host_prefix
+        where = str((params or {}).get(read.regional, "global")) if getattr(read, "regional", "") else "global"
+        if where != "global":
+            prefix = f"{where}-{read.host_prefix}"
         hosts = self.env.inventory if read.role == "inventory" else self.env.directory
         for h in hosts:
-            if h.split(".", 1)[0] == read.host_prefix:
+            if h.split(".", 1)[0] == prefix:
                 return h
         raise GcpClientError(f"the {self.environment} environment registers no "
-                             f"{read.host_prefix} host for {read.role} reads; refusing")
+                             f"{prefix} host for {read.role} reads; refusing")
 
     def url(self, name: str, **params: str) -> str:
         """The request URL, or GcpClientError when the read is not one that is declared."""
@@ -236,7 +243,7 @@ class ApiReadSource:
         raw = {k: str(v) for k, v in params.items()}
         path = read.path.format(**{k: quote(v, safe="") for k, v in raw.items()})
         query = {k: v.format(**raw) for k, v in read.query.items()}
-        host = self.host_for(read)
+        host = self.host_for(read, raw)
         return f"https://{host}{path}" + (f"?{urlencode(query)}" if query else "")
 
     def get(self, name: str, **params: str):

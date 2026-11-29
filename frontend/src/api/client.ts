@@ -1314,6 +1314,10 @@ export const api = {
   pathProofs: (id: string): Promise<PathProofs> =>
     SAMPLE ? Promise.reject(new Error('The proof is calculated by a live hub from its stored scan. Sample mode has no hub, so no proof is shown.'))
       : get<PathProofs>(API_BASE + safePath`/accounts/${id}/paths/proof`),
+  // Any other cloud's proof, by its own rule table. Live-only, for the same reason.
+  scopePathProofs: (uid: string): Promise<PathProofs> =>
+    SAMPLE ? Promise.reject(new Error('The proof is calculated by a live hub from its stored scan. Sample mode has no hub, so no proof is shown.'))
+      : get<PathProofs>(API_BASE + safePath`/scopes/${uid}/paths/proof`),
   // Signed compliance evidence bundle. LIVE-ONLY BY DESIGN: signing happens on the hub,
   // where the key lives. There is no sample fixture because a fake signature that
   // verified would teach exactly the wrong lesson about what the artifact means.

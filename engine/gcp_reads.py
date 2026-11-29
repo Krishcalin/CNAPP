@@ -29,6 +29,7 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Mapping, Optional, Protocol, Sequence, Tuple
 
 from engine import gcp_checks_ai as AI
+from engine.cnapp_endpoints import DIALOGFLOW_REGIONS
 from engine import gcp_checks_org as ORG
 from engine.cnapp_collect import ReadDenied, ReadThrottled, ReadUnavailable
 from engine.gcp_inventory import AssetRecord, Snapshot, normalize
@@ -58,6 +59,9 @@ class ApiRead:
     listing: bool = False
     items_key: str = ""
     query: Mapping[str, str] = field(default_factory=dict)
+    #: the parameter that names a REGIONAL host: its value ``v`` sends the read to the
+    #: registered host ``v-<host_prefix>``, and ``global`` to ``<host_prefix>`` itself
+    regional: str = ""
 
 
 #: Every constraint the organization-policy checks judge, under every name (twins
@@ -75,8 +79,12 @@ _ATTACHMENT = (r"^cloudresourcemanager\.googleapis\.com/(projects|folders|organi
 #: A Dialogflow CX agent's project (a number or an id) and an agent's or flow's id.
 _GCP_PROJECT = r"^([0-9]{1,20}|[a-z][a-z0-9-]{4,28}[a-z0-9])$"
 _CX_ID = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
-_CX = "/v3/projects/{project}/locations/global/agents/{agent}"
-_CX_PARAMS = {"project": _GCP_PROJECT, "agent": _CX_ID}
+_CX = "/v3/projects/{project}/locations/{location}/agents/{agent}"
+#: global, or a region Google's Dialogflow region page lists
+CX_LOCATIONS = ("global",) + DIALOGFLOW_REGIONS
+_CX_PARAMS = {"project": _GCP_PROJECT,
+              "location": "^(" + "|".join(re.escape(x) for x in CX_LOCATIONS) + ")$",
+              "agent": _CX_ID}
 
 READS: Dict[str, ApiRead] = {r.name: r for r in (
     ApiRead("effective_org_policy", "orgpolicy", "inventory",
@@ -99,20 +107,22 @@ READS: Dict[str, ApiRead] = {r.name: r for r in (
             "iam.denypolicies.get", "IAM deny policy"),
     # A Dialogflow CX agent's intents, entity types, flows and each flow's pages: the
     # redact flag of every intent and form parameter and of every developer entity type
-    # (GCP-AI-25). Global agents only: Google serves every other location from
-    # [region-id]-dialogflow.googleapis.com, a host the environment does not register.
+    # (GCP-AI-25). Google serves a global agent from dialogflow.googleapis.com and every
+    # other region from [region-id]-dialogflow.googleapis.com (``regional``).
     # INTENT_VIEW_PARTIAL leaves the training phrases out, so they are never read.
     ApiRead("dialogflow_intents", "dialogflow", "inventory", _CX + "/intents", _CX_PARAMS,
             "dialogflow.intents.list", "Dialogflow CX intents", listing=True,
-            items_key="intents", query={"intentView": "INTENT_VIEW_PARTIAL"}),
+            items_key="intents", query={"intentView": "INTENT_VIEW_PARTIAL"},
+            regional="location"),
     ApiRead("dialogflow_entity_types", "dialogflow", "inventory", _CX + "/entityTypes",
             _CX_PARAMS, "dialogflow.entityTypes.list", "Dialogflow CX entity types",
-            listing=True, items_key="entityTypes"),
+            listing=True, items_key="entityTypes", regional="location"),
     ApiRead("dialogflow_flows", "dialogflow", "inventory", _CX + "/flows", _CX_PARAMS,
-            "dialogflow.flows.list", "Dialogflow CX flows", listing=True, items_key="flows"),
+            "dialogflow.flows.list", "Dialogflow CX flows", listing=True, items_key="flows",
+            regional="location"),
     ApiRead("dialogflow_pages", "dialogflow", "inventory", _CX + "/flows/{flow}/pages",
             {**_CX_PARAMS, "flow": _CX_ID}, "dialogflow.pages.list", "Dialogflow CX pages",
-            listing=True, items_key="pages"),
+            listing=True, items_key="pages", regional="location"),
     ApiRead("workspace_users", "admin", "directory", "/admin/directory/v1/users",
             {"customer": r"^(my_customer|C[0-9a-z]{6,})$"},
             "admin.directory.users.list", "Workspace users", listing=True, items_key="users",
@@ -251,12 +261,13 @@ def collect_deny_policies(source: ReadSource, snap: Snapshot) -> None:
 
 # ── a Dialogflow CX agent's parameters ───────────────────────────────────────────────
 def dialogflow_targets(inv: Mapping[str, List[AssetRecord]]) -> List[Dict[str, str]]:
-    """The global agents that log conversations: the only ones GCP-AI-25 says more about."""
+    """The agents that log conversations, in global or a listed region: the only ones
+    GCP-AI-25 says more about."""
     out = []
     for rec in inv.get("dialogflow_agents", []):
         got = AI.cx_agent(rec)
-        if got and got[1] == "global" and AI.cx_logging_on(rec):
-            out.append({"project": got[0], "agent": got[2]})
+        if got and got[1] in CX_LOCATIONS and AI.cx_logging_on(rec):
+            out.append({"project": got[0], "location": got[1], "agent": got[2]})
     return out
 
 
@@ -284,18 +295,19 @@ def _slim(name: str, item: Mapping) -> dict:
 
 def collect_dialogflow(source: ReadSource, snap: Snapshot,
                        inv: Optional[Mapping[str, List[AssetRecord]]] = None) -> None:
-    """Each logging global agent's intents, entity types and flows, then each flow's pages."""
+    """Each logging agent's intents, entity types and flows, then each flow's pages."""
     inv = normalize(snap) if inv is None else inv
     targets = dialogflow_targets(inv)
     for name in ("dialogflow_intents", "dialogflow_entity_types", "dialogflow_flows"):
         _run(source, snap, name, targets)
     pages = []
     for row in snap.reads.get("dialogflow_flows", []):
-        project, _, agent = str(row["target"]).partition("/")
+        project, location, agent = (str(row["target"]).split("/", 2) + ["", ""])[:3]
         for flow in row.get("items") or ():
             fid = str((flow or {}).get("name") or "").rsplit("/", 1)[-1]
             if fid:
-                pages.append({"project": project, "agent": agent, "flow": fid})
+                pages.append({"project": project, "location": location, "agent": agent,
+                              "flow": fid})
     _run(source, snap, "dialogflow_pages", pages)
     for name in ("dialogflow_intents", "dialogflow_entity_types", "dialogflow_flows",
                  "dialogflow_pages"):

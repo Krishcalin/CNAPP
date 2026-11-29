@@ -159,7 +159,12 @@ function PathDetail({ p, chokes, account, scopeUid, onClose, onFocusNode, onExpa
 
           {/* what was read to believe each hop, and how to re-read it (AWS); why a hop is
               conditional, from the stored graph edges (every other cloud) */}
-          {account ? <PathProof path={p} account={account} /> : <HopConditions path={p} scope={scopeUid} />}
+          {account ? <PathProof path={p} account={account} /> : (
+            <>
+              <PathProof path={p} account={null} scope={scopeUid} />
+              <HopConditions path={p} scope={scopeUid} />
+            </>
+          )}
 
           {p.driving_findings?.length > 0 && (
             <div>
