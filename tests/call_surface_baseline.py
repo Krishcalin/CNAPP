@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from typing import Dict, Tuple
 
-#: 403 IAM actions, each mapped to the engine modules that can issue it.
+#: 405 IAM actions, each mapped to the engine modules that can issue it.
 CALL_SURFACE: Dict[str, Tuple[str, ...]] = {
     "access-analyzer:GetFindingV2": ("aws_live_scanner.py",),
     "access-analyzer:ListAnalyzers": ("aws_live_scanner.py",),
