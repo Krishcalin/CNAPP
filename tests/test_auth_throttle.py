@@ -353,5 +353,73 @@ def test_the_source_header_is_used_only_when_the_operator_names_it(client, monke
     assert cnapp_authn_api._client_source(spoof) == "10.0.0.1", \
         "an unconfigured header is attacker-controlled and must be ignored"
     monkeypatch.setenv("CNAPP_AUTH_SOURCE_HEADER", "X-Forwarded-For")
-    assert cnapp_authn_api._client_source(spoof) == "203.0.113.9"
+    # the value the proxy appended, not the one the client sent in front of it (AU-5)
+    assert cnapp_authn_api._client_source(spoof) == "10.0.0.1"
     assert cnapp_authn_api._client_source(Req({}, "10.0.0.1")) == "10.0.0.1"
+
+
+class _Req:
+    """A request as ``_client_source`` reads one: header lines in order, and a peer."""
+
+    def __init__(self, lines, host="10.0.0.1", name="X-Forwarded-For"):
+        self.client = type("C", (), {"host": host})()
+        self.headers = type("H", (), {
+            "get": staticmethod(lambda n, d=None: (lines[0] if lines and n == name else d)),
+            "getlist": staticmethod(lambda n: list(lines) if n == name else [])})()
+
+
+@pytest.fixture()
+def source(monkeypatch):
+    from hub import cnapp_authn_api
+    monkeypatch.setenv("CNAPP_AUTH_SOURCE_HEADER", "X-Forwarded-For")
+    monkeypatch.delenv("CNAPP_AUTH_SOURCE_TRUSTED_HOPS", raising=False)
+    return cnapp_authn_api._client_source
+
+
+def test_the_source_is_the_value_the_proxy_appended_not_the_one_the_client_sent(source):
+    """AU-5. A proxy appends the address it saw; everything before it is the client's own
+    text, and believing it gave each attempt a throttle of its own."""
+    assert source(_Req(["198.51.100.7"])) == "198.51.100.7"             # the plain case
+    assert source(_Req(["1.2.3.4, 198.51.100.7"])) == "198.51.100.7"
+    assert source(_Req(["1.2.3.4", "198.51.100.7"])) == "198.51.100.7", \
+        "a value appended as a second header line is still the last value"
+    assert source(_Req(["1.2.3.4,5.6.7.8", " 198.51.100.7 "])) == "198.51.100.7"
+    assert len(source(_Req(["x" * 500]))) == 64
+
+
+def test_the_trusted_hop_count_picks_the_client_the_outermost_proxy_saw(source, monkeypatch):
+    """Two proxies in a row (a CDN, then a load balancer): the last value is the CDN, and
+    the client is the one before it. A count the header cannot satisfy, or one that is not
+    a count, trusts nothing in the header."""
+    chain = _Req(["6.6.6.6, 198.51.100.7, 203.0.113.50"], host="10.0.0.1")
+    assert source(chain) == "203.0.113.50"
+    monkeypatch.setenv("CNAPP_AUTH_SOURCE_TRUSTED_HOPS", "2")
+    assert source(chain) == "198.51.100.7"
+    assert source(_Req(["198.51.100.7"], host="10.0.0.1")) == "10.0.0.1", \
+        "one value cannot have passed two proxies"
+    for bad in ("0", "-1", "two", "1.5", "99"):
+        monkeypatch.setenv("CNAPP_AUTH_SOURCE_TRUSTED_HOPS", bad)
+        assert source(chain) == "10.0.0.1", bad
+    monkeypatch.setenv("CNAPP_AUTH_SOURCE_TRUSTED_HOPS", " 1 ")
+    assert source(chain) == "203.0.113.50"
+
+
+def test_rotating_the_forged_part_of_the_header_does_not_escape_the_throttle(client, monkeypatch):
+    """The reproduction: one client behind one proxy sprays accounts, sending a different
+    made-up first value each time. The proxy's own value is constant, so the address
+    locks; a client the proxy saw at another address is not locked with it."""
+    monkeypatch.setenv("CNAPP_AUTH_SOURCE_HEADER", "X-Forwarded-For")
+    monkeypatch.delenv("CNAPP_AUTH_SOURCE_TRUSTED_HOPS", raising=False)
+
+    def attempt(i, seen_as):
+        return client.post("/api/auth/login", json={"username": f"user{i}", "password": BAD},
+                           headers={"X-Forwarded-For": f"10.9.{i // 250}.{i % 250}, {seen_as}"})
+
+    codes = [attempt(i, "203.0.113.7").status_code
+             for i in range(cnapp_authn.MAX_FAILURES_PER_SOURCE + 5)]
+    assert codes[:cnapp_authn.MAX_FAILURES_PER_SOURCE] == [401] * cnapp_authn.MAX_FAILURES_PER_SOURCE
+    assert set(codes[cnapp_authn.MAX_FAILURES_PER_SOURCE:]) == {429}
+    # the legitimate case: someone else behind the same proxy still signs in
+    r = client.post("/api/auth/login", json={"username": "admin", "password": GOOD},
+                    headers={"X-Forwarded-For": "198.51.100.20"})
+    assert r.status_code == 200, r.text

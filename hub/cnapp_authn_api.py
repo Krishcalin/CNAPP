@@ -80,17 +80,48 @@ def _client_source(request) -> Optional[str]:
     """The client address the sign-in throttle keys on (review R-03).
 
     The socket peer by default. Behind a reverse proxy every request has the proxy's
-    address, so set CNAPP_AUTH_SOURCE_HEADER to the header that proxy writes (for
-    example ``X-Forwarded-For``) and its FIRST value is used instead. That is opt-in
-    on purpose: a header is only as trustworthy as the proxy that sets it, and only
-    the operator knows there is one."""
+    address, so every client shares one throttle: set CNAPP_AUTH_SOURCE_HEADER to the
+    header that proxy writes (for example ``X-Forwarded-For``). That is opt-in on
+    purpose: a header is only as trustworthy as the proxy that sets it, and only the
+    operator knows there is one.
+
+    THE LAST VALUE, NOT THE FIRST (review 2026-11-29, AU-5). A proxy APPENDS the address
+    it saw to whatever the client sent, so the first value is the client's own text:
+    rotating it gave every attempt a fresh throttle. Only the values the operator's own
+    proxies wrote are believed, counted from the right. CNAPP_AUTH_SOURCE_TRUSTED_HOPS
+    is how many proxies append before the request reaches the hub (default 1), and the
+    value that many from the end is the client the outermost of them saw.
+
+    A header with fewer values than that did not come through those proxies, and an
+    unreadable hop count is not a count: both fall back to the socket peer, never to a
+    value the client chose."""
     header = (os.environ.get("CNAPP_AUTH_SOURCE_HEADER") or "").strip()
     if header and request is not None:
-        value = (request.headers.get(header) or "").split(",")[0].strip()
-        if value:
-            return value[:64]
+        hops = _trusted_hops()
+        values = _header_values(request, header)
+        if hops and len(values) >= hops and values[-hops]:
+            return values[-hops][:64]
     client = getattr(request, "client", None) if request is not None else None
     return getattr(client, "host", None) or None
+
+
+def _trusted_hops() -> int:
+    """CNAPP_AUTH_SOURCE_TRUSTED_HOPS as a count of 1 to 16; 1 when unset, 0 (trust
+    nothing in the header) when it is set to anything else."""
+    raw = (os.environ.get("CNAPP_AUTH_SOURCE_TRUSTED_HOPS") or "").strip()
+    if not raw:
+        return 1
+    return int(raw) if raw.isascii() and raw.isdigit() and 1 <= int(raw) <= 16 else 0
+
+
+def _header_values(request, header: str) -> list:
+    """Every comma-separated value of ``header``, across repeated header lines, in the
+    order they arrived. A proxy may append its value as a second line instead of
+    extending the first, and reading one line alone would then read the client's."""
+    headers = request.headers
+    getlist = getattr(headers, "getlist", None)
+    lines = getlist(header) if getlist is not None else [headers.get(header) or ""]
+    return [v.strip() for line in lines for v in str(line or "").split(",")]
 
 
 def _throttled(exc) -> HTTPException:
