@@ -11,6 +11,8 @@ import { attackPathLine, headline, references, referenceText, sectionIcon, type 
 import { useScopedTo } from '../lib/deeplink'
 import { categoryOf } from '../lib/findingsView'
 import type { PathLink } from '../lib/deeplink'
+import { isCommand, isDataFinding } from '../lib/dataFinding'
+import { DataFindingStores } from './DataFindingStores'
 import type { FindingCatalogEntry } from '../api/types'
 
 const SLA: Record<string, string> = { CRITICAL: '7 days', HIGH: '30 days', MEDIUM: '90 days', LOW: '180 days' }
@@ -88,6 +90,20 @@ function WhatWasFound({ e }: { e: FindingCatalogEntry }) {
       {f.unlisted > 0 && <p className="text-xs text-ink3 mt-2">+{f.unlisted} more resource{f.unlisted === 1 ? '' : 's'} not listed here.</p>}
     </div>
   )
+}
+
+/** What was found: a Data finding's stores, each with its inventory record; any other
+ *  finding's resources with what the scan said about each. */
+function Found({ e }: { e: FindingCatalogEntry }) {
+  return isDataFinding(e) && e.account ? <DataFindingStores e={e} /> : <WhatWasFound e={e} />
+}
+
+/** The remediation text: a command to copy when it is one, and words when it is advice
+ *  (a sentence drawn as code was cut off and read as a command). */
+function Remedy({ text }: { text: string }) {
+  return isCommand(text)
+    ? <div><Label>One-line CLI</Label><div className="mt-2"><CopyLine text={text} /></div></div>
+    : <Prose label="How to fix">{text}</Prose>
 }
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
@@ -252,7 +268,7 @@ export function FindingDetail({ e, onPath, onClose, waiver = null, onWaive, tria
                   ) : <span className={path.known ? '' : 'text-ink3'}>{path.text}</span>}
                 </Field>
               </div>
-              <WhatWasFound e={e} />
+              <Found e={e} />
             </div>
 
             {/* what to do */}
@@ -271,7 +287,7 @@ export function FindingDetail({ e, onPath, onClose, waiver = null, onWaive, tria
                 ) : <p className="text-[15px] text-ink2 leading-relaxed mt-1.5">No remediation steps are written for this check.</p>}
               </div>
               {e.remediation_cmd && (
-                <div><Label>One-line CLI</Label><div className="mt-2"><CopyLine text={e.remediation_cmd} /></div></div>
+                <Remedy text={e.remediation_cmd} />
               )}
             </div>
           </div>
@@ -309,7 +325,7 @@ export function FindingDetail({ e, onPath, onClose, waiver = null, onWaive, tria
             </Link>
           )}
 
-          <WhatWasFound e={e} />
+          <Found e={e} />
 
           {e.risk && <Prose label="Risk">{e.risk}</Prose>}
           {e.impact && <Prose label="Business impact">{e.impact}</Prose>}
@@ -331,7 +347,7 @@ export function FindingDetail({ e, onPath, onClose, waiver = null, onWaive, tria
           )}
 
           {e.remediation_cmd && (
-            <div><Label>One-line CLI</Label><div className="mt-2"><CopyLine text={e.remediation_cmd} /></div></div>
+            <Remedy text={e.remediation_cmd} />
           )}
 
           {Object.keys(e.compliance).length > 0 && (

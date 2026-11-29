@@ -157,6 +157,19 @@ def test_dspm_gap_finding_display_only():
     assert svc.get_account_summary(ACCT)["posture_score"] == 80    # never touches posture
 
 
+def test_dspm_gap_text_follows_the_exposure_it_read():
+    """The risk, the impact and the steps say what was read: a store no path reaches is not
+    called internet-reachable, and no step names an API path in place of the console."""
+    svc = _svc(_inv_graph())
+    (gap,) = [f for f in svc.get_finding_catalog(ACCT) if f["check_id"] == "DSPM-GAP"]
+    text = " ".join([gap["risk"], gap["impact"], *gap["steps"]])
+    assert "it is not public or reachable from the internet" in gap["risk"]
+    assert "a gap in what is known, not an exposure" in gap["impact"]
+    assert "internet-reachable" not in text and "exposed stores" not in text
+    assert "/accounts/" not in text and gap["steps"][0].startswith("Open Data Security")
+    assert "store(s)" not in text
+
+
 def test_dspm_props_inert_to_frozen_correlate():
     from engine import aws_correlate
     # aws_correlate reads only crown_jewel / public / name off a data node — never data_types/tier

@@ -5898,22 +5898,46 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
         gaps = inv.get("classification_gaps") or []
         if not gaps:
             return []
+        n = len(gaps)
         exposed = sum(1 for g in gaps if g.get("reachable_from_internet") or g.get("public"))
+        stores = f"{n} crown-jewel data store{'' if n == 1 else 's'}"
+        # The text follows what was read. It said "internet-reachable" and "the exposed stores
+        # first" with no exposed store at all.
+        if exposed:
+            where = (f"{exposed} of them {'is' if exposed == 1 else 'are'} public or reachable "
+                     f"from the internet")
+            impact = ("A store anyone can reach holds sensitive data of a type nobody has "
+                      "recorded, so it is not known whether a breach of it would be a "
+                      "regulated one (PII, PCI, PHI). The exposure is known; what it exposes "
+                      "is not.")
+            first = ("Enable Amazon Macie sensitive-data discovery, or tag the store with its "
+                     "data classification, on the public or internet-reachable "
+                     f"store{'' if exposed == 1 else 's'} first.")
+        else:
+            where = ("none of them is public or reachable from the internet"
+                     if n > 1 else "it is not public or reachable from the internet")
+            impact = ("This is a gap in what is known, not an exposure. Until the data type is "
+                      "recorded, a store that holds regulated data (PII, PCI, PHI) cannot be "
+                      "told apart from one that does not, so neither can be protected first.")
+            first = ("Enable Amazon Macie sensitive-data discovery on "
+                     f"{'this store' if n == 1 else 'these stores'}, or tag "
+                     f"{'it' if n == 1 else 'each'} with its data classification.")
         return [{
             "check_id": "DSPM-GAP", "section": "Data", "severity": "MEDIUM", "status": "WARN",
             "compliance": {"NIST 800-53": "RA-2"},
-            "remediation_cmd": ("Enable Amazon Macie sensitive-data discovery on these stores (or "
-                                "apply a data-classification tag) so their data type is known. Or "
-                                "run the opt-in deep-content DSPM sampler to confirm the data "
-                                "classes from object content."),
-            "risk": (f"{len(gaps)} most-sensitive data store(s) hold sensitive data but their data "
-                     f"TYPE is unclassified ({exposed} of them public or internet-reachable). You "
-                     f"cannot decide what to protect first when the data is not categorized."),
-            "impact": "An unclassified, internet-reachable sensitive store is a data-breach risk that is "
-                      "only partly seen. The exposure is known but the regulated-data type (PII/PCI/PHI) is not.",
-            "steps": ["Open /accounts/" + account_id + "/data for the classification gaps.",
-                      "Enable Macie (or tag the store) on the exposed stores first.",
-                      "Re-scan to confirm the data type is resolved."],
+            # advice, not a command: the console shows it as text (lib/dataFinding.isCommand)
+            "remediation_cmd": ("Enable Amazon Macie sensitive-data discovery on these stores, or "
+                                "apply a data-classification tag, so their data type is known. "
+                                "The opt-in deep-content sampler can also confirm the data "
+                                "classes from the objects themselves."),
+            "risk": (f"{stores} {'holds' if n == 1 else 'hold'} sensitive data of a type that is "
+                     f"not recorded; {where}. Without the type, what to protect first cannot be "
+                     f"decided."),
+            "impact": impact,
+            "steps": ["Open Data Security in the console: each store's classification, exposure, "
+                      "encryption and readers are listed there.",
+                      first,
+                      "Rescan, and check that each store's data type is now recorded."],
             **capped([g["node_id"] for g in gaps], 500, "affected"),
             "count": len(gaps), "distinct": len(gaps), "account": account_id,
         }]
