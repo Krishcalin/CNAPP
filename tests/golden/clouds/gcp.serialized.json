@@ -23518,9 +23518,7 @@
   },
   {
    "affected": [
-    "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/legacy-1",
-    "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/bastion-1",
-    "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/web-public-1"
+    "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/legacy-1"
    ],
    "check_id": "GCP-VM-02",
    "compliance": {
@@ -23530,35 +23528,25 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.3"
    },
-   "count": 3,
-   "distinct": 3,
+   "count": 1,
+   "distinct": 1,
    "evidence": [
     {
-     "message": "987654321098-compute@developer.gserviceaccount.com has the cloud-platform scope | legacy-1",
+     "message": "the Compute Engine default service account 987654321098-compute@developer.gserviceaccount.com has the cloud-platform scope | legacy-1",
      "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/legacy-1",
-     "status": "FAIL"
-    },
-    {
-     "message": "admin-sa@acme-prod.iam.gserviceaccount.com has the cloud-platform scope | bastion-1",
-     "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/bastion-1",
-     "status": "FAIL"
-    },
-    {
-     "message": "web-sa@acme-prod.iam.gserviceaccount.com has the cloud-platform scope | web-public-1",
-     "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/web-public-1",
      "status": "FAIL"
     }
    ],
-   "impact": "The VM's token can reach every API its service account is allowed to call.",
+   "impact": "The VM's token can reach every API the default service account is allowed to call.",
    "remediation_cmd": "gcloud compute instances set-service-account <VM> --zone=<ZONE> --scopes=logging-write,monitoring-write",
-   "risk": "The instance's service account has the cloud-platform access scope (or every scope). Access scopes are the older limit on what a VM's token may call. The cloud-platform scope removes that limit completely, so the token can call every API the service account's IAM roles allow. On a VM that runs as a privileged account, a read of the metadata server then gives full control. Scopes do not replace IAM, but they are the one limit that still holds after a mistaken role grant.",
+   "risk": "The instance runs as the Compute Engine default service account with the cloud-platform access scope (or every scope). Access scopes are the older limit on what a VM's token may call. The cloud-platform scope removes that limit completely, so the token can call every API the account's IAM roles allow. Google binds the default account to roles/editor on the project unless an organization policy stops it. So a read of the metadata server on this VM gives a token that can change almost everything in the project. Another service account with the same scope is reported by GCP-VM-39.",
    "section": "GCP-COMPUTE",
    "severity": "MEDIUM",
    "status": "FAIL",
    "steps": [
-    "Decide which APIs the workload calls and grant the matching roles to a dedicated service account (GCP-VM-01).",
+    "Move the workload to a dedicated service account with only the roles it needs (GCP-VM-01).",
     "Set the narrow scopes: gcloud compute instances set-service-account <VM> --zone=<ZONE> --scopes=logging-write,monitoring-write,<others>.",
-    "Where the application needs cloud-platform, make sure the account's IAM roles are the real limit and are narrow."
+    "Enforce iam.automaticIamGrantsForDefaultServiceAccounts so the default account stops receiving editor on new projects."
    ]
   },
   {
@@ -24055,6 +24043,44 @@
     "Create a new template version on a custom-mode network and subnet: gcloud compute instance-templates create <TEMPLATE> --network=<NETWORK> --subnet=<SUBNET>.",
     "Roll the managed instance group onto it.",
     "Delete the default network once empty (GCP-NET-01)."
+   ]
+  },
+  {
+   "affected": [
+    "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/bastion-1",
+    "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/web-public-1"
+   ],
+   "check_id": "GCP-VM-39",
+   "compliance": {
+    "HIPAA": "164.308(a)(4)",
+    "NIST": "AC-6",
+    "PCI-DSS": "7.1.2",
+    "SOC2": "CC6.3"
+   },
+   "count": 2,
+   "distinct": 2,
+   "evidence": [
+    {
+     "message": "admin-sa@acme-prod.iam.gserviceaccount.com has the cloud-platform scope | bastion-1",
+     "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/bastion-1",
+     "status": "FAIL"
+    },
+    {
+     "message": "web-sa@acme-prod.iam.gserviceaccount.com has the cloud-platform scope | web-public-1",
+     "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/web-public-1",
+     "status": "FAIL"
+    }
+   ],
+   "impact": "The VM's token can reach every API its service account is allowed to call.",
+   "remediation_cmd": "gcloud compute instances set-service-account <VM> --zone=<ZONE> --scopes=logging-write,monitoring-write",
+   "risk": "The instance's service account has the cloud-platform access scope (or every scope), and the account is not the Compute Engine default one. Access scopes are the older limit on what a VM's token may call. The cloud-platform scope removes that limit completely, so the token can call every API the service account's IAM roles allow. On a VM that runs as a privileged account, a read of the metadata server then gives full control. Scopes do not replace IAM, but they are the one limit that still holds after a mistaken role grant. The default account with this scope is reported by GCP-VM-02.",
+   "section": "GCP-COMPUTE",
+   "severity": "MEDIUM",
+   "status": "FAIL",
+   "steps": [
+    "Decide which APIs the workload calls and check that the account's IAM roles grant only those.",
+    "Set the narrow scopes: gcloud compute instances set-service-account <VM> --zone=<ZONE> --scopes=logging-write,monitoring-write,<others>.",
+    "Where the application needs cloud-platform, make sure the account's IAM roles are the real limit and are narrow."
    ]
   },
   {
@@ -33094,8 +33120,8 @@
  },
  "permission_ledger": null,
  "posture_coverage": {
-  "caveat": "3 of 384 checks were not evaluated (99% coverage). Had they all failed the score would be 0.0, so this posture is a ceiling rather than a measurement. Grade is provisional. Largest gaps: GCP-GOV-02 (NOT EVALUATED \u2014 2-step verification not established: the Workspace directory is not read: the connection carries no workspace_customer_id and workspace_admin_subject (an opt-in read through domain-wide delegation)), GCP-GOV-03 (NOT EVALUATED \u2014 super-admin use for Cloud administration not established: the Workspace directory is not read: the connection carries no workspace_customer_id and workspace_admin_subject (an opt-in read through domain-wide delegation)), GCP-GOV-01 (NOT EVALUATED \u2014 Access Approval settings not read: the session has no API read source (grant accessapproval.settings.get and scan through the hub)).",
-  "checks_evaluated": 381,
+  "caveat": "3 of 385 checks were not evaluated (99% coverage). Had they all failed the score would be 0.0, so this posture is a ceiling rather than a measurement. Grade is provisional. Largest gaps: GCP-GOV-02 (NOT EVALUATED \u2014 2-step verification not established: the Workspace directory is not read: the connection carries no workspace_customer_id and workspace_admin_subject (an opt-in read through domain-wide delegation)), GCP-GOV-03 (NOT EVALUATED \u2014 super-admin use for Cloud administration not established: the Workspace directory is not read: the connection carries no workspace_customer_id and workspace_admin_subject (an opt-in read through domain-wide delegation)), GCP-GOV-01 (NOT EVALUATED \u2014 Access Approval settings not read: the session has no API read source (grant accessapproval.settings.get and scan through the hub)).",
+  "checks_evaluated": 382,
   "checks_not_evaluated": 3,
   "coverage_pct": 99.2,
   "posture_grade": "F",
@@ -37145,7 +37171,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.3"
    },
-   "message": "no cloud-platform scope | web-1",
+   "message": "no Compute Engine default service account with the cloud-platform scope | web-1",
    "remediation_cmd": "",
    "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/web-1",
    "section": "GCP-COMPUTE",
@@ -37161,7 +37187,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.3"
    },
-   "message": "no cloud-platform scope | api-1",
+   "message": "no Compute Engine default service account with the cloud-platform scope | api-1",
    "remediation_cmd": "",
    "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/api-1",
    "section": "GCP-COMPUTE",
@@ -37177,7 +37203,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.3"
    },
-   "message": "987654321098-compute@developer.gserviceaccount.com has the cloud-platform scope | legacy-1",
+   "message": "the Compute Engine default service account 987654321098-compute@developer.gserviceaccount.com has the cloud-platform scope | legacy-1",
    "remediation_cmd": "gcloud compute instances set-service-account <VM> --zone=<ZONE> --scopes=logging-write,monitoring-write",
    "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/legacy-1",
    "section": "GCP-COMPUTE",
@@ -37193,12 +37219,12 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.3"
    },
-   "message": "admin-sa@acme-prod.iam.gserviceaccount.com has the cloud-platform scope | bastion-1",
-   "remediation_cmd": "gcloud compute instances set-service-account <VM> --zone=<ZONE> --scopes=logging-write,monitoring-write",
+   "message": "no Compute Engine default service account with the cloud-platform scope | bastion-1",
+   "remediation_cmd": "",
    "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/bastion-1",
    "section": "GCP-COMPUTE",
-   "severity": "MEDIUM",
-   "status": "FAIL"
+   "severity": "",
+   "status": "PASS"
   },
   {
    "check_id": "GCP-VM-02",
@@ -37209,12 +37235,12 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.3"
    },
-   "message": "web-sa@acme-prod.iam.gserviceaccount.com has the cloud-platform scope | web-public-1",
-   "remediation_cmd": "gcloud compute instances set-service-account <VM> --zone=<ZONE> --scopes=logging-write,monitoring-write",
+   "message": "no Compute Engine default service account with the cloud-platform scope | web-public-1",
+   "remediation_cmd": "",
    "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/web-public-1",
    "section": "GCP-COMPUTE",
-   "severity": "MEDIUM",
-   "status": "FAIL"
+   "severity": "",
+   "status": "PASS"
   },
   {
    "check_id": "GCP-VM-02",
@@ -37225,7 +37251,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.3"
    },
-   "message": "no cloud-platform scope | rogue-1",
+   "message": "no Compute Engine default service account with the cloud-platform scope | rogue-1",
    "remediation_cmd": "",
    "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/rogue-1",
    "section": "GCP-COMPUTE",
@@ -37241,7 +37267,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.3"
    },
-   "message": "no cloud-platform scope | legacy-1",
+   "message": "no Compute Engine default service account with the cloud-platform scope | legacy-1",
    "remediation_cmd": "",
    "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/legacy-1",
    "section": "GCP-COMPUTE",
@@ -37257,7 +37283,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.3"
    },
-   "message": "no cloud-platform scope | ghost-1",
+   "message": "no Compute Engine default service account with the cloud-platform scope | ghost-1",
    "remediation_cmd": "",
    "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/ghost-1",
    "section": "GCP-COMPUTE",
@@ -37273,7 +37299,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.3"
    },
-   "message": "no cloud-platform scope | inv-only-1",
+   "message": "no Compute Engine default service account with the cloud-platform scope | inv-only-1",
    "remediation_cmd": "",
    "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/inv-only-1",
    "section": "GCP-COMPUTE",
@@ -40158,6 +40184,141 @@
    "section": "GCP-COMPUTE",
    "severity": "LOW",
    "status": "FAIL"
+  },
+  {
+   "check_id": "GCP-VM-39",
+   "compliance": {
+    "HIPAA": "164.308(a)(4)",
+    "NIST": "AC-6",
+    "PCI-DSS": "7.1.2",
+    "SOC2": "CC6.3"
+   },
+   "message": "no service account other than the Compute Engine default one has the cloud-platform scope | web-1",
+   "remediation_cmd": "",
+   "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/web-1",
+   "section": "GCP-COMPUTE",
+   "severity": "",
+   "status": "PASS"
+  },
+  {
+   "check_id": "GCP-VM-39",
+   "compliance": {
+    "HIPAA": "164.308(a)(4)",
+    "NIST": "AC-6",
+    "PCI-DSS": "7.1.2",
+    "SOC2": "CC6.3"
+   },
+   "message": "no service account other than the Compute Engine default one has the cloud-platform scope | api-1",
+   "remediation_cmd": "",
+   "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/api-1",
+   "section": "GCP-COMPUTE",
+   "severity": "",
+   "status": "PASS"
+  },
+  {
+   "check_id": "GCP-VM-39",
+   "compliance": {
+    "HIPAA": "164.308(a)(4)",
+    "NIST": "AC-6",
+    "PCI-DSS": "7.1.2",
+    "SOC2": "CC6.3"
+   },
+   "message": "no service account other than the Compute Engine default one has the cloud-platform scope | legacy-1",
+   "remediation_cmd": "",
+   "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/legacy-1",
+   "section": "GCP-COMPUTE",
+   "severity": "",
+   "status": "PASS"
+  },
+  {
+   "check_id": "GCP-VM-39",
+   "compliance": {
+    "HIPAA": "164.308(a)(4)",
+    "NIST": "AC-6",
+    "PCI-DSS": "7.1.2",
+    "SOC2": "CC6.3"
+   },
+   "message": "admin-sa@acme-prod.iam.gserviceaccount.com has the cloud-platform scope | bastion-1",
+   "remediation_cmd": "gcloud compute instances set-service-account <VM> --zone=<ZONE> --scopes=logging-write,monitoring-write",
+   "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/bastion-1",
+   "section": "GCP-COMPUTE",
+   "severity": "MEDIUM",
+   "status": "FAIL"
+  },
+  {
+   "check_id": "GCP-VM-39",
+   "compliance": {
+    "HIPAA": "164.308(a)(4)",
+    "NIST": "AC-6",
+    "PCI-DSS": "7.1.2",
+    "SOC2": "CC6.3"
+   },
+   "message": "web-sa@acme-prod.iam.gserviceaccount.com has the cloud-platform scope | web-public-1",
+   "remediation_cmd": "gcloud compute instances set-service-account <VM> --zone=<ZONE> --scopes=logging-write,monitoring-write",
+   "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/web-public-1",
+   "section": "GCP-COMPUTE",
+   "severity": "MEDIUM",
+   "status": "FAIL"
+  },
+  {
+   "check_id": "GCP-VM-39",
+   "compliance": {
+    "HIPAA": "164.308(a)(4)",
+    "NIST": "AC-6",
+    "PCI-DSS": "7.1.2",
+    "SOC2": "CC6.3"
+   },
+   "message": "no service account other than the Compute Engine default one has the cloud-platform scope | rogue-1",
+   "remediation_cmd": "",
+   "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/rogue-1",
+   "section": "GCP-COMPUTE",
+   "severity": "",
+   "status": "PASS"
+  },
+  {
+   "check_id": "GCP-VM-39",
+   "compliance": {
+    "HIPAA": "164.308(a)(4)",
+    "NIST": "AC-6",
+    "PCI-DSS": "7.1.2",
+    "SOC2": "CC6.3"
+   },
+   "message": "no service account other than the Compute Engine default one has the cloud-platform scope | legacy-1",
+   "remediation_cmd": "",
+   "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/legacy-1",
+   "section": "GCP-COMPUTE",
+   "severity": "",
+   "status": "PASS"
+  },
+  {
+   "check_id": "GCP-VM-39",
+   "compliance": {
+    "HIPAA": "164.308(a)(4)",
+    "NIST": "AC-6",
+    "PCI-DSS": "7.1.2",
+    "SOC2": "CC6.3"
+   },
+   "message": "no service account other than the Compute Engine default one has the cloud-platform scope | ghost-1",
+   "remediation_cmd": "",
+   "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/ghost-1",
+   "section": "GCP-COMPUTE",
+   "severity": "",
+   "status": "PASS"
+  },
+  {
+   "check_id": "GCP-VM-39",
+   "compliance": {
+    "HIPAA": "164.308(a)(4)",
+    "NIST": "AC-6",
+    "PCI-DSS": "7.1.2",
+    "SOC2": "CC6.3"
+   },
+   "message": "no service account other than the Compute Engine default one has the cloud-platform scope | inv-only-1",
+   "remediation_cmd": "",
+   "resource": "//compute.googleapis.com/projects/acme-prod/zones/us-central1-a/instances/inv-only-1",
+   "section": "GCP-COMPUTE",
+   "severity": "",
+   "status": "PASS"
   },
   {
    "check_id": "GCP-NET-01",
@@ -68367,7 +68528,7 @@
  "summary": {
   "FAIL": 642,
   "INFO": 0,
-  "PASS": 1510,
+  "PASS": 1519,
   "WARN": 159
  }
 }

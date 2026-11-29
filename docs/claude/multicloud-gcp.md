@@ -323,6 +323,19 @@ Moved out of `CLAUDE.md`. `CLAUDE.md` holds the rules every task needs.
     FAILs. Google: a deleted bucket's name can be reused by anyone, and a dotted name needs
     domain verification, so dotted names and `c.storage.googleapis.com` are not judged. No
     DNS lookup (D34). 384 GCP checks (`engine/gcp_checks.DEFS`, 2026-11-29).
+  - **The cloud-platform scope is two checks (review K-7, decided 2026-11-29):**
+    - `GCP-VM-02` is the Compute Engine default service account with the scope. It cites
+      CIS GCP 4.2, which names that account.
+    - `GCP-VM-39` is any other service account with the scope. It cites no CIS number.
+    - A CIS citation belongs to a check id (`gcp_cis_map.homes()`), never to a row. So a
+      check that is wider than its recommendation is split. Do not cite and explain.
+    - The default account is recognised by `gcp_common.is_compute_default_service_account`,
+      the suffix `is_default_service_account` already reads. The App Engine default
+      account is `GCP-VM-39`'s.
+    - An account with the scope and no stated email FAILs `GCP-VM-39` and is WARN on
+      `GCP-VM-02`.
+    - Terraform decides both. KICS `bc280331` fires for any account, so it is no longer
+      mapped (`cnapp_iac_rulemap`). 385 GCP checks.
 
 
 ## Agents (2026-11-29)
