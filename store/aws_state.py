@@ -2090,6 +2090,11 @@ class StateStore:
         # One atomic transaction (BEGIN IMMEDIATE on sqlite / a psycopg txn on PG);
         # transaction() commits on clean exit, rolls back + re-raises on error.
         with self._be.transaction():
+            # One classification per account at a time. Each finding is read and then
+            # inserted or updated; on Postgres two scans of one account both found a row
+            # absent, both inserted it, and the loser's whole scan rolled back on
+            # findings_pkey (review PG-6). Other accounts still classify in parallel.
+            self._be.lock_key(account)
             new_keys, reopened, mutated = [], [], []
             for k, r in cur.items():
                 fp = _fingerprint(r.severity, r.message, r.status)

@@ -175,6 +175,43 @@ def test_registry_record_health_pyformat_and_txn():
     assert any("ON CONFLICT (account, role_arn) DO UPDATE SET" in s for s in fc.sql_log)
     assert fc.commits == 1                                   # single txn commit
     assert res.next_revalidation_epoch == 100 + cadence(ConnectionHealth.HEALTHY)
+    # review PG-5: the hub and the worker are two processes, and serialized() is a lock
+    # inside one. The count is read under an advisory lock on the connection's key, taken
+    # as the first statement of the transaction.
+    assert fc.first_in_txn() == [
+        (D.PG_ADVISORY_LOCK, (D.PG_LOCK_CLASS, "connection-health:%s|r" % ACCT))]
+    assert "consecutive_failures FROM connection_health" in fc.sql_log[fc.txn_starts[0] + 1]
+
+
+def test_registry_record_hub_health_counts_under_a_lock_on_the_component():
+    """Review PG-5: ten failing observations from each of two processes counted ten."""
+    fc = FakeConn()
+    fc.stub("FROM hub_health", ["component", "status", "detail", "failing_since",
+                                "consecutive_failures", "updated_epoch"],
+            [("secrets", "failing", "x", 5, 3, 5)])
+    row = _registry_on(fc).record_hub_health("secrets", ok=False, detail="x", now_epoch=9)
+    assert row["consecutive_failures"] == 4 and row["failing_since"] == 5
+    assert fc.first_in_txn() == [
+        (D.PG_ADVISORY_LOCK, (D.PG_LOCK_CLASS, "hub-health:secrets"))]
+    assert "FROM hub_health WHERE component=%s" in fc.sql_log[fc.txn_starts[0] + 1]
+
+
+def test_classify_and_diff_takes_the_accounts_lock_first():
+    """Review PG-6: two scans of one account classified at once both found a finding
+    absent and both inserted it; the loser's whole scan rolled back on findings_pkey.
+    SQLite's BEGIN IMMEDIATE serialises the two; on Postgres the per-account advisory
+    lock, which was defined and never taken, is the transaction's first statement."""
+    from types import SimpleNamespace as NS
+    fc = FakeConn()
+    st = S.StateStore(_pg(fc))
+    rows = [NS(check_id="S3-001", resource="b", status="FAIL", severity="HIGH",
+               message="m", section="S3")]
+    st.classify_and_diff(ACCT, "s1", S.make_scan_ts(1000), rows)
+    lock = (D.PG_ADVISORY_LOCK, (D.PG_LOCK_CLASS, ACCT))
+    assert lock in fc.first_in_txn()
+    at = fc.execute_log.index(lock)
+    touched = [i for i, s in enumerate(fc.sql_log) if "findings" in s]
+    assert touched and min(touched) > at, "a finding was read before the account's lock"
 
 
 def test_registry_list_scan_jobs_uses_backend_operational_error():
