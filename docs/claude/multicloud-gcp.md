@@ -416,6 +416,12 @@ Moved out of `CLAUDE.md`. `CLAUDE.md` holds the rules every task needs.
   four list responses (`tests/_gcp_discovery.EXTRA_DOCUMENTS`).
 
 
+## Public DNS records (attack surface feature 6)
+
+`engine/gcp_dns.py` is the twin of `engine/azure_dns`. It lists the A, AAAA and CNAME records of every public
+Cloud DNS zone (families `dns_zones` and `dns_record_sets`, from Cloud Asset Inventory), and the public addresses and
+host names the scan holds. `engine/cnapp_outward` joins them across every scan.
+
 ## Perimeter bridges, regional Dialogflow agents, why a hop is conditional (2026-11-29)
 
 - **Perimeter bridges.** `gcp_checks_governance.bridges_by_project` maps a project to the

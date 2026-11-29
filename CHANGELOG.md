@@ -176,6 +176,14 @@ What changes for a user:
 - **API errors.** Some error details are worded differently. A client that matches
   on the text of an error, rather than on its status code, may need to change.
 
+### Changed — the documents describe what the product does today
+
+- The README no longer says MonitorCloud scans AWS only. It names the clouds it scans, and what their attack paths
+  now share.
+- `docs/claude/hub-and-console.md` names the console files behind the Work Queue, the coverage gate, Test a fix,
+  the on-path marks, the Remediation wording, and the Kubernetes and Oracle onboarding forms.
+- `docs/claude/multicloud-gcp.md` describes `engine/gcp_dns.py`. `docs/claude/tests.md` gives the current test count.
+
 ### Added — why every conditional hop is conditional, per-hop proof for every cloud, perimeter bridges, regional Dialogflow agents
 
 - **Why a hop is conditional, stored.** Every conditional Google Cloud, Azure and Oracle

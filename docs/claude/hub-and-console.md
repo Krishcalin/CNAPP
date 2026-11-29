@@ -859,3 +859,20 @@ rules=)` runs it.
   `HopConditions`.
 - **The canvas:** `conditionsByHop` (one entry per hop) marks a conditional hop and lists
   its reasons in the narrative.
+
+
+## Console files for the queue, the gate and what-if (2026-11-29)
+
+The hub side of each is described above. The console side:
+- **Work Queue:** `routes/WorkQueue.tsx` and `lib/workQueue.ts` (GET /org/workqueue). It filters the hub's order
+  and never re-sorts it.
+- **Coverage gate:** `lib/coverageGate.ts` (GET /org/coverage-gate). It words the hub's verdict and decides
+  nothing.
+- **Test a fix:** `components/PathWhatIf.tsx` and `lib/whatIf.ts` (POST /accounts/{id}/paths/whatif).
+- **On an attack path:** `lib/onpath.ts`. A resource is on a path only when a finding on it drives a path of its
+  own account and the resource is one of that path's nodes (review C-15).
+- **Remediation wording:** `lib/remediationCoverage.ts`. "Top 10 of 47" over a capped list, and no "nothing to
+  remediate" without a scan (review C-12).
+- **Onboarding forms:** `components/KubernetesOnboarding.tsx` with `lib/k8sOnboarding.ts`, and
+  `lib/oracleOnboarding.ts` beside `components/OracleOnboarding.tsx`. Each mirrors the hub's own connection checks,
+  and the hub checks again.
