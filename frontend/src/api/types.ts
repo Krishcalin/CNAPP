@@ -182,6 +182,10 @@ export interface PathProof {
 }
 export interface PathProofs {
   account: string
+  /** Another cloud's proof (its own rule table): the provider it was proved for. */
+  provider?: string
+  /** GET /scopes/{uid}/paths/proof: false when no scan has reached the scope. */
+  scanned?: boolean
   graph_held: boolean
   strengths: { id: string; meaning: string }[]
   paths: PathProof[]

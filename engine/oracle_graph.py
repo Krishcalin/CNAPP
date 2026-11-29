@@ -374,7 +374,10 @@ def build(snap: Snapshot) -> Build:
                     g.add_edge(h, admin, "CAN_PRIVESC_TO", conditioned=st.conditioned,
                                grant=f"{st.verb} {st.resource} in tenancy",
                                policy=str(pol.get("name") or pol.get("id") or ""),
-                               statement=st.text)
+                               statement=st.text,
+                               **({"why_conditioned": [
+                                   "the policy statement has a where clause, which the scan "
+                                   "does not evaluate"]} if st.conditioned else {}))
 
     # compute, and the network in front of it
     subnets = {str(s["id"]): s for s in _items(snap, "subnets") if s.get("id")}

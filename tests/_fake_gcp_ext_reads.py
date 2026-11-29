@@ -50,12 +50,16 @@ def ingress_rule(*, identity="ANY_IDENTITY", level="*", service="*", method="*",
 
 
 def perimeter(name: str, projects: Iterable[str], services: Iterable[str], *, enforced: bool = True,
-              ingress: Iterable[dict] = ()) -> dict:
+              ingress: Iterable[dict] = (), bridge: bool = False) -> dict:
     cfg = {"resources": [f"projects/{p}" for p in projects], "restrictedServices": list(services),
            "vpcAccessibleServices": {"enableRestriction": True, "allowedServices": ["RESTRICTED-SERVICES"]}}
     if ingress:
         cfg["ingressPolicies"] = list(ingress)
-    data = {"name": name, "title": name.rsplit("/", 1)[-1], "perimeterType": "PERIMETER_TYPE_REGULAR",
+    if bridge:
+        # a bridge holds projects only: no restricted services, no ingress rules
+        cfg = {"resources": [f"projects/{p}" for p in projects]}
+    data = {"name": name, "title": name.rsplit("/", 1)[-1],
+            "perimeterType": "PERIMETER_TYPE_BRIDGE" if bridge else "PERIMETER_TYPE_REGULAR",
             "etag": "e2"}
     if enforced:
         data["status"] = cfg
@@ -146,8 +150,8 @@ def cx_page(agent: str, name: str, params, fid: str = START_FLOW) -> dict:
 
 
 def cx_answers(agent: str, intents, entity_types, pages, project: str = F.PROJECT) -> Dict[str, Dict[str, object]]:
-    """The four reads' scripted answers for one agent with one flow."""
-    key = f"{project}/{agent}"
+    """The four reads' scripted answers for one global agent with one flow."""
+    key = f"{project}/global/{agent}"
     return {"dialogflow_intents": {key: intents}, "dialogflow_entity_types": {key: entity_types},
             "dialogflow_flows": {key: [cx_flow(agent)]},
             "dialogflow_pages": {f"{key}/{START_FLOW}": pages}}

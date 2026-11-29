@@ -150,6 +150,14 @@ def test_dialogflow_logging_without_security_settings_fails():
     assert _cx(XA.dialogflow_agent("d", cloud_logging=True, security="s"), {})[0] == "PASS"
 
 
+def test_dialogflow_states_consent_based_redaction():
+    msg = _cx(XA.dialogflow_agent("d", interaction=True), {})[1]
+    assert msg.endswith("; consent-based redaction is off")
+    status, msg = _cx(XA.dialogflow_agent("d", interaction=True, consent=True), {})
+    # it does not change the verdict: the session parameter decides per conversation
+    assert status == "FAIL" and "$session.params.conversation-redaction decides" in msg
+
+
 def test_dialogflow_names_the_parameters_that_are_not_redacted():
     reads = _cx_rows(XR._exposed_cx())
     status, msg = _cx(XA.dialogflow_agent("open-desk", cloud_logging=True), reads)
@@ -170,20 +178,23 @@ def test_dialogflow_names_the_parameters_that_are_not_redacted():
 def test_dialogflow_says_what_it_could_not_read():
     agent = XA.dialogflow_agent("open-desk", interaction=True)
     reads = _cx_rows(XR._exposed_cx())
-    reads["dialogflow_intents"] = [{"target": f"{F.PROJECT}/open-desk", "gap": "the read was refused (x)"}]
+    reads["dialogflow_intents"] = [{"target": f"{F.PROJECT}/global/open-desk", "gap": "the read was refused (x)"}]
     assert "per-parameter redaction could not be read: the read was refused (x)" in _cx(agent, reads)[1]
     reads = _cx_rows(XR._exposed_cx())
     reads["dialogflow_pages"] = []
     msg = _cx(agent, reads)[1]
     assert "1 of 2 intent and form parameters" in msg
     assert "the pages of 1 of 1 flows could not be read, so their form parameters are not counted" in msg
-    # an agent outside global is served from a regional host the scan does not reach
+    # a regional agent is read by its own key; with no answer recorded it says so
     regional = XA.dialogflow_agent("eu-desk", interaction=True)
     regional["name"] = regional["name"].replace("/locations/global/", "/locations/europe-west2/")
-    msg = _cx(regional, reads)[1]
-    assert "europe-west2-dialogflow.googleapis.com, a host the scan does not reach" in msg
+    assert "per-parameter redaction could not be read: no answer recorded" in _cx(regional, reads)[1]
+    # a location Google's region list does not name has no registered host
+    odd = XA.dialogflow_agent("odd-desk", interaction=True)
+    odd["name"] = odd["name"].replace("/locations/global/", "/locations/mars-north1/")
+    assert "mars-north1, a location Google's Dialogflow region list does not name" in _cx(odd, reads)[1]
     # no parameters at all
-    empty = {n: [{"target": f"{F.PROJECT}/open-desk", "items": []}]
+    empty = {n: [{"target": f"{F.PROJECT}/global/open-desk", "items": []}]
              for n in ("dialogflow_intents", "dialogflow_entity_types", "dialogflow_flows")}
     assert "the agent has no intent or form parameters" in _cx(agent, empty)[1]
 
@@ -196,9 +207,10 @@ def test_dialogflow_reads_only_logging_global_agents_and_keeps_only_names_and_fl
     src = XR.FakeReads({k: dict(v) for k, v in XR._exposed_cx().items()})
     R.collect_dialogflow(src, snap)
     assert sorted(src.calls) == sorted([
-        f"dialogflow_intents:{F.PROJECT}/open-desk", f"dialogflow_entity_types:{F.PROJECT}/open-desk",
-        f"dialogflow_flows:{F.PROJECT}/open-desk",
-        f"dialogflow_pages:{F.PROJECT}/open-desk/{XR.START_FLOW}"])
+        f"dialogflow_intents:{F.PROJECT}/global/open-desk",
+        f"dialogflow_entity_types:{F.PROJECT}/global/open-desk",
+        f"dialogflow_flows:{F.PROJECT}/global/open-desk",
+        f"dialogflow_pages:{F.PROJECT}/global/open-desk/{XR.START_FLOW}"])
     page = snap.reads["dialogflow_pages"][0]["items"][0]
     assert "entryFulfillment" not in page and page["form"]["parameters"][0]["redact"] is False
     assert "entities" not in snap.reads["dialogflow_entity_types"][0]["items"][0]
@@ -209,14 +221,21 @@ def test_the_dialogflow_reads_send_the_partial_intent_view_to_the_global_host():
     import pytest
     gcp_client = pytest.importorskip("providers.gcp_client")
     src = gcp_client.ApiReadSource(object(), "public", session=object())
-    assert src.url("dialogflow_intents", project=F.PROJECT, agent="a1") == (
+    assert src.url("dialogflow_intents", project=F.PROJECT, location="global", agent="a1") == (
         f"https://dialogflow.googleapis.com/v3/projects/{F.PROJECT}/locations/global/agents/a1/"
         "intents?intentView=INTENT_VIEW_PARTIAL")
-    assert src.url("dialogflow_pages", project="acme-prod", agent="a1", flow=XR.START_FLOW) == (
+    assert src.url("dialogflow_pages", project="acme-prod", location="global", agent="a1",
+                   flow=XR.START_FLOW) == (
         "https://dialogflow.googleapis.com/v3/projects/acme-prod/locations/global/agents/a1/"
         f"flows/{XR.START_FLOW}/pages")
+    # a regional agent goes to its region's host, which the environment registers
+    assert src.url("dialogflow_flows", project="acme-prod", location="europe-west2", agent="a1") == (
+        "https://europe-west2-dialogflow.googleapis.com/v3/projects/acme-prod/locations/"
+        "europe-west2/agents/a1/flows")
     with pytest.raises(gcp_client.GcpClientError, match="not an accepted value"):
-        src.url("dialogflow_flows", project=F.PROJECT, agent="../a1")
+        src.url("dialogflow_flows", project=F.PROJECT, location="global", agent="../a1")
+    with pytest.raises(gcp_client.GcpClientError, match="not an accepted value"):
+        src.url("dialogflow_flows", project=F.PROJECT, location="mars-north1", agent="a1")
 
 
 def test_the_exposed_estate_fails_and_passes_each_new_agent_check():

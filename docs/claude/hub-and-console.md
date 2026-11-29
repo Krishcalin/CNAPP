@@ -842,3 +842,20 @@ does) and words the fields that edge stores:
 
 It lists only the hops that are conditional or have an unread layer. A conditional hop with
 no stored reason, or a hop that is not in the graph, says so.
+
+
+## Per-hop proof for every cloud (2026-11-29)
+
+`engine/cnapp_pathproof_clouds.RULES_BY_PROVIDER` is the rule table for Azure, Google
+Cloud, Oracle and Kubernetes, in `cnapp_pathproof.RULES`' shape. `prove_paths(...,
+rules=)` runs it.
+- **The rules:** claims come from the edge's own properties, and reads use the collectors'
+  own read names. Commands are only those in
+  `tests/test_cnapp_pathproof_clouds.VERIFIED`, each checked against the vendor's
+  reference.
+- **The hub:** `PlatformService.path_proofs` uses the scope's provider's table;
+  `GET /scopes/{scope_uid}/paths/proof` serves it under the scope head.
+- **The console:** `PathProof` takes a `scope`, and a non-AWS path shows the proof, then
+  `HopConditions`.
+- **The canvas:** `conditionsByHop` (one entry per hop) marks a conditional hop and lists
+  its reasons in the narrative.

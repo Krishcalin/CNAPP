@@ -123,14 +123,15 @@ def agent_engine(name: str, *, sa: Optional[str] = None, identity: Optional[str]
 
 
 def dialogflow_agent(name: str, *, cloud_logging: bool = False, interaction: bool = False,
-                     security: Optional[str] = None) -> dict:
+                     security: Optional[str] = None, consent: bool = False) -> dict:
     """A Dialogflow CX agent (dialogflow v3 Agent): its logging settings, and the
     SecuritySettings it names. A false flag is omitted, as proto3 JSON writes it."""
     path = f"projects/{F.PROJECT}/locations/global/agents/{name}"
     data = {"name": path, "displayName": name, "defaultLanguageCode": "en",
             "timeZone": "Europe/London"}
     logging = {k: True for k, on in (("enableStackdriverLogging", cloud_logging),
-                                     ("enableInteractionLogging", interaction)) if on}
+                                     ("enableInteractionLogging", interaction),
+                                     ("enableConsentBasedRedaction", consent)) if on}
     if logging:
         data["advancedSettings"] = {"loggingSettings": logging}
     if security:

@@ -74,7 +74,7 @@ def test_a_rule_for_another_service_or_project_admits_nothing_here():
 OUTSIDER = "outsider@acme-dev.iam.gserviceaccount.com"
 
 
-def _outsider_read(*rules, identities=None):
+def _outsider_read(*rules, identities=None, extra=()):
     estate = F.hardened_estate()
     estate["projects"].append(F.project(F.DEV, F.DEV_ID))
     estate["bq_datasets"] = [XR.classified_dataset("pii")]
@@ -82,7 +82,8 @@ def _outsider_read(*rules, identities=None):
     estate["resource_manager_iam"] = [F.project_iam(
         ("roles/bigquery.dataViewer", f"serviceAccount:{OUTSIDER}"))]
     estate["service_perimeters"] = [XR.perimeter(XR.PROD_PERIMETER, [F.PROJECT],
-                                                 ["bigquery.googleapis.com"], ingress=rules)]
+                                                 ["bigquery.googleapis.com"], ingress=rules),
+                                    *extra]
     snap = I.collect(F.FakeAssets(estate), F.ORG_SCOPE, clock=lambda: F.COLLECTED_AT)
     b = GG.build(snap, I.normalize(snap))
     (e,) = [e for e in b.graph.edges("CAN_READ_DATA")
@@ -103,7 +104,9 @@ def test_a_rule_that_admits_the_identity_from_anywhere_unconditions_the_read():
 
 def test_no_admitting_rule_keeps_it_conditioned_and_says_why_never_drops_it():
     p = _outsider_read()
-    assert p["conditioned"] is True and "a perimeter bridge is not read" in p["ingress"]
+    assert p["conditioned"] is True
+    assert ("its home project is in no service perimeter, so no perimeter bridge can connect it"
+            in p["ingress"])
     assert f"no ingress rule admits serviceAccount:{OUTSIDER}" in p["ingress"]
     # a user-account rule does not admit a service account
     assert _outsider_read(XR.ingress_rule(identity="ANY_USER_ACCOUNT"))["conditioned"] is True
@@ -133,8 +136,29 @@ def _public_read(*rules):
 def test_the_public_is_judged_as_unauthenticated_requests_never_as_a_member():
     p = _public_read()
     assert p["conditioned"] is True
-    assert p["ingress"] == ("no ingress rule admits unauthenticated requests from outside; "
-                            "a perimeter bridge is not read")
+    # the public has no project, so no bridge note
+    assert p["ingress"] == "no ingress rule admits unauthenticated requests from outside"
     # a user-account rule is not taken to admit the public: still conditioned, not dropped
     assert _public_read(XR.ingress_rule(identity="ANY_USER_ACCOUNT"))["conditioned"] is True
     assert _public_read(XR.ingress_rule())["conditioned"] is False
+
+
+DEV_PERIMETER = f"{XR.POLICY}/servicePerimeters/dev"
+BRIDGE = f"{XR.POLICY}/servicePerimeters/prod-dev-bridge"
+
+
+def test_an_enforced_bridge_between_the_two_perimeters_unconditions_the_read():
+    dev = XR.perimeter(DEV_PERIMETER, [F.DEV], ["bigquery.googleapis.com"])
+    p = _outsider_read(extra=(dev, XR.perimeter(BRIDGE, [F.PROJECT, F.DEV], [], bridge=True)))
+    assert p["conditioned"] is False and p["bridge"] == BRIDGE and "ingress" not in p
+    # a dry-run bridge connects nothing
+    p = _outsider_read(extra=(dev, XR.perimeter(BRIDGE, [F.PROJECT, F.DEV], [], bridge=True,
+                                                enforced=False)))
+    assert p["conditioned"] is True
+    assert f"no perimeter bridge connects its home project to project {F.PROJECT}" in p["ingress"]
+
+
+def test_a_bridge_is_not_a_perimeter_and_cannot_hold_a_project_outside_every_perimeter():
+    # the outsider's project is only in a bridge: Google requires a regular perimeter first
+    p = _outsider_read(extra=(XR.perimeter(BRIDGE, [F.PROJECT, F.DEV], [], bridge=True),))
+    assert p["conditioned"] is True and "its home project is in no service perimeter" in p["ingress"]

@@ -176,6 +176,35 @@ What changes for a user:
 - **API errors.** Some error details are worded differently. A client that matches
   on the text of an error, rather than on its status code, may need to change.
 
+### Added — why every conditional hop is conditional, per-hop proof for every cloud, perimeter bridges, regional Dialogflow agents
+
+- **Why a hop is conditional, stored.** Every conditional Google Cloud, Azure and Oracle
+  edge now records why (`why_conditioned`): an IAM or Azure ABAC condition on the grant,
+  a role that reaches administrator only by editing a role or an organization policy, a
+  Cloud SQL read that also needs a database login, a workload identity binding narrowed
+  to an attribute or subject, a deny with a condition, or an Oracle policy `where`
+  clause. The console words them, and Kubernetes' own `why`.
+- **Per-hop proof for Azure, Google Cloud, Oracle and Kubernetes.** The proof of a path
+  (what was read for each hop, how firmly, and read-only commands to read it again) now
+  covers every cloud, through a rule table per cloud
+  (`engine/cnapp_pathproof_clouds.py`). Every command was checked against the vendor's
+  command reference. A hop with no rule shows its facts and is not counted as firm. New
+  route: `GET /scopes/{scope_uid}/paths/proof`.
+- **Reasons on the full-screen path.** The canvas marks a conditional hop, and the
+  step-by-step story lists its reasons.
+- **Perimeter bridges.** An enforced perimeter bridge that holds the identity's home
+  project and the store's project makes the read unconditioned. Otherwise the reason is
+  stated: the home project is in no perimeter (Google: a project must belong to one
+  before a bridge can connect it), or no bridge connects the two. A bridge is no longer
+  counted as a perimeter around a project.
+- **Regional Dialogflow agents.** An agent in any region Google's Dialogflow region page
+  lists is read from `<region>-dialogflow.googleapis.com` (15 hosts, in NETWORK.md).
+- **Consent-based redaction.** GCP-AI-25 says whether the agent's consent-based redaction
+  is on.
+- **The stale-text guard reads the documents too:** docs/claude, every deploy README,
+  CLAUDE.md and NETWORK.md. Four stale lines are fixed (Oracle routes, Google deny
+  policies, ingress rules).
+
 ### Fixed — the console findings the 2026-11-22 review left open (C-7, C-8, C-9, C-12, C-15, C-22)
 
 Each was checked against the current tree first. The follow-up review had already fixed

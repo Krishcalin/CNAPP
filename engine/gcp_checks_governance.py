@@ -265,19 +265,44 @@ def perimeter_ingress(perimeters: List[AssetRecord]) -> Dict[str, List[Mapping]]
     return out
 
 
+BRIDGE = "PERIMETER_TYPE_BRIDGE"
+
+
+def _is_bridge(p: AssetRecord) -> bool:
+    return str(G.prop(p, "perimeterType") or "") == BRIDGE
+
+
 def perimeters_by_project(perimeters: List[AssetRecord]) -> Dict[str, Dict[str, Set[str]]]:
     """project number -> {perimeter name: the services it restricts} over the ENFORCED
-    configurations only (a dry run protects nothing)."""
+    configurations of REGULAR perimeters only (a dry run protects nothing; a bridge
+    restricts nothing, it connects perimeters: ``bridges_by_project``)."""
     out: Dict[str, Dict[str, Set[str]]] = {}
     for p in perimeters:
         status = _enforced(p)
-        if status is None:
+        if status is None or _is_bridge(p):
             continue
         services = {str(s) for s in (status.get("restrictedServices") or [])}
         for r in status.get("resources") or []:
             r = str(r)
             if r.startswith("projects/"):
                 out.setdefault(r.split("/", 1)[1], {})[str(G.prop(p, "name") or p.name)] = services
+    return out
+
+
+def bridges_by_project(perimeters: List[AssetRecord]) -> Dict[str, Set[str]]:
+    """project number -> the ENFORCED perimeter bridges that hold it. Google: "A perimeter
+    bridge allows projects in different service perimeters to communicate", it is
+    bidirectional, and "A project from one service perimeter cannot indirectly gain access
+    to projects in other perimeters" (no chaining)."""
+    out: Dict[str, Set[str]] = {}
+    for p in perimeters:
+        status = _enforced(p)
+        if status is None or not _is_bridge(p):
+            continue
+        for r in status.get("resources") or []:
+            r = str(r)
+            if r.startswith("projects/"):
+                out.setdefault(r.split("/", 1)[1], set()).add(str(G.prop(p, "name") or p.name))
     return out
 
 

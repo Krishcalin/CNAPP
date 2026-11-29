@@ -5,7 +5,8 @@ outlives the change that reads them, and then misleads a reader or a customer (A
 risk text said data-plane roles were not modelled after they were). Runtime messages are
 conditional ("... were not read" only when they were not) and are not scanned here; only
 STATIC text is: module, class and function docstrings and comments in engine/ and
-providers/, and every check's risk, impact and steps.
+providers/, every check's risk, impact and steps, and the documents a reader trusts
+(docs/claude/*.md, every deploy/**/README.md, CLAUDE.md and NETWORK.md).
 
 Two ratchets:
 
@@ -65,7 +66,17 @@ KNOWN_NOT_YET = {
     ("engine/azure_public_data.py", "sensitivity labels are not read yet"): (
         "Purview and Defender sensitivity labels are not read: classification is the "
         "resource tags' vocabulary"),
+    ("deploy/netlog/README.md", "DNS filter (not read yet)"): (
+        "the FortiGate parser reads ips, anomaly, virus and webfilter UTM events only"),
+    ("deploy/sandboxes/README.md", "Cloud Run domain mappings are not read yet"): (
+        "Google's reference does not say a mapping's name is its domain; a sandbox run "
+        "would settle it"),
+    ("docs/claude/multicloud-gcp.md", "replaces the old \"not read yet\" text"): (
+        "quotes the old text; it claims nothing"),
 }
+
+#: The documents scanned beside the code: what a reader or a customer takes as true.
+DOCS = ("docs/claude/*.md", "deploy/**/README.md", "CLAUDE.md", "NETWORK.md")
 
 
 def _static_texts():
@@ -77,6 +88,11 @@ def _static_texts():
         with open(f, encoding="utf-8") as fh:
             src = fh.read()
         yield from _texts_of(rel, src)
+    for pattern in DOCS:
+        for f in sorted(glob.glob(os.path.join(ROOT, pattern), recursive=True)):
+            rel = os.path.relpath(f, ROOT).replace("\\", "/")
+            with open(f, encoding="utf-8") as fh:
+                yield rel, " ".join(fh.read().split())
     for prov in ("aws", "azure", "gcp", "kubernetes", "oracle"):
         defs = D.for_provider(prov)
         for d in (defs.values() if isinstance(defs, dict) else defs):
@@ -125,5 +141,7 @@ def test_the_scan_sees_a_planted_claim():
     texts = list(_texts_of("engine/x.py", src))
     assert any(re.search(CLAIMS[0][0], t) for _w, t in texts)
     assert any(re.search(CLAIMS[2][0], t) for _w, t in texts)
+    # a document is scanned as one paragraph, so a claim wrapped over two lines is seen
+    assert any(where == "CLAUDE.md" for where, _t in _static_texts())
     # a runtime message is not static text
     assert not list(_texts_of("engine/y.py", 'def f():\n    return "deny assignments are not read"\n'))

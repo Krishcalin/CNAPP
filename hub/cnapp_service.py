@@ -2635,23 +2635,32 @@ class PlatformService(AspmService):
         None (a 404) when the account has no scan; ``graph_held`` false when the scan
         stored paths without a graph, in which case every hop is ``unknown`` and says so.
         The list is parallel to ``get_paths``: proof ``i`` is path ``i``."""
-        from engine import aws_live_scanner as als, cnapp_pathproof
+        from engine import cnapp_pathproof, cnapp_pathproof_clouds
         p = self.results.get_latest(account_id)
         if not p:
             return None
         provider = self._scope_provider(account_id)
-        if provider != "aws":
-            # The proof rules read AWS edges. Run over another cloud's graph, every hop
-            # fell through to "established" (review 2026-11-22 follow-up, PP-1).
-            raise ValueError(f"hop proofs are written for AWS paths only, but {account_id} is "
-                             f"a {provider} scope")
-        rules = [*als.IAM_PRIVESC_RULES, als.IAM_PRIVESC_FULL_ADMIN]
         graph = p.get("graph_full")
-        return {"account": account_id, "graph_held": graph is not None,
+        head = {"account": account_id, "graph_held": graph is not None,
                 "strengths": [{"id": sid, "meaning": cnapp_pathproof.STRENGTH_MEANING[sid]}
-                              for sid in cnapp_pathproof.STRENGTH_ORDER],
-                "paths": cnapp_pathproof.prove_paths(p.get("attack_paths", []), graph, rules,
-                                                     als.SCP_STATUSES)}
+                              for sid in cnapp_pathproof.STRENGTH_ORDER]}
+        if provider != "aws":
+            # another cloud's own rule table: running the AWS one over its graph had every
+            # hop fall through (review 2026-11-22 follow-up, PP-1)
+            return {**head, "provider": provider, "paths": cnapp_pathproof_clouds.prove_scope_paths(
+                provider, p.get("attack_paths", []), graph)}
+        from engine import aws_live_scanner as als
+        rules = [*als.IAM_PRIVESC_RULES, als.IAM_PRIVESC_FULL_ADMIN]
+        return {**head, "paths": cnapp_pathproof.prove_paths(p.get("attack_paths", []), graph, rules,
+                                                          als.SCP_STATUSES)}
+
+    def scope_path_proofs(self, scope_uid: str) -> dict:
+        """Any scope's path proofs (``path_proofs``) under the scope head: an unscanned
+        scope is ``scanned: false`` with no paths, never a 404 that reads as clean."""
+        p = self.results.get_latest(scope_uid)
+        body = self.path_proofs(scope_uid) if p else None
+        return {**self._scope_head(scope_uid, p),
+                **(body or {"graph_held": False, "strengths": [], "paths": []})}
 
     def path_whatif(self, account_id: str, changes: List[dict]) -> Optional[dict]:
         """What a proposed fix would sever: ``changes`` applied to a COPY of the account's

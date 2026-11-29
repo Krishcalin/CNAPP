@@ -128,17 +128,23 @@ function Hop({ h, n }: { h: HopProof; n: number }) {
   )
 }
 
-/** `account` is the AWS account the path belongs to, or null when it has none to ask. */
-export function PathProof({ path, account }: { path: AttackPath; account: string | null }) {
+/**
+ * `account` is the AWS account the path belongs to; `scope` any other cloud's scope, whose
+ * proof the hub works out with that cloud's own rules. Neither: nothing to ask.
+ */
+export function PathProof({ path, account, scope = null }: { path: AttackPath; account: string | null; scope?: string | null }) {
   const { data, loading, error } = useFetch<PathProofs | null>(
-    () => (account ? api.pathProofs(account) : Promise.resolve(null)), [account])
+    () => (account ? api.pathProofs(account) : scope ? api.scopePathProofs(scope) : Promise.resolve(null)),
+    [account, scope])
   const proof = data ? findProof(data.paths, path) : null
   return (
     <Card dataTour="path-proof" className="p-5">
       <div className="text-sm font-bold text-ink mb-1">Proof of this path</div>
-      <p className="text-[12px] text-ink3 mb-3">For each hop: what the scan read, how strong the evidence is, and how to read it again. Every command is a describe, get or list call.</p>
-      {!account ? (
-        <div className="text-sm text-ink3">Proof for each hop exists only for AWS accounts at present. This path belongs to another kind of scope, so no proof is shown.</div>
+      <p className="text-[12px] text-ink3 mb-3">For each hop: what the scan read, how strong the evidence is, and how to read it again. Every command only reads: a describe, get, show or list call.</p>
+      {!account && !scope ? (
+        <div className="text-sm text-ink3">This path names no account or scope, so there is no stored scan to prove it from, and no proof is shown.</div>
+      ) : data?.scanned === false ? (
+        <div className="text-sm text-ink3">No scan has reached this scope, so there is nothing to prove the path from. That says nothing about the path itself.</div>
       ) : loading ? <div className="text-sm text-ink3">Loading…</div>
         : error ? <div className="text-sm" style={{ color: 'var(--crit)' }}><b>The proof could not be read.</b> <span className="text-ink2">{error}</span></div>
           : !proof ? (
