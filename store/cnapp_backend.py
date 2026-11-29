@@ -38,8 +38,8 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Iterable, Iterator, List, Optional, Sequence
 
-from store.aws_state_dialect import (PostgresDialect, SqliteDialect,
-                               StateBackendUnavailable, build_upsert,
+from store.aws_state_dialect import (PG_ADVISORY_LOCK, PG_LOCK_CLASS, PostgresDialect,
+                               SqliteDialect, StateBackendUnavailable, build_upsert,
                                hybrid_row_factory, parse_state_url)
 
 
@@ -183,16 +183,36 @@ class Backend(ABC):
                 finally:
                     self._local.conn = None
 
+    def lock_key(self, name: str) -> None:
+        """Take a lock named ``name`` that every process sharing this database honours,
+        held until the surrounding ``transaction()`` ends. Call it FIRST inside the
+        transaction, before the read of a read-modify-write: a second caller with the
+        same name then waits and reads what the first one committed.
+
+        SQLite needs nothing: ``BEGIN IMMEDIATE`` already holds the one write lock.
+        Postgres runs READ COMMITTED with no row lock on a plain SELECT (and no row to
+        lock before the first insert), so it takes ``pg_advisory_xact_lock`` on the name.
+        Two names that hash alike only wait for each other, and the lock is released by
+        COMMIT or ROLLBACK, never by hand."""
+        conn = getattr(self._local, "conn", None)
+        if conn is None:
+            # Outside a transaction the Postgres lock would be released as soon as the
+            # statement that took it finished, and so would protect nothing.
+            raise RuntimeError("lock_key() must be called inside transaction()")
+        self._lock_key(conn, str(name))
+
+    def _lock_key(self, conn, name: str) -> None:
+        """The engine's side of ``lock_key``. Nothing by default (SQLite)."""
+
     @contextmanager
     def serialized(self) -> Iterator[None]:
-        """Serialize a cross-connection read-modify-write across the WHOLE pool. A
-        transaction() on the pooled path checks out one connection and gives per-row
-        atomicity, but NOT mutual exclusion — two threads on two connections each
-        SELECT-then-UPDATE would lose an increment (e.g. record_health's
-        consecutive_failures). Wrap such an RMW in ``serialized()``: on the pooled path
-        this reentrant lock is the only cross-connection mutex; on the single-connection
-        path it is the same lock the ops already take (a reentrant no-op). Use only for
-        the RARE RMW ops, never the scan/findings hot path."""
+        """Serialize a read-modify-write across the threads of THIS process only. It is
+        a ``threading.RLock``: it excludes two threads on two pooled connections, and it
+        does nothing about another process on the same database (the hub and the scan
+        worker are two). A read-modify-write that must hold across processes takes
+        ``lock_key`` as the first statement of its transaction instead. On the
+        single-connection path this is the same lock the ops already take (a reentrant
+        no-op)."""
         with self.lock:
             yield
 
@@ -503,6 +523,9 @@ class PostgresBackend(Backend):
 
     def _txn_cm(self, conn):
         return conn.transaction()                # psycopg's own BEGIN/COMMIT/ROLLBACK
+
+    def _lock_key(self, conn, name):
+        conn.execute(PG_ADVISORY_LOCK, (PG_LOCK_CLASS, name.replace("\x00", "�")))
 
     def insert_returning_id(self, sql, params, id_col="id") -> int:
         rsql = self.dialect.convert(sql) + f" RETURNING {id_col}"

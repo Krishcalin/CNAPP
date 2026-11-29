@@ -73,6 +73,7 @@ class FakeConn:
         self.commits = 0
         self.rollbacks = 0
         self.transactions = 0     # count of transaction() blocks opened
+        self.txn_starts = []      # len(execute_log) when each transaction() block opened
         self.row_factory = None
         self._stubs = []          # [(needle, cols, rows)] FIFO; first match wins
 
@@ -111,12 +112,17 @@ class FakeConn:
         class _Tx:
             def __enter__(self_):
                 conn.transactions += 1
+                conn.txn_starts.append(len(conn.execute_log))
                 return self_
 
             def __exit__(self_, et, ev, tb):
                 conn.commit() if et is None else conn.rollback()
                 return False
         return _Tx()
+
+    def first_in_txn(self):
+        """The first (sql, params) each transaction() block executed, in order."""
+        return [self.execute_log[i] for i in self.txn_starts if i < len(self.execute_log)]
 
     @property
     def sql_log(self):
