@@ -149,6 +149,10 @@ def test_an_api_server_that_does_not_answer_is_explained():
 def test_a_cluster_connects_once_and_the_refusal_does_not_say_where():
     svc, client, secrets, _ = _hub(F.FakeApiServer(F.builtins()))
     assert _connect(client).status_code == 201
+    # Since review A-6, only a connection the hub has reached keeps another workspace out.
+    conn = svc.scopes.list_connections("ws-a")[0]
+    svc.scopes.set_connection_health(conn["connection_id"], health="healthy",
+                                     status="active")
     stored = dict(secrets)
     r = _connect(client, ws="ws-b", token="ws-b-token-not-real")
     assert r.status_code == 409 and "ws-a" not in r.text and "Acme" not in r.text

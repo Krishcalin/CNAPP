@@ -244,7 +244,9 @@ def test_a_scope_under_a_scanned_root_is_covered_without_a_scan_of_its_own(estat
     aws = by["aws"]
     # the account's stored payload carries results and no posture_score: scanned, and
     # honestly without a posture rather than with a made-up one
-    assert (aws["scopes"], aws["scanned"], aws["posture_score"]) == (1, 1, None)
+    # (the second AWS scope is the account the shared fixture onboarded for its claim: it
+    # is counted, and counted as not scanned)
+    assert (aws["scopes"], aws["scanned"], aws["posture_score"]) == (2, 1, None)
     assert clouds["computed_at"] == 5000
 
 

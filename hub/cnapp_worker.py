@@ -864,7 +864,8 @@ def run_scope_job(svc, job: dict) -> dict:
         health="healthy" if coverage.get("complete", True) else "degraded",
         detail=None if coverage.get("complete", True)
         else f"{blind} check(s) not evaluated; see the scan's coverage", now=svc.clock())
-    _claim_validated(svc, conn["root_scope_uid"])     # a finished scan is the proof (A-6)
+    if conn.get("root_scope_uid"):
+        _claim_validated(svc, conn["root_scope_uid"])  # a finished scan is the proof (A-6)
     # The finding workflow (parity plan P0.5), best-effort, as after an AWS scan, and only
     # while the job is still this worker's (R-30).
     if (getattr(svc, "workflow", None) is not None

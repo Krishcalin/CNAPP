@@ -295,7 +295,9 @@ def _values(hub):
             "app_id": hub.svc.applications.list(WS)[0]["id"],
             "connection_id": hub.conn_hid["connection_id"], "ws_id": WS,
             "workspace_id": WS, "group_id": hub.group["group_id"], "member": "bob",
-            "cluster": f"{HID_MARK}-cluster", "rule_id": "1", "principal": "bob"}
+            "cluster": f"{HID_MARK}-cluster", "rule_id": "1", "principal": "bob",
+            # the workspace's onboarding claim on the HIDDEN account (review A-6)
+            "claim_id": hub.svc.claims.claim(A_HID, "aws", WS)["claim_id"]}
 
 
 def test_no_answer_to_a_restricted_member_names_anything_hidden(hub):
@@ -392,6 +394,19 @@ def _proof_scm_webhook_takes_nothing_from_a_session(hub):
     assert hub.svc.scm.list_deliveries(WS) == []
 
 
+def _proof_claims_keep_to_the_group(hub):
+    """The two claim actions name a claim, and a claim names an account or a scope. A
+    restricted admin acting on the claim of an account outside their groups gets the 404
+    of a claim that does not exist, and the claim is unchanged."""
+    carol = hub.client("carol", "admin")
+    claim_id = _values(hub)["claim_id"]
+    before = hub.svc.claims.get(claim_id)
+    for action in ("validate", "release"):
+        r = carol.post(f"/claims/{claim_id}/{action}")
+        assert r.status_code == 404 and not _leaks(hub, r.text), (action, r.status_code)
+    assert hub.svc.claims.get(claim_id) == before
+
+
 #: Non-GET routes without an account or scope in the path that a restricted caller MAY
 #: reach, and the proof that they keep to the caller's groups.
 TAUGHT_WRITES = {
@@ -407,6 +422,9 @@ TAUGHT_WRITES = {
     ("POST", "/clusters/{cluster}/admission/review"): _proof_read_only,
     # unauthenticated by design (the providers hold no session); verified per delivery
     ("POST", "/scm/{provider}/webhook"): _proof_scm_webhook_takes_nothing_from_a_session,
+    # object routes keyed by a claim id: a claim outside the caller's groups is a 404
+    ("POST", "/claims/{claim_id}/validate"): _proof_claims_keep_to_the_group,
+    ("POST", "/claims/{claim_id}/release"): _proof_claims_keep_to_the_group,
 }
 
 

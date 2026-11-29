@@ -927,7 +927,10 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
 
     @app.get("/claims/{claim_id}")
     def get_claim(claim_id: str, scope: Scope = Depends(require("auditor"))):
-        return _claim_or_404(claim_id, scope)
+        claim = service.get_claim(claim_id, workspace_id=scope.workspace_id)
+        if claim is None or not visible(scope, claim["subject"]):
+            raise HTTPException(status_code=404, detail="claim not found")
+        return claim
 
     @app.post("/claims/{claim_id}/validate")
     def validate_claim(claim_id: str,

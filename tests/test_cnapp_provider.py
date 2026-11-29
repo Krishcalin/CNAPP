@@ -74,13 +74,21 @@ def test_provider_of_puts_every_cloud_golden_node_in_its_own_cloud():
     folder = os.path.join(HERE, "golden", "clouds")
     names = sorted(f for f in os.listdir(folder) if f.endswith(".serialized.json"))
     assert len(names) >= 4, names
+    no_graph_yet = {"alibaba"}      # its first slice builds no graph; the golden says null
+    walked = 0
     for f in names:
         cloud = f.split(".")[0]
         with open(os.path.join(folder, f), encoding="utf-8") as fh:
-            nodes = json.load(fh)["graph_full"]["nodes"]
+            graph = json.load(fh)["graph_full"]
+        if cloud in no_graph_yet:
+            assert graph is None, f"{f} has a graph now: take {cloud} out of no_graph_yet"
+            continue
+        nodes = graph["nodes"]
+        walked += 1
         assert len(nodes) > 5, f"{f}: the graph is nearly empty"
         for n in nodes:
             assert R.provider_of(n["id"]) in (cloud, R.SHARED), (f, n["id"])
+    assert walked >= 4, names
 
 
 # ── F3: scope uids ────────────────────────────────────────────────────────────

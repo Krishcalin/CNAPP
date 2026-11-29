@@ -241,7 +241,9 @@ def test_scopes_filter_by_provider(estate):
     every = {s["scope_uid"] for s in a.get("/scopes").json()}
     azure = {s["scope_uid"] for s in a.get("/scopes", params={"provider": "azure"}).json()}
     aws = {s["scope_uid"] for s in a.get("/scopes", params={"provider": "aws"}).json()}
-    assert aws == {"111111111111"} and MG_UID in azure and "111111111111" not in azure
+    # 444444444444 is the account the fixture onboarded for its claim (pending, unscanned)
+    assert aws == {"111111111111", "444444444444"}
+    assert MG_UID in azure and not aws & azure
     assert every == aws | azure
     assert a.get("/scopes", params={"provider": "gcp"}).json() == []
 

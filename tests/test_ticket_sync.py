@@ -163,7 +163,7 @@ def test_sync_reads_only_opted_in_enabled_ticketing_connectors():
     http = FakeHttp(_gh("open"))
     out = C.sync_ticket_status(s, http_post=http, secret_reader=lambda r: "tok",
                                now_epoch=NOW)
-    assert out == {"connectors": 1, "synced": 1, "errors": 0}
+    assert out == {"connectors": 1, "synced": 1, "errors": 0, "held": 0}
     assert [c["url"] for c in http.calls] == [
         "https://api.github.com/repos/acme/infra/issues/7"]
     assert http.calls[0]["headers"]["Authorization"] == "Bearer tok"

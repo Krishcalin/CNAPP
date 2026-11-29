@@ -240,6 +240,10 @@ def test_a_redirect_that_does_not_prove_consent_connects_nothing_and_burns_the_s
 def test_a_tenant_connects_once_and_the_refusal_does_not_say_where():
     svc, client, _ = _hub()
     assert _complete(client, _consent(client)["state"]).status_code == 201
+    # Since review A-6, only a connection the hub has reached keeps another workspace out.
+    conn = svc.scopes.list_connections("ws-a")[0]
+    svc.scopes.set_connection_health(conn["connection_id"], health="healthy",
+                                     status="active")
     r = _complete(client, _consent(client, ws="ws-b")["state"], ws="ws-b")
     assert r.status_code == 409 and "ws-a" not in r.text and "Acme" not in r.text
 

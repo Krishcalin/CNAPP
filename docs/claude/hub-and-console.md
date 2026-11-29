@@ -939,7 +939,7 @@ storing a credential and add it to the secret's name, then `claim_connection`, n
 
 **Not done.** The console has no claims screen: a second claimant sees its claim only
 through `GET /claims`. A released or refused claim's secret stays in the secret store.
-The purge that would let a validated-then-released id go to another workspace.
+The purge that would let a validated-then-released id go to another workspace is not written.
 
 ### Review 2026-11-29: who may do what on `/auth/*` and single sign-on (AU-1 to AU-10)
 

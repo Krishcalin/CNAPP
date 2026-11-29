@@ -62,6 +62,14 @@ EXEMPT = {
     ("validate_connection", 500):
         "bounds an exception's text to the 500 characters health_detail stores "
         "(set_connection_health cuts at the same length). A string slice, not a list cap.",
+    ("_validate_claimed_scope", 500):
+        "the same bound on the same text, for a claim's validation (review A-6): the "
+        "exception or the probe's detail, cut to what health_detail stores. A string "
+        "slice, not a list cap.",
+    ("_cross_cloud_view", 200):
+        "picks which node rows to carry for the node_links list, per partition. The list "
+        "itself goes through capped(node_links, 200, 'node_links') in the same answer, "
+        "which declares the total and the cut; no row is dropped here undeclared.",
 }
 
 def _service_modules():

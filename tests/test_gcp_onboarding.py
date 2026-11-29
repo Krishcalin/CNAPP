@@ -203,6 +203,10 @@ def test_a_key_that_could_not_be_stored_creates_no_connection():
 def test_a_scope_another_workspace_connected_conflicts_without_naming_it():
     svc, client, stored, _ = _hub()
     assert client("ws-a").post("/connections/gcp", json=_key_body()).status_code == 201
+    # Since review A-6, only a connection the hub has reached keeps another workspace out.
+    conn = svc.scopes.list_connections("ws-a")[0]
+    svc.scopes.set_connection_health(conn["connection_id"], health="healthy",
+                                     status="active")
     before = dict(stored)
     r = client("ws-b").post("/connections/gcp", json=_key_body())
     assert r.status_code == 409 and "ws-a" not in r.text and "Acme" not in r.text

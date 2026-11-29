@@ -1149,6 +1149,8 @@ WORKSPACE_CHILDREN = (
                       # groups they all reference. Nothing here creates them.
                       "visibility_restriction_groups", "visibility_restrictions",
                       "sso_mapping_visibility", "visibility_groups",
+                      # v60: a demo workspace's onboarding claims (review A-6)
+                      "onboarding_claims",
                       "connector_workspace", "workspace_members", "workspace_scopes",
                       "cloud_connections", "consent_requests",
                       # v30: the demo workspace's materialised estate and its job
