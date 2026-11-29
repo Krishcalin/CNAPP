@@ -60,7 +60,7 @@ EC2, FARGATE, GCE, AZURE_VM, AZURE_VMSS_VM = (
 #: instance kind -> (cloud, what a row calls it)
 INSTANCE_KINDS: Dict[str, Tuple[str, str]] = {
     EC2: ("aws", "AWS EC2 instances"),
-    FARGATE: ("aws", "AWS Fargate nodes, which are not instances"),
+    FARGATE: ("aws", "AWS Fargate nodes"),
     GCE: ("gcp", "Google Compute Engine instances"),
     AZURE_VM: ("azure", "Azure virtual machines"),
     AZURE_VMSS_VM: ("azure", "Azure scale set instances"),
@@ -220,20 +220,17 @@ def rows(nodes: List[dict], cluster_id: str) -> List[Row]:
     for kind, names in sorted(by_kind.items()):
         what = INSTANCE_KINDS[kind][1]
         if kind == FARGATE:
-            tail = "no instance identity is behind them"
+            tail = "A Fargate node is not an instance, so no instance identity is behind it"
         else:
-            tail = ("a pod that reaches its node's instance metadata endpoint acts as the "
-                    "instance's cloud identity; the cross-cloud view joins each node to "
-                    "its instance when the scope that holds it is connected")
+            tail = ("A pod that reaches its node's instance metadata endpoint acts as the "
+                    "instance's cloud identity. The cross-cloud view joins a node to its "
+                    "instance when the scope that holds it is connected")
         out.append(("INFO", cluster_id,
-                    f"{_count(len(names))} ({_listed(names)}) "
-                    f"{'is' if len(names) == 1 else 'are'} {what}: {tail}"))
+                    f"{what}: {_count(len(names))} ({_listed(names)}). {tail}"))
     for (other, why), names in sorted(by_reason.items()):
         out.append(("INFO" if other else "WARN", cluster_id,
-                    f"{_count(len(names))} ({_listed(names)}): {why}. Whether "
-                    f"{'it is a cloud instance' if len(names) == 1 else 'they are cloud instances'}"
-                    f" with an identity of {'its' if len(names) == 1 else 'their'} own is "
-                    f"NOT established"))
+                    f"{_count(len(names))} ({_listed(names)}): {why}. Whether such a node "
+                    f"is a cloud instance with an identity of its own is NOT established"))
     return out
 
 

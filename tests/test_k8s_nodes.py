@@ -160,9 +160,15 @@ def test_the_check_reports_each_kind_of_instance_as_a_relationship():
     rows = _rows(sc)
     assert {r.status for r in rows} == {"INFO"}
     text = " | ".join(r.message for r in rows)
-    assert "2 nodes (a, b) are AWS EC2 instances" in text
-    assert "1 node (c) is Google Compute Engine instances" in text
-    assert "1 node (d) is Azure scale set instances" in text
+    assert "AWS EC2 instances: 2 nodes (a, b)." in text
+    assert "Google Compute Engine instances: 1 node (c)." in text
+    assert "Azure scale set instances: 1 node (d)." in text
+
+
+def test_a_fargate_node_is_reported_as_having_no_instance_identity():
+    (row,) = _rows(_scan(_estate([node("f", "aws:///us-east-1a/fargate-10.0.1.25")])))
+    assert row.status == "INFO" and row.message.startswith("AWS Fargate nodes: 1 node (f).")
+    assert "no instance identity is behind it" in row.message
 
 
 def test_a_node_that_names_no_instance_is_a_warn_and_never_a_pass():
@@ -181,7 +187,8 @@ def test_a_node_of_a_provider_nothing_is_joined_for_is_said_as_it_is():
 def test_many_nodes_are_one_row_that_says_how_many_it_left_out():
     (row,) = _rows(_scan(_estate([node(f"n{i:02d}", AWS_ID[:-2] + f"{i:02d}")
                                   for i in range(12)])))
-    assert row.message.startswith("12 nodes (n00, n01, n02, n03, n04 and 7 more)")
+    assert row.message.startswith(
+        "AWS EC2 instances: 12 nodes (n00, n01, n02, n03, n04 and 7 more).")
 
 
 def test_no_nodes_is_said_not_passed():
