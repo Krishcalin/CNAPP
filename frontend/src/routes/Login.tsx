@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { login, changePassword, TotpRequired } from '../api/auth'
+import { login, changePassword, me, TotpRequired } from '../api/auth'
+import { afterSignIn, CHANGE_FIRST, opensOnChange } from '../lib/signIn'
 import { ssoProviders, SSO_API_BASE, type SsoProviders } from '../api/sso'
 import { ssoErrorMessage, ssoLoginHref } from '../lib/sso'
 
@@ -27,14 +28,16 @@ import { ssoErrorMessage, ssoLoginHref } from '../lib/sso'
 type Mode = 'signin' | 'totp' | 'change'
 
 export default function Login() {
-  const [mode, setMode] = useState<Mode>('signin')
+  // AuthGate sends a session holding an issued password here (lib/signIn).
+  const [startOnChange] = useState(() => opensOnChange(window.location.search))
+  const [mode, setMode] = useState<Mode>(startOnChange ? 'change' : 'signin')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [code, setCode] = useState('')
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
+  const [notice, setNotice] = useState(startOnChange ? CHANGE_FIRST : '')
   const [busy, setBusy] = useState(false)
   // Single sign-on (P0.3): the enabled providers, and the hub's sentence for a failed
   // SSO attempt. The `sso_error` value itself is never rendered (lib/sso).
@@ -42,6 +45,11 @@ export default function Login() {
   const [ssoError] = useState(() => ssoErrorMessage(
     new URLSearchParams(window.location.search).get('sso_error')))
   useEffect(() => { ssoProviders().then(setSso) }, [])
+  // Opened on the change form with a session: fill in whose password it is.
+  useEffect(() => {
+    if (!startOnChange) return
+    me().then((u) => { if (u) setUsername((cur) => cur || u.username) }).catch(() => {})
+  }, [startOnChange])
 
   function resetMessages() { setError(''); setNotice('') }
 
@@ -56,7 +64,15 @@ export default function Login() {
   async function submitSignin(e: React.FormEvent) {
     e.preventDefault(); resetMessages(); setBusy(true)
     try {
-      await login(username.trim(), password, mode === 'totp' ? code : undefined)
+      const u = await login(username.trim(), password, mode === 'totp' ? code : undefined)
+      if (afterSignIn(u) === 'change-password') {
+        // The hub shows this account no data until its owner replaces the issued
+        // password. Keep the username and the current password: they are the form's
+        // first two fields.
+        setMode('change'); setCode(''); setNewPassword(''); setConfirmPassword('')
+        setNotice(CHANGE_FIRST); setBusy(false)
+        return
+      }
       // Hard load, not a client-side navigate: every screen fetches on mount, and
       // this guarantees they all start from the authenticated state rather than
       // reusing anything a pre-login render cached.
@@ -87,6 +103,7 @@ export default function Login() {
       // correct next step is to sign in again.
       toMode('signin')
       setNotice('Password changed. Sign in with the new one.')
+      if (opensOnChange(window.location.search)) window.history.replaceState(null, '', '/login')
     } catch (err) {
       if (err instanceof TotpRequired) setNotice(err.message)
       else setError(err instanceof Error ? err.message : 'Could not change the password')
