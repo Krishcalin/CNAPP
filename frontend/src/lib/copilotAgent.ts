@@ -8,6 +8,7 @@
  * CopilotAnswer shape (+ tool_calls). When no tool fits, the caller falls back to the
  * canned sample answer — just as the hub falls back to the RAG answerer.
  */
+import { imageState } from './imageassurance'
 import type {
   ExternalSurface, ImageAssurance, ThreatIntelView, AttackPath, FindingCatalogEntry,
   CopilotAnswer, CopilotToolCall,
@@ -65,8 +66,10 @@ function composeSurface(r: ExternalSurface): [string, string[]] {
 
 function composeImage(r: ImageAssurance): [string, string[]] {
   const c = r.counts
-  const blocked = (r.images ?? []).filter((i) => !i.passed)
+  // `evaluated: false` is an image the gate was never given: neither blocked nor passing.
+  const blocked = (r.images ?? []).filter((i) => imageState(i) === 'blocked')
   const lines = [`**${c.total} image(s)**; ${c.failed} blocked by the assurance gate, ${c.passed} passing.`]
+  if (c.not_evaluated) lines.push(`_${c.not_evaluated} image(s) were not evaluated: no SBOM or scanner document has been ingested for them, so the gate has no verdict._`)
   for (const i of top(blocked, 5)) lines.push(`- **${i.repository || i.image}** — ${(i.violations || ['policy violation'])[0]}`)
   return [lines.join('\n'), top(blocked, 5).map((i) => i.node_id || i.image)]
 }

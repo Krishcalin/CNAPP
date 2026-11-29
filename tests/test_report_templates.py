@@ -389,6 +389,23 @@ def test_an_image_with_no_cve_data_is_not_established_not_a_pass():
     assert _cell(doc, "Not established (no CVE data)") == "1"
 
 
+def test_an_image_the_gate_did_not_evaluate_is_not_established_with_the_hubs_reason():
+    """CA-2: the hub marks an image with no ingested document ``evaluated: false``. The
+    report states that, whatever scan_sources the graph lists for the image."""
+    ia = {"policy": {"fail_on": "HIGH"}, "images": [
+        {"image": "n:1", "evaluated": False, "passed": None, "violations": [],
+         "reason": "No SBOM or scanner document has been ingested for this image.",
+         "scan_sources": ["ecr-native-scan"], "deployed": True},
+        {"image": "p:1", "evaluated": True, "passed": True, "scan_sources": [],
+         "deployed": False}]}
+    doc = _doc("pipeline-security", {"scope": "account", "image_assurance": ia})
+    (n,), (p,) = _rows(doc, "n:1"), _rows(doc, "p:1")
+    assert n[-1] == "not established: No SBOM or scanner document has been ingested for this image"
+    assert p[-1] == "pass"
+    assert _cell(doc, "Not established (no CVE data)") == "1"
+    assert _cell(doc, "Pass") == "1"
+
+
 def test_sbom_coverage_with_no_workload_is_not_established():
     est = {"services": [], "totals": {"workloads_total": 0, "workloads_with_sbom": 0,
                                       "coverage_pct": None, "sbom_subjects": 0,

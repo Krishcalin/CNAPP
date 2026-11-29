@@ -176,9 +176,14 @@ def _c_external_surface(r: dict):
 
 def _c_image_assurance(r: dict):
     c = r.get("counts") or {}
-    blocked = [i for i in (r.get("images") or []) if not i.get("passed")]
+    # ``evaluated: false`` is an image the gate was never given: neither blocked nor passing.
+    blocked = [i for i in (r.get("images") or [])
+               if i.get("evaluated") is not False and not i.get("passed")]
     lines = [f"**{c.get('total', 0)} image(s)**; {c.get('failed', len(blocked))} blocked by the "
              f"assurance gate, {c.get('passed', 0)} passing."]
+    if c.get("not_evaluated"):
+        lines.append(f"_{c['not_evaluated']} image(s) were not evaluated: no SBOM or scanner "
+                     "document has been ingested for them, so the gate has no verdict._")
     for i in _top(blocked, 5):
         first = (i.get("violations") or ["policy violation"])[0]
         lines.append(f"- **{i.get('repository') or i.get('image')}** — {first}")

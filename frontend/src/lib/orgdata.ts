@@ -1,10 +1,32 @@
 import { api } from '../api/client'
-import type { GraphFull, GNode, GEdge } from '../api/types'
+import type { GraphFull, GNode, GEdge, OrgAccountCoverage } from '../api/types'
 
 /** Ids of accounts that have scan results (the org aggregation set). */
 export async function activeAccountIds(): Promise<string[]> {
   const list = await api.listAccounts()
   return list.filter((a) => a.onboarding_status === 'active').map((a) => a.account_id)
+}
+
+/**
+ * The sentence an ORGANIZATION view shows under its header: these views are built from the
+ * stored scans of the active AWS accounts, so they are not "the whole estate". An account
+ * with no completed scan contributes nothing and must be named, never read as clean.
+ *
+ * `what` is the thing the view lists ("these principals", "these images"). When the hub
+ * did not declare the unscanned accounts (an older hub), the sentence says that instead
+ * of implying there are none.
+ */
+export function unscannedAccountsNote(v: OrgAccountCoverage | null | undefined, what: string): string {
+  const base = 'Built from the scanned AWS accounts in view. Other clouds are not in this view.'
+  if (!v || !Array.isArray(v.accounts_without_scan)) {
+    return `${base} The hub did not say which active accounts have no completed scan, so ${what} may not cover every account.`
+  }
+  const total = v.accounts_without_scan_total ?? v.accounts_without_scan.length
+  if (total === 0) return `${base} Every active AWS account in view has a completed scan.`
+  const shown = v.accounts_without_scan
+  const more = total - shown.length
+  return `${base} ${total} active AWS account${total === 1 ? ' has' : 's have'} no completed scan and ${total === 1 ? 'is' : 'are'} not in ${what}: `
+    + `${shown.join(', ')}${more > 0 ? ` (+${more} more)` : ''}.`
 }
 
 /** Load one account's graph, or the union across active accounts (org scope),

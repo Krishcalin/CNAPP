@@ -766,7 +766,13 @@ export interface ImageGatePolicy {
 }
 export interface ImageAssuranceRow {
   image: string
-  passed: boolean
+  // null when the gate did not evaluate the image (`evaluated: false`): not a pass
+  passed: boolean | null
+  // false: no SBOM or scanner document was ingested for the image; `reason` says so
+  evaluated?: boolean
+  // false: no SBOM of the image is stored, so the denied-license rule did not run
+  license_evaluated?: boolean
+  reason?: string
   violation_count: number
   violations: string[]
   node_id: string | null
@@ -779,10 +785,16 @@ export interface ImageAssuranceRow {
   high?: number
   account?: string
 }
-export interface ImageAssurance {
+/** The active AWS accounts an organization view does not cover (the hub's `capped`). */
+export interface OrgAccountCoverage {
+  accounts_without_scan?: string[]
+  accounts_without_scan_total?: number
+  accounts_without_scan_truncated?: boolean
+}
+export interface ImageAssurance extends OrgAccountCoverage {
   policy: ImageGatePolicy
   images: ImageAssuranceRow[]
-  counts: { total: number; passed: number; failed: number }
+  counts: { total: number; passed: number; failed: number; not_evaluated?: number }
 }
 
 // Mirror of aws_copilot.answer()'s return dict (cnapp_service.copilot_answer /

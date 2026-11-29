@@ -864,7 +864,12 @@ def _image_gate(inputs: Mapping, org: bool) -> List:
     for im in sorted(images, key=lambda i: (bool(i.get("passed")), str(i.get("account") or ""),
                                             str(i.get("image") or ""))):
         scanned = bool(im.get("scan_sources"))
-        if not scanned:
+        if im.get("evaluated") is False:
+            # the hub says the gate was never given this image (no ingested document)
+            unknown += 1
+            verdict = not_established(str(im.get("reason") or "the gate did not evaluate "
+                                          "this image").rstrip("."))
+        elif not scanned and im.get("evaluated") is not True:
             unknown += 1
             verdict = not_established("no scanner has reported CVE data for this image")
         elif im.get("passed"):

@@ -32,7 +32,7 @@ import type { ClusterDetail as ClusterDetailView } from '../lib/clusterDetail'
 import type { OrgCodeSecrets, OrgComplianceFrameworks, OrgCoverage, OrgDast, OrgRuntime, OrgTrends, OverviewLayout, SavedPanel } from '../lib/dashboard'
 import type { AiPosture, AiRuntime } from '../lib/aiDashboard'
 import { computeExternalSurface, surfaceCounts, surfaceCoverage, rankAssets, MODEL_LIMITS } from '../lib/easm'
-import { computeImageAssurance, DEFAULT_POLICY as IMAGE_GATE_DEFAULT } from '../lib/imageassurance'
+import { computeImageAssurance, DEFAULT_POLICY as IMAGE_GATE_DEFAULT, type SbomContext } from '../lib/imageassurance'
 import { computeThreatIntel } from '../lib/threatintel'
 import { agenticAnswer } from '../lib/copilotAgent'
 import { evaluate as evalWql, type WqlResult } from '../lib/wql'
@@ -1163,6 +1163,17 @@ const apisApi = {
   },
 }
 
+// The SBOM fixtures the image-assurance mirror reads: which images have an ingested SBOM
+// and which of its components the license policy denies. A fixture that cannot be read
+// leaves the image without an SBOM, which the mirror states as "not evaluated".
+async function sampleSbomContext(): Promise<SbomContext> {
+  const [snapshots, components, licenseFindings] = await Promise.all([
+    get<SbomContext['snapshots']>('/sample/sbom_snapshots.json').catch(() => []),
+    get<SbomContext['components']>('/sample/components.json').catch(() => []),
+    get<SbomContext['licenseFindings']>('/sample/license_findings.json').catch(() => [])])
+  return { snapshots, components, licenseFindings }
+}
+
 const patchApi = {
   patchOverview: async (scope: string): Promise<PatchDataset> => {
     if (!SAMPLE)
@@ -1537,17 +1548,19 @@ export const api = {
   // parity-mirrored imageassurance.ts (same shape as cnapp_service.image_assurance).
   imageAssurance: async (id: string): Promise<ImageAssurance> => {
     if (!SAMPLE) return get<ImageAssurance>(API_BASE + safePath`/accounts/${id}/image-assurance`)
-    const [imgs, vulns] = await Promise.all([
+    const [imgs, vulns, ctx] = await Promise.all([
       get<RegistryImage[]>(`/sample/registry_images.json`).catch(() => [] as RegistryImage[]),
-      get<IngestedVuln[]>(`/sample/vulns.json`).catch(() => [] as IngestedVuln[])])
-    return computeImageAssurance(imgs, vulns, IMAGE_GATE_DEFAULT)
+      get<IngestedVuln[]>(`/sample/vulns.json`).catch(() => [] as IngestedVuln[]),
+      sampleSbomContext()])
+    return computeImageAssurance(imgs, vulns, IMAGE_GATE_DEFAULT, ctx)
   },
   orgImageAssurance: async (): Promise<ImageAssurance> => {
     if (!SAMPLE) return get<ImageAssurance>(`${API_BASE}/org/image-assurance`)
-    const [imgs, vulns] = await Promise.all([
+    const [imgs, vulns, ctx] = await Promise.all([
       get<RegistryImage[]>(`/sample/registry_images.json`).catch(() => [] as RegistryImage[]),
-      get<IngestedVuln[]>(`/sample/vulns.json`).catch(() => [] as IngestedVuln[])])
-    return computeImageAssurance(imgs, vulns, IMAGE_GATE_DEFAULT)
+      get<IngestedVuln[]>(`/sample/vulns.json`).catch(() => [] as IngestedVuln[]),
+      sampleSbomContext()])
+    return computeImageAssurance(imgs, vulns, IMAGE_GATE_DEFAULT, ctx)
   },
 
   // ASPM (P1.8 / P1.10): code findings traced commit -> attestation -> image digest ->

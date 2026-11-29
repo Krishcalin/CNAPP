@@ -89,46 +89,118 @@ class SupplyChainService:
         return {"verdict": verdict.audit_record(), "exit_code": verdict.exit_code,
                 "image": image_ref, "policy": pol, "ingest": res}
 
+    def _image_gate_documents(self, account_id: str) -> set:
+        """The nodes an ingested SBOM or scanner document resolved to. An image in this
+        set was put before the gate even when the document named no CVE."""
+        if self.state is None:
+            return set()
+        return {d["resolved_node"] for d in self.state.list_ingest_docs(account_id, 100000)
+                if d.get("status") == "ingested" and d.get("resolved_node")}
+
+    def _image_license_denies(self, account_id: str, node: Optional[str]) -> Optional[List[dict]]:
+        """The denied-license components of THIS image's latest ingested SBOM, or None
+        when no SBOM of the image is stored (the license rule then has no input: it is
+        not evaluated, which is not the same as no denied license)."""
+        if self.state is None or not node:
+            return None
+        snaps = [sn for sn in self.state.list_sbom_snapshots(
+                     account_id, subject_key=aws_ingest.subject_key(node, "ECRImage"),
+                     limit=100000)
+                 if sn.get("node_id") == node]
+        if not snaps:
+            return None
+        policy = self.license_policy
+        return [c for c in self.state.list_components(account_id,
+                                                      snapshot_id=snaps[0]["snapshot_id"])
+                if aws_license.evaluate_license(c.get("license_spdx") or "UNKNOWN",
+                                                c.get("license_category") or "unknown",
+                                                policy) == "deny"]
+
+    @staticmethod
+    def _image_not_evaluated_reason(img: dict) -> str:
+        """Why the gate has no verdict on a registry image, naming what the scan graph
+        holds on it so a reader does not take 'not evaluated' for 'nothing known'."""
+        base = ("No SBOM or scanner document has been ingested for this image, so the "
+                "gate has nothing to evaluate. This is not a pass.")
+        n = int(img.get("vuln_count") or 0)
+        if not n:
+            return base
+        src = ", ".join(img.get("scan_sources") or []) or "the scan"
+        return ("%s The scan graph holds %d CVE%s on it (%d critical, %d high) from %s; "
+                "the gate does not read those." % (
+                    base, n, "" if n == 1 else "s", int(img.get("critical") or 0),
+                    int(img.get("high") or 0), src))
+
+    @staticmethod
+    def _image_counts(rows: List[dict]) -> dict:
+        passed = sum(1 for x in rows if x.get("evaluated") and x["passed"])
+        failed = sum(1 for x in rows if x.get("evaluated") and not x["passed"])
+        return {"total": len(rows), "passed": passed, "failed": failed,
+                "not_evaluated": len(rows) - passed - failed}
+
     def image_assurance(self, account_id: str, *, policy: Optional[dict] = None) -> Optional[dict]:
-        """Per-image pass/fail posture for the Image Assurance screen: evaluate the
-        gate policy over each registry image's CURRENT ingested CVEs (read-only, no
-        ingest). None (→404) when the account has no scan."""
+        """Per-image gate posture for the Image Assurance screen: evaluate the gate
+        policy over each registry image's CURRENT ingested CVEs (read-only, no ingest).
+        None (→404) when the account has no scan.
+
+        Each image is in one of three states. The gate reads only ingested rows
+        (``ingest_document``); the CVE counts beside an image come from the scan graph's
+        HAS_VULN edges, which the gate does not read. So an image with no ingested
+        document is ``evaluated: false`` with a reason and ``passed: None``: it is not a
+        pass (rule 2), and it is counted under ``not_evaluated``. The graph's edges are
+        deliberately NOT fed to the gate: they carry a severity but none of the KEV,
+        fix or reachability facts the policy also decides on, so a verdict over them
+        would claim rules it never ran.
+
+        The denied-license rule is evaluated over the image's own latest SBOM;
+        ``license_evaluated: false`` says no SBOM of the image is stored."""
         p = self.results.get_latest(account_id)
         if not p:
             return None
         pol = aws_image_assurance.normalize_policy(policy) if policy is not None else self.image_policy
         images = self.list_registry_images(account_id)
+        documented = self._image_gate_documents(account_id)
         out = []
         for img in images:
             node = img.get("node_id")
             vulns = (self.state.list_ingested_vulns(account_id, node=node)
                      if (self.state is not None and node) else [])
-            s = aws_image_assurance.summarize(pol, image_ref=img.get("image_uri") or node or "image",
-                                              vulns=vulns)
-            out.append({**s, "node_id": node, "repository": img.get("repository"),
-                        "digest": img.get("digest"), "deployed": img.get("deployed"),
-                        "scan_sources": img.get("scan_sources"),
-                        "vuln_count": img.get("vuln_count"), "critical": img.get("critical"),
-                        "high": img.get("high")})
-        passed = sum(1 for x in out if x["passed"])
-        return {"policy": pol, "images": out,
-                "counts": {"total": len(out), "passed": passed, "failed": len(out) - passed}}
+            image_ref = img.get("image_uri") or node or "image"
+            common = {"node_id": node, "repository": img.get("repository"),
+                      "digest": img.get("digest"), "deployed": img.get("deployed"),
+                      "scan_sources": img.get("scan_sources"),
+                      "vuln_count": img.get("vuln_count"), "critical": img.get("critical"),
+                      "high": img.get("high")}
+            denies = self._image_license_denies(account_id, node)
+            if not vulns and node not in documented and denies is None:
+                out.append({"image": image_ref, "evaluated": False, "passed": None,
+                            "violation_count": 0, "violations": [],
+                            "license_evaluated": False,
+                            "reason": self._image_not_evaluated_reason(img), **common})
+                continue
+            s = aws_image_assurance.summarize(pol, image_ref=image_ref, vulns=vulns,
+                                              license_denies=denies or [])
+            out.append({**s, "evaluated": True, "license_evaluated": denies is not None,
+                        **common})
+        return {"policy": pol, "images": out, "counts": self._image_counts(out)}
 
     def org_image_assurance(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
-        """Fleet image-assurance posture: every active account's registry images,
-        each tagged with its account. Default policy across the estate."""
+        """Fleet image-assurance posture: every active AWS account's registry images,
+        each tagged with its account. Default policy across the estate. The active
+        accounts with no stored scan are declared (``accounts_without_scan``): their
+        images are not in the list."""
         pol = self.image_policy
         images: List[dict] = []
+        unscanned: List[str] = []
         for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             r = self.image_assurance(a["account_id"])
             if not r:
+                unscanned.append(a["account_id"])
                 continue
             for img in r["images"]:
                 images.append({**img, "account": a["account_id"]})
-        passed = sum(1 for x in images if x["passed"])
-        return {"policy": pol, "images": images,
-                "counts": {"total": len(images), "passed": passed,
-                           "failed": len(images) - passed}}
+        return {"policy": pol, "images": images, "counts": self._image_counts(images),
+                **capped(unscanned, 50, "accounts_without_scan")}
 
     def _recompute_sast_verdicts(self, account_id: str, graph_dict) -> None:
         """Re-rank every owned SAST finding of an account against the latest graph_full.
