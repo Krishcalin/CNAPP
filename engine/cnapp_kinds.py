@@ -255,6 +255,12 @@ KINDS: Dict[str, KindInfo] = dict([
     # inherits its exploit signal through RUNS_IMAGE, as a cloud workload does
     _k("KubeImage", "kubernetes", "Image", image=True),
     _k("KubeUser", "kubernetes", "Identity"), _k("KubeGroup", "kubernetes", "Identity"),
+    # a cluster node, carrying which cloud instance its spec.providerID names
+    # (engine/k8s_nodes); the cross-cloud stitcher joins it to that instance
+    _k("KubeNode", "kubernetes", "Compute", remediation=(
+        "Keep pods off the node's instance metadata endpoint (a network policy that denies "
+        "egress to it, and no hostNetwork), and limit the instance's cloud identity to "
+        "what the kubelet needs.")),
     # cross-cloud (Phase 2, the stitcher: engine/cnapp_stitch.py). One node per (issuer,
     # subject pattern) a federation trust names: a CI workflow, or "any identity of this
     # issuer". Its provider is "federation", not "shared", for two reasons: the AWS

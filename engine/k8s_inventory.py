@@ -16,7 +16,9 @@ from the cluster a second time.
 * **Nodes** (decision D37): the count, how many report the ``Ready`` condition as
   ``True``, ``False`` or ``Unknown``, how many are ``spec.unschedulable`` (cordoned), and
   the ``status.nodeInfo.kubeletVersion`` values, as Kubernetes' Node reference and node
-  status pages give the fields. Nothing else of a node is kept.
+  status pages give the fields; and ``node_identity``, how many nodes name each kind of
+  cloud instance in ``spec.providerID`` and how many name none, with the reasons
+  (``engine/k8s_nodes``). Nothing else of a node is kept.
 
 NEVER A FALSE ZERO. A list the scan did not read is ``None`` in ``counts`` with the reason
 in ``gaps``; a cluster scanned before this module has no inventory at all, and the hub says
@@ -26,7 +28,7 @@ from __future__ import annotations
 
 from typing import Dict, Iterable, List, Optional, Tuple
 
-from engine import k8s_core as C
+from engine import k8s_core as C, k8s_nodes
 
 SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW")
 NAMESPACE_CAP = 500
@@ -164,6 +166,8 @@ def inventory(collection, results: Iterable, uid: str) -> dict:
                        "nodes": len(nodes) if nodes is not None else None},
             "gaps": gaps,
             "nodes": _nodes(nodes),
+            # which cloud instances the nodes are (engine/k8s_nodes); None when unread
+            "node_identity": k8s_nodes.summary(nodes),
             **_capped(nss, NAMESPACE_CAP, "namespaces"),
             **_capped(wls, WORKLOAD_CAP, "workloads"),
             "running_images": _running_images(pods)}

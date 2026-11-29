@@ -34,7 +34,7 @@ from engine import aws_checkdef as D
 from engine import aws_perm_ledger, cnapp_stig_map, k8s_cis, k8s_kiem, k8s_unused
 from engine import cnapp_finding
 from engine import k8s_core as C
-from engine import k8s_adapters, k8s_inventory, k8s_kubearmor, k8s_rbac_defaults
+from engine import k8s_adapters, k8s_inventory, k8s_kubearmor, k8s_nodes, k8s_rbac_defaults
 from engine import k8s_runner_checks
 from engine.k8s_source import RESOURCES, ClusterInfo, Collection
 from engine.k8s_source import resource as k8s_source_resource
@@ -66,6 +66,8 @@ _WHY = {
     "rolebindings": "Lists RoleBindings, to see who holds grants inside each namespace.",
     "validatingwebhookconfigurations": "Lists validating webhooks, to see whether any "
                                        "fail-closed policy engine admits pods.",
+    "nodes": "Lists nodes, to read each one's name and spec.providerID (which cloud "
+             "instance it is); no kubelet endpoint (nodes/proxy) is read.",
 }
 
 
@@ -580,6 +582,31 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
           "issuer and this exact service-account subject, and nothing wider.",
           "Limit the cloud identity to least privilege, and connect the tenant so "
           "MonitorCloud can trace the full path.")),
+    # Node identity (engine/k8s_nodes): which cloud instance each node is, read from
+    # spec.providerID by the shapes the cloud providers' own code builds. A relationship
+    # to review, like K8S-WI-01: it reports INFO and WARN, never FAIL.
+    _def("K8S-NI-01", "K8S-KIEM", "LOW", None, _LEAST, ("nodes",),
+         "kubectl get nodes -o custom-columns=NAME:.metadata.name,ID:.spec.providerID",
+         "A node that runs on a cloud instance carries that instance's cloud identity: an "
+         "instance profile, a managed identity or a service account. The instance serves "
+         "that identity's credentials from its metadata endpoint. So a pod that can reach "
+         "the endpoint can act as the node does in the cloud, whatever service account "
+         "the pod runs as. Whether a given pod can reach it is not read. It depends on "
+         "the instance's metadata settings and on the network rules that apply to the "
+         "pod. A pod with hostNetwork is on the node's own network. MonitorCloud reads "
+         "which instance a node is from its spec.providerID, and joins the node to the "
+         "instance when the cloud scope that holds it is connected. A node whose "
+         "spec.providerID is missing, or is not a shape MonitorCloud has verified, is "
+         "reported as not established, never as a node with no cloud identity. So this "
+         "is a relationship to review, not a misconfiguration on its own.",
+         "A pod that reaches its node's metadata endpoint can obtain the node's cloud "
+         "credentials and whatever they grant.",
+         ("Limit each node's cloud identity to what the kubelet needs, and give workloads "
+          "their own identity through workload identity instead.",
+          "Keep pods off the instance metadata endpoint, and remove hostNetwork: true "
+          "from pod templates that do not need it.",
+          "Connect the cloud scope that holds the instances so MonitorCloud can trace "
+          "the full path.")),
     # AccuKnox parity P0.11: identities and grants nobody uses (engine/k8s_unused). The
     # API records no last use, so "unused" needs an audit log, and without one the rows
     # say "not established"; a binding to an account that does not exist is decided from
@@ -1184,6 +1211,8 @@ CHECKS: Dict[str, Callable[[_Ctx], List[Row]]] = {
     "K8S-KIEM-01": lambda ctx: ctx.kiem.rows["subject"],
     "K8S-KIEM-02": lambda ctx: ctx.kiem.rows["pod"],
     "K8S-WI-01": lambda ctx: ctx.kiem.rows["wi"],
+    # which cloud instance each node is; the graph's KubeNode nodes carry the same facts
+    "K8S-NI-01": lambda ctx: k8s_nodes.rows(ctx.get("nodes"), ctx.cluster_id),
     # P0.11: use is proven by a pod or the audit log, never assumed from silence.
     "K8S-KIEM-03": lambda ctx: k8s_unused.unused_service_accounts(ctx.col, ctx.uid,
                                                                   ctx.activity),

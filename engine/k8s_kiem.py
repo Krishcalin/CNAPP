@@ -51,7 +51,7 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Set, Tuple
 
 from engine import aws_deepplane, cnapp_correlate as C, cnapp_estate
-from engine import k8s_core as K, k8s_rbac_defaults as D
+from engine import k8s_core as K, k8s_nodes, k8s_rbac_defaults as D
 from engine.aws_graph import SecurityGraph
 from engine.k8s_source import (ISSUER_READ, ClusterInfo, Collection, Issuer, admin_node_id,
                                as_issuer, cluster_scope_uid, node_id)
@@ -453,6 +453,19 @@ def analyze(col: Collection, cluster: ClusterInfo, issuer=None,
                 ("PASS", cluster_id, "No pod runs as a service account that can reach "
                  "cluster-admin")]
 
+    # The nodes, which cloud instance each is, and the pods that run on them
+    # (engine/k8s_nodes). Drawn only when the nodes were read: a refused list draws
+    # nothing and K8S-NI-01 is NOT EVALUATED. The pods the internet reaches are drawn
+    # too, so a path can start at the internet and continue onto the node.
+    exposures = None
+    if pods_ok:
+        from engine import k8s_exposure
+        exposures = k8s_exposure.exposed_pods(col.get("services"), col.get("ingresses"),
+                                              col.get("pods"))
+    if col.get("nodes") is not None:
+        k8s_nodes.attach(g, uid, col.get("nodes"), col.get("pods") if pods_ok else None,
+                         also=[k for k, routes in (exposures or {}).items() if routes])
+
     # The images the pods on the graph run, with their CVEs (engine/k8s_image_vulns): a
     # foothold whose image is exploitable makes its path exploitable. Drawn before the
     # search so the correlator scores it.
@@ -470,11 +483,8 @@ def analyze(col: Collection, cluster: ClusterInfo, issuer=None,
     # engine/k8s_exposure): its path starts at the internet, as every cloud's does. A
     # host-name-only exposure is conditioned (D34: names are not resolved).
     if pods_ok:
-        from engine import k8s_exposure
         exposed = k8s_exposure.attach(
-            g, lambda ns, name: _obj_id(uid, "Pod", ns, name),
-            k8s_exposure.exposed_pods(col.get("services"), col.get("ingresses"),
-                                      col.get("pods")))
+            g, lambda ns, name: _obj_id(uid, "Pod", ns, name), exposures)
         if exposed:
             sources = (sources - set(exposed)) | {k8s_exposure.INTERNET}
     crowns = frozenset(C.crown_nodes(g)) - {admin}
