@@ -857,3 +857,34 @@ does) and words the fields that edge stores:
 
 It lists only the hops that are conditional or have an unread layer. A conditional hop with
 no stored reason, or a hop that is not in the graph, says so.
+
+## The MCP server (`hub/cnapp_mcp.py`), after the 2026-11-29 review
+
+A local stdio server that reads one finished report. `docs/MCP.md` is the operator's
+document; these are the rules for changing the code.
+
+- **It reads two report shapes, and they differ.** `python -m engine.aws_live_scanner --json`
+  writes `posture_coverage` and no `coverage` manifest. The hub's stored projection has
+  `coverage` and no `timestamp`. `finding_catalog` is a list in both. Test a tool over
+  `tests/golden/exposed/report.json` and `hub.serialized.json`, not over a dict written in
+  the test: the first tests used keys that no writer emits.
+- **No manifest means not complete.** `_coverage_view` is the one reading of coverage, used
+  by the summary, coverage and findings tools. `complete` is true only when a manifest says
+  so and no row, count or ledger entry contradicts it.
+- **Redaction learns names from structure.** `estate_names` lists the fields that hold a
+  name by construction: each finding's `resource`, path nodes and edge ends, choke points,
+  and the ` | label` that ends a message. `Redactor.learn` records them and `text` replaces
+  each one wherever it appears as a word. The patterns (ARN, account id, IP, the other
+  clouds' ids, e-mail) run second. A new report field that holds a name must be added to
+  `estate_names`.
+- **`SCANNER_PLACEHOLDERS` is the only exemption for a `resource`.** The server must not
+  import the scanner, so the list is carried in the module. A test reads
+  `engine/aws_live_scanner.py` and fails if a word on the list is not a string constant in
+  the resource position of an `_add` call. A placeholder that is missing from the list is
+  pseudonymised, which is the safe direction.
+- **`overwatch_check_reference` is not redacted**, so it returns only `_REFERENCE_FIELDS`.
+  Never add `affected` or `evidence` to that tuple.
+- **Audit.** The row's `bytes` and `sha256` are over the exact text of the result.
+  `main()` refuses to start when the audit log cannot be opened. A result whose row cannot
+  be written is withheld.
+- **A message with no `id` is never run or answered.**

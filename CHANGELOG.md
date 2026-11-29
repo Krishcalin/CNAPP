@@ -6,6 +6,46 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased — AccuKnox parity
 
+### Fixed — the MCP server on a real report (review 2026-11-29, MC-1 to MC-10)
+
+The MCP server (`hub/cnapp_mcp.py`) was tested against a report written by hand in the
+test file. That report had keys that no writer emits, so several tools did not work on a
+report the scanner or the hub produces. The tests now read the golden reports.
+
+- **Coverage (MC-1).** The scanner's `--json` report has no coverage manifest.
+  `overwatch_coverage` returned empty lists and `complete: null` for it, which reads as
+  "nothing was unevaluated". It now returns `complete: false`, says the manifest is absent,
+  and returns `posture_coverage` and the rows that say NOT EVALUATED. For the hub's shape it
+  also returns `not_enumerable`, `scanned_regions`, `region_scope` and `enumerated`.
+- **Redaction (MC-2, MC-7).** Every bare resource name was served: bucket names, user
+  names, instance ids. The server now learns the names from each finding's `resource`, the
+  attack-path nodes, the choke points and the label that ends a message, and replaces them
+  in all text it returns. ARNs are matched in any letter case and end at closing
+  punctuation. E-mail addresses are redacted. Pseudonyms are 12 hex digits, not 6. The
+  scanner's placeholder words (`account`, `all-users`) stay readable. `docs/MCP.md` lists
+  what is not caught.
+- **Check reference (MC-3).** `overwatch_check_reference` failed for every check, because
+  `finding_catalog` is a list. It now works, and returns the reference fields only, never
+  the `affected` resources or `evidence` that the report keeps beside them.
+- **Zero rows (MC-4).** Filters ignore letter case. A result filtered by check or section
+  carries `not_evaluated`; `coverage_note` and `filter_matched_nothing_known` say when zero
+  rows is not a clean answer.
+- **Data marking (MC-5).** Every tool result starts with a `_notice` that the rest is
+  untrusted data from the scanned estate.
+- **Choke points (MC-6)** are cut at `limit`, and `choke_point_count` gives the total.
+- **Audit (MC-8).** The audit row's size and SHA-256 are over the exact text returned.
+  The server does not start when the audit log is empty or cannot be opened. A result
+  whose audit row cannot be written is withheld. This changes earlier behaviour: such a
+  result used to be served.
+- **Client configuration (MC-9).** The documented configuration could not start the
+  server. It now uses `-m hub.cnapp_mcp` with `PYTHONPATH`, and a test starts it.
+- **Summary and protocol (MC-10).** The summary has FAIL and WARN counts by severity, and
+  gives a reason when the report has no scan time. A message with no `id` is not run and
+  not answered.
+- **Not changed:** the scanner's `--json` report and the AWS goldens. Writing the coverage
+  manifest into that report would let the server name every unevaluated check; that is a
+  separate decision.
+
 ### Changed — settings are named `MONITORCLOUD_*`; the `OVERWATCH_*` names are still read
 
 The rename to MonitorCloud left the product's own settings under the old name. They are now
