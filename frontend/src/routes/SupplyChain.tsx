@@ -9,11 +9,15 @@ import { useFetch } from '../lib/useFetch'
 import { api } from '../api/client'
 import { Card, Loader, ErrorNote, Empty, Chip } from '../components/ui'
 import { SbomDocuments, SbomGlossary } from '../components/SbomDocuments'
-import { estateNotes } from '../lib/sbomDocument'
+import { componentsCapNote, coverageTile, estateNotes, estateUnscannedNote, NOT_RUN_HERE } from '../lib/sbomDocument'
 import type {
-  SbomSubject, SbomDiffData, SbomComponent, LicenseFinding, VexStatementRow,
-  RegistryRepo, RegistryImage, SbomEstate, SbomServiceCoverage,
+  SbomSubject, SbomDiffData, SbomComponentsView, LicenseFinding, VexStatementRow,
+  RegistryRepo, RegistryImage, SbomEstate, SbomServiceCoverage, ScopeItems,
 } from '../api/types'
+
+// An account no scan has reached: its ECR registry has not been read (CB-10).
+const REGISTRY_NOT_SCANNED = 'This account has no stored scan, so its ECR repositories have not been read. ' +
+  'That is not an empty registry: nothing here is known until a scan completes.'
 
 type Tab = 'estate' | 'documents' | 'registry' | 'diff' | 'components' | 'vex'
 
@@ -154,14 +158,16 @@ function DiffTab({ id }: { id: string }) {
 // ── components + license ────────────────────────────────────────────────────────
 function ComponentsTab({ id }: { id: string }) {
   const [licFilter, setLicFilter] = useState<string | null>(null)
-  const comps = useFetch<SbomComponent[]>(() => api.components(id, licFilter ? { license: licFilter } : {}), [id, licFilter])
+  // the view declares the hub's cut (components_total is a count over every component)
+  const comps = useFetch<SbomComponentsView>(() => api.componentsView(id, licFilter ? { license: licFilter } : {}), [id, licFilter])
   const findings = useFetch<LicenseFinding[]>(() => api.licenseFindings(id), [id])
-  const rows = comps.data ?? []
+  const rows = comps.data?.components ?? []
   const lf = findings.data ?? []
+  const cut = comps.data ? componentsCapNote(comps.data) : null
 
   if (comps.loading) return <Loader />
   if (comps.error) return <ErrorNote msg={comps.error} />
-  if ((comps.data ?? []).length === 0 && !licFilter) {
+  if (rows.length === 0 && !licFilter) {
     return <Card><Empty icon={<Scale size={26} />}>No SBOM components yet. Post an SBOM from CI to list its licenses.</Empty></Card>
   }
 
@@ -189,6 +195,9 @@ function ComponentsTab({ id }: { id: string }) {
           </button>
         ))}
       </div>
+      {cut && (
+        <div role="status" className="rounded-xl border px-4 py-2.5 text-sm text-ink2" style={{ borderColor: 'var(--med)', background: 'var(--medbg)' }}>{cut}</div>
+      )}
       {rows.length === 0 ? <Card><Empty icon={<Scale size={24} />}>No components in this filter.</Empty></Card> : (
         <Card className="overflow-hidden">
           <div className="overflow-x-auto">
@@ -270,15 +279,20 @@ function ScanSourceChip({ src }: { src: string }) {
 }
 
 function RegistryTab({ id }: { id: string }) {
-  const repos = useFetch<RegistryRepo[]>(() => api.registryRepos(id), [id])
-  const images = useFetch<RegistryImage[]>(() => api.registryImages(id), [id])
+  // the scope views: the same rows under a head that says whether a scan reached the account
+  const repos = useFetch<ScopeItems<RegistryRepo>>(() => api.registryReposView(id), [id])
+  const images = useFetch<ScopeItems<RegistryImage>>(() => api.registryImagesView(id), [id])
   const [open, setOpen] = useState<string | null>(null)
   if (repos.loading || images.loading) return <Loader />
   if (repos.error) return <ErrorNote msg={repos.error} />
   // each repo would otherwise say "No CVE-enriched images in this repo"
   if (images.error) return <ErrorNote msg={`Registry images did not load: ${images.error}`} />
-  const rs = repos.data ?? []
-  const imgs = images.data ?? []
+  // never scanned is not "no repository" (CB-10)
+  if (repos.data && !repos.data.scanned) {
+    return <Card><Empty icon={<PackageCheck size={26} />}>{REGISTRY_NOT_SCANNED}</Empty></Card>
+  }
+  const rs = repos.data?.items ?? []
+  const imgs = images.data?.items ?? []
   if (rs.length === 0) {
     return <Card><Empty icon={<PackageCheck size={26} />}>
       No ECR repositories in the latest scan. Tier-A native scan findings run automatically.
@@ -312,13 +326,13 @@ function RegistryTab({ id }: { id: string }) {
                       <span className="font-mono text-xs text-ink2 truncate" title={im.digest}>{im.digest.replace('sha256:', '').slice(0, 16)}</span>
                       {im.deployed
                         ? <Chip fg="var(--info)" bg="var(--infobg)">deployed</Chip>
-                        : <Chip fg="var(--ink3)" bg="var(--panel2)">registry-only</Chip>}
+                        : <span title={`Registry-only here: ${NOT_RUN_HERE}. Another account or a cluster may run it.`}><Chip fg="var(--ink3)" bg="var(--panel2)">registry-only in this scan</Chip></span>}
                       <div className="flex items-center gap-1 flex-wrap">{im.scan_sources.map((s) => <ScanSourceChip key={s} src={s} />)}</div>
                       <div className="ml-auto flex items-center gap-2 whitespace-nowrap">
                         {im.critical > 0 && <Chip fg="var(--crit)" bg="var(--critbg)" mono>{im.critical}C</Chip>}
                         {im.high > 0 && <Chip fg="var(--high)" bg="var(--highbg)" mono>{im.high}H</Chip>}
                         {!im.deployed && (im.critical + im.high) > 0 && (
-                          <span className="text-[12px] text-ink3">not reachable</span>
+                          <span className="text-[12px] text-ink3">{NOT_RUN_HERE}</span>
                         )}
                       </div>
                     </div>
@@ -341,11 +355,15 @@ const STATUS_STYLE: Record<SbomServiceCoverage['status'], { fg: string; bg: stri
   ingested: { fg: 'var(--accent)', bg: 'var(--panel2)', label: 'uploaded', Icon: PackageCheck },
 }
 
-function EstateStat({ label, value, tone }: { label: string; value: string; tone?: string }) {
+function EstateStat({ label, value, tone, why }: { label: string; value: string | null; tone?: string; why?: string }) {
   return (
     <div className="rounded-xl border border-line bg-panel px-4 py-3 shadow-sm">
-      <div className="text-2xl font-extrabold tabular-nums leading-none" style={{ color: tone ?? 'var(--ink)' }}>{value}</div>
+      {/* a withheld figure shows its reason where the number would be, never a dash */}
+      {value === null
+        ? <div className="text-xs font-semibold text-ink3 leading-snug">{why}</div>
+        : <div className="text-2xl font-extrabold tabular-nums leading-none" style={{ color: tone ?? 'var(--ink)' }}>{value}</div>}
       <div className="text-xs text-ink3 mt-1">{label}</div>
+      {value !== null && why && <div className="text-[11px] text-ink3 mt-0.5">{why}</div>}
     </div>
   )
 }
@@ -355,10 +373,11 @@ function EstateTab({ id, org }: { id: string; org: boolean }) {
     () => (org ? api.orgSbomEstate() : api.sbomEstate(id)), [id, org])
   if (loading) return <Loader />
   if (error) return <ErrorNote msg={error} />
-  const est = data ?? { services: [], managed_gaps: [], totals: { sbom_subjects: 0, components: 0, workloads_total: 0, workloads_with_sbom: 0, managed_resources: 0, coverage_pct: null } }
+  const est: SbomEstate = data ?? { services: [], managed_gaps: [], totals: { sbom_subjects: 0, components: 0, workloads_total: 0, workloads_with_sbom: 0, managed_resources: 0, coverage_pct: null } }
   const t = est.totals
   if (est.services.length === 0) {
     return <Card><Empty icon={<PackageSearch size={26} />}>
+      {estateUnscannedNote(est) && <span className="block mb-1">{estateUnscannedNote(est)}</span>}
       No resources detected yet. Run a scan (with <b>--side-scan</b> / <b>--side-scan-lambda</b> / <b>--side-scan-images</b> enabled) so MonitorCloud can build SBOMs for your running workloads.
     </Empty></Card>
   }
@@ -369,7 +388,7 @@ function EstateTab({ id, org }: { id: string; org: boolean }) {
         Fully-managed services run no software that can be inspected. They are shown as gaps, and no SBOM is invented for them.
       </p>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <EstateStat label="Workload SBOM coverage" value={t.coverage_pct != null ? `${t.coverage_pct}%` : '—'} tone="var(--accent)" />
+        <EstateStat label="Workload SBOM coverage" value={coverageTile(est).value} why={coverageTile(est).why} tone="var(--accent)" />
         <EstateStat label="Workloads with an SBOM" value={`${t.workloads_with_sbom} / ${t.workloads_total}`} />
         <EstateStat label="Components detected" value={t.components.toLocaleString()} />
         <EstateStat label="Managed (no SBOM)" value={t.managed_resources.toLocaleString()} tone="var(--ink3)" />

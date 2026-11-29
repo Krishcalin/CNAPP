@@ -7,7 +7,8 @@ import { useFetch } from '../lib/useFetch'
 import { cap, ofTotal } from '../lib/cap'
 import { nodeMeta, prettyRel } from '../lib/nodes'
 import {
-  LANE_LABEL, LANE_TONE, basisLabel, computedLine, coverageNotes, coverageStatements, groupReach, hops, laneOf, lanesOf, nodeName,
+  LANE_LABEL, LANE_TONE, basisLabel, computedLine, coverageNotes, coverageStatements, emptyStatement, groupReach, hops, laneOf, lanesOf, nodeName,
+  tileQualifier, unscannedNote,
   type CrossCloudView, type Lane, type XcNode,
 } from '../lib/crosscloud'
 
@@ -68,11 +69,13 @@ function More({ note }: { note: string | null }) {
   return note ? <div className="text-xs text-ink3 pt-2">{note}, not shown here.</div> : null
 }
 
-function Tile({ label, value, tone }: { label: string; value: number; tone?: string }) {
+function Tile({ label, value, tone, why }: { label: string; value: number; tone?: string; why?: string }) {
   return (
     <div className="rounded-xl border border-line bg-panel px-4 py-3">
       <div className="text-2xl font-extrabold tracking-tight" style={{ color: tone ?? 'var(--ink)' }}>{value}</div>
       <div className="text-xs text-ink3">{label}</div>
+      {/* under an incomplete view a count is of what was read, and says so on the tile */}
+      {why && <div className="text-[11px] text-ink3">{why}</div>}
     </div>
   )
 }
@@ -110,7 +113,7 @@ function Paths({ v }: { v: CrossCloudView }) {
     <Section icon={<Waypoints size={16} className="text-accent" />} title="Paths that cross a cloud boundary"
       count={c.shown.length} total={v.paths_total ?? c.total}
       note="Each starts at the internet or a pod and ends at an administrator or a classified store in another cloud.">
-      {c.shown.length === 0 ? <Empty icon={<Waypoints size={24} />}>No path crosses from one cloud into another.</Empty> : (
+      {c.shown.length === 0 ? <Empty icon={<Waypoints size={24} />}>{emptyStatement(v, 'No path crosses from one cloud into another')}</Empty> : (
         <div className="flex flex-col gap-2">
           {c.shown.map((p, i) => {
             const hs = hops(p, v.nodes)
@@ -189,7 +192,7 @@ function Subjects({ v }: { v: CrossCloudView }) {
   return (
     <Section icon={<Globe size={16} className="text-accent" />} title="Shared subjects" count={c.shown.length} total={v.shared_subjects_total ?? c.total}
       note="A CI workflow or other outside identity that one or more clouds trust. Internet-exposed means a trust admits any subject of a public issuer.">
-      {c.shown.length === 0 ? <div className="text-sm text-ink3">No cloud trusts a subject of a shared issuer.</div> : (
+      {c.shown.length === 0 ? <div className="text-sm text-ink3">{emptyStatement(v, 'No cloud trusts a subject of a shared issuer')}</div> : (
         <div className="flex flex-col divide-y divide-line">
           {c.shown.map((s) => (
             <div key={s.node} className="py-2 flex flex-col gap-1.5">
@@ -221,7 +224,7 @@ function Groups({ v }: { v: CrossCloudView }) {
       note="People sign in through a group. A group is joined only when the id that another cloud stores equals the object id of a group that a connected directory read.">
       {c.shown.length === 0 ? (
         <div className="text-sm text-ink3">
-          No group was joined across clouds.{read === false && ' IAM Identity Center was not read, so this does not mean that no group is shared with AWS.'}
+          {emptyStatement(v, 'No group was joined across clouds')}{read === false && ' IAM Identity Center was not read, so this does not mean that no group is shared with AWS.'}
         </div>
       ) : (
         <div className="flex flex-col divide-y divide-line">
@@ -261,7 +264,7 @@ function Edges({ v }: { v: CrossCloudView }) {
   return (
     <Section icon={<Link2 size={16} className="text-accent" />} title="Trusts matched to a scanned identity" count={c.shown.length} total={total}
       note="The evidence for the paths: who can obtain a token, and what accepts it. This is read from the accepting cloud.">
-      {c.shown.length === 0 ? <div className="text-sm text-ink3">No trust was matched to a scanned identity.</div> : (
+      {c.shown.length === 0 ? <div className="text-sm text-ink3">{emptyStatement(v, 'No trust was matched to a scanned identity')}</div> : (
         <div className="flex flex-col divide-y divide-line">
           {c.shown.map((e) => (
             <div key={e.key} className="py-2 flex flex-col gap-1">
@@ -286,7 +289,7 @@ function Boundaries({ v }: { v: CrossCloudView }) {
   return (
     <Section icon={<CircleDashed size={16} style={{ color: 'var(--med)' }} />} title="Open trust boundaries" count={c.shown.length} total={v.open_boundaries_total ?? c.total}
       note="Trusts that name an issuer or a subject that no connected scope holds. Not established: connect the other side to learn what can use them.">
-      {c.shown.length === 0 ? <div className="text-sm text-ink3">Every trust that was read is matched.</div> : (
+      {c.shown.length === 0 ? <div className="text-sm text-ink3">{emptyStatement(v, 'Every trust that was read is matched')}</div> : (
         <div className="flex flex-col divide-y divide-line">
           {c.shown.map((b, i) => (
             <div key={`${b.target}>${b.issuer}>${b.subject}>${i}`} className="py-2 flex flex-col gap-1">
@@ -317,16 +320,20 @@ export function CrossCloud() {
         {v && <p className="text-xs text-ink3 mt-1">{computedLine(v, Math.floor(Date.now() / 1000))}</p>}
       </div>
       {loading ? <Loader /> : error ? <ErrorNote msg={error} /> : !v ? null : v.note ? (
-        <Card><Empty icon={<Waypoints size={28} />}>{v.note.charAt(0).toUpperCase() + v.note.slice(1)}.</Empty></Card>
+        <Card><Empty icon={<Waypoints size={28} />}>
+          {v.note.charAt(0).toUpperCase() + v.note.slice(1)}.
+          {/* a view that could not be built still says which connected scopes were never scanned */}
+          {unscannedNote(v) && <span className="block mt-1">{unscannedNote(v)!.charAt(0).toUpperCase() + unscannedNote(v)!.slice(1)}</span>}
+        </Empty></Card>
       ) : (
         <div className="flex flex-col gap-4">
           <Coverage v={v} />
           <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-            <Tile label="paths across clouds" value={v.paths_total ?? v.paths.length} tone={v.paths.length ? 'var(--crit)' : undefined} />
-            <Tile label="trusts matched" value={(v.federation_edges_total ?? v.federation_edges.length) + v.workload_identity_edges.length} />
-            <Tile label="shared subjects" value={v.shared_subjects_total ?? v.shared_subjects.length} />
-            <Tile label="shared groups" value={v.shared_groups_total ?? v.shared_groups.length} />
-            <Tile label="open trust boundaries" value={v.open_boundaries_total ?? v.open_boundaries.length} tone={v.open_boundaries.length ? 'var(--med)' : undefined} />
+            <Tile why={tileQualifier(v)} label="paths across clouds" value={v.paths_total ?? v.paths.length} tone={v.paths.length ? 'var(--crit)' : undefined} />
+            <Tile why={tileQualifier(v)} label="trusts matched" value={(v.federation_edges_total ?? v.federation_edges.length) + v.workload_identity_edges.length} />
+            <Tile why={tileQualifier(v)} label="shared subjects" value={v.shared_subjects_total ?? v.shared_subjects.length} />
+            <Tile why={tileQualifier(v)} label="shared groups" value={v.shared_groups_total ?? v.shared_groups.length} />
+            <Tile why={tileQualifier(v)} label="open trust boundaries" value={v.open_boundaries_total ?? v.open_boundaries.length} tone={v.open_boundaries.length ? 'var(--med)' : undefined} />
           </div>
           <Paths v={v} />
           <Chokes v={v} />

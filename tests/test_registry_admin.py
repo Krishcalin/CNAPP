@@ -33,7 +33,7 @@ from store import aws_state                                              # noqa:
 from hub import cnapp_connectors as cc                                   # noqa: E402
 from hub.cnapp_registry import AccountRegistry                           # noqa: E402
 from hub.cnapp_service import InMemoryResultStore, PlatformService       # noqa: E402
-from test_registry_connector_service import _Reg                         # noqa: E402
+from test_registry_connector_service import _Reg, SIGNATURES             # noqa: E402
 
 PASSWORD = "s3cret-Registry-Pass"
 HUB_CONN = {"connector_id": "hub-harbor", "type": "harbor", "host": "harbor.corp",
@@ -56,6 +56,7 @@ class _Hub:
             cfn_template_url="b", secret_writer=writer, secret_reader=lambda ref: "tok",
             connectors=cc.ConnectorStore(self.reg._be), state=aws_state.StateStore(self.reg._be),
             registry_connectors=list(connectors), registry_request=fake.request,
+            vuln_bundle=SIGNATURES,
             registry_blob_get=fake.blob_get, clock=clock or (lambda: self.now[0]))
 
     def client(self, role="admin"):

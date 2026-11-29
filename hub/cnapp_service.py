@@ -141,7 +141,9 @@ DEFAULT_SPEC = ScanSpec()
 #: than it did, so a materialised estate from the older view is recomputed, not served.
 #: 5: contract v2, the cross-cloud view joins EKS-built nodes to a connected cluster's.
 #: 6: the cross-cloud view joins a cluster's nodes to the cloud instances they are.
-ESTATE_VIEW = 6
+#: 7: the cross-cloud view names the connected scopes with no stored scan
+#:    (``scopes_without_scan``) and is not complete while there are any.
+ESTATE_VIEW = 7
 #: The workspace of something no workspace owns. Not a valid workspace id (it holds a
 #: space), so it selects nothing; used where None would mean "every workspace".
 _NO_WORKSPACE = "no workspace"
@@ -461,7 +463,7 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
                  connectors=None, http_post: Optional[Callable] = None, hub_base: str = "",
                  connector_id_gen: Callable[[], str] = lambda: "conn-" + secrets.token_hex(6),
                  crosswalk=None, state=None, vuln_bundle=None, workspaces=None, metering=None,
-                 vulndb_refresher=None,
+                 vulndb_refresher=None, vuln_bundle_source: Optional[dict] = None,
                  threat_intel=None, threat_intel_pubkey=None,
                  threatintel_refresher=None,
                  copilot_llm: Optional[Callable] = None,
@@ -590,6 +592,9 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
         # read with no restart (the OSV cache re-keys on records identity below). Off by
         # default: no refresher → the static ``vuln_bundle`` (CNAPP_VULN_DB) path is unchanged.
         self._vulndb_refresher = vulndb_refresher
+        # What cnapp_vulndb_refresh.offline_bundle_from_env said about CNAPP_VULN_DB (None
+        # when unset): the Signatures screen shows whether the file loaded, and why not.
+        self._vuln_bundle_source = vuln_bundle_source
         self._vuln_bundle_data = (vulndb_refresher.bundle_callable
                                   if vulndb_refresher is not None else vuln_bundle)
         self._osv_feed_cache = None
@@ -2514,14 +2519,36 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
         (P0.4), each tagged with its scope. Capped and declared: the per-scope view carries
         every entry and every spec."""
         entries: List[dict] = []
-        scanned = 0
+        scanned = total = 0
+        # What the list below does NOT cover, per scope (review 2026-11-29, CB-4): a scope
+        # no scan has reached, a scanned scope whose scan carries no inventory, a source
+        # whose read failed, a surface the scan does not read. The organization view used
+        # to drop all four, so a partly read organization read as a whole one.
+        without_scan: List[str] = []
+        unread_scopes: List[str] = []
+        not_read: List[dict] = []
+        failed_sources: List[dict] = []
         for s in self.list_scopes(workspace_id=workspace_id, visible=visible):
-            v = self.api_inventory(s["scope_uid"])
-            scanned += int(bool(v["scanned"]))
-            entries += [{**e, "scope_uid": s["scope_uid"]} for e in v["entries"]]
+            uid = s["scope_uid"]
+            v = self.api_inventory(uid)
+            total += 1
+            if not v["scanned"]:
+                without_scan.append(uid)
+                continue
+            scanned += 1
+            if not v["read"]:
+                unread_scopes.append(uid)
+            not_read += [{**n, "scope_uid": uid} for n in v.get("not_read") or ()]
+            failed_sources += [{**x, "scope_uid": uid} for x in v.get("sources") or ()
+                               if not x.get("read")]
+            entries += [{**e, "scope_uid": uid} for e in v["entries"]]
         entries.sort(key=lambda e: (-len(e.get("issues") or ()), e["provider"], e["name"],
                                     e["entry_id"]))
-        return {"scopes_scanned": scanned,
+        return {"scopes_scanned": scanned, "scopes_total": total,
+                **capped(without_scan, 50, "scopes_without_scan"),
+                **capped(unread_scopes, 50, "scopes_not_read"),
+                **capped(not_read, 100, "not_read"),
+                **capped(failed_sources, 100, "sources"),
                 "summary": cnapp_api_inventory.summary(entries),
                 **capped(entries, 500, "entries")}
 
@@ -3132,6 +3159,15 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
                 self._aws_by_tenant({a: graphs[a] for a in aws if a in graphs})),
             "computed_at": now, "fingerprint": fp,
         }
+        # The cross-cloud view joins the scopes that have a stored graph. A connected
+        # account or scope with none was never joined, so the view names it and is not
+        # complete: "every connected scope was joined" has to be true of the connected
+        # ones, not only the scanned ones (review 2026-11-29, CB-5).
+        xc = payload["cross_cloud"]
+        without = sorted(k for k in keys if k not in graphs)
+        xc.update(capped(without, 50, "scopes_without_scan"))
+        if without and isinstance(xc.get("coverage"), dict):
+            xc["coverage"] = {**xc["coverage"], "complete": False}
         self.estate_store.put(key, fp, now, payload)
         return payload
 
@@ -4372,8 +4408,10 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
         live-fetch is not enabled, so the UI can explain how to turn it on."""
         from hub import cnapp_vulndb_refresh
         if self._vulndb_refresher is None:
-            return cnapp_vulndb_refresh.dormant_status()
-        return self._vulndb_refresher.status()
+            return cnapp_vulndb_refresh.dormant_status(self._vuln_bundle(),
+                                                       self._vuln_bundle_source)
+        return {**self._vulndb_refresher.status(),
+                "offline_bundle": self._vuln_bundle_source}
 
     def vulndb_refresh(self, *, triggered_by: str = "", feed: Optional[str] = None) -> dict:
         """Fetch the latest public feeds and hot-swap the signature DB. ``feed`` (one of
@@ -5256,14 +5294,19 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
         ws = self._scoped_ws(workspace_id)
         rows = (self.state.list_admission_decisions(cluster=cluster, workspace_id=ws)
                 if self.state is not None else [])
-        summ = {"deny": 0, "warn": 0}
-        for r in rows:
-            if r["decision"] in summ:
-                summ[r["decision"]] += 1
+        # The roll-up is a COUNT over the ledger, not over the page: the list is the 500
+        # most recent decisions, and counting it reported at most 500 of any number
+        # (review 2026-11-29, CB-17). The list declares its cut beside it.
+        counts = (self.state.count_admission_decisions(cluster=cluster, workspace_id=ws)
+                  if self.state is not None else {})
+        total = max(sum(counts.values()), len(rows))
+        summ = {"deny": counts.get("deny", 0), "warn": counts.get("warn", 0)}
         spans = ws is None and len({r.get("workspace_id") for r in rows}) > 1
         clusters = sorted({(f"{r.get('workspace_id')}/{r['cluster']}" if spans else r["cluster"])
                            for r in rows if r.get("cluster")})
-        return {"decisions": rows, "summary": {"total": len(rows), **summ},
+        return {"decisions": rows, "decisions_total": total,
+                "decisions_truncated": total > len(rows),
+                "summary": {"total": total, **summ},
                 "policy": self.admission_policy, "clusters": clusters}
 
     def _edr_coverage_findings(self, account_id: str) -> List[dict]:

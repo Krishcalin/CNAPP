@@ -486,6 +486,13 @@ export interface AdmissionDecision {
 }
 export interface AdmissionLedger {
   decisions: AdmissionDecision[]
+  // the hub lists the most recent decisions (500) and declares the cut: the total is a
+  // count over the ledger, and so is `summary`. Absent on an older hub.
+  decisions_total?: number
+  decisions_truncated?: boolean
+  // set for a member restricted to visibility groups: why no decision is shown. The
+  // empty list beside it is then "not shown", never "none recorded".
+  withheld?: string
   summary: { total: number; deny: number; warn: number }
   policy: { mode: string; allowed_registries: string[]; require_resource_limits: boolean; warn_latest_tag: boolean; warn_automount_sa: boolean }
   clusters: string[]
@@ -1244,7 +1251,10 @@ export interface TicketRow {
   raw_status: string | null
   synced_at: number
   error: string | null
-  finding_present: boolean
+  // true: in the latest scan's catalog. false: the scan evaluated the check and it
+  // passed. null: no scan established it (finding_reason says why), which is neither.
+  finding_present: boolean | null
+  finding_reason?: string
   discrepancy: 'ticket_closed_finding_open' | 'finding_resolved_ticket_open' | null
 }
 // Scheduled report delivery (hub/cnapp_report_schedule.ReportSchedule.view()).
@@ -1950,6 +1960,18 @@ export interface VulnDbStatus {
   sources: VulnDbSource[]
   triggered_by: string
   feeds: VulnDbFeed[]
+  // what the hub did with CNAPP_VULN_DB; null or absent when the setting is not set
+  offline_bundle?: VulnDbOfflineBundle | null
+}
+
+export interface VulnDbOfflineBundle {
+  path: string
+  loaded: boolean
+  signed: boolean
+  error: string | null
+  // why the file was not read at all (live fetch is on), else null
+  ignored: string | null
+  sha256?: string | null
 }
 
 export interface IngestDoc {
@@ -2070,6 +2092,30 @@ export interface SbomEstate {
     managed_resources: number
     coverage_pct: number | null
   }
+  // GET /org/sbom/estate only: the active accounts the figures are summed over, and the
+  // ones with no stored scan, which add no workload to them (the list is cut at 50 by
+  // the hub, which declares the cut). Absent on the account view and on an older hub.
+  accounts_total?: number
+  accounts_without_scan?: string[]
+  accounts_without_scan_total?: number
+  accounts_without_scan_truncated?: boolean
+}
+
+// GET /accounts/{id}/sbom/components: the component list with its cut declared.
+// `components_total` is a count over every component, not the length of the list.
+export interface SbomComponentsView {
+  components: SbomComponent[]
+  components_total?: number
+  components_truncated?: boolean
+}
+
+// A /scopes/{uid}/... list answer: the rows under a head that says whether a scan has
+// reached the scope. `scanned: false` with no rows is "not looked at", never "none".
+export interface ScopeItems<T> {
+  scanned: boolean
+  items: T[]
+  scope_uid?: string
+  provider?: string
 }
 
 export interface SbomSnapshot {
@@ -2271,6 +2317,12 @@ export interface RegistryConnectorRow {
     high: number
     notes: string[]
     gaps?: number          // enumeration shortfalls: an empty result with a gap is "could not look"
+    // scanned images whose packages were matched short or not at all (no signatures
+    // loaded, or the engine skipped part of the inventory); absent on an older hub
+    unmatched?: number
+    // `notes` is cut at 20 by the hub, which declares the cut
+    notes_total?: number
+    notes_truncated?: boolean
     running?: number       // images a pod in a scanned cluster runs (digest match)
   } | null
 }
@@ -2361,6 +2413,11 @@ export interface OciImageRow {
   vuln_count: number
   critical: number
   high: number
+  // true only when the hub held vulnerability signatures and the engine skipped no part
+  // of this image's inventory; false with match_note saying what was not matched; absent
+  // on a row stored before the hub recorded it (then nothing is established either way)
+  matched?: boolean
+  match_note?: string
   // the manifest list this image was resolved from, when it was one (a pod's imageID
   // usually names it); absent on a row scanned before it was kept
   index_digest?: string | null

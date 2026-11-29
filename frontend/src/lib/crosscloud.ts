@@ -11,6 +11,7 @@
  *  - an incomplete view says why, in the hub's own terms.
  */
 import { PROVIDER_LABEL, type Provider } from './scopes'
+import { serverCapNote } from './cap'
 
 export interface XcNode { kind: string; provider: string; name?: string }
 
@@ -90,6 +91,11 @@ export interface CrossCloudView {
   /** kind and cloud of every node the view names; absent on a hub older than view 3 */
   nodes?: Record<string, XcNode>
   coverage?: XcCoverage
+  /** connected accounts and scopes with no stored scan: never joined (hub view 6; the
+   *  list is cut at 50 by the hub, which declares the cut). Absent on an older hub. */
+  scopes_without_scan?: string[]
+  scopes_without_scan_total?: number
+  scopes_without_scan_truncated?: boolean
   note: string
   computed_at?: number
 }
@@ -182,8 +188,12 @@ export function lanesOf(hs: Hop[]): Lane[] {
  */
 export function coverageNotes(v: CrossCloudView): string[] {
   const c = v.coverage
-  if (!c) return v.note ? [] : ['The hub did not state how complete this view is.']
   const out: string[] = []
+  // Connected, never scanned: not joined, so the view is not the connected estate's
+  // (review 2026-11-29, CB-5). Stated even where the hub sent no coverage block.
+  const unscanned = unscannedNote(v)
+  if (unscanned) out.push(unscanned)
+  if (!c) return v.note || out.length ? out : ['The hub did not state how complete this view is.']
   if (c.incomplete_scopes.length)
     out.push(`${c.incomplete_scopes.length} scope(s) were only partly read, so a trust in them may be missing: ${c.incomplete_scopes.join(', ')}.`)
   if (c.aws_accounts_without_federation_facts.length)
@@ -193,6 +203,33 @@ export function coverageNotes(v: CrossCloudView): string[] {
   if (cut) out.push(`The path search stopped early in ${cut} part(s) of the estate, so more paths may exist.`)
   if (!c.complete && out.length === 0) out.push('The hub reports this view as incomplete.')
   return out
+}
+
+/** The connected accounts and scopes no scan has reached, as one sentence, or null. */
+export function unscannedNote(v: Pick<CrossCloudView, 'scopes_without_scan' | 'scopes_without_scan_total'>): string | null {
+  const ids = v.scopes_without_scan ?? []
+  const n = v.scopes_without_scan_total ?? ids.length
+  if (!n) return null
+  const more = serverCapNote(ids.length, n)
+  return `${n} connected account(s) or scope(s) have no stored scan, so they were not joined and a trust into or out of them is not in this view: ${ids.join(', ')}${more ? `, ${more}` : ''}.`
+}
+
+/**
+ * An empty section's sentence. Under an incomplete view "No path crosses from one cloud
+ * into another" is a statement about what was read, not about the estate, and it has to
+ * say so where it is printed: the banner at the top of the screen is a scroll away from
+ * the fourth section (CB-15).
+ */
+export function emptyStatement(v: CrossCloudView, sentence: string): string {
+  const s = sentence.replace(/\.$/, '')
+  return coverageNotes(v).length > 0
+    ? `${s} in what was read. The view is incomplete, so this is not a statement about the whole estate.`
+    : `${s}.`
+}
+
+/** The qualifier under a count tile: empty when the view is complete. */
+export function tileQualifier(v: CrossCloudView): string {
+  return coverageNotes(v).length > 0 ? 'in what was read' : ''
 }
 
 /** A statement that is not a gap but must still be read: what was never looked at. */

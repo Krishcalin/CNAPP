@@ -6,12 +6,13 @@ import {
   setRestriction, updateGroup, VISIBILITY_LIVE,
 } from '../api/visibility'
 import {
-  bannerText, EMPTY_FORM, formProblems, formToBody, groupToForm, restrictionGroupNames,
+  bannerText, EMPTY_FORM, formProblems, formToBody, groupToForm, listState, restrictionGroupNames,
   selectorPhrases, selectsSummary, SELECTOR_PROVIDERS, setByLabel,
   type GroupForm, type MyVisibility, type Restriction, type VisibilityGroup,
 } from '../lib/visibility'
 import { useWorkspace } from '../state/workspaceContext'
-import { ALL_WORKSPACES } from '../lib/workspace'
+import { adminWorkspace } from '../lib/workspace'
+import { confirmed } from '../lib/runAction'
 
 /**
  * Visibility groups inside a workspace (P0.4).
@@ -51,8 +52,7 @@ export function VisibilityGroups() {
   const { active, options } = useWorkspace()
   // The workspace on screen; when the hub decides (one membership), the caller's own,
   // and on a single-tenant install the default one.
-  const workspace = active && active !== ALL_WORKSPACES ? active
-    : (options.find(o => o.id !== ALL_WORKSPACES)?.id ?? 'ws-default')
+  const workspace = adminWorkspace(active, options)
   const [mine, setMine] = useState<MyVisibility | null>(null)
   const [groups, setGroups] = useState<VisibilityGroup[] | null>(null)
   const [restrictions, setRestrictions] = useState<Restriction[] | null>(null)
@@ -63,15 +63,22 @@ export function VisibilityGroups() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
+  // A read that failed is not an empty list. Each card keeps its own error and stays
+  // "not loaded": a failed read used to become [], and the card then said "Nobody is
+  // restricted: every member sees the whole workspace" (review 2026-11-29, CB-8).
+  const [groupsErr, setGroupsErr] = useState('')
+  const [restrictionsErr, setRestrictionsErr] = useState('')
 
   const refresh = useCallback(() => {
     if (!VISIBILITY_LIVE) return
-    setError('')
+    setError(''); setGroupsErr(''); setRestrictionsErr('')
     myVisibility(workspace).then(setMine).catch(() => setMine(null))
     listGroups(workspace)
       .then(setGroups)
-      .catch(e => { setGroups([]); setError(String(e?.message ?? e)) })
-    listRestrictions(workspace).then(setRestrictions).catch(() => setRestrictions([]))
+      .catch(e => { setGroups(null); setGroupsErr(String(e?.message ?? e) || 'the request failed') })
+    listRestrictions(workspace)
+      .then(setRestrictions)
+      .catch(e => { setRestrictions(null); setRestrictionsErr(String(e?.message ?? e) || 'the request failed') })
   }, [workspace])
   useEffect(() => { refresh() }, [refresh])
 
@@ -95,12 +102,15 @@ export function VisibilityGroups() {
     })
   }
 
-  const remove = (g: VisibilityGroup) => run(async () => {
+  const remove = (g: VisibilityGroup) => {
+    if (!confirmed(`Delete the visibility group "${g.name}"? Anyone restricted to it stays restricted to their remaining groups, and sees nothing if it was their only one.`)) return
+    run(async () => {
     await deleteGroup(workspace, g.group_id)
     setNotice(`${g.name} was deleted. Anyone restricted to it stays restricted to their ` +
       'remaining groups, and sees nothing if it was their only one.')
     refresh()
-  })
+    })
+  }
 
   const restrict = (e: FormEvent) => {
     e.preventDefault()
@@ -116,11 +126,14 @@ export function VisibilityGroups() {
     })
   }
 
-  const lift = (r: Restriction) => run(async () => {
-    await clearRestriction(workspace, r.principal)
-    setNotice(`${r.principal} sees the whole workspace again.`)
-    refresh()
-  })
+  const lift = (r: Restriction) => {
+    if (!confirmed(`Remove the restriction on ${r.principal}? They will see every account and scope in the workspace ${workspace} on their next request.`)) return
+    run(async () => {
+      await clearRestriction(workspace, r.principal)
+      setNotice(`${r.principal} sees the whole workspace again.`)
+      refresh()
+    })
+  }
 
   const banner = bannerText(mine)
 
@@ -221,7 +234,14 @@ export function VisibilityGroups() {
       {VISIBILITY_LIVE && (
         <Card className="p-5">
           <Title icon={<Eye size={15} className="text-ink3" />}>Groups</Title>
-          {groups === null && <Loader />}
+          {listState(groups, groupsErr) === 'error' && (
+            <div className="mt-2 flex flex-col gap-2">
+              <ErrorNote msg={groupsErr} title="The groups did not load." />
+              <p className="text-xs text-ink3">Nothing is known about this workspace's groups until they load. This is not an empty list.</p>
+              <div><button className={BTN} onClick={refresh}>Try again</button></div>
+            </div>
+          )}
+          {listState(groups, groupsErr) === 'loading' && <Loader />}
           {groups !== null && groups.length === 0 && (
             <Empty>No visibility group yet: every member sees the whole workspace.</Empty>
           )}
@@ -273,7 +293,14 @@ export function VisibilityGroups() {
             A restriction applies on the member's next request, without signing them out.
             The workspace's last unrestricted administrator cannot be restricted.
           </p>
-          {restrictions === null && <Loader />}
+          {listState(restrictions, restrictionsErr) === 'error' && (
+            <div className="mt-2 flex flex-col gap-2">
+              <ErrorNote msg={restrictionsErr} title="The restrictions did not load." />
+              <p className="text-xs text-ink3">Who is restricted is not known until this loads. It does not mean nobody is.</p>
+              <div><button className={BTN} onClick={refresh}>Try again</button></div>
+            </div>
+          )}
+          {listState(restrictions, restrictionsErr) === 'loading' && <Loader />}
           {restrictions !== null && restrictions.length === 0 && (
             <Empty>Nobody is restricted: every member sees the whole workspace.</Empty>
           )}
@@ -285,7 +312,7 @@ export function VisibilityGroups() {
                     {r.principal}
                   </div>
                   <div className="flex flex-wrap gap-1.5">
-                    {restrictionGroupNames(r, groups ?? []).map(n => <Chip key={n}>{n}</Chip>)}
+                    {restrictionGroupNames(r, groups ?? [], groups !== null).map(n => <Chip key={n}>{n}</Chip>)}
                   </div>
                   <div className="w-48 text-xs text-ink3">{setByLabel(r.set_by)}</div>
                   <button className={BTN} disabled={busy} onClick={() => lift(r)}>

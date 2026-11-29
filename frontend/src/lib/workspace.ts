@@ -96,3 +96,28 @@ export function chooseWorkspace({ me, all, requested, current }: WorkspaceInput)
 export function workspaceHeaders(active: string | null): Record<string, string> {
   return active && active !== ALL_WORKSPACES ? { 'X-Workspace-Id': active } : {}
 }
+
+/**
+ * The ONE workspace an administration screen (Roles & Access, Visibility Groups) acts on.
+ *
+ * The workspace on screen when one is picked; when the hub decides (a sole membership),
+ * the caller's own; on a single-tenant install the default one. Roles & Access used to
+ * take the first key of `me.memberships`, else ws-default, and never read the picker: a
+ * platform administrator has no memberships, so with ws-acme selected the screen listed,
+ * granted in and removed from ws-default (review 2026-11-29, CB-9).
+ */
+export function adminWorkspace(active: string | null, options: readonly WorkspaceOption[]): string {
+  if (active && active !== ALL_WORKSPACES) return active
+  return options.find((o) => o.id !== ALL_WORKSPACES)?.id ?? DEFAULT_WORKSPACE
+}
+
+/**
+ * Whether the Local accounts card is left out for this failure. Only the plain refusal a
+ * member who is not an administrator gets: they may read the rest of the screen, and the
+ * card is not theirs. Any other failure (a 5xx, a restricted administrator, a session
+ * that must change its password) is shown, because a hidden card reads as "no accounts"
+ * (CB-12).
+ */
+export function accountsRefusedQuietly(message: string): boolean {
+  return /^403\b/.test(message.trim()) || /^requires workspace admin$/i.test(message.trim())
+}

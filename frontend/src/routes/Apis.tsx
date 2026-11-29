@@ -17,10 +17,11 @@ import {
   bindingLabel, specsFor, sortFindings, findingIsWithheld, fromOrg, ISSUES, AUTH_LABEL,
   entryHeadline, postureTiles, establishedCount,
   type ApiEntry, type ApiInventoryView, type ApiSpec, type Cell, type CappedList,
-  type SpecFinding,
+  type OrgCoverage, type SpecFinding,
 } from '../lib/apis'
 
-type View = ApiInventoryView & { entries_total?: number; entries_truncated?: boolean }
+// `org` and `not_read_note` are set on the organization view only (lib/apis.fromOrg)
+type View = ApiInventoryView & { entries_total?: number; entries_truncated?: boolean; org?: OrgCoverage; not_read_note?: string | null }
 
 const TONE: Record<Cell['tone'], string> = {
   ok: 'var(--low)', bad: 'var(--crit)', warn: 'var(--high)', unknown: 'var(--ink3)', neutral: 'var(--ink2)',
@@ -317,6 +318,21 @@ export function Apis() {
   if (loading) return <Loader />
   if (error) return <ErrorNote msg={error} />
   if (!data) return null
+  if (!data.scanned && isOrg) {
+    // no scope has a stored scan: nothing was read, which is not "0 APIs" (CB-4)
+    return (
+      <div className="p-6 md:p-8 max-w-[1440px] mx-auto">
+        <Card className="p-6 text-sm text-ink2 flex items-start gap-2.5">
+          <EyeOff size={16} className="text-ink3 mt-0.5 shrink-0" />
+          <div>
+            <div className="font-semibold text-ink">No scope in this organization has a stored scan</div>
+            <p className="mt-1">No API has been read, so there is no API list and no count. Nothing here is clean and nothing is a finding.</p>
+            {(data.org?.notes ?? []).map((n) => <p key={n} className="mt-1 text-ink3">{n}</p>)}
+          </div>
+        </Card>
+      </div>
+    )
+  }
   if (!data.scanned) {
     return <div className="p-6 md:p-8 max-w-[1440px] mx-auto"><NotScanned uid={scope} what="APIs" /></div>
   }
@@ -336,10 +352,23 @@ export function Apis() {
           {scopeCaption(scope)} · {s.total} API{s.total === 1 ? '' : 's'} read from configuration
           {!isOrg && ` · ${data.spec_summary.total} OpenAPI spec${data.spec_summary.total === 1 ? '' : 's'}`}
           {orgNote && ` · showing ${data.entries.length} of ${data.entries_total}`}
+          {isOrg && data.org && ` · ${data.org.scopes_scanned}${data.org.scopes_total !== null ? ` of ${data.org.scopes_total}` : ''} scope${(data.org.scopes_total ?? data.org.scopes_scanned) === 1 ? '' : 's'} scanned`}
         </p>
       </div>
 
-      {!data.read && (
+      {/* the organization list covers the scanned, read scopes only: say which are left out */}
+      {isOrg && (data.org?.notes ?? []).length > 0 && (
+        <Card className="p-4 text-sm text-ink2 flex items-start gap-2.5" >
+          <EyeOff size={16} className="text-ink3 mt-0.5 shrink-0" />
+          <div className="flex flex-col gap-1">
+            <div className="font-semibold text-ink">This list does not cover the whole organization</div>
+            {data.org!.notes.map((n) => <div key={n}>{n}</div>)}
+            <div className="text-ink3">The counts below are over the scopes that were read. They are lower bounds for the organization.</div>
+          </div>
+        </Card>
+      )}
+
+      {!data.read && !isOrg && (
         <Card className="p-4 text-sm text-ink2 flex items-start gap-2.5">
           <EyeOff size={16} className="text-ink3 mt-0.5 shrink-0" />
           <div>This scope's latest scan has no API inventory. Nothing below is a clean result: the APIs were not read.</div>
@@ -382,7 +411,9 @@ export function Apis() {
         </div>
 
         {rows.length === 0
-          ? <Empty icon={<Plug size={26} />}>{data.entries.length ? 'No API matches the filters.' : 'The scan read no API in this scope.'}</Empty>
+          ? <Empty icon={<Plug size={26} />}>{data.entries.length ? 'No API matches the filters.'
+            : isOrg ? `The scans read no API in the ${data.org?.scopes_scanned ?? 0} scanned scope${(data.org?.scopes_scanned ?? 0) === 1 ? '' : 's'}${(data.org?.notes ?? []).length ? '. The scopes named above were not read' : ''}.`
+            : 'The scan read no API in this scope.'}</Empty>
           : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
@@ -462,13 +493,14 @@ export function Apis() {
 
       {(unread.length > 0 || data.not_read.length > 0) && (
         <Card className="p-4 flex flex-col gap-2">
-          <div className="text-sm font-bold text-ink flex items-center gap-2"><Lock size={14} className="text-ink3" />Not read by this scan</div>
+          <div className="text-sm font-bold text-ink flex items-center gap-2"><Lock size={14} className="text-ink3" />{isOrg ? 'Not read, by scope' : 'Not read by this scan'}</div>
           {unread.map((x) => (
             <div key={x.source} className="text-xs"><code className="font-mono text-ink2">{x.source}</code> <span className="text-ink3">— the read failed{x.detail ? `: ${x.detail}` : ''}</span></div>
           ))}
           {data.not_read.map((n) => (
             <div key={n.surface} className="text-xs"><b className="text-ink2">{n.surface}</b> <span className="text-ink3">— {n.why}</span></div>
           ))}
+          {data.not_read_note && <div className="text-xs text-ink3">{data.not_read_note}: open a scope for all of its unread surfaces.</div>}
           <div className="text-[12px] text-ink3">APIs behind these surfaces are not in the list above. This does not mean that none exist.</div>
         </Card>
       )}

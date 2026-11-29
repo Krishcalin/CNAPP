@@ -10,6 +10,7 @@ import type {
   TrendRow, DriftDigest, DigestDelivery, MttrStat,
   IngestedVuln, IngestDoc, IngestResult, SastFinding, VulnDbStatus,
   SbomSubject, SbomSnapshot, SbomComponent, SbomDiffData, LicenseFinding, VexStatementRow, SbomEstate,
+  SbomComponentsView, ScopeItems,
   RegistryRepo, RegistryImage, RegistryConnectorRow, OciImageRow, RegistryScanResult,
   RegistryRequest, PatternTestResult, RunningVulnerableImages,
   CopilotAnswer, BlastRadius, Project, ProjectDetail, ControlRow, OrgAttackPaths, MitreCoverage,
@@ -43,7 +44,7 @@ import { controlsForAccount, rollupControls, type ControlDef } from '../lib/cont
 import { policiesForAccount, rollupPolicies, type PolicyDef } from '../lib/policy'
 import { pickCopilotAnswer } from '../lib/copilot'
 import {
-  emptyView as emptyApiView, sortEntries as sortApiEntries, summarize as summarizeApis,
+  emptyView as emptyApiView, orgFromViews as orgApisFromViews,
   type ApiInventoryView, type OrgApiView,
 } from '../lib/apis'
 import { findingInProject, severityCounts, type ProjectMatch } from '../lib/projects'
@@ -649,6 +650,20 @@ const sbomApi = {
     if (opts.license) rows = rows.filter((c) => c.license_category === opts.license)
     return rows
   },
+  // The same rows with the hub's cut declared: `components_total` is a count over every
+  // component, so the Components tab can say when it lists 5,000 of more (CB-2). The
+  // sample fixture is whole, and says so in the same three fields.
+  componentsView: async (id: string, opts: { snapshot?: string; license?: string } = {}): Promise<SbomComponentsView> => {
+    if (!SAMPLE) {
+      const q = new URLSearchParams()
+      if (opts.snapshot) q.set('snapshot', opts.snapshot)
+      if (opts.license) q.set('license', opts.license)
+      return get<SbomComponentsView>(API_BASE + safePath`/accounts/${id}/sbom/components` + (q.toString() ? `?${q}` : ''))
+    }
+    let rows = await get<SbomComponent[]>('/sample/components.json').catch(() => [])
+    if (opts.license) rows = rows.filter((c) => c.license_category === opts.license)
+    return { components: rows, components_total: rows.length, components_truncated: false }
+  },
   licenseFindings: async (id: string): Promise<LicenseFinding[]> => {
     if (!SAMPLE) return get<LicenseFinding[]>(API_BASE + safePath`/accounts/${id}/license-findings`)
     return get<LicenseFinding[]>('/sample/license_findings.json').catch(() => [])
@@ -674,6 +689,17 @@ const sbomApi = {
     if (!SAMPLE) return get<RegistryImage[]>(API_BASE + safePath`/accounts/${id}/registry/images` + (repo ? `?repo=${encodeURIComponent(repo)}` : ''))
     const all = await get<RegistryImage[]>('/sample/registry_images.json').catch(() => [])
     return repo ? all.filter((im) => im.repository === repo || im.image_uri === repo) : all
+  },
+  // The Registry tab reads the scope twins of the two routes above: the same rows under
+  // a head that says whether a scan has reached the account, so an account never scanned
+  // is not drawn as one with no repository (CB-10). The sample account is a scanned one.
+  registryReposView: async (id: string): Promise<ScopeItems<RegistryRepo>> => {
+    if (!SAMPLE) return get<ScopeItems<RegistryRepo>>(API_BASE + safePath`/scopes/${id}/registry/repos`)
+    return { scanned: true, items: await get<RegistryRepo[]>('/sample/registry_repos.json').catch(() => []) }
+  },
+  registryImagesView: async (id: string): Promise<ScopeItems<RegistryImage>> => {
+    if (!SAMPLE) return get<ScopeItems<RegistryImage>>(API_BASE + safePath`/scopes/${id}/registry/images`)
+    return { scanned: true, items: await get<RegistryImage[]>('/sample/registry_images.json').catch(() => []) }
   },
   // ── Batch 6: non-AWS registry connectors (GHCR/Docker Hub/Harbor/ACR) ──
   registryConnectors: async (): Promise<RegistryConnectorRow[]> => {
@@ -1181,10 +1207,8 @@ const apisApi = {
   orgApis: async (): Promise<OrgApiView> => {
     if (!SAMPLE) return get<OrgApiView>(`${API_BASE}/org/apis`)
     const fx = await apisFixture()
-    const views = Object.values(fx.scopes)
-    const entries = sortApiEntries(views.flatMap((v) => v.entries.map((e) => ({ ...e, scope_uid: v.scope_uid }))))
-    return { scopes_scanned: views.filter((v) => v.scanned).length, summary: summarizeApis(entries),
-      entries, entries_total: entries.length, entries_truncated: false }
+    // joined the way the hub joins them, with what the scopes do not cover (lib/apis)
+    return orgApisFromViews(Object.values(fx.scopes))
   },
 }
 

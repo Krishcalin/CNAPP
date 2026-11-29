@@ -913,6 +913,38 @@ does) and words the fields that edge stores:
 It lists only the hops that are conditional or have an unread layer. A conditional hop with
 no stored reason, or a hop that is not in the graph, says so.
 
+### Console review of 2026-11-29 (set B): what a screen may not say
+
+- **A registry image is "no known CVE" only when the hub states that matching ran.**
+  `scan_registry_connector` marks each image `matched` / `match_note`
+  (`cnapp_registries.match_state`): false when the hub holds no vulnerability record (also
+  one gap, stage `vulnerability-match`) or when a side-scan note says part of the inventory
+  was skipped (`UNMATCHED_MARKERS`). `scan_status` is then `incomplete`. The console
+  decides the cell in `lib/registries.cveCell`. A row stored before the field existed
+  claims nothing.
+- **`CNAPP_VULN_DB` is loaded** (`cnapp_vulndb_refresh.offline_bundle_from_env`, called by
+  `cnapp_server.build_service`). `GET /org/vulndb/status` carries `offline_bundle` and
+  `has_signatures` reflects the static bundle. The live-fetched feed wins when
+  `CNAPP_VULNDB_LIVE_FETCH` is on.
+- **License findings are evaluated over every component** (`list_components(limit=None)`),
+  never the 5,000-row display cap. `GET /accounts/{id}/sbom/components` is the component
+  list with its cut declared; the bare `/components` list is kept for the CLI.
+- **A ticket's `finding_present` is three-valued** (`cnapp_connectors.finding_presence`):
+  None, with `finding_reason`, when no scan established it. There is then no discrepancy.
+- **`GET /org/apis` says what it does not cover**: `scopes_total`, `scopes_without_scan`,
+  `scopes_not_read`, and the merged `not_read` and failed `sources`, each capped and
+  declared. `GET /org/sbom/estate` names `accounts_without_scan`. The cross-cloud view
+  names `scopes_without_scan` (see `multicloud-crosscloud.md`).
+- **`GET /admission/decisions` declares its 500-row cut** (`decisions_total`,
+  `decisions_truncated`); its summary is a COUNT over the ledger.
+- **Roles & Access and Visibility Groups act on `lib/workspace.adminWorkspace`**: the
+  workspace on screen, always named. A failed read is an error in its card
+  (`lib/visibility.listState`), never an empty list. Destructive administrative actions ask
+  first (`lib/runAction.confirmed`); an action that fails says so (`runAction`).
+- **Not yet:** `list_deliveries` has no limit on the hub (the console draws the newest 500
+  and says so); the license-findings list itself is uncapped; the Admission screen's
+  cluster chips come from the listed page only.
+
 ## The MCP server (`hub/cnapp_mcp.py`), after the 2026-11-29 review
 
 A local stdio server that reads one finished report. `docs/MCP.md` is the operator's

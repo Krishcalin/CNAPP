@@ -4293,16 +4293,43 @@ def sync_ticket_status(store: ConnectorStore, *, http_post: HttpPost,
     return out
 
 
-def ticket_discrepancy(ticket_state: str, finding_present: bool) -> Optional[str]:
+def ticket_discrepancy(ticket_state: str, finding_present: Optional[bool]) -> Optional[str]:
     """PURE. The disagreement worth showing, or None.
 
     * ``ticket_closed_finding_open`` -- the tracker says done, the latest scan still sees
       the finding. The common, useful case: closed as won't-fix, closed by a bulk
       clean-up, or fixed in one place and not another.
     * ``finding_resolved_ticket_open`` -- a rescan no longer sees it and the ticket is
-      still open: somebody can close it."""
+      still open: somebody can close it.
+
+    ``finding_present`` is None when no scan established it either way (no stored scan,
+    or the check was not evaluated). That is never a disagreement: "the scan resolved the
+    finding" needs a scan that looked (rule 2; review 2026-11-29, CB-3)."""
+    if finding_present is None:
+        return None
     if ticket_state in ("resolved", "closed") and finding_present:
         return "ticket_closed_finding_open"
     if ticket_state in ("open", "in_progress") and not finding_present:
         return "finding_resolved_ticket_open"
     return None
+
+
+def finding_presence(check_id: Optional[str], payload: Optional[dict]):
+    """PURE. Whether the latest scan holds a check's finding: ``(present, reason)``.
+
+    True when the check is in the scan's finding catalog (a FAIL or a WARN). False only
+    when the scan evaluated the check and it passed: a PASS result and no NOT EVALUATED
+    one. Otherwise None, with the reason in words: an absent finding is evidence of a fix
+    only if something looked."""
+    if not payload:
+        return None, "no scan of this account is stored"
+    if not check_id:
+        return None, "the ticket names no check"
+    if any(e.get("check_id") == check_id for e in payload.get("finding_catalog") or []):
+        return True, ""
+    mine = [r for r in payload.get("results") or [] if r.get("check_id") == check_id]
+    if any(str(r.get("message") or "").startswith("NOT EVALUATED") for r in mine):
+        return None, "the latest scan could not evaluate this check"
+    if any(r.get("status") == "PASS" for r in mine):
+        return False, ""
+    return None, "the latest scan holds no PASS, FAIL or WARN result for this check"

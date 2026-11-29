@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import {
-  basisLabel, computedLine, coverageNotes, coverageStatements, groupReach, hops, laneOf, lanesOf, nodeName,
+  basisLabel, computedLine, coverageNotes, coverageStatements, emptyStatement, groupReach, hops, laneOf, lanesOf, nodeName,
+  tileQualifier, unscannedNote,
   type CrossCloudView, type XcGroup, type XcNode, type XcPath,
 } from './crosscloud'
 
@@ -147,5 +148,47 @@ describe('computedLine', () => {
     expect(computedLine({ computed_at: 1000 }, 1000 + 2 * 3600)).toBe('Computed 2 h ago from the stored scans; it changes when a scan does.')
     expect(computedLine({ computed_at: 1000 }, 1030)).toMatch(/^Computed just now/)
     expect(computedLine({}, 1000)).toBe('The hub did not say when this view was computed.')
+  })
+})
+
+// ── review 2026-11-29, CB-5 / CB-15 ───────────────────────────────────────────
+describe('connected scopes that were never scanned (CB-5)', () => {
+  it('are a gap: the view is not "every connected scope was joined"', () => {
+    const v = view({ coverage: { ...COV, complete: false }, scopes_without_scan: ['azure.sub.b', '222222222222'], scopes_without_scan_total: 2 })
+    const notes = coverageNotes(v)
+    expect(notes).toHaveLength(1)
+    expect(notes[0]).toMatch(/^2 connected account\(s\) or scope\(s\) have no stored scan, so they were not joined/)
+    expect(notes[0]).toContain('azure.sub.b, 222222222222')
+  })
+
+  it('says when the hub cut the list', () => {
+    expect(unscannedNote({ scopes_without_scan: ['a'], scopes_without_scan_total: 70 })).toMatch(/: a, \+69 more\.$/)
+  })
+
+  it('is stated even where the view could not be built and carries no coverage block', () => {
+    expect(coverageNotes(view({ note: 'needs two scanned scopes', scopes_without_scan: ['a'], scopes_without_scan_total: 1 }))).toHaveLength(1)
+  })
+
+  it('a hub that names none leaves a complete view complete', () => {
+    expect(coverageNotes(view({ coverage: COV, scopes_without_scan: [], scopes_without_scan_total: 0 }))).toEqual([])
+    expect(unscannedNote({})).toBeNull()
+  })
+})
+
+describe('empty statements under an incomplete view (CB-15)', () => {
+  it('are flat only when the view is complete', () => {
+    const whole = view({ coverage: COV })
+    expect(emptyStatement(whole, 'No path crosses from one cloud into another')).toBe('No path crosses from one cloud into another.')
+    expect(tileQualifier(whole)).toBe('')
+  })
+
+  it('say "in what was read" when it is not', () => {
+    const part = view({ coverage: { ...COV, complete: false, truncated: ['c1'] } })
+    expect(emptyStatement(part, 'No path crosses from one cloud into another.')).toBe(
+      'No path crosses from one cloud into another in what was read. The view is incomplete, so this is not a statement about the whole estate.')
+    expect(emptyStatement(part, 'Every trust that was read is matched')).toMatch(/in what was read\. The view is incomplete/)
+    expect(tileQualifier(part)).toBe('in what was read')
+    const unscanned = view({ coverage: { ...COV, complete: false }, scopes_without_scan: ['a'], scopes_without_scan_total: 1 })
+    expect(tileQualifier(unscanned)).toBe('in what was read')
   })
 })

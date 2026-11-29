@@ -368,3 +368,74 @@ def test_the_routes_exist_and_are_gated():
     assert ("POST", "/tickets/sync") in routes
     assert ("GET", "/accounts/{account_id}/tickets") in routes
     assert ("GET", "/connectors/{connector_id}/tickets") in routes
+
+
+# ── review 2026-11-29, CB-3: "a rescan resolved the finding" needs a scan that looked ──
+def test_ticket_discrepancy_is_none_where_nothing_was_established():
+    assert C.ticket_discrepancy("open", None) is None
+    assert C.ticket_discrepancy("closed", None) is None
+
+
+def test_finding_presence_is_three_valued():
+    assert C.finding_presence("S3-01", None) == (None, "no scan of this account is stored")
+    assert C.finding_presence("S3-01", {}) == (None, "no scan of this account is stored")
+    cat = {"finding_catalog": [{"check_id": "S3-01"}], "results": []}
+    assert C.finding_presence("S3-01", cat) == (True, "")
+    assert C.finding_presence(None, cat)[0] is None
+    passed = {"finding_catalog": [], "results": [{"check_id": "S3-01", "status": "PASS"}]}
+    assert C.finding_presence("S3-01", passed) == (False, "")
+    denied = {"finding_catalog": [], "results": [
+        {"check_id": "S3-01", "status": "INFO",
+         "message": "NOT EVALUATED — AccessDenied on s3:GetBucketPolicy"}]}
+    assert C.finding_presence("S3-01", denied) == (
+        None, "the latest scan could not evaluate this check")
+    # one bucket passed and another could not be read: still not established
+    mixed = {"finding_catalog": [], "results": denied["results"] + passed["results"]}
+    assert C.finding_presence("S3-01", mixed)[0] is None
+    absent = {"finding_catalog": [], "results": [{"check_id": "IAM-01", "status": "PASS"}]}
+    assert C.finding_presence("S3-01", absent)[0] is None
+
+
+def _open_ticket_view(payload):
+    from hub.cnapp_registry import AccountRegistry
+    from hub.cnapp_service import InMemoryResultStore, PlatformService
+    reg = AccountRegistry.open(":memory:")
+    results = InMemoryResultStore()
+    if payload is not None:
+        results.put(ACCT, payload)
+    svc = PlatformService(registry=reg, results=results, hub_role_arn="a",
+                          cfn_template_url="b", secret_writer=lambda a, v: "ssm://x",
+                          secret_reader=lambda r: "tok", connectors=C.ConnectorStore(reg._be),
+                          http_post=FakeHttp(_gh("open")), clock=lambda: NOW)
+    _connector(svc.connectors)
+    _deliver(svc.connectors)
+    assert svc.sync_ticket_status()["synced"] == 1
+    return svc.account_tickets(ACCT)
+
+
+def test_an_open_ticket_on_an_account_never_scanned_is_not_called_resolved():
+    view = _open_ticket_view(None)
+    (t,) = view["tickets"]
+    assert view["scanned"] is False and t["state"] == "open"
+    assert t["finding_present"] is None and t["discrepancy"] is None
+    assert t["finding_reason"] == "no scan of this account is stored"
+    assert view["discrepancies"] == 0
+
+
+def test_an_open_ticket_whose_check_was_not_evaluated_is_not_called_resolved():
+    view = _open_ticket_view({"account": ACCT, "finding_catalog": [], "results": [
+        {"check_id": "S3-01", "status": "INFO", "severity": "INFO", "resource": "s3",
+         "message": "NOT EVALUATED — AccessDenied on s3:GetBucketPolicy"}]})
+    (t,) = view["tickets"]
+    assert view["scanned"] is True
+    assert t["finding_present"] is None and t["discrepancy"] is None
+    assert "could not evaluate" in t["finding_reason"] and view["discrepancies"] == 0
+
+
+def test_an_open_ticket_whose_check_passed_is_the_disagreement():
+    view = _open_ticket_view({"account": ACCT, "finding_catalog": [], "results": [
+        {"check_id": "S3-01", "status": "PASS", "severity": "INFO", "resource": "s3",
+         "message": "ok"}]})
+    (t,) = view["tickets"]
+    assert t["finding_present"] is False
+    assert t["discrepancy"] == "finding_resolved_ticket_open" and view["discrepancies"] == 1

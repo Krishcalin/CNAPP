@@ -10,7 +10,8 @@
  * The explanations describe CycloneDX fields as the CycloneDX 1.6 schema defines them and
  * what MonitorCloud does with each. They make no claim about any other standard.
  */
-import type { SbomComponentRow, SbomDocument, SbomEstate } from '../api/types'
+import { serverCapNote } from './cap'
+import type { SbomComponentRow, SbomComponentsView, SbomDocument, SbomEstate } from '../api/types'
 
 export const NOT_STATED = 'Not stated'
 
@@ -159,6 +160,8 @@ export function exportFileName(d: Pick<SbomDocument, 'meta' | 'snapshot'>): stri
 export function estateNotes(est: SbomEstate): string[] {
   const t = est.totals
   const out: string[] = []
+  const unscanned = estateUnscannedNote(est)
+  if (unscanned) out.push(unscanned)
   const uploaded = est.services.find((s) => s.category === 'ingested')
   if (t.workloads_total === 0) {
     out.push('No EC2 instance, Lambda function or container is in the stored scan, so there is no workload to measure coverage over.')
@@ -176,6 +179,52 @@ export function estateNotes(est: SbomEstate): string[] {
   }
   return out
 }
+
+/**
+ * The organization figure is summed over the accounts that have a stored scan. An account
+ * with none adds no workload to it, so the percentage read as the whole organization's
+ * (review 2026-11-29, CB-16). null when every account is scanned, or the hub does not say.
+ */
+export function estateUnscannedNote(est: Pick<SbomEstate, 'accounts_total' | 'accounts_without_scan' | 'accounts_without_scan_total'>): string | null {
+  const ids = est.accounts_without_scan ?? []
+  const n = est.accounts_without_scan_total ?? ids.length
+  if (!n) return null
+  const more = serverCapNote(ids.length, n)
+  const of = typeof est.accounts_total === 'number' ? ` of ${est.accounts_total.toLocaleString()}` : ''
+  const noun = (typeof est.accounts_total === 'number' ? est.accounts_total : n) === 1 ? 'account' : 'accounts'
+  return `${n.toLocaleString()}${of} ${noun} ${n === 1 ? 'has' : 'have'} no stored scan (${ids.join(', ')}${more ? `, ${more}` : ''}). ` +
+    `${n === 1 ? 'Its' : 'Their'} workloads are not in any figure here: the coverage is over the scanned accounts only.`
+}
+
+/**
+ * The coverage tile. With no workload in the scan there is no percentage, and the tile
+ * says why in the place the number would be: it used to draw a bare dash, with the reason
+ * a screen below it (CB-16).
+ */
+export function coverageTile(est: Pick<SbomEstate, 'totals' | 'accounts_without_scan' | 'accounts_without_scan_total'>): { value: string | null; why: string } {
+  const pct = est.totals.coverage_pct
+  const unscanned = est.accounts_without_scan_total ?? (est.accounts_without_scan ?? []).length
+  if (pct == null) return { value: null, why: 'no figure: no EC2 instance, Lambda function or container is in the stored scan' }
+  return { value: `${pct}%`, why: unscanned ? 'over the scanned accounts only' : '' }
+}
+
+/**
+ * What the Components tab says when the hub cut the list. The rows sort by license
+ * category, so the cut removes whole categories from the end: without this line a list of
+ * 5,000 permissive rows read as an SBOM with nothing else in it (CB-2). null when the list
+ * is whole, or when the hub does not declare a total.
+ */
+export function componentsCapNote(v: Pick<SbomComponentsView, 'components' | 'components_total'>): string | null {
+  const more = serverCapNote(v.components.length, v.components_total)
+  if (!more) return null
+  return `Showing ${v.components.length.toLocaleString()} of ${(v.components_total as number).toLocaleString()} components (${more}). ` +
+    'The list is sorted by license category, so the components not shown are in the categories that sort last. ' +
+    'Pick a category above to list its components. The license policy figures are calculated over every component, not over this list.'
+}
+
+/** A registry image no workload in this account's scan runs. Not "not reachable": the
+ *  scan of one account cannot say what another account or a cluster runs (CB-10). */
+export const NOT_RUN_HERE = 'no workload in this account’s scan runs it'
 
 // ── the glossary ──────────────────────────────────────────────────────────────
 export const GLOSSARY: { term: string; text: string }[] = [
