@@ -514,7 +514,7 @@ class PostgresBackend(Backend):
             # failed with PoolTimeout after 3 seconds (review PG-7). Reaching the server
             # at startup keeps the short timeout below.
             wait = float(os.getenv("CNAPP_DB_POOL_TIMEOUT", "") or POOL_WAIT_SECONDS)
-            if wait <= 0:
+            if not 0 < wait < float("inf"):
                 raise ValueError("CNAPP_DB_POOL_TIMEOUT must be a positive number of seconds")
             pool = psycopg_pool.ConnectionPool(
                 conninfo=dsn, min_size=min_size, max_size=max_size,
