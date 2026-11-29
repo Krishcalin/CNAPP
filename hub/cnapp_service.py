@@ -4519,6 +4519,11 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
 
         tool = source_tool or parsed.source_tool
         with state._be.transaction():
+            # One upload per account at a time. Each row's ``sources`` is read, united with
+            # this tool and written back; on Postgres two tools uploading the same finding
+            # at once each read "no row" and the later write dropped the other tool
+            # (measured: 59 of 60 rows lost one). SQLite's write lock already orders them.
+            state._be.lock_key("ingest:" + account_id)
             # an embedded CycloneDX analysis.state=not_affected is recorded into the SAME
             # durable ledger as standalone VEX, so suppression has ONE source of truth and a
             # later standalone doc can't order-dependently clobber it.
