@@ -140,7 +140,8 @@ DEFAULT_SPEC = ScanSpec()
 #: The version of what ``PlatformService.estate`` computes. Bumped when a view reads more
 #: than it did, so a materialised estate from the older view is recomputed, not served.
 #: 5: contract v2, the cross-cloud view joins EKS-built nodes to a connected cluster's.
-ESTATE_VIEW = 5
+#: 6: the cross-cloud view joins a cluster's nodes to the cloud instances they are.
+ESTATE_VIEW = 6
 #: The workspace of something no workspace owns. Not a valid workspace id (it holds a
 #: space), so it selects nothing; used where None would mean "every workspace".
 _NO_WORKSPACE = "no workspace"
@@ -3221,7 +3222,8 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
         empty = {"workload_identity_edges": [], "federation_edges": [],
                  "shared_subjects": [], "shared_groups": [], "open_boundaries": [],
                  "paths": [], "choke_points": [], "managed_clusters": [],
-                 "eks_aliases": [], "nodes": {}}
+                 "eks_aliases": [], "node_links": [], "node_link_counts": {},
+                 "nodes": {}}
         if self.scopes is None:
             return {"scopes": [], "accounts": [], **empty,
                     "note": "this hub has no scope store"}
@@ -3241,6 +3243,7 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
         wi, fed, subjects, boundaries, paths, chokes, groups = [], [], [], [], [], [], []
         clusters: List[dict] = []
         aliases: List[dict] = []
+        node_links: List[dict] = []
         truncated, complete, blind, unassessed = [], True, [], []
         ic = {"read": False, "instances": 0, "gaps": []}
         nodes: Dict[str, dict] = {}
@@ -3262,12 +3265,18 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
             groups += res.groups
             clusters += res.clusters or []
             aliases += res.aliases or []
+            node_links += res.node_links or []
             boundaries += [b.to_dict() for b in res.boundaries]
             paths += res.paths
             chokes += res.chokes
             # What the console needs to draw a hop: its kind and its cloud, read from the
             # union the paths were found in, never inferred from the shape of an id.
             nodes.update(cnapp_stitch.node_rows(res.graph, _cross_cloud_ids(res)))
+            # and the node rows this partition can put in the cut list below
+            shown = sorted(res.node_links or [], key=_node_link_order)[:200]
+            nodes.update(cnapp_stitch.node_rows(res.graph, [
+                i for row in shown
+                for i in [row.get("node"), row.get("instance"), *(row.get("identities") or ())]]))
             complete = complete and res.coverage["complete"]
             truncated += res.coverage["truncated"]
             # The join is only as complete as the scans it joins: an Azure scope whose
@@ -3295,6 +3304,11 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
             # EKS-built nodes joined to the same object in a connected cluster's own scan
             # (contract v2, cnapp_stitch.merge_aliases)
             **capped(aliases, 200, "eks_aliases"),
+            # each cluster node and the cloud instance it is, or why none is joined
+            # (cnapp_stitch.stitch_nodes). The joined ones come first; the counts are of
+            # every node, before the cut.
+            **capped(sorted(node_links, key=_node_link_order), 200, "node_links"),
+            "node_link_counts": _count_by(node_links, "state"),
             "nodes": nodes,
             # An AWS account scanned without its federation facts is only partly
             # assessed here: the trusts IAMPE-23 flags are stitched, but a role that
@@ -6058,6 +6072,23 @@ def _mask_account(a: dict) -> dict:
     ref = d.pop("external_id_ref", None)
     d["external_id_configured"] = bool(ref)
     return d
+
+
+_NODE_LINK_STATES = ("joined", "unresolved", "undetermined", "no_instance")
+
+
+def _node_link_order(row: dict) -> tuple:
+    """Joined nodes first, then by id: the order the cross-cloud view cuts its list in."""
+    state = row.get("state")
+    return (_NODE_LINK_STATES.index(state) if state in _NODE_LINK_STATES
+            else len(_NODE_LINK_STATES), str(row.get("node")))
+
+
+def _count_by(rows, key: str) -> Dict[str, int]:
+    out: Dict[str, int] = {}
+    for r in rows:
+        out[str(r.get(key))] = out.get(str(r.get(key)), 0) + 1
+    return dict(sorted(out.items()))
 
 
 def _cross_cloud_ids(res) -> set:

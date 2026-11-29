@@ -933,6 +933,173 @@ def cluster_links(g: SecurityGraph) -> List[dict]:
     return sorted(rows, key=lambda r: (r["cluster_scope"], r["cloud_node"]))
 
 
+# ── a cluster's node and the cloud instance it is ─────────────────────────────────────
+#: the basis of the KubeNode -> instance edge: the node's own ``spec.providerID``
+BASIS_NODE = "kubernetes-provider-id"
+_GCE_NODE = re.compile(
+    r"^//compute\.googleapis\.com/projects/([^/]+)/zones/([^/]+)/instances/([^/]+)$")
+_INSTANCE_ARN = ":instance/"
+#: how a node row ended: joined to an instance; a verified shape whose instance no
+#: connected scope's graph holds; not an instance at all; or a shape that names none
+NODE_JOINED, NODE_UNRESOLVED, NODE_NO_INSTANCE, NODE_UNDETERMINED = (
+    "joined", "unresolved", "no_instance", "undetermined")
+_NODE_IDENTITY_EDGES = frozenset({"HAS_ROLE", "HAS_INSTANCE_PROFILE"})
+
+
+def _instance_index(g: SecurityGraph):
+    """The instances the union holds, keyed the way a ``spec.providerID`` names them, and
+    the Azure subscriptions and Google Cloud projects that are connected."""
+    ec2: Dict[str, List[str]] = {}
+    for n in g.nodes("EC2Instance"):
+        iid = str(_props(n).get("instance_id") or "")
+        if not iid and _INSTANCE_ARN in n["id"]:
+            iid = n["id"].rsplit(_INSTANCE_ARN, 1)[1]
+        if iid:
+            ec2.setdefault(iid, []).append(n["id"])
+    vms = {n["id"].lower(): n["id"] for n in g.nodes("AzureVM")}
+    subs: Set[str] = set()
+    # a project is named by its number in a scope and by its id in most resource names:
+    # each connected project's two names, so either one finds it
+    names: Dict[str, Set[str]] = {}
+    for n in g.nodes("AdminCapability"):
+        scope = str(_props(n).get("scope") or "")
+        if scope.startswith("azure.sub."):
+            subs.add(scope[len("azure.sub."):].lower())
+        elif scope.startswith("gcp.project."):
+            both = {scope[len("gcp.project."):], str(_props(n).get("project_id") or "")} - {""}
+            for name in both:
+                names.setdefault(name, set()).update(both)
+    gce: Dict[Tuple[str, str, str], List[str]] = {}
+    for n in g.nodes("GceInstance"):
+        m = _GCE_NODE.match(n["id"])
+        if m:
+            for project in names.get(m.group(1), {m.group(1)}):
+                gce.setdefault((project, m.group(2), m.group(3)), []).append(n["id"])
+    return ec2, vms, subs, gce, names
+
+
+def stitch_nodes(g: SecurityGraph) -> List[dict]:
+    """Join each Kubernetes node to the cloud instance it is, and return one row per node.
+
+    The join is an EQUALITY on what the node's own ``spec.providerID`` names, parsed by
+    the cloud providers' verified shapes only (``engine/k8s_nodes``, which states the
+    facts on each ``KubeNode``): an EC2 instance id, a Compute Engine project, zone and
+    instance name, an Azure virtual machine's resource id. The edge
+    ``KubeNode -ATTACHED_TO-> instance`` is drawn only when the union holds that
+    instance, so the instance's own identity (its instance profile, managed identity or
+    service account, drawn by that cloud's scan) is reachable from the pods on the node.
+
+    NOTHING IS INVENTED. A node whose instance no connected scope's graph holds gets no
+    edge and a row saying which scope would hold it; so does an Azure scale-set instance,
+    which the Azure inventory does not read. An instance id two connected accounts both
+    hold joins neither. The field is the cluster's own statement, so when nodes of more
+    than one cluster name the same instance every such edge is CONDITIONED: only one of
+    them can be it. Only the union is edited."""
+    ec2, vms, subs, gce, names = _instance_index(g)
+    found: List[Tuple[Mapping, str, str]] = []          # (node, state, instance | reason)
+    for n in sorted(g.nodes("KubeNode"), key=lambda x: x["id"]):
+        p = _props(n)
+        kind = str(p.get("instance_kind") or "")
+        if not kind:
+            found.append((n, NODE_UNDETERMINED, str(p.get("undetermined") or
+                                                    "spec.providerID names no instance")))
+        elif kind == "ec2-instance":
+            iid = str(p.get("aws_instance_id") or "")
+            hits = sorted(set(ec2.get(iid, ())))
+            if len(hits) == 1:
+                found.append((n, NODE_JOINED, hits[0]))
+            elif hits:
+                found.append((n, NODE_UNRESOLVED,
+                              f"{len(hits)} instances in the connected AWS accounts carry "
+                              f"the id {iid}, so which one this node is is not established"))
+            else:
+                found.append((n, NODE_UNRESOLVED,
+                              f"no connected AWS account's graph holds instance {iid}: the "
+                              f"account that runs it is not connected in this workspace, "
+                              f"or its scan did not draw this instance"))
+        elif kind == "gce-instance":
+            project = str(p.get("gcp_project") or "")
+            key = (project, str(p.get("gcp_zone") or ""), str(p.get("gcp_instance") or ""))
+            hits = sorted(set(gce.get(key, ())))
+            if len(hits) == 1:
+                found.append((n, NODE_JOINED, hits[0]))
+            elif hits:
+                found.append((n, NODE_UNRESOLVED,
+                              f"{len(hits)} instances in the connected projects match "
+                              f"{'/'.join(key)}, so which one this node is is not "
+                              f"established"))
+            elif project in names:
+                found.append((n, NODE_UNRESOLVED,
+                              f"Google Cloud project {project} is connected, but its graph "
+                              f"holds no instance {key[2]} in zone {key[1]}"))
+            else:
+                found.append((n, NODE_UNRESOLVED,
+                              f"Google Cloud project {project} is not connected in this "
+                              f"workspace, so the instance and its service account are "
+                              f"not established"))
+        elif kind == "azure-vm":
+            rid = str(p.get("azure_resource_id") or "")
+            sub = rid.split("/")[2] if rid.count("/") > 2 else ""
+            if rid in vms:
+                found.append((n, NODE_JOINED, vms[rid]))
+            elif sub in subs:
+                found.append((n, NODE_UNRESOLVED,
+                              f"Azure subscription {sub} is connected, but its graph holds "
+                              f"no virtual machine {rid}"))
+            else:
+                found.append((n, NODE_UNRESOLVED,
+                              f"Azure subscription {sub} is not connected in this "
+                              f"workspace, so the virtual machine and its managed identity "
+                              f"are not established"))
+        elif kind == "azure-vmss-vm":
+            found.append((n, NODE_UNRESOLVED,
+                          "this node is a scale set instance, and the Azure inventory "
+                          "reads virtual machines only, not scale sets or their "
+                          "instances, so the scale set's managed identity is not joined"))
+        elif kind == "fargate":
+            found.append((n, NODE_NO_INSTANCE, "an AWS Fargate node is not an instance"))
+        else:
+            found.append((n, NODE_UNDETERMINED,
+                          f"the instance kind {kind} is not one this join knows"))
+    # which clusters' nodes name each instance: the field is a claim, and one instance is
+    # one node of one cluster
+    claimed: Dict[str, Set[str]] = {}
+    for n, state, what in found:
+        if state == NODE_JOINED:
+            claimed.setdefault(what, set()).add(str(_props(n).get("cluster_uid") or n["id"]))
+    on_node: Dict[str, List[Mapping]] = {}
+    for e in g.edges("ATTACHED_TO"):
+        if (g.node(e["src"]) or {}).get("kind") == "KubePod":
+            on_node.setdefault(e["dst"], []).append(e)
+    rows = []
+    for n, state, what in found:
+        p = _props(n)
+        pods = on_node.get(n["id"], [])
+        row = {"node": n["id"], "name": str(p.get("name") or ""),
+               "cluster_uid": str(p.get("cluster_uid") or ""),
+               "cluster_scope": str(p.get("scope") or ""),
+               "provider_id": p.get("provider_id"), "cloud": str(p.get("cloud") or ""),
+               "instance_kind": str(p.get("instance_kind") or ""), "state": state,
+               "pods": len(pods),
+               "pods_on_node_network": sum(1 for e in pods
+                                           if not e["props"].get("conditioned"))}
+        if state != NODE_JOINED:
+            rows.append({**row, "reason": what})
+            continue
+        clusters = sorted(claimed[what])
+        condition = "" if len(clusters) == 1 else (
+            f"nodes of {len(clusters)} connected clusters ({', '.join(clusters)}) name "
+            f"this instance in spec.providerID, and it is a node of only one")
+        g.add_edge(n["id"], what, "ATTACHED_TO", conditioned=bool(condition),
+                   basis=BASIS_NODE, provider_id=p.get("provider_id"),
+                   **({"condition": condition} if condition else {}))
+        rows.append({**row, "instance": what, "conditioned": bool(condition),
+                     **({"condition": condition} if condition else {}),
+                     "identities": sorted({e["dst"] for e in g.out_edges(
+                         what, _NODE_IDENTITY_EDGES)})})
+    return rows
+
+
 # ── the analysis the hub serves ───────────────────────────────────────────────────────
 def _providers_in(g: SecurityGraph) -> Tuple[str, ...]:
     provs = set()
@@ -982,6 +1149,9 @@ class CrossCloudAnalysis:
     clusters: List[dict] = None
     #: EKS nodes joined to the same object in a connected cluster's scan (``merge_aliases``)
     aliases: List[dict] = None
+    #: one row per Kubernetes node: the cloud instance it is, or why none is joined
+    #: (``stitch_nodes``)
+    node_links: List[dict] = None
 
 
 #: The node kinds an EKS scan builds under its cluster's ARN and names a neutral twin for.
@@ -1144,6 +1314,7 @@ def analyze(aws_graphs: Mapping[str, dict], scope_graphs: Mapping[str, dict]
         g = SecurityGraph()
     g.merge(cnapp_join.union_scope_graphs(scope_graphs))
     aliases = merge_aliases(g)
+    node_links = stitch_nodes(g)
     wi_edges = cnapp_join.stitch_workload_identity(g)
     st = stitch(g, aws_accounts=aws_graphs.keys(),
                 already={(e.managed_identity, e.fic_name) for e in wi_edges})
@@ -1167,7 +1338,7 @@ def analyze(aws_graphs: Mapping[str, dict], scope_graphs: Mapping[str, dict]
         aws_without_facts=sorted(a for a, gd in aws_graphs.items()
                                  if not _has_facts(gd)),
         identity_center=identity_center_coverage(g) if aws_graphs else None,
-        clusters=cluster_links(g), aliases=aliases)
+        clusters=cluster_links(g), aliases=aliases, node_links=node_links)
 
 
 def _has_facts(graph: Mapping) -> bool:
