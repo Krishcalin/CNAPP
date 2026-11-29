@@ -33,6 +33,7 @@ import type { OrgCodeSecrets, OrgComplianceFrameworks, OrgCoverage, OrgDast, Org
 import type { AiPosture, AiRuntime } from '../lib/aiDashboard'
 import { computeExternalSurface, surfaceCounts, surfaceCoverage, rankAssets, MODEL_LIMITS } from '../lib/easm'
 import { computeImageAssurance, DEFAULT_POLICY as IMAGE_GATE_DEFAULT, type SbomContext } from '../lib/imageassurance'
+import { asVulnListView, type VulnListView } from '../lib/vulns'
 import { computeThreatIntel } from '../lib/threatintel'
 import { agenticAnswer } from '../lib/copilotAgent'
 import { evaluate as evalWql, type WqlResult } from '../lib/wql'
@@ -481,6 +482,26 @@ const vulnApi = {
   orgVulns: async (q: VulnQuery = {}): Promise<IngestedVuln[]> => {
     if (!SAMPLE) return get<IngestedVuln[]>(API_BASE + '/org/vulns' + vulnQS(q))
     return (await vulnApi._allVulns()).sort((a, b) => b.priority_score - a.priority_score)
+  },
+  // The same lists with the hub's cut DECLARED (`declare=1`): the bare list stops at the
+  // hub's limit and cannot say so. The sample fixture is whole, and says so.
+  listVulnsView: async (id: string, q: VulnQuery = {}): Promise<VulnListView> => {
+    if (!SAMPLE) {
+      const qs = vulnQS(q)
+      return asVulnListView(await get<VulnListView | IngestedVuln[]>(
+        API_BASE + safePath`/accounts/${id}/vulns` + (qs ? `${qs}&declare=1` : '?declare=1')))
+    }
+    const vulns = await vulnApi.listVulns(id, q)
+    return { vulns, vulns_total: vulns.length, vulns_truncated: false }
+  },
+  orgVulnsView: async (q: VulnQuery = {}): Promise<VulnListView> => {
+    if (!SAMPLE) {
+      const qs = vulnQS(q)
+      return asVulnListView(await get<VulnListView | IngestedVuln[]>(
+        API_BASE + '/org/vulns' + (qs ? `${qs}&declare=1` : '?declare=1')))
+    }
+    const vulns = await vulnApi.orgVulns(q)
+    return { vulns, vulns_total: vulns.length, vulns_truncated: false }
   },
   getVuln: async (id: string, cve: string): Promise<IngestedVuln[]> => {
     if (!SAMPLE) return get<IngestedVuln[]>(API_BASE + safePath`/accounts/${id}/vulns/${cve}`)
@@ -1040,6 +1061,9 @@ const EMPTY_CIEM: CiemView = {
   principals: [], basis: 'graph',
   counts: { principals: 0, admin: 0, privesc: 0, wildcard: 0, with_unused: 0 },
 }
+// The sample organization: every account in it has a stored scan. The hub declares this on
+// each organization view; the sample mirrors say the same so the screens read alike.
+const SAMPLE_ORG_COVERAGE = { accounts_without_scan: [] as string[], accounts_without_scan_total: 0, accounts_without_scan_truncated: false }
 const ciemApi = {
   ciem: async (id: string): Promise<CiemView> => {
     if (!SAMPLE) return get<CiemView>(API_BASE + safePath`/accounts/${id}/ciem`)
@@ -1048,6 +1072,7 @@ const ciemApi = {
   orgCiem: async (): Promise<OrgCiemView> => {
     if (!SAMPLE) return get<OrgCiemView>(`${API_BASE}/org/ciem`)
     return get<OrgCiemView>('/sample/ciem_org.json')
+      .then((v): OrgCiemView => ({ ...SAMPLE_ORG_COVERAGE, accounts_without_graph: [], accounts_without_graph_total: 0, ...v }))
       .catch(() => ({ principals: [], accounts: [], basis: 'graph' as const, counts: { principals: 0, privesc: 0, over_privileged: 0 } }))
   },
 }
@@ -1624,7 +1649,8 @@ export const api = {
       ? { directed: true, multigraph: false,
           nodes: graphs.flatMap((g) => g?.nodes ?? []), edges: [] }
       : null
-    return computeThreatIntel(feed, allVulns, merged)
+    return { ...computeThreatIntel(feed, allVulns, merged), ...SAMPLE_ORG_COVERAGE,
+      ioc_unread_accounts: SAMPLE_ACCOUNTS.filter((_a, i) => !graphs[i]), ioc_unread_accounts_total: graphs.filter((g) => !g).length }
   },
 
   // MITRE ATT&CK / D3FEND alignment. Live hits the read-only hub route; sample runs the

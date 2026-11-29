@@ -2,7 +2,7 @@
 import { Link } from 'react-router'
 import {
   ShieldAlert, Upload, ChevronRight, ChevronDown, Flame, Gem, Waypoints,
-  Globe, CircleOff, X, Loader2, Database,
+  Globe, CircleOff, X, Loader2, Database, CircleHelp,
 } from 'lucide-react'
 import { useScope, isOrgScope } from '../state/scope'
 import { useFetch } from '../lib/useFetch'
@@ -11,27 +11,29 @@ import { Card, Loader, ErrorNote, Empty } from '../components/ui'
 import { sevColor } from '../lib/format'
 import { useDeepLinkPanel, matchVuln, vulnKey } from '../lib/deeplink'
 import { capNote } from '../lib/cap'
-import type { IngestedVuln } from '../api/types'
+import {
+  reachChip, isMuted, noPathText, epssText, exploitText, kevText, facetRows, unmappedCount,
+  emptyText, vulnCutNote, FACET_LABEL, type Facet, type ReachKind,
+} from '../lib/vulns'
+import type { IngestedVuln, VulnDbStatus } from '../api/types'
 
 const RANK: Record<string, number> = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3 }
 
-// The REACHABILITY chip is the visual anchor â€” not CVSS. A high-CVSS unreachable
-// CVE renders muted; a KEV reaching a crown datastore renders critical-red.
-function reachChip(v: IngestedVuln): { label: string; fg: string; bg: string; Icon: typeof Gem } {
-  if (v.suppressed) return { label: 'VEX suppressed', fg: 'var(--ink3)', bg: 'var(--panel2)', Icon: CircleOff }
-  if (v.reaches_crown) return { label: 'Internet → crown', fg: 'var(--crit)', bg: 'var(--critbg)', Icon: Gem }
-  if (v.on_attack_path) return { label: 'on attack path', fg: 'var(--high)', bg: 'var(--highbg)', Icon: Waypoints }
-  if (v.reachable_from_internet) return { label: 'internet-reachable', fg: 'var(--med)', bg: 'var(--medbg)', Icon: Globe }
-  return { label: 'not reachable', fg: 'var(--ink3)', bg: 'var(--panel2)', Icon: CircleOff }
+// The REACHABILITY chip is the visual anchor, not CVSS. A high-CVSS unreachable CVE
+// renders muted; a KEV reaching a crown datastore renders critical-red. What each row
+// says is decided in lib/vulns (and tested there); this maps a state to its icon.
+const REACH_ICON: Record<ReachKind, typeof Gem> = {
+  suppressed: CircleOff, crown: Gem, path: Waypoints, internet: Globe, unmapped: CircleHelp, none: CircleOff,
 }
 
 function srcLabel(s: string): string {
   return s.startsWith('ingest:') ? s.slice(7) : s
 }
 
-function Row({ v, open, onToggle, dataTour }: { v: IngestedVuln; open: boolean; onToggle: () => void; dataTour?: string }) {
+function Row({ v, open, onToggle, dataTour, kevDb }: { v: IngestedVuln; open: boolean; onToggle: () => void; dataTour?: string; kevDb: VulnDbStatus | null }) {
   const rc = reachChip(v)
-  const muted = v.suppressed || !v.on_attack_path
+  const RcIcon = REACH_ICON[rc.kind]
+  const muted = isMuted(v)
   return (
     <div data-tour={dataTour} className="border-b border-line last:border-0">
       <button onClick={onToggle}
@@ -51,10 +53,11 @@ function Row({ v, open, onToggle, dataTour }: { v: IngestedVuln; open: boolean; 
         </div>
         {/* reachability chip â€” the anchor */}
         <span className="text-[12px] font-semibold px-2 py-0.5 rounded-full flex items-center gap-1 whitespace-nowrap"
-          style={{ color: rc.fg, background: rc.bg }}><rc.Icon size={11} /> {rc.label}</span>
+          style={{ color: rc.fg, background: rc.bg }}><RcIcon size={11} /> {rc.label}</span>
         <span className="font-mono text-[12px] text-ink3 truncate hidden lg:block flex-1">{String(v.node_id).split('/').pop()}</span>
-        <span className="text-[12px] text-ink3 w-16 text-right hidden md:block tabular-nums">
-          {v.epss != null ? `EPSS ${(v.epss * 100).toFixed(0)}%` : '—'}
+        <span className="text-[12px] text-ink3 w-24 text-right hidden md:block tabular-nums"
+          title={v.epss == null ? 'The hub signature database holds no EPSS score for this CVE.' : undefined}>
+          {epssText(v)}
         </span>
         <div className="hidden xl:flex items-center gap-1 w-32 justify-end">
           {v.sources.slice(0, 2).map((s) => (
@@ -80,15 +83,15 @@ function Row({ v, open, onToggle, dataTour }: { v: IngestedVuln; open: boolean; 
               </div>
             </div>
           ) : (
-            <div className="text-ink3">No end-to-end attack path. Ranked by intrinsic exploitability only.</div>
+            <div className="text-ink3">{noPathText(v)}</div>
           )}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-x-6 gap-y-1">
             <Field k="Severity (CVSS)" v={`${v.severity}${v.cvss_base != null ? ` · ${v.cvss_base}` : ''}`} />
             <Field k="Fix version" v={v.fixed_version ?? 'none available'} />
             <Field k="Owner" v={`${v.node_kind} · ${v.mapping_status}`} />
             <Field k="Reporters" v={v.sources.map(srcLabel).join(', ')} />
-            <Field k="KEV" v={v.kev ? 'yes, known exploited' : 'no'} />
-            <Field k="Exploit" v={v.exploit_available === 'YES' ? 'available' : '—'} />
+            <Field k="KEV" v={kevText(v, kevDb)} />
+            <Field k="Exploit" v={exploitText(v)} />
             <Field k="Reaches crown" v={v.reaches_crown ? `yes (${v.terminal_kinds.join(', ')})` : 'no'} />
             {v.code_to_cloud && <Field k="Code → cloud" v={`${v.code_to_cloud.label}${v.code_to_cloud.chain.length ? ` [${v.code_to_cloud.chain.join(' → ')}]` : ''}`} />}
             {v.suppressed && <Field k="VEX" v="suppressed (not_affected / false_positive)" />}
@@ -103,7 +106,7 @@ function Field({ k, v }: { k: string; v: string }) {
   return (
     <div className="min-w-0">
       <div className="text-[11px] uppercase tracking-wide text-ink3">{k}</div>
-      <div className="text-[13px] text-ink truncate">{v}</div>
+      <div className="text-[13px] text-ink truncate" title={v}>{v}</div>
     </div>
   )
 }
@@ -117,13 +120,13 @@ function Stat({ n, label, tone, dataTour }: { n: number; label: string; tone: st
   )
 }
 
-type Facet = 'reachable' | 'kev' | 'onpath' | 'c2c' | 'all'
-
 export function Vulnerabilities() {
   const { scope } = useScope()
   const org = isOrgScope(scope)
-  const { data, loading, error } = useFetch<IngestedVuln[]>(
-    () => (org ? api.orgVulns() : api.listVulns(scope)), [scope])
+  const { data: view, loading, error } = useFetch(
+    () => (org ? api.orgVulnsView() : api.listVulnsView(scope)), [scope])
+  // What the hub's KEV catalog holds, so "not KEV" can name what it was checked against.
+  const kevDb = useFetch(() => api.vulnDbStatus(), [])
   const [facet, setFacet] = useState<Facet>('reachable')
   const [showSuppressed, setShowSuppressed] = useState(false)
   // open row (?vuln=<lossless vulnKey>) + upload modal (?upload=1) + signatures
@@ -133,7 +136,9 @@ export function Vulnerabilities() {
 
   if (loading) return <Loader />
   if (error) return <ErrorNote msg={error} />
-  const all = data ?? []
+  const all = view?.vulns ?? []
+  const cut = view ? vulnCutNote(view, 'The four figures above and the list below') : null
+  const unmapped = unmappedCount(all)
 
   // resolve the open row from the FULL set so a deep link opens it regardless of the facet.
   const openV = matchVuln(all, vulnParam)
@@ -145,16 +150,10 @@ export function Vulnerabilities() {
 
   // the deep-linked row is always kept through the filters, so it never silently fails to render.
   const keep = (v: IngestedVuln) => openKey !== null && vulnKey(v) === openKey
-  let rows = all
-  if (!showSuppressed) rows = rows.filter((v) => !v.suppressed || keep(v))
-  if (facet === 'reachable') rows = rows.filter((v) => v.on_attack_path || (v.kev && !v.suppressed) || keep(v))
-  else if (facet === 'kev') rows = rows.filter((v) => v.kev || keep(v))
-  else if (facet === 'onpath') rows = rows.filter((v) => v.on_attack_path || keep(v))
-  else if (facet === 'c2c') rows = rows.filter((v) => (v.code_to_cloud?.rank ?? 0) >= 4 || keep(v))
-  rows = [...rows].sort((a, b) => b.priority_score - a.priority_score
+  const rows = facetRows(all, facet, showSuppressed, keep).sort((a, b) => b.priority_score - a.priority_score
     || (RANK[a.priority_band] ?? 9) - (RANK[b.priority_band] ?? 9))
 
-  const facetBtn = (id: Facet, label: string) => (
+  const facetBtn = (id: Facet, label: string = FACET_LABEL[id]) => (
     <button onClick={() => setFacet(id)} className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-line"
       style={{ background: facet === id ? 'var(--accent)' : 'var(--panel)', color: facet === id ? '#fff' : 'var(--ink2)' }}>{label}</button>
   )
@@ -191,13 +190,17 @@ export function Vulnerabilities() {
         <Stat n={kevReach} label="Reachable KEV" tone="var(--crit)" />
         <Stat n={all.filter((v) => v.suppressed).length} label="VEX-suppressed" tone="var(--ink3)" />
       </div>
+      {cut && (
+        <div className="mb-4 rounded-xl border px-4 py-3 text-xs text-ink2" style={{ borderColor: 'var(--med)', background: 'var(--medbg)' }}>{cut}</div>
+      )}
 
       <div data-tour="vuln-facets" className="flex items-center gap-2 mb-4 flex-wrap">
-        {facetBtn('reachable', 'Reachable + KEV')}
-        {facetBtn('kev', 'KEV only')}
-        {facetBtn('onpath', 'On attack path')}
-        {facetBtn('c2c', 'Code → cloud')}
-        {facetBtn('all', 'All')}
+        {facetBtn('reachable')}
+        {facetBtn('kev')}
+        {facetBtn('onpath')}
+        {facetBtn('c2c')}
+        {unmapped > 0 && facetBtn('unmapped', `${FACET_LABEL.unmapped} · reachability not evaluated (${unmapped})`)}
+        {facetBtn('all')}
         <label className="ml-auto text-xs text-ink2 flex items-center gap-1.5 cursor-pointer">
           <input type="checkbox" checked={showSuppressed} onChange={(e) => setShowSuppressed(e.target.checked)} />
           Show VEX-suppressed
@@ -210,13 +213,13 @@ export function Vulnerabilities() {
 
       {rows.length === 0 ? (
         <Card><Empty icon={<ShieldAlert size={26} />}>
-          No externally-reported CVEs in this view. Upload a SARIF / CycloneDX / SPDX scan to map them to resources and rank them.
+          {emptyText(facet, all.length, unmapped)}
         </Empty></Card>
       ) : (
         <Card className="overflow-hidden">
           {rows.map((v, i) => {
             const key = vulnKey(v)
-            return <Row key={key} v={v} open={openKey === key} dataTour={i === 0 ? 'vuln-row-0' : undefined} onToggle={() => setOpenVuln(openKey === key ? null : v)} />
+            return <Row key={key} v={v} kevDb={kevDb.data ?? null} open={openKey === key} dataTour={i === 0 ? 'vuln-row-0' : undefined} onToggle={() => setOpenVuln(openKey === key ? null : v)} />
           })}
         </Card>
       )}

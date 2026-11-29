@@ -76,7 +76,7 @@ function composeImage(r: ImageAssurance): [string, string[]] {
 
 function composeThreat(r: ThreatIntelView): [string, string[]] {
   const c = r.counts; const s = r.summary
-  const lines = [`**${c.enriched} CVE(s)** carry threat intel; ${c.actively_exploited} actively exploited; ${c.ioc_matches} IOC match(es).`]
+  const lines = [`**${c.enriched} CVE(s)** carry threat intel; ${c.actively_exploited} actively exploited; ${c.ioc_matches == null ? 'IOC matching was not evaluated (no resource graph)' : `${c.ioc_matches} IOC match(es)`}.`]
   const actors = top(s.top_actors, 4).map((a) => a.name).join(', ')
   const rw = top(s.top_ransomware, 4).map((x) => x.name).join(', ')
   if (actors) lines.push(`Top actors: ${actors}.`)

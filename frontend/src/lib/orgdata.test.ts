@@ -16,7 +16,7 @@ vi.mock('../api/client', () => ({ api: {
   listScopes: () => listScopes(), scopeGraph: (uid: string) => scopeGraph(uid),
 } }))
 
-import { loadGraph, unreadNote } from './orgdata'
+import { loadGraph, unreadNote, unscannedAccountsNote } from './orgdata'
 
 const acct = (id: string, status = 'active') => ({ account_id: id, onboarding_status: status })
 const G = (id: string) => ({ nodes: [{ id: `n-${id}`, kind: 'S3Bucket' }], edges: [] })
@@ -81,5 +81,32 @@ describe('loadGraph across every cloud', () => {
     graph.mockImplementation((id: string) => Promise.resolve(G(id)))
     await loadGraph('org')
     expect(listScopes).not.toHaveBeenCalled()
+  })
+})
+
+// CA-6: an organization view is built from the scanned AWS accounts, and says so.
+describe('unscannedAccountsNote', () => {
+  it('never calls the view the whole estate', () => {
+    for (const v of [null, {}, { accounts_without_scan: [] }, { accounts_without_scan: ['1'] }]) {
+      const t = unscannedAccountsNote(v, 'these principals')
+      expect(t).toMatch(/^Built from the scanned AWS accounts in view\. Other clouds are not in this view\./)
+      expect(t).not.toMatch(/entire estate/)
+    }
+  })
+  it('names the accounts with no completed scan, by the declared total', () => {
+    expect(unscannedAccountsNote({ accounts_without_scan: ['111', '222'], accounts_without_scan_total: 2 }, 'these principals'))
+      .toContain('2 active AWS accounts have no completed scan and are not in these principals: 111, 222.')
+    expect(unscannedAccountsNote({ accounts_without_scan: ['111'], accounts_without_scan_total: 60, accounts_without_scan_truncated: true }, 'these images'))
+      .toContain('60 active AWS accounts have no completed scan and are not in these images: 111 (+59 more).')
+    expect(unscannedAccountsNote({ accounts_without_scan: ['111'] }, 'these figures'))
+      .toContain('1 active AWS account has no completed scan and is not in these figures: 111.')
+  })
+  it('says so when every account is scanned', () => {
+    expect(unscannedAccountsNote({ accounts_without_scan: [], accounts_without_scan_total: 0 }, 'x'))
+      .toContain('Every active AWS account in view has a completed scan.')
+  })
+  it('does not imply full coverage when the hub did not declare it', () => {
+    expect(unscannedAccountsNote({}, 'these principals'))
+      .toContain('The hub did not say which active accounts have no completed scan, so these principals may not cover every account.')
   })
 })

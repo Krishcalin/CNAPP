@@ -18,7 +18,7 @@ import { shortLabel, nodeMeta } from '../lib/nodes'
 import { cap, serverCapNote } from '../lib/cap'
 import {
   cvssBand, cvssFigure, descriptionText, epssFigure, exposureTags, impactLines, intelNames, kevFigure,
-  NO_INTEL, noAffectedText, versionText, type Held,
+  NO_INTEL, noAffectedText, versionText, httpHref, type Held,
 } from '../lib/cveDetail'
 import type { CveAffected, CveDetail as TCve } from '../api/types'
 

@@ -107,10 +107,31 @@ export function computeThreatIntel(feedRaw: unknown, vulns: IngestedVuln[],
     Number(Boolean(b.ti_actively_exploited)) - Number(Boolean(a.ti_actively_exploited))
     || (b.priority_score || 0) - (a.priority_score || 0)
     || (a.cve || '').localeCompare(b.cve || ''))
-  const ioc = iocHits(feed, graph)
+  // No graph: indicators were not matched. That is not zero matches (the hub says the same).
+  const iocEvaluated = graph != null
+  const ioc = iocEvaluated ? iocHits(feed, graph) : []
+  const matches = iocEvaluated ? ioc.length : null
   const s = summarize(feed, enriched)
   const summary = { ...s, curated_through: ((feedRaw ?? {}) as Record<string, unknown>).curated_through as string ?? null,
-                    ioc_matches: ioc.length }
-  return { summary, cves, ioc_hits: ioc,
-           counts: { enriched: s.enriched, actively_exploited: s.actively_exploited, ioc_matches: ioc.length } }
+                    ioc_matches: matches }
+  return { summary, cves, cves_total: cves.length, cves_truncated: false,
+           ioc_hits: ioc, ioc_evaluated: iocEvaluated,
+           ...(iocEvaluated ? {} : { ioc_reason: 'No resource graph could be read for this scope, so indicators of compromise were not matched against its resources.' }),
+           counts: { enriched: s.enriched, actively_exploited: s.actively_exploited, ioc_matches: matches } }
+}
+
+/**
+ * The IOC tile: the count, or the reason there is none. A view from an older hub carries
+ * no `ioc_evaluated` and a number; it is shown as that hub meant it.
+ */
+export function iocTile(v: Pick<ThreatIntelView, 'ioc_evaluated' | 'ioc_reason' | 'ioc_unread_accounts' | 'ioc_unread_accounts_total' | 'summary'>):
+    { value: number | null; note: string | null } {
+  const n = v.summary.ioc_matches
+  if (v.ioc_evaluated === false || n == null) {
+    return { value: null, note: v.ioc_reason ?? 'Indicators of compromise were not matched, and the hub gave no reason.' }
+  }
+  const unread = v.ioc_unread_accounts_total ?? v.ioc_unread_accounts?.length ?? 0
+  return { value: n, note: unread > 0
+    ? `Not matched in ${unread} account${unread === 1 ? '' : 's'} whose scan stored no resource graph${v.ioc_unread_accounts?.length ? ` (${v.ioc_unread_accounts.join(', ')})` : ''}. The count covers the other accounts only.`
+    : null }
 }
