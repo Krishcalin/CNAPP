@@ -640,6 +640,70 @@ def test_every_sso_admin_route_refuses_anonymous_and_workspace_admins(hub):
             assert who.request(method, path, json=body).status_code == 403, (method, path)
 
 
+def _superadmin_on_an_issued_password(hub):
+    """A second platform superadmin whose password an administrator has just issued.
+    Returns (their signed-in client, the issued password)."""
+    r = hub.admin.post("/api/auth/users", json={"workspace_id": "ws-a", "username": "ops",
+                                                "role": "admin"})
+    assert r.status_code == 201, r.text
+    hub.ws.add_platform_admin("ops", now_epoch=T0)
+    c = hub.client()
+    signed = hub.password_login(c, "ops", r.json()["password"])
+    assert signed.status_code == 200 and signed.json()["must_change_password"] is True
+    assert signed.json()["is_superadmin"] is True
+    return c, r.json()["password"]
+
+
+def test_a_superadmin_on_an_issued_password_reaches_no_sso_admin_route(hub):
+    """AU-2. The holder of an issued password could add a provider, map a group to admin
+    and enable it: a way in that outlives the owner's password change."""
+    hub.configure()
+    ops, _issued = _superadmin_on_an_issued_password(hub)
+    before = (hub.sso.list_idps(), hub.sso.list_mappings("okta"), hub.sso.get_policy())
+    for method, path, body in ADMIN_ROUTES:
+        r = ops.request(method, path, json=body)
+        assert r.status_code == 403, (method, path, r.text)
+        assert "change your password" in r.json()["detail"], (method, path)
+    assert ops.put("/api/admin/sso/idps/evil", json={
+        "issuer": hub.idp.issuer, "client_id": hub.idp.client_id,
+        "client_secret": hub.idp.client_secret,
+        "redirect_uri": "https://overwatch.example.test/api/auth/sso/evil/callback",
+    }).status_code == 403
+    assert (hub.sso.list_idps(), hub.sso.list_mappings("okta"), hub.sso.get_policy()) == before
+
+
+def test_an_issued_password_cannot_enrol_a_second_factor(hub):
+    """AU-2. Enrolling binds the account to the authenticator of whoever holds the issued
+    password, and locks its owner out of the change form that asks for the code."""
+    ops, _issued = _superadmin_on_an_issued_password(hub)
+    r = ops.post("/api/auth/totp/begin")
+    assert r.status_code == 403 and "change your password" in r.json()["detail"]
+    assert hub.users.totp_state("ops") is None
+    # a pending secret minted before the reset cannot be confirmed either
+    pending = hub.users.begin_totp_enrolment("ops")
+    from engine import aws_totp
+    r = ops.post("/api/auth/totp/confirm",
+                 json={"totp_code": aws_totp.code_at(pending["secret"],
+                                                     aws_totp.counter_at(hub.clock()))})
+    assert r.status_code == 403 and "recovery_codes" not in r.json()
+    assert hub.users.totp_enabled("ops") is False
+
+
+def test_the_same_superadmin_reaches_them_once_the_password_is_their_own(hub):
+    """The lock is the issued password, not the account: its owner changes it on the
+    sign-in form, as ever, and is the superadmin again."""
+    hub.configure()
+    ops, issued = _superadmin_on_an_issued_password(hub)
+    assert ops.get("/api/auth/me").status_code == 200       # the way out stays open
+    own = "ops-own-long-Passw0rd"
+    assert ops.post("/api/auth/password", json={
+        "username": "ops", "current_password": issued, "new_password": own}).status_code == 200
+    assert hub.password_login(ops, "ops", own).status_code == 200
+    assert ops.get("/api/admin/sso/idps").status_code == 200
+    assert ops.get("/api/admin/sso/policy").status_code == 200
+    assert ops.post("/api/auth/totp/begin").status_code == 200
+
+
 def test_the_client_secret_is_stored_as_a_reference_and_kept_on_update(hub):
     hub.configure()
     row = hub.sso.store.get_idp("okta")

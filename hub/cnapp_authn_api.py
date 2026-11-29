@@ -102,6 +102,24 @@ def _throttled(exc) -> HTTPException:
                f"{'' if minutes == 1 else 's'}")
 
 
+def require_own_password(store, username: str, doing: str) -> None:
+    """Refuse a session whose password was issued or reset and not yet changed.
+
+    An issued password is somebody else's knowledge until its owner changes it.
+    ``current_principal`` already serves such a session an empty principal, so the main
+    API refuses it. The routes that read the session THEMSELVES each have to ask, and
+    two families did not: the single sign-on admin routes, where the holder of a
+    superadmin's issued password could add an identity provider and map themselves in,
+    and second-factor enrolment, where they could bind the account to an authenticator
+    of their own before its owner ever signed in (review 2026-11-29, AU-2).
+
+    ``/auth/me``, ``/auth/password`` and ``/auth/logout`` stay open to such a session:
+    they are how its owner gets out of this state."""
+    if (store.get_user(username) or {}).get("must_change_password"):
+        raise HTTPException(status_code=403,
+                            detail=f"change your password before {doing}")
+
+
 def session_principal_dependency(store, workspaces):
     """Build the `current_principal` dependency for `cnapp_api.create_app`.
 
@@ -182,9 +200,7 @@ def add_auth_routes(api, store, workspaces, *, password_login_allowed=None):
         # read the session themselves and served the full admin role, so the holder of
         # an issued password could create admins and reset colleagues' passwords
         # (review 2026-11-22 follow-up, RF-2).
-        if (store.get_user(principal.subject) or {}).get("must_change_password"):
-            raise HTTPException(status_code=403,
-                                detail="change your password before managing users")
+        require_own_password(store, principal.subject, "managing users")
         if not (principal.is_superadmin
                 or principal.role_in(workspace_id) == "admin"):
             raise HTTPException(status_code=403,
@@ -531,6 +547,7 @@ def add_auth_routes(api, store, workspaces, *, password_login_allowed=None):
         p = _principal(cookie)
         if not p.subject:
             raise HTTPException(status_code=401, detail="not authenticated")
+        require_own_password(store, p.subject, "setting up an authenticator")
         if store.is_sso_user(p.subject):
             raise HTTPException(status_code=409,
                                 detail="this account signs in through single sign-on. Its "
@@ -548,6 +565,7 @@ def add_auth_routes(api, store, workspaces, *, password_login_allowed=None):
         p = _principal(cookie)
         if not p.subject:
             raise HTTPException(status_code=401, detail="not authenticated")
+        require_own_password(store, p.subject, "setting up an authenticator")
         try:
             codes = store.confirm_totp_enrolment(p.subject,
                                                  str(body.get("totp_code") or ""))

@@ -78,6 +78,10 @@ def add_sso_routes(api, store, workspaces, sso: cnapp_sso.SsoService) -> None:
         p = _principal(cookie)
         if not p.subject:
             raise HTTPException(status_code=401, detail="not signed in")
+        # Before the role is looked at, as _require_ws_admin does: the holder of an
+        # issued password is not yet the superadmin it was issued to (AU-2).
+        cnapp_authn_api.require_own_password(store, p.subject,
+                                             "configuring single sign-on")
         if not p.is_superadmin:
             raise HTTPException(status_code=403, detail="requires platform superadmin")
         return p
