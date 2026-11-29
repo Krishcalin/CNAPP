@@ -15157,21 +15157,30 @@
     "conditioned": false,
     "kind": "CAN_READ_DATA",
     "source": "ow:azure:principal:pid-web",
-    "target": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourcegroups/rg-app/providers/microsoft.storage/storageaccounts/leakystore"
+    "target": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourcegroups/rg-app/providers/microsoft.storage/storageaccounts/leakystore",
+    "unreadable": [
+     "deny-assignments"
+    ]
    },
    {
     "capability": "kv_write",
     "conditioned": false,
     "kind": "CAN_READ_DATA",
     "source": "ow:azure:principal:pid-web",
-    "target": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourcegroups/rg-app/providers/microsoft.keyvault/vaults/kv-legacy"
+    "target": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourcegroups/rg-app/providers/microsoft.keyvault/vaults/kv-legacy",
+    "unreadable": [
+     "deny-assignments"
+    ]
    },
    {
     "capability": "run_command",
     "conditioned": false,
     "kind": "CAN_PRIVESC_TO",
     "source": "ow:azure:principal:pid-web",
-    "target": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourcegroups/rg-app/providers/microsoft.compute/virtualmachines/vm-internal"
+    "target": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourcegroups/rg-app/providers/microsoft.compute/virtualmachines/vm-internal",
+    "unreadable": [
+     "deny-assignments"
+    ]
    },
    {
     "conditioned": false,
@@ -15197,21 +15206,30 @@
     "conditioned": false,
     "kind": "CAN_READ_DATA",
     "source": "ow:azure:principal:pid-internal",
-    "target": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourcegroups/rg-app/providers/microsoft.storage/storageaccounts/leakystore"
+    "target": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourcegroups/rg-app/providers/microsoft.storage/storageaccounts/leakystore",
+    "unreadable": [
+     "deny-assignments"
+    ]
    },
    {
     "capability": "kv_write",
     "conditioned": false,
     "kind": "CAN_READ_DATA",
     "source": "ow:azure:principal:pid-internal",
-    "target": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourcegroups/rg-app/providers/microsoft.keyvault/vaults/kv-legacy"
+    "target": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourcegroups/rg-app/providers/microsoft.keyvault/vaults/kv-legacy",
+    "unreadable": [
+     "deny-assignments"
+    ]
    },
    {
     "capability": "run_command",
     "conditioned": false,
     "kind": "CAN_PRIVESC_TO",
     "source": "ow:azure:principal:pid-internal",
-    "target": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourcegroups/rg-app/providers/microsoft.compute/virtualmachines/vm-web"
+    "target": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourcegroups/rg-app/providers/microsoft.compute/virtualmachines/vm-web",
+    "unreadable": [
+     "deny-assignments"
+    ]
    },
    {
     "conditioned": false,
@@ -15237,28 +15255,40 @@
     "conditioned": false,
     "kind": "CAN_READ_DATA",
     "source": "ow:azure:principal:pid-foundry",
-    "target": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourcegroups/rg-app/providers/microsoft.storage/storageaccounts/leakystore"
+    "target": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourcegroups/rg-app/providers/microsoft.storage/storageaccounts/leakystore",
+    "unreadable": [
+     "deny-assignments"
+    ]
    },
    {
     "capability": "kv_write",
     "conditioned": false,
     "kind": "CAN_READ_DATA",
     "source": "ow:azure:principal:pid-foundry",
-    "target": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourcegroups/rg-app/providers/microsoft.keyvault/vaults/kv-legacy"
+    "target": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourcegroups/rg-app/providers/microsoft.keyvault/vaults/kv-legacy",
+    "unreadable": [
+     "deny-assignments"
+    ]
    },
    {
     "capability": "run_command",
     "conditioned": false,
     "kind": "CAN_PRIVESC_TO",
     "source": "ow:azure:principal:pid-foundry",
-    "target": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourcegroups/rg-app/providers/microsoft.compute/virtualmachines/vm-web"
+    "target": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourcegroups/rg-app/providers/microsoft.compute/virtualmachines/vm-web",
+    "unreadable": [
+     "deny-assignments"
+    ]
    },
    {
     "capability": "run_command",
     "conditioned": false,
     "kind": "CAN_PRIVESC_TO",
     "source": "ow:azure:principal:pid-foundry",
-    "target": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourcegroups/rg-app/providers/microsoft.compute/virtualmachines/vm-internal"
+    "target": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourcegroups/rg-app/providers/microsoft.compute/virtualmachines/vm-internal",
+    "unreadable": [
+     "deny-assignments"
+    ]
    },
    {
     "conditioned": false,
@@ -16146,7 +16176,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.1"
    },
-   "message": "Machine Learning workspace ml-locked's managed identity cannot read a classified store through the control plane (listKeys, vault access policies) or a data-plane role (blob reads, RBAC-mode vault secrets); PIM-eligible role assignments were not read",
+   "message": "Machine Learning workspace ml-locked's managed identity cannot read a classified store through the control plane (listKeys, vault access policies) or a data-plane role (blob, file, queue or table reads, RBAC-mode vault secrets); PIM-eligible role assignments were not read",
    "remediation_cmd": "",
    "resource": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourceGroups/rg-app/providers/Microsoft.MachineLearningServices/workspaces/ml-locked",
    "section": "AZ-AI",
@@ -16266,7 +16296,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.1"
    },
-   "message": "AI Foundry project support-bot's managed identity cannot read a classified store through the control plane (listKeys, vault access policies) or a data-plane role (blob reads, RBAC-mode vault secrets); PIM-eligible role assignments were not read",
+   "message": "AI Foundry project support-bot's managed identity cannot read a classified store through the control plane (listKeys, vault access policies) or a data-plane role (blob, file, queue or table reads, RBAC-mode vault secrets); PIM-eligible role assignments were not read",
    "remediation_cmd": "",
    "resource": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourceGroups/rg-app/providers/Microsoft.CognitiveServices/accounts/foundry-open/projects/support-bot",
    "section": "AZ-AI",

@@ -195,13 +195,14 @@ def test_a_perimeter_conditions_an_outside_identitys_read_and_the_public_setting
     insider = GG.sa_node("insider@acme-prod.iam.gserviceaccount.com")
     assert reads[(outsider, pii)]["conditioned"] is True and reads[(outsider, pii)]["perimeter"] == XR.PROD_PERIMETER
     assert reads[(insider, pii)]["conditioned"] is False
-    # a public classified dataset inside the perimeter is NOT EVALUATED, not a FAIL
+    # a public classified dataset inside a perimeter whose ingress rules admit no
+    # unauthenticated request from outside: the binding grants nothing from the internet
     estate["bq_datasets"] = [XR.classified_dataset("pii")]
     estate["bq_datasets"][0]["resource"]["data"]["access"] = [{"role": "READER", "specialGroup": "allAuthenticatedUsers"}]
     snap2 = _snap(estate, F.ORG_SCOPE)
     an = GG.analyze(snap2, I.normalize(snap2))
     row = next((st, msg) for st, cid, res, msg in an.rows if cid == "GCP-PATH-04" and res == pii)
-    assert row[0] == "WARN" and "ingress rule" in row[1]
+    assert row[0] == "PASS" and "no ingress rule admits unauthenticated requests" in row[1]
     # a public classified database inside a perimeter restricting sqladmin still FAILs
     estate["service_perimeters"] = [XR.perimeter(XR.PROD_PERIMETER, [F.PROJECT], ["sqladmin.googleapis.com"])]
     estate["sql_instances"] = [XG.classified_sql("pii-db")]

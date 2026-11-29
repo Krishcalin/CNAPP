@@ -66,6 +66,8 @@ The permissions are the ones Oracle's IAM policy reference gives each operation.
 | Each group's members | `ListUserGroupMemberships` | `GROUP_INSPECT` and `USER_INSPECT` | `inspect groups` and `inspect users` |
 | Instances, per region and compartment | `ListInstances` | `INSTANCE_READ` | `read instances` |
 | Subnets, per region and compartment | `ListSubnets` | `SUBNET_READ` | `inspect subnets` |
+| Route tables, per region and compartment | `ListRouteTables` | `ROUTE_TABLE_READ` | `inspect route-tables` |
+| Internet gateways, per region and compartment | `ListInternetGateways` | `INTERNET_GATEWAY_READ` | `inspect internet-gateways` |
 | VNIC attachments, per region and compartment | `ListVnicAttachments` | `VNIC_ATTACHMENT_READ` and `INSTANCE_INSPECT` | `inspect vnic-attachments` and `inspect instances` |
 | Each attached VNIC | `GetVnic` | `VNIC_READ` | `inspect vnics` |
 
@@ -101,6 +103,8 @@ Every read is a list. MonitorCloud never creates, changes or deletes anything in
    Allow group monitorcloud-readers to read instances in tenancy
    Allow group monitorcloud-readers to inspect instances in tenancy
    Allow group monitorcloud-readers to inspect subnets in tenancy
+   Allow group monitorcloud-readers to inspect route-tables in tenancy
+   Allow group monitorcloud-readers to inspect internet-gateways in tenancy
    Allow group monitorcloud-readers to inspect vnic-attachments in tenancy
    Allow group monitorcloud-readers to inspect vnics in tenancy
    ```

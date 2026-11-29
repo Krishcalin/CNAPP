@@ -304,3 +304,17 @@ def collect(source: GraphSource, tenant_id: str, *, max_pages: int = MAX_PAGES,
         _read_each(source, snap, GROUP_MEMBERS, [
             ("group", gid, f"/groups/{gid}/transitiveMembers") for gid in wanted], max_pages)
     return snap
+
+
+def collect_group_members(source: GraphSource, tenant_id: str, groups: Iterable[str], *,
+                          max_pages: int = MAX_PAGES) -> DirectorySnapshot:
+    """Only the transitive members of ``groups`` (GroupMember.Read.All), for a scan below a
+    connection's root scope, where the rest of the directory is not read: a role assigned
+    to a group there is followed to its members, and nothing else of the directory is
+    claimed."""
+    snap = DirectorySnapshot(tenant_id=tenant_id)
+    wanted = sorted({str(g).lower() for g in groups if g})
+    if wanted:
+        _read_each(source, snap, GROUP_MEMBERS, [
+            ("group", gid, f"/groups/{gid}/transitiveMembers") for gid in wanted], max_pages)
+    return snap

@@ -253,6 +253,18 @@ def _enforced(p: AssetRecord) -> Optional[Mapping]:
     return None
 
 
+def perimeter_ingress(perimeters: List[AssetRecord]) -> Dict[str, List[Mapping]]:
+    """perimeter name -> its ENFORCED ingress policies (ServicePerimeterConfig
+    ingressPolicies; a list Google omits when empty, which admits nothing from outside)."""
+    out: Dict[str, List[Mapping]] = {}
+    for p in perimeters:
+        status = _enforced(p)
+        if status is not None:
+            out[str(G.prop(p, "name") or p.name)] = [
+                x for x in status.get("ingressPolicies") or () if isinstance(x, Mapping)]
+    return out
+
+
 def perimeters_by_project(perimeters: List[AssetRecord]) -> Dict[str, Dict[str, Set[str]]]:
     """project number -> {perimeter name: the services it restricts} over the ENFORCED
     configurations only (a dry run protects nothing)."""

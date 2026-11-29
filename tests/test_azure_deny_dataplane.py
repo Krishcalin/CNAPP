@@ -158,3 +158,50 @@ def test_an_eligible_group_role_reaches_its_members():
                   directory=directory)
     edges = a.graph.out_edges(IDENT, {"CAN_PRIVESC_TO"})
     assert edges and all(e["props"]["conditioned"] for e in edges)
+
+
+# ── a deny assignment on a capability, not only on the escalation ───────────────────
+def _crown_rg(*ras):
+    return _ai(*ras, storage=[F.storage("crown", tags=F.CLASSIFIED)])
+
+
+def _caps(a):
+    return {e["props"]["capability"] for e in a.graph.out_edges(IDENT, {"CAN_READ_DATA"})}
+
+
+def test_a_deny_on_list_keys_drops_that_edge_and_only_that_one():
+    deny = F.deny_assignment("no-keys", actions=("Microsoft.Storage/storageAccounts/listKeys/action",
+                                                 "Microsoft.Storage/storageAccounts/regenerateKey/action"))
+    a = _analysis(_crown_rg(F.role_assignment("pid-ai", F.OWNER)), {"deny_assignments": [deny]})
+    assert "listkeys" not in _caps(a)
+    # one of the two actions denied: a role may use the other, so the edge stays
+    half = F.deny_assignment("half", actions=("Microsoft.Storage/storageAccounts/listKeys/action",))
+    a = _analysis(_crown_rg(F.role_assignment("pid-ai", F.OWNER)), {"deny_assignments": [half]})
+    assert "listkeys" in _caps(a)
+
+
+def test_a_deny_on_blob_data_at_the_account_drops_the_data_edge():
+    acct = F.rid(F.STORAGE_T, "crown")
+    deny = F.deny_assignment("no-blobs", actions=(), scope=acct)
+    deny["properties"]["permissions"][0]["dataActions"] = [
+        "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/*"]
+    a = _analysis(_crown_rg(F.role_assignment("pid-ai", BLOB_READER)), {"deny_assignments": [deny]})
+    assert "blob_read" not in _caps(a)
+
+
+def test_a_deny_that_does_not_apply_to_child_scopes_leaves_the_resource():
+    deny = F.deny_assignment("sub-only", actions=("*",), child=True)
+    a = _analysis(_crown_rg(F.role_assignment("pid-ai", F.OWNER)), {"deny_assignments": [deny]})
+    assert "listkeys" in _caps(a)
+    # it still applies at the subscription itself: the escalation is dropped
+    assert not a.graph.out_edges(IDENT, {"CAN_PRIVESC_TO"})
+
+
+def test_file_queue_and_table_readers_reach_the_account():
+    for guid, cap, verb in (("aba4ae5f-2193-4029-9191-0cb91df5e314", "file_read", "file shares"),
+                            ("19e7f393-937e-4f77-808e-94535e297925", "queue_read", "queue messages"),
+                            ("76199698-9eea-4c19-bc75-cec21354c6b6", "table_read", "table entities")):
+        a = _analysis(_crown_rg(F.role_assignment("pid-ai", guid)))
+        assert _caps(a) == {cap}, guid
+        (fail,) = [r for r in a.rows if r[1] == "AZ-AI-14" and r[0] == "FAIL"]
+        assert f"read the {verb} of classified storage account crown" in fail[3]

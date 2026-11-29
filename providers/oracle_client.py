@@ -212,6 +212,16 @@ class IdentitySource:
         return _call("subnets", lambda: oci.pagination.list_call_get_all_results(
             net.list_subnets, compartment).data)
 
+    def list_route_tables(self, region: str, compartment: str) -> List[dict]:
+        net = self._in(oci.core.VirtualNetworkClient, "iaas", region)
+        return _call("route_tables", lambda: oci.pagination.list_call_get_all_results(
+            net.list_route_tables, compartment).data)
+
+    def list_internet_gateways(self, region: str, compartment: str) -> List[dict]:
+        net = self._in(oci.core.VirtualNetworkClient, "iaas", region)
+        return _call("internet_gateways", lambda: oci.pagination.list_call_get_all_results(
+            net.list_internet_gateways, compartment).data)
+
     def list_vnic_attachments(self, region: str, compartment: str) -> List[dict]:
         compute = self._in(oci.core.ComputeClient, "iaas", region)
         return _call("vnic_attachments", lambda: oci.pagination.list_call_get_all_results(

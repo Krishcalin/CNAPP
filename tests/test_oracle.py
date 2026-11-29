@@ -68,6 +68,8 @@ def test_each_read_names_oracles_documented_permission():
         "group_memberships": ("ListUserGroupMemberships", "inspect groups"),
         "instances": ("ListInstances", "read instances"),
         "subnets": ("ListSubnets", "inspect subnets"),
+        "route_tables": ("ListRouteTables", "inspect route-tables"),
+        "internet_gateways": ("ListInternetGateways", "inspect internet-gateways"),
         "vnic_attachments": ("ListVnicAttachments", "inspect vnic-attachments"),
         "vnics": ("GetVnic", "inspect vnics")}
     assert I.READS["dns_records"].grants == ("read dns-records", "read dns-zones")
@@ -265,7 +267,8 @@ def test_dynamic_group_rules(rule_text, expected):
 def test_an_exposed_instance_whose_dynamic_group_can_administer_the_tenancy_fails():
     rows = [r for r in _scan().results if r.check_id == "OCI-PATH-01"]
     assert [(r.status, r.resource) for r in rows] == [("FAIL", F.WEB)]
-    assert "route table is not read" in rows[0].message and "manage all-resources" in rows[0].message
+    # the public subnet routes 0.0.0.0/0 to an enabled internet gateway: no condition
+    assert "manage all-resources" in rows[0].message and "condition" not in rows[0].message
 
 
 def test_the_scan_ranks_its_attack_paths_over_the_graph():
@@ -279,7 +282,7 @@ def test_the_scan_ranks_its_attack_paths_over_the_graph():
     assert path.entry == "internet" and path.terminal == G.admin_id(F.SCOPE)
     assert list(path.nodes) == ["internet", "ocid1.vnic.oc1..web", F.WEB, F.WEB_DG,
                                 G.admin_id(F.SCOPE)]
-    assert path.conditioned is True, "the route table is not read"
+    assert path.conditioned is False, "the route to an enabled internet gateway is read"
     out = serialize_scanner(scan)
     assert out["attack_paths"] and out["graph_full"]["nodes"]
     # bob is in Administrators, which may manage all-resources: drawn, not an internet path
@@ -473,3 +476,29 @@ def test_the_console_and_the_guide_ask_for_exactly_the_grants_the_scan_reads_wit
     in_ts = set(re.findall(r"'((?:inspect|read) [a-z-]+)'", ts))
     in_readme = set(re.findall(r"to ((?:inspect|read) [a-z-]+) in tenancy", readme))
     assert in_ts == want and in_readme == want, (in_ts ^ want, in_readme ^ want)
+
+
+def test_the_route_to_an_internet_gateway_decides_the_exposure():
+    """Unread routes keep the path conditioned; no route, or a disabled gateway, means the
+    internet cannot reach the VNIC; a narrower route to a gateway is conditioned."""
+    def rows(mutate=None, deny=()):
+        data = F.estate()
+        if mutate:
+            mutate(data)
+        return [r for r in _scan(data=data, deny=deny).results if r.check_id == "OCI-PATH-01"]
+
+    (row,) = rows(deny={"route_tables"})
+    assert row.status == "FAIL" and "route table is not read" in row.message
+
+    def no_route(d):
+        d["route_tables"][(F.REGION, F.PROD)][0]["route_rules"] = []
+    assert {r.status for r in rows(no_route)} == {"PASS"}
+
+    def disabled(d):
+        d["internet_gateways"][(F.REGION, F.PROD)][0]["is_enabled"] = False
+    assert {r.status for r in rows(disabled)} == {"PASS"}
+
+    def narrow(d):
+        d["route_tables"][(F.REGION, F.PROD)][0]["route_rules"][0]["destination"] = "203.0.113.0/24"
+    (row,) = rows(narrow)
+    assert row.status == "FAIL" and "sends only 203.0.113.0/24" in row.message

@@ -16681,7 +16681,6 @@
   },
   {
    "affected": [
-    "//bigquery.googleapis.com/projects/acme-prod/datasets/public",
     "//storage.googleapis.com/acme-leak"
    ],
    "check_id": "GCP-PATH-04",
@@ -16691,14 +16690,9 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.1"
    },
-   "count": 2,
-   "distinct": 2,
+   "count": 1,
+   "distinct": 1,
    "evidence": [
-    {
-     "message": "NOT EVALUATED \u2014 public is public (allAuthenticatedUsers as READER) but inside VPC Service Controls perimeter accessPolicies/123456/servicePerimeters/prod, which restricts its service; whether an ingress rule admits the internet is not read",
-     "resource": "//bigquery.googleapis.com/projects/acme-prod/datasets/public",
-     "status": "WARN"
-    },
     {
      "message": "classified acme-leak is readable by anyone: allUsers as roles/storage.objectViewer",
      "resource": "//storage.googleapis.com/acme-leak",
@@ -31141,11 +31135,11 @@
    "CAN_ASSUME": 47,
    "CAN_PRIVESC_TO": 4,
    "CAN_READ_DATA": 21,
-   "EXPOSED_TO": 18,
+   "EXPOSED_TO": 17,
    "HAS_ROLE": 38,
    "HAS_VULN": 2
   },
-  "edges": 130,
+  "edges": 129,
   "node_kinds": {
    "AdminCapability": 3,
    "BigQueryDataset": 5,
@@ -31227,14 +31221,6 @@
     "source": "internet",
     "target": "//storage.googleapis.com/dev-open",
     "via": "allUsers as roles/storage.objectViewer"
-   },
-   {
-    "conditioned": true,
-    "kind": "EXPOSED_TO",
-    "perimeter": "accessPolicies/123456/servicePerimeters/prod",
-    "source": "internet",
-    "target": "//bigquery.googleapis.com/projects/acme-prod/datasets/public",
-    "via": "allAuthenticatedUsers as READER"
    },
    {
     "conditioned": false,
@@ -68203,12 +68189,12 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.1"
    },
-   "message": "NOT EVALUATED \u2014 public is public (allAuthenticatedUsers as READER) but inside VPC Service Controls perimeter accessPolicies/123456/servicePerimeters/prod, which restricts its service; whether an ingress rule admits the internet is not read",
+   "message": "public is public (allAuthenticatedUsers as READER) but inside VPC Service Controls perimeter accessPolicies/123456/servicePerimeters/prod, which restricts its service: no ingress rule admits unauthenticated requests from outside (a group holds an administrator role in scope and its membership is not read; see the scan caveat)",
    "remediation_cmd": "",
    "resource": "//bigquery.googleapis.com/projects/acme-prod/datasets/public",
    "section": "GCP-PATHS",
-   "severity": "LOW",
-   "status": "WARN"
+   "severity": "",
+   "status": "PASS"
   },
   {
    "check_id": "GCP-PATH-04",
@@ -68379,7 +68365,7 @@
  "summary": {
   "FAIL": 642,
   "INFO": 0,
-  "PASS": 1509,
-  "WARN": 160
+  "PASS": 1510,
+  "WARN": 159
  }
 }

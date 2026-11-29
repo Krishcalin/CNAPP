@@ -109,3 +109,52 @@ def test_every_deny_name_is_a_permission_a_capability_rests_on():
     assert set(GG._DENY_NAMES) <= set(GG.PERMISSION_CAPS)
     assert not set(GG.PERMISSION_CAPS) - set(GG._DENY_NAMES) - {
         "cloudscheduler.jobs.create", "deploymentmanager.deployments.create"}
+
+
+# ── a deny need cover only what the granting roles really hold ──────────────────────
+HOLDER = "holder@acme-prod.iam.gserviceaccount.com"
+TARGET = "target@acme-prod.iam.gserviceaccount.com"
+TOKEN_PERMS = ["iam.googleapis.com/serviceAccounts.getAccessToken",
+               "iam.googleapis.com/serviceAccounts.signBlob",
+               "iam.googleapis.com/serviceAccounts.signJwt",
+               "iam.googleapis.com/serviceAccounts.implicitDelegation"]
+
+
+def _impersonation(role, perms, customs=()):
+    estate = {"projects": [F.project()],
+              "resource_manager_iam": [F.project_iam((role, f"serviceAccount:{HOLDER}"))],
+              "service_accounts": [F.service_account(HOLDER), F.service_account(TARGET)],
+              "custom_roles": list(customs)}
+    snap = I.collect(F.FakeAssets(estate), F.SCOPE, clock=lambda: F.COLLECTED_AT)
+    pol = _policy("tok", [f"principal://iam.googleapis.com/projects/-/serviceAccounts/{HOLDER}"], perms)
+    R.collect_deny_policies(FakeReads({"deny_policies": {PROJ: [{"name": pol["name"]}], ORG: []},
+                                       "deny_policy": {f"{PROJ}/tok": pol}}), snap)
+    a = GG.analyze(snap, I.normalize(snap))
+    return [e for e in a.graph.out_edges(GG.sa_node(HOLDER), {"CAN_ASSUME"})
+            if e["dst"] == GG.sa_node(TARGET)]
+
+
+def test_a_deny_of_what_token_creator_holds_removes_its_impersonation():
+    assert not _impersonation("roles/iam.serviceAccountTokenCreator", TOKEN_PERMS)
+    # the same deny leaves owner, whose permissions the reference does not list and whose
+    # impersonation also rests on serviceAccounts.setIamPolicy
+    assert _impersonation("roles/owner", TOKEN_PERMS)
+
+
+def test_the_generated_table_is_what_the_roles_hold():
+    from engine import gcp_role_permissions as RP
+    assert RP.ROLE_PERMISSIONS["roles/iam.serviceAccountTokenCreator"] == frozenset(
+        {"iam.serviceAccounts.getAccessToken", "iam.serviceAccounts.signBlob",
+         "iam.serviceAccounts.signJwt", "iam.serviceAccounts.implicitDelegation"})
+    assert "roles/owner" not in RP.ROLE_PERMISSIONS
+    assert set().union(*RP.ROLE_PERMISSIONS.values()) <= set(GG.PERMISSION_CAPS)
+
+
+def test_a_custom_role_is_judged_by_its_own_permissions():
+    # holds getAccessToken alone: a deny of it removes the impersonation
+    role = f"projects/{F.PROJECT_ID}/roles/tokens"
+    only = F.custom_role("tokens", "iam.serviceAccounts.getAccessToken")
+    assert not _impersonation(role, TOKEN_PERMS[:1], customs=[only])
+    # also holds signBlob, which the deny leaves: the impersonation stays
+    both = F.custom_role("tokens", "iam.serviceAccounts.getAccessToken", "iam.serviceAccounts.signBlob")
+    assert _impersonation(role, TOKEN_PERMS[:1], customs=[both])

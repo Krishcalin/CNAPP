@@ -18,8 +18,9 @@ questions every cloud shares (Phase 0, F8-F10):
     grant layer is a role assignment at the subscription, a management group above it, or
     the tenant root, whose role can write role assignments (Owner, User Access
     Administrator, or a custom role that grants it); a condition on the assignment makes
-    the path conditioned. Deny assignments are not read yet: that layer is UNREADABLE,
-    which never drops a path, and the path says so.
+    the path conditioned. Deny assignments (``deny_assignments``) decide the deny layer of
+    every privilege and capability edge (``_deny_outcome``); where they were not read the
+    layer is UNREADABLE, which never drops a path, and the path says so.
   * PATHS (``cnapp_correlate``), with a vocabulary of Azure kinds.
 
 Path #8 (AZ-PATH-08) needs no workload at all: a blob container that serves anonymous reads
@@ -1050,13 +1051,17 @@ _DENY_RANK = {A.DENIES: 3, A.DENIES_COND: 2, A.UNREADABLE: 1, A.NOT_APPLICABLE: 
 
 
 def _deny_outcome(snap: Snapshot, pid: str, sub: str, ancestors: Sequence[str],
-                  action: str = _ASSIGN_ROLES) -> str:
+                  actions: Sequence[str] = (_ASSIGN_ROLES,), *, target: Optional[str] = None,
+                  data: bool = False) -> str:
     """The deny-assignments layer for ``pid`` performing ``action`` at subscription ``sub``:
     DENIES when an unconditioned deny assignment covering the subscription names the
     principal (or everyone) without excluding it, and its actions cover ``action`` with no
     notActions taking it back; DENIES_COND when only a conditioned one does; UNREADABLE when
     the deny assignments were not read, or one names a group whose members are not known
     here; NOT_APPLICABLE otherwise. Never drops on uncertainty."""
+    # ``actions``: every action that grants the capability (a role may use any one, so a
+    # deny removes it only by covering all); ``target``: the resource the edge reaches, whose
+    # scope the deny must cover; ``data``: match dataActions / notDataActions instead.
     if "deny_assignments" in snap.gaps or "deny_assignments" not in snap.arm:
         return A.UNREADABLE
     row = ARM.by_parent(snap, "deny_assignments").get(f"/subscriptions/{sub}")
@@ -1066,16 +1071,20 @@ def _deny_outcome(snap: Snapshot, pid: str, sub: str, ancestors: Sequence[str],
     for d in row.get("items") or ():
         p = (d or {}).get("properties") or {}
         scope = _low(p.get("scope")).rstrip("/")
-        if not _covers(p.get("scope"), sub, ancestors):
+        here_scope = _low(target).rstrip("/") if target else f"/subscriptions/{sub}"
+        if not (_scope_covers(p.get("scope"), target, sub, ancestors) if target
+                else _covers(p.get("scope"), sub, ancestors)):
             continue
-        if p.get("doNotApplyToChildScopes") is True and scope != f"/subscriptions/{sub}":
+        if p.get("doNotApplyToChildScopes") is True and scope != here_scope:
             continue
         if pid in {_low(x.get("id")) for x in p.get("excludePrincipals") or ()
                    if isinstance(x, dict)}:
             continue
+        yes, no = ("dataActions", "notDataActions") if data else ("actions", "notActions")
         perms = [x for x in p.get("permissions") or () if isinstance(x, dict)
-                 if any(fnmatchcase(action, _low(a)) for a in x.get("actions") or ())
-                 and not any(fnmatchcase(action, _low(n)) for n in x.get("notActions") or ())]
+                 if all(any(fnmatchcase(_low(w), _low(a)) for a in x.get(yes) or ())
+                        and not any(fnmatchcase(_low(w), _low(n)) for n in x.get(no) or ())
+                        for w in actions)]
         if not perms:
             continue
         named = [(_low(x.get("id")), _low(x.get("type"))) for x in p.get("principals") or ()
@@ -1171,6 +1180,10 @@ _DEFINE_ROLES = "microsoft.authorization/roledefinitions/write"
 _DATA_ACTIONS = {
     "blob_read": ("microsoft.storage/storageaccounts/blobservices/containers/blobs/read",),
     "kv_secret_read": ("microsoft.keyvault/vaults/secrets/getsecret/action",),
+    # Azure Files, Queue and Table data (the storage roles' dataActions)
+    "file_read": ("microsoft.storage/storageaccounts/fileservices/fileshares/files/read",),
+    "queue_read": ("microsoft.storage/storageaccounts/queueservices/queues/messages/read",),
+    "table_read": ("microsoft.storage/storageaccounts/tableservices/tables/entities/read",),
 }
 _CAP_ACTIONS.update(_DATA_ACTIONS)
 _DATA_CAPS = frozenset(_DATA_ACTIONS)
@@ -1189,9 +1202,34 @@ _BUILTIN_DENIES = {c: {READER, USER_ACCESS_ADMIN} for c in _RESOURCE_CAPS if c n
 #: 2026-11-29): the readers, contributors and owners of blob data, and the Key Vault roles
 #: that read secrets. Owner, Contributor, Reader and User Access Administrator carry no
 #: dataActions, so none of them reads data through the data plane.
-_BUILTIN_GRANTS["blob_read"] = {"2a2b9908-6ea1-4ae2-8e65-a410df84e7d1",   # Blob Data Reader
-                                "ba92f5b4-2d11-453d-a403-e96b0029c9fe",   # Blob Data Contributor
-                                "b7e6dc6d-f1e8-4753-8033-0f276bb0955b"}   # Blob Data Owner
+#: Every built-in storage role whose dataActions grant the read, derived from Microsoft's
+#: built-in role definitions (read 2026-11-29) by matching the action, not listed by hand.
+_BUILTIN_GRANTS["blob_read"] = {
+    "2a2b9908-6ea1-4ae2-8e65-a410df84e7d1",   # Storage Blob Data Reader
+    "ba92f5b4-2d11-453d-a403-e96b0029c9fe",   # Storage Blob Data Contributor
+    "b7e6dc6d-f1e8-4753-8033-0f276bb0955b",   # Storage Blob Data Owner
+    "4bad4d9e-2a13-4888-94bb-c8432f6f3040",   # Storage Actions Blob Data Operator
+    "9d819e60-1b9f-4871-b492-4e6cdee0b50a",   # Storage Connector Contributor
+    "35c49d44-ccc1-4b18-8267-cfb3bacdd396",   # Storage DataShare Contributor
+    "1e7ca9b1-60d1-4db8-a914-f2ca1ff27c40",   # Defender for Storage Data Scanner
+    "4f8fab4f-1852-4a58-a46a-8eaf358af14a",   # Avere Contributor
+    "c025889f-8102-4ebf-b32c-fc0c6f0c6bd9"}   # Avere Operator
+_BUILTIN_GRANTS["file_read"] = {
+    "b8eda974-7b85-4f76-af95-65846b26df6d",   # Storage File Data Privileged Reader
+    "69566ab7-960f-475b-8e7c-b3118f30c6bd",   # Storage File Data Privileged Contributor
+    "aba4ae5f-2193-4029-9191-0cb91df5e314",   # Storage File Data SMB Share Reader
+    "0c867c2a-1d8c-454a-a3db-ab2ea1bdc8bb",   # Storage File Data SMB Share Contributor
+    "a7264617-510b-434b-a828-9731dc254ea7",   # Storage File Data SMB Share Elevated Contributor
+    "bbf004e3-0e4b-4f86-ae4f-1f8fb47b357b",   # Storage File Data SMB Admin
+    "a235d3ee-5935-4cfb-8cc5-a3303ad5995e",   # Storage File Data SMB MI Admin
+    "1e7ca9b1-60d1-4db8-a914-f2ca1ff27c40"}   # Defender for Storage Data Scanner
+_BUILTIN_GRANTS["queue_read"] = {
+    "19e7f393-937e-4f77-808e-94535e297925",   # Storage Queue Data Reader
+    "974c5e8b-45b9-4653-ba55-5f855dd0fb88",   # Storage Queue Data Contributor
+    "8a0f0c08-91a1-4084-bc3d-661d67233fed"}   # Storage Queue Data Message Processor
+_BUILTIN_GRANTS["table_read"] = {
+    "76199698-9eea-4c19-bc75-cec21354c6b6",   # Storage Table Data Reader
+    "0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3"}   # Storage Table Data Contributor
 _BUILTIN_GRANTS["kv_secret_read"] = {"4633458b-17de-408a-b874-0445c86b69e6",  # Secrets User
                                      "b86a8fe4-44ce-4948-aee5-eccb2c155cd7",  # Secrets Officer
                                      "00482a5a-887f-4fb3-b363-3b7fe8e74483"}  # Administrator
@@ -1380,6 +1418,10 @@ def _capability_edges(g: SecurityGraph, inv, by_principal, principals: Dict[str,
                       for r in inv.get("storage", [])],
         "kv_secret_read": [(r, _low(r.id), "AzureKeyVault", "CAN_READ_DATA", True)
                            for r in inv.get("keyvault", []) if not _crown_vault(r)],
+        # a storage account's Azure Files, queues and tables
+        **{c: [(r, _low(r.id), "AzureStorageAccount", "CAN_READ_DATA", True)
+               for r in inv.get("storage", [])]
+           for c in ("file_read", "queue_read", "table_read")},
     }
     undetermined: Dict[str, Dict[str, Dict[str, str]]] = {c: {} for c in _RESOURCE_CAPS}
     decided: Dict[str, set] = {c: set() for c in _RESOURCE_CAPS}
@@ -1397,16 +1439,28 @@ def _capability_edges(g: SecurityGraph, inv, by_principal, principals: Dict[str,
                     if not _scope_covers(scope, rec.id, sub, snap.ancestors.get(sub, [])):
                         continue
                     if can:
-                        if kind:
-                            g.add_node(rid, kind, name=rec.name,
-                                       **({"crown_jewel": True} if crown else {}))
                         # held only once activated (PIM-eligible), or narrowed by an ABAC
                         # condition, which constrains storage DATA actions
                         eligible = ra.type == ELIGIBLE_TYPE
                         cond = eligible or (cap in _DATA_CAPS and bool(p.get("condition")))
-                        g.add_edge(ident, rid, edge, conditioned=cond, capability=cap,
-                                   **({"eligible": True} if eligible else {}))
+                        # a deny assignment covering the resource and every action that
+                        # grants the capability drops it, as it drops an escalation
+                        verdict = A.decide([
+                            A.Layer("role-assignment", A.GRANT,
+                                    A.ALLOWS_COND if cond else A.ALLOWS),
+                            A.Layer("deny-assignments", A.SUBTRACTIVE, _deny_outcome(
+                                snap, pid, sub, snap.ancestors.get(sub, []), _CAP_ACTIONS[cap],
+                                target=rec.id, data=cap in _DATA_CAPS))])
                         decided[cap].add((ident, rid))
+                        if verdict.verdict == A.DROP:
+                            continue
+                        if kind:
+                            g.add_node(rid, kind, name=rec.name,
+                                       **({"crown_jewel": True} if crown else {}))
+                        g.add_edge(ident, rid, edge,
+                                   conditioned=verdict.verdict == A.CONDITIONED, capability=cap,
+                                   unreadable=list(verdict.layers_unreadable),
+                                   **({"eligible": True} if eligible else {}))
                     elif can is None:
                         undetermined[cap].setdefault(rid, {}).setdefault(ident, guid)
     for cap in _RESOURCE_CAPS:
@@ -1431,7 +1485,8 @@ def _public_containers(g: SecurityGraph, public: Sequence[PD.PublicContainer]) -
 
 
 def build(snap: Snapshot, directory: Optional[Dir.DirectorySnapshot] = None,
-          public: Sequence[PD.PublicContainer] = ()):
+          public: Sequence[PD.PublicContainer] = (),
+          memberships: Optional[Dir.DirectorySnapshot] = None):
     """The graph, its admin terminals, {identity or VM: why its role reach could not be
     determined}, the resource-plane capabilities (paths #2/#4/#7) whose reach could not be
     determined, {service principal node: why its role reach could not be determined}
@@ -1481,7 +1536,7 @@ def build(snap: Snapshot, directory: Optional[Dir.DirectorySnapshot] = None,
     eligible_ras = _eligible_assignments(snap)
     for ra in eligible_ras:
         by_principal.setdefault(_low((ra.properties or {}).get("principalId")), []).append(ra)
-    expanded = _expand_groups(by_principal, inv, directory, eligible_ras)
+    expanded = _expand_groups(by_principal, inv, directory or memberships, eligible_ras)
 
     for vm in inv.get("vm", []):
         vid = _low(vm.id)
@@ -2228,6 +2283,9 @@ _AI_LABEL = {"ai_account": "AI services account", "ml_workspace": "Machine Learn
 #: The control-plane capability edge into a classified store, in words.
 #: The verb when only a data-plane role reaches the store (_DATA_CAPS).
 _DATA_STORE_VERB = {"blob_read": "read the blobs of classified storage account",
+                    "file_read": "read the file shares of classified storage account",
+                    "queue_read": "read the queue messages of classified storage account",
+                    "table_read": "read the table entities of classified storage account",
                     "kv_secret_read": "read the secrets of classified key vault"}
 _AI_STORE_VERB = {"storage": "list the keys of classified storage account",
                   "keyvault": "grant itself the secrets of classified key vault"}
@@ -2314,8 +2372,9 @@ def _ai_identity_rows(g, admins, unknown: Mapping[str, str], cap_unknown, snap: 
                        for e in g.edges("CAN_READ_DATA")
                        if e.get("dst") == s and e.get("src") in holders_here}
             if caps_in and not caps_in & {"listkeys", "kv_write"}:
-                verb = _DATA_STORE_VERB["blob_read" if "blob_read" in caps_in
-                                        else "kv_secret_read"]
+                verb = _DATA_STORE_VERB[next(c for c in ("blob_read", "file_read", "queue_read",
+                                                         "table_read", "kv_secret_read")
+                                             if c in caps_in)]
             note = "" if s in reach_u else " (a hop on the route carries a condition)"
             rows.append(("FAIL", "AZ-AI-14", rid,
                          f"{label}'s {noun} can {verb} {store.name} "
@@ -2323,7 +2382,7 @@ def _ai_identity_rows(g, admins, unknown: Mapping[str, str], cap_unknown, snap: 
         if stores:
             continue
         holders = {aid} | set(reach_a)
-        open_ = sorted(s for cap in ("listkeys", "kv_write", "blob_read", "kv_secret_read")
+        open_ = sorted(s for cap in ("listkeys", "kv_write", *_DATA_CAPS)
                        for s, who in cap_unknown.get(cap, {}).items()
                        if s in classified and holders & set(who))
         if open_:
@@ -2339,16 +2398,20 @@ def _ai_identity_rows(g, admins, unknown: Mapping[str, str], cap_unknown, snap: 
             rows.append(("PASS", "AZ-AI-14", rid,
                          f"{label}'s {noun} cannot read a classified store through "
                          f"the control plane (listKeys, vault access policies) or a "
-                         f"data-plane role (blob reads, RBAC-mode vault secrets){qualifier}"))
+                         f"data-plane role (blob, file, queue or table reads, RBAC-mode vault "
+                         f"secrets){qualifier}"))
     return rows
 
 
-def analyze(snap: Snapshot, directory: Optional[Dir.DirectorySnapshot] = None) -> Analysis:
+def analyze(snap: Snapshot, directory: Optional[Dir.DirectorySnapshot] = None,
+            memberships: Optional[Dir.DirectorySnapshot] = None) -> Analysis:
     """Every attack-path check over ``snap``; the identity-plane paths (#3, #6) only when
-    the Entra ``directory`` is given (a connection's root scope)."""
+    the Entra ``directory`` is given (a connection's root scope). ``memberships`` (a scan
+    below the root: only the members of the groups that hold an Azure role) is used to
+    follow those roles to the members, and for nothing else."""
     pub = PD.assess(snap)
     g, admins, unknown, cap_unknown, sp_unknown, maybe, expanded = build(
-        snap, directory, pub.public)
+        snap, directory, pub.public, memberships)
     kind_of = lambda n: (g.node(n) or {}).get("kind")               # noqa: E731
     tenant = snap.scope_uid
     rows, not_eval, denied, denied_scope = [], {}, {}, {}
@@ -2462,7 +2525,8 @@ def analyze(snap: Snapshot, directory: Optional[Dir.DirectorySnapshot] = None) -
                             "identity can make itself Owner")
         if not gapped("AZ-PATH-02"):
             rows += _reachable_crown_rows("AZ-PATH-02", "AzureStorageAccount",
-                                          ("listkeys", "blob_read"),
+                                          ("listkeys", "blob_read", "file_read", "queue_read",
+                                           "table_read"),
                                           g, reach_u, reach_a, cap_unknown, snap, kind_of,
                                           "read", "storage account", maybe_reach, qualifier)
         if not gapped("AZ-PATH-04"):
