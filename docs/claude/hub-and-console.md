@@ -802,6 +802,61 @@ nothing is rescanned, and the scan payload, the goldens and `aws_correlate` are 
   `true` or `false` as "Encryption not established" (`lib/dataStores.encryptionOf`) and
   shows the reason.
 
+### Review 2026-11-29: who may do what on `/auth/*` and single sign-on (AU-1 to AU-10)
+
+The routes are in `hub/cnapp_authn_api.py` and `hub/cnapp_sso_api.py`. They read the
+session themselves, so each rule below is asked there and not by `current_principal`.
+
+- **"Administers a workspace" means an unrestricted admin (AU-1).** `_administers(actor,
+  ws)` is true only for the admin role with no visibility restriction. The reset, status,
+  create and listing checks all use it for every workspace the target account belongs to.
+  **A new check that asks "is the caller an admin of the account's other workspaces" must
+  use it**, not `role_in(ws) == "admin"`.
+- **An issued password reaches three routes only (AU-2).** `require_own_password(store,
+  username, doing)` refuses a session whose `must_change_password` is set. User management,
+  every `/admin/sso/*` route and `/auth/totp/begin` and `/confirm` call it. `/auth/me`,
+  `/auth/password` and `/auth/logout` stay open. **A new route that reads the session
+  cookie itself must call it.**
+- **Deleting a mapping withdraws roles (AU-3).** `SsoService.delete_mapping` removes every
+  role that provider granted in the mapping's workspace, removes the restriction single
+  sign-on set beside it, and closes those people's sessions. A membership row records the
+  provider and not the mapping, so the withdrawal is by workspace. The next sign-in grants
+  again what another mapping still gives. Roles granted by hand are kept.
+- **One provider entry for each issuer (AU-4).** `put_idp` answers 400 for a new entry, or a
+  change of issuer, onto an issuer another entry holds. The local account is derived from
+  the issuer and the subject, so two entries would sign the same account in, and each
+  re-syncs only its own roles. Entries saved before this still load and still sign people
+  in. Disabling one of them withdraws its roles, and it cannot be enabled again while the
+  other is enabled. A pair that is left enabled keeps the old behaviour until then.
+- **The throttle's client address (AU-5).** `_client_source` reads
+  `CNAPP_AUTH_SOURCE_HEADER` from the right: the last value, or
+  `CNAPP_AUTH_SOURCE_TRUSTED_HOPS` values from the end. Too few values, or a hop count that
+  is not 1 to 16, give the connection's address. docs/PRODUCTION.md has the operator's
+  view.
+- **Only a platform superadmin re-enables an account (AU-6).** A workspace admin still
+  disables and resets. The store does not record who disabled an account, so it cannot
+  tell a workspace admin's decision from a superadmin's. **Open:** a workspace admin can
+  still add an account that holds no role anywhere to their own workspace and then reset
+  it. Closing that needs a recorded owning workspace for each account, which is a schema
+  change and a product decision.
+- **Break-glass accounts are a superadmin's (AU-7).** `add_auth_routes(...,
+  sso_policy=sso.get_policy)` gives the user routes the break-glass list. A workspace
+  admin gets 403 for a reset or a status change on a listed account and 409 for creating
+  one, whether or not single sign-on is required at that moment.
+- **`/auth/totp/confirm` confirms a pending enrolment only (AU-8).** On an enrolled account
+  it answers 409 and looks at no code. A wrong code counts as a failed sign-in, and a
+  locked account or client gets 429.
+- **The account listing (AU-9).** `GET /auth/users` sends a workspace admin the full row
+  only for an account they could also reset. For any other member it sends `username`,
+  `role` and `withheld` (the reason). The console shows the reason and draws no actions
+  (`lib/accountRow.ts`). `POST /auth/users` gives a workspace admin one 409 text
+  (`USERNAME_NOT_AVAILABLE`) for every name they may not create.
+- **New usernames (AU-10).** `cnapp_authn.check_new_username` admits 1 to 64 characters:
+  lower-case letters and digits, then also `. _ @ + -`. It is applied on create only.
+  Sign-in, the bootstrap administrator (`create_user`) and single sign-on accounts
+  (`create_sso_user`) are not held to it. A sign-in name over 128 characters is throttled
+  under its digest.
+
 ### What the figures rest on, and what to do first (the five AWS slices)
 
 Five slices that share one aim: every claim the console makes says what it was computed

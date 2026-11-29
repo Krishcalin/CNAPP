@@ -649,7 +649,8 @@ def create_app_with_local_auth(*, service=None):
 
     def configure(api):
         cnapp_authn_api.add_auth_routes(
-            api, store, workspaces, password_login_allowed=sso.password_login_allowed)
+            api, store, workspaces, password_login_allowed=sso.password_login_allowed,
+            sso_policy=sso.get_policy)
         cnapp_sso_api.add_sso_routes(api, store, workspaces, sso)
 
     static_dir = os.environ.get("CNAPP_STATIC_DIR", os.path.join(

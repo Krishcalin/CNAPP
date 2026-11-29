@@ -513,6 +513,11 @@ class SsoStore:
         r["group_ids"] = self._visibility().mapping_groups([mid]).get(int(mid), [])
         return r
 
+    def get_mapping(self, idp_id: str, mapping_id: int) -> Optional[dict]:
+        r = self._be.query_one("SELECT * FROM sso_group_mapping WHERE idp_id=? AND "
+                               "mapping_id=?", (idp_id, int(mapping_id)))
+        return dict(r) if r else None
+
     def delete_mapping(self, idp_id: str, mapping_id: int) -> bool:
         with self._be.transaction():
             row = self._be.query_one("SELECT mapping_id FROM sso_group_mapping WHERE "
@@ -654,6 +659,18 @@ class SsoService:
         if reissued and existing["enabled"]:
             raise SsoError("config_invalid",
                            "disable this identity provider before changing its issuer")
+        if existing is None or reissued:
+            # ONE ENTRY PER ISSUER. The local account is derived from (issuer, subject),
+            # so two entries with one issuer sign the SAME account in, and each re-syncs
+            # only the roles it granted itself: a role the first entry gave survived the
+            # person losing the group, as long as they came back through the second, and
+            # survived the first being disabled (review 2026-11-29, AU-4).
+            held = self._sharing_issuer(idp_id, row["issuer"])
+            if held:
+                raise SsoError("config_invalid",
+                               f"this issuer is already configured as {held[0]!r}. One "
+                               "issuer is one set of people: add mappings to that "
+                               "provider instead of a second entry")
         ref = existing["client_secret_ref"] if existing else None
         if client_secret:
             if not isinstance(client_secret, str) or len(client_secret) < 8 \
@@ -680,19 +697,43 @@ class SsoService:
         self._forget(idp_id)
         return self.mask(saved)
 
+    def _sharing_issuer(self, idp_id: str, issuer: str,
+                        *, enabled_only: bool = False) -> List[str]:
+        """The OTHER entries configured with ``issuer``. ``put_idp`` refuses to make one,
+        so this is non-empty only for entries saved before it did."""
+        return [r["idp_id"] for r in self.store.list_idps()
+                if r["idp_id"] != idp_id and r["issuer"] == issuer
+                and (r["enabled"] or not enabled_only)]
+
     def set_enabled(self, idp_id: str, enabled: bool) -> dict:
-        if self.store.get_idp(idp_id) is None:
+        idp = self.store.get_idp(idp_id)
+        if idp is None:
             raise SsoError("sso_unavailable", "no such identity provider")
         if not enabled and self._policy_depends_on(idp_id):
             raise SsoError("config_invalid",
                            "single sign-on is required and this is the last enabled provider; "
                            "turn the requirement off first")
+        if enabled and not idp["enabled"]:
+            # Entries saved before put_idp refused a second one per issuer (AU-4) are
+            # left as they are, and still sign people in. What they cannot do is come
+            # back: once one of the pair is disabled, it stays disabled while the other
+            # is enabled.
+            twins = self._sharing_issuer(idp_id, idp["issuer"], enabled_only=True)
+            if twins:
+                raise SsoError("config_invalid",
+                               f"{twins[0]!r} is enabled with the same issuer. Disable it "
+                               "first, or move this provider's mappings to it")
         self.store.set_enabled(idp_id, enabled)
         if not enabled:
             # Disabling a provider signs out everyone who came in through it. Leaving
             # their sessions alive would make "disable" mean "stop new sign-ins only".
             for username in self._people_of(idp_id):
                 self.users.close_all_sessions(username)
+            if self._sharing_issuer(idp_id, idp["issuer"]):
+                # The roles it granted are otherwise inert, because nobody can sign in
+                # to the accounts that hold them. An entry with the same issuer signs
+                # the same accounts in, so here they are withdrawn as well.
+                self._revoke_all(idp_id)
         self._forget(idp_id)
         return self.get_idp(idp_id)
 
@@ -740,7 +781,35 @@ class SsoService:
         return getattr(self.workspaces, "visibility", None)
 
     def delete_mapping(self, idp_id: str, mapping_id: int) -> bool:
-        return self.store.delete_mapping(idp_id, mapping_id)
+        """Delete a mapping AND withdraw what it may have granted.
+
+        Deleting the row alone revoked nothing: the membership a sign-in wrote stayed,
+        and the open session kept the role until it expired (twelve hours sliding, seven
+        days at most), long enough to create a local admin that outlives it (review
+        2026-11-29, AU-3).
+
+        A membership row records the provider that granted it, not the mapping, so the
+        withdrawal is by workspace: every role this provider granted in the mapping's
+        workspace goes, with the restriction single sign-on set beside it, and those
+        people are signed out. Their next sign-in grants again whatever another mapping
+        still gives them. A role granted by hand, and this provider's roles in other
+        workspaces, are not touched."""
+        row = self.store.get_mapping(idp_id, mapping_id)
+        if row is None:
+            return False
+        mark, ws = f"sso:{idp_id}", row["workspace_id"]
+        with self.store.backend.transaction():
+            if not self.store.delete_mapping(idp_id, mapping_id):
+                return False
+            vis = self._visibility()
+            for m in self.workspaces.members_added_by(mark):
+                if m["workspace_id"] != ws:
+                    continue
+                self.workspaces.remove_member(ws, m["principal"])
+                if vis is not None:
+                    vis.clear_restriction(ws, m["principal"], only_set_by=mark)
+                self.users.close_all_sessions(m["principal"])
+        return True
 
     def test_idp(self, idp_id: str) -> dict:
         """Fetch the discovery document and the JWKS now, bypassing the caches, and say

@@ -263,3 +263,130 @@ def test_turning_the_factor_off_requires_both_factors():
     assert c.post("/api/auth/totp/disable", json={}).status_code == 403
     assert c.post("/api/auth/totp/disable",
                   json={"password": GOOD, "totp_code": "000000"}).status_code == 403
+
+
+# ── review 2026-11-29, AU-8: confirm is for a pending enrolment only ─────────
+def _wrong_code(secret: str) -> str:
+    """Six digits no drift window currently accepts (never a lucky "000000")."""
+    now = aws_totp.counter_at()
+    valid = {aws_totp.code_at(secret, now + d) for d in (-2, -1, 0, 1, 2)}
+    return next(c for c in (f"{i:06d}" for i in range(1000)) if c not in valid)
+
+
+def _signed_in_enrolled():
+    """(client holding a session on the enrolled admin, secret, recovery codes)."""
+    c = _client()
+    secret, codes = _enrol(c)
+    assert c.post("/api/auth/login", json={"username": "admin", "password": GOOD,
+                                           "totp_code": codes[0]}).status_code == 200
+    return c, secret, codes
+
+
+def test_confirm_on_an_enrolled_account_looks_at_no_code_and_issues_nothing():
+    """With a session and nothing else, /confirm checked a code against the LIVE secret
+    and answered a right one with ten new recovery codes, voiding the owner's."""
+    c, secret, codes = _signed_in_enrolled()
+    valid = aws_totp.code_at(secret, aws_totp.counter_at() + 1)
+    r = c.post("/api/auth/totp/confirm", json={"totp_code": valid})
+    assert r.status_code == 409 and r.json() == {"detail": "already enrolled"}
+    assert c.get("/api/auth/totp/status").json() == {"enabled": True,
+                                                     "recovery_codes_left": 9}
+    # the owner's recovery codes still work, and the code was not consumed
+    fresh = _client_for(c)
+    assert fresh.post("/api/auth/login", json={"username": "admin", "password": GOOD,
+                                               "totp_code": codes[1]}).status_code == 200
+    assert _client_for(c).post("/api/auth/login", json={
+        "username": "admin", "password": GOOD, "totp_code": valid}).status_code == 200
+
+
+def test_confirm_on_an_enrolled_account_is_not_a_code_oracle():
+    """A wrong code and a right one get the same answer, however many are tried, and
+    none of them is counted against the owner's sign-in: nothing was guessed."""
+    c, secret, _codes = _signed_in_enrolled()
+    replies = {c.post("/api/auth/totp/confirm", json={"totp_code": f"{i:06d}"}).status_code
+               for i in range(3 * cnapp_authn.MAX_FAILURES_PER_USER)}
+    assert replies == {409}
+    code = aws_totp.code_at(secret, aws_totp.counter_at() + 1)
+    assert _client_for(c).post("/api/auth/login", json={
+        "username": "admin", "password": GOOD, "totp_code": code}).status_code == 200
+
+
+def test_the_store_refuses_to_confirm_an_enrolment_that_is_already_on():
+    store = _store()
+    store.create_user("u", GOOD)
+    enrol = store.begin_totp_enrolment("u")
+    first = store.confirm_totp_enrolment("u", aws_totp.code_now(enrol["secret"]))
+    with pytest.raises(cnapp_authn.AlreadyEnrolled):
+        store.confirm_totp_enrolment(
+            "u", aws_totp.code_at(enrol["secret"], aws_totp.counter_at() + 1))
+    assert store.unused_recovery_code_count("u") == len(first)
+    assert store.verify_totp("u", first[0]) is True
+
+
+def test_wrong_codes_at_confirm_are_counted_and_then_refused_unread():
+    """A pending enrolment's wrong codes count like any other failed attempt at a code,
+    and once the account is locked a right code is refused with the wrong ones."""
+    store = _store()
+    store.create_user("u", GOOD)
+    enrol = store.begin_totp_enrolment("u")
+    wrong = _wrong_code(enrol["secret"])
+    for _ in range(cnapp_authn.MAX_FAILURES_PER_USER):
+        with pytest.raises(cnapp_authn.AuthError):
+            store.confirm_totp_enrolment("u", wrong, source="203.0.113.7")
+    with pytest.raises(cnapp_authn.Throttled):
+        store.confirm_totp_enrolment("u", aws_totp.code_now(enrol["secret"]),
+                                     source="203.0.113.7")
+    assert store.totp_enabled("u") is False
+
+
+def test_a_locked_confirm_answers_429_through_the_api():
+    c = _client()
+    c.post("/api/auth/login", json={"username": "admin", "password": GOOD})
+    begin = c.post("/api/auth/totp/begin").json()
+    wrong = _wrong_code(begin["secret"])
+    for _ in range(cnapp_authn.MAX_FAILURES_PER_USER):
+        assert c.post("/api/auth/totp/confirm", json={"totp_code": wrong}).status_code == 400
+    r = c.post("/api/auth/totp/confirm",
+               json={"totp_code": aws_totp.code_now(begin["secret"])})
+    assert r.status_code == 429 and "Retry-After" in r.headers
+    assert c.get("/api/auth/totp/status").json()["enabled"] is False
+
+
+def test_a_mistyped_code_then_the_right_one_still_enrols():
+    """The legitimate enrolment: a slip or two is not a lockout, a second enrolment
+    after turning the factor off works, and neither needs anything but the session."""
+    c = _client()
+    c.post("/api/auth/login", json={"username": "admin", "password": GOOD})
+    begin = c.post("/api/auth/totp/begin").json()
+    for _ in range(2):
+        assert c.post("/api/auth/totp/confirm", json={
+            "totp_code": _wrong_code(begin["secret"])}).status_code == 400
+    r = c.post("/api/auth/totp/confirm",
+               json={"totp_code": aws_totp.code_now(begin["secret"])})
+    assert r.status_code == 200 and len(r.json()["recovery_codes"]) == 10
+    codes = r.json()["recovery_codes"]
+    assert c.post("/api/auth/totp/disable",
+                  json={"password": GOOD, "totp_code": codes[0]}).status_code == 200
+    again = c.post("/api/auth/totp/begin")
+    assert again.status_code == 200
+    assert c.post("/api/auth/totp/confirm", json={
+        "totp_code": aws_totp.code_now(again.json()["secret"])}).status_code == 200
+
+
+def test_turning_the_factor_off_leaves_no_session_behind():
+    """/auth/totp/disable proves both factors through ``authenticate``, which opens a
+    session. Its token went to nobody and the row stayed for twelve hours."""
+    c, _secret, codes = _signed_in_enrolled()
+    be = cnapp_backend.backend_for(os.environ["CNAPP_DB_URL"])
+    count = lambda: int(be.scalar("SELECT COUNT(*) FROM app_session") or 0)   # noqa: E731
+    before = count()
+    assert c.post("/api/auth/totp/disable",
+                  json={"password": GOOD, "totp_code": codes[2]}).status_code == 200
+    assert count() == before
+    assert c.get("/api/auth/me").status_code == 200       # the caller's own session stays
+
+
+def _client_for(existing):
+    """A second browser on the app ``existing`` talks to."""
+    from fastapi.testclient import TestClient
+    return TestClient(existing.app)

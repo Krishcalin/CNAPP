@@ -7,6 +7,7 @@ import {
   type AppUser, type CreatedUser, type Member, type RoleCatalogue,
 } from '../api/roles'
 import { Card, Loader, ErrorNote, Empty, Chip } from '../components/ui'
+import { accountRow } from '../lib/accountRow'
 
 /**
  * Who is in this workspace, and what each of them may do.
@@ -347,34 +348,39 @@ export default function Roles() {
           <div className="mt-2 flex flex-col divide-y divide-line">
             {users.map(u => {
               const isMe = u.username === me?.username
+              // What the row says and offers, including the two cases where the
+              // server holds something back: see lib/accountRow.ts.
+              const row = accountRow(u, {
+                username: me?.username ?? null, known: meKnown,
+                isSuperadmin: Boolean(me?.is_superadmin), isAdmin,
+              })
               return (
                 <div key={u.username} className="flex flex-wrap items-center gap-3 py-2.5">
                   <div className="flex-1 min-w-[14rem]">
                     <div className="font-mono text-sm text-ink truncate">
                       {u.username}{isMe && <span className="text-ink3"> (you)</span>}
                     </div>
-                    <div className="text-xs text-ink3">
-                      {u.status}
-                      {Boolean(u.must_change_password) && ' · must change password'}
-                      {' · '}
-                      {u.last_login_at
-                        ? `last signed in ${new Date(u.last_login_at * 1000).toLocaleDateString()}`
-                        : 'never signed in'}
-                    </div>
+                    <div className="text-xs text-ink3">{row.detail}</div>
                   </div>
                   {/* No role here is a real state: the account exists and can
                       sign in to nothing. */}
                   {u.role
                     ? <RoleChip role={u.role} />
                     : <span className="text-xs text-ink3">no role here</span>}
-                  <button className={BTN} disabled={!isAdmin || busy}
-                          onClick={() => resetPassword(u)}>Reset password</button>
-                  <button className={BTN}
-                          disabled={!isAdmin || busy || (isMe && u.status === 'active')}
-                          title={isMe ? 'You cannot disable your own account' : ''}
-                          onClick={() => toggleStatus(u)}>
-                    {u.status === 'active' ? 'Disable' : 'Enable'}
-                  </button>
+                  {/* A withheld account is a platform superadmin's to manage, so
+                      neither action is drawn for it. */}
+                  {!row.withheld && (
+                    <>
+                      <button className={BTN} disabled={!row.canReset || busy}
+                              onClick={() => resetPassword(u)}>Reset password</button>
+                      <button className={BTN}
+                              disabled={!row.canToggle || busy}
+                              title={row.toggleBlocked}
+                              onClick={() => toggleStatus(u)}>
+                        {row.toggleLabel}
+                      </button>
+                    </>
+                  )}
                 </div>
               )
             })}

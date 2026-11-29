@@ -75,7 +75,8 @@ class Hub:
             now=self.clock)
         api = FastAPI()
         cnapp_authn_api.add_auth_routes(api, self.users, self.ws,
-                                        password_login_allowed=self.sso.password_login_allowed)
+                                        password_login_allowed=self.sso.password_login_allowed,
+                                        sso_policy=self.sso.get_policy)
         cnapp_sso_api.add_sso_routes(api, self.users, self.ws, self.sso)
         self.api = api
         self.app = FastAPI()
@@ -433,6 +434,96 @@ def test_the_highest_mapped_role_wins_and_the_sync_follows_the_idp(hub):
     assert hub.ws.principal_memberships(user) == {"ws-a": "auditor", "ws-b": "analyst"}
 
 
+def _mapping_id(hub, value, ws, idp_id="okta"):
+    return next(m["mapping_id"] for m in hub.sso.list_mappings(idp_id)
+                if m["value"] == value and m["workspace_id"] == ws)
+
+
+def test_deleting_a_mapping_withdraws_the_role_and_ends_the_session(hub):
+    """AU-3. Deleting the row alone left the membership and the open session: the person
+    kept the role for up to seven days, and as an admin could mint a local account."""
+    hub.configure(mappings=(("ow-admins", "ws-a", "admin"),))
+    _, c = hub.sign_in()
+    user = c.get("/api/auth/me").json()["username"]
+    assert hub.ws.principal_memberships(user) == {"ws-a": "admin"}
+    r = hub.admin.delete(f"/api/admin/sso/idps/okta/mappings/{_mapping_id(hub, 'ow-admins', 'ws-a')}")
+    assert r.status_code == 204
+    assert hub.ws.principal_memberships(user) == {}
+    assert hub.ws.member("ws-a", user) is None
+    assert c.get("/api/auth/me").status_code == 401
+    r = c.post("/api/auth/users", json={"workspace_id": "ws-a", "username": "backdoor",
+                                         "role": "admin"})
+    assert r.status_code == 401 and hub.users.get_user("backdoor") is None
+    cb, _ = hub.sign_in()
+    assert _error(cb) == "unmapped"
+
+
+def test_deleting_a_mapping_takes_the_restriction_single_sign_on_set_with_it(hub):
+    group = hub.ws.visibility.create_group("ws-a", {"name": "team", "members": ["111111111111"]})
+    hub.configure(mappings=())
+    r = hub.admin.post("/api/admin/sso/idps/okta/mappings", json={
+        "value": "ow-admins", "workspace_id": "ws-a", "role": "analyst",
+        "group_ids": [group["group_id"]]})
+    assert r.status_code == 201, r.text
+    hub.admin.post("/api/admin/sso/idps/okta/enabled", json={"enabled": True})
+    _, c = hub.sign_in()
+    user = c.get("/api/auth/me").json()["username"]
+    assert hub.ws.visibility.restriction("ws-a", user)["set_by"] == "sso:okta"
+    assert hub.admin.delete(
+        f"/api/admin/sso/idps/okta/mappings/{r.json()['mapping_id']}").status_code == 204
+    assert hub.ws.visibility.restriction("ws-a", user) is None
+    assert hub.ws.member("ws-a", user) is None
+
+
+def test_deleting_a_mapping_leaves_what_it_did_not_grant(hub):
+    """The legitimate cases: a role granted by hand in the same workspace, the provider's
+    roles in ANOTHER workspace (and that person's session), and local accounts."""
+    hub.configure(mappings=(("ow-admins", "ws-a", "analyst"), ("ow-b", "ws-b", "auditor")))
+    _, alice = hub.sign_in()
+    _, bob = hub.sign_in(claims={"sub": "00uBob", "groups": ["ow-b"]})
+    _, carol = hub.sign_in(claims={"sub": "00uCarol", "groups": ["ow-b"]})
+    a, b, c = (x.get("/api/auth/me").json()["username"] for x in (alice, bob, carol))
+    hub.ws.add_member("ws-a", c, role="auditor", added_by="root", now_epoch=T0)
+    hub.users.create_user("local", PW)
+    hub.ws.add_member("ws-a", "local", role="admin", added_by="root", now_epoch=T0)
+    assert hub.admin.delete(
+        f"/api/admin/sso/idps/okta/mappings/{_mapping_id(hub, 'ow-admins', 'ws-a')}"
+    ).status_code == 204
+    assert hub.ws.principal_memberships(a) == {}
+    assert hub.ws.principal_memberships(b) == {"ws-b": "auditor"}
+    assert bob.get("/api/auth/me").status_code == 200
+    assert hub.ws.principal_memberships(c) == {"ws-a": "auditor", "ws-b": "auditor"}
+    assert carol.get("/api/auth/me").status_code == 200
+    assert hub.ws.principal_memberships("local") == {"ws-a": "admin"}
+    assert hub.admin.get("/api/auth/me").status_code == 200       # the superadmin's session
+
+
+def test_a_role_another_mapping_still_gives_comes_back_at_the_next_sign_in(hub):
+    """Two mappings into one workspace. The row does not record which one granted the
+    role, so deleting either signs the person out; signing in again grants what the
+    remaining mapping gives, and nothing more."""
+    hub.configure(mappings=(("ow-admins", "ws-a", "auditor"), ("ow-leads", "ws-a", "admin")))
+    claims = {"groups": ["ow-admins", "ow-leads"]}
+    _, c = hub.sign_in(claims=claims)
+    user = c.get("/api/auth/me").json()["username"]
+    assert hub.ws.principal_memberships(user) == {"ws-a": "admin"}
+    assert hub.admin.delete(
+        f"/api/admin/sso/idps/okta/mappings/{_mapping_id(hub, 'ow-leads', 'ws-a')}"
+    ).status_code == 204
+    assert c.get("/api/auth/me").status_code == 401
+    cb, again = hub.sign_in(claims=claims)
+    assert _signed_in(cb)
+    assert hub.ws.principal_memberships(user) == {"ws-a": "auditor"}
+
+
+def test_deleting_a_mapping_that_does_not_exist_changes_nothing(hub):
+    hub.configure()
+    _, c = hub.sign_in()
+    assert hub.admin.delete("/api/admin/sso/idps/okta/mappings/999").status_code == 404
+    assert hub.admin.delete("/api/admin/sso/idps/other/mappings/1").status_code == 404
+    assert c.get("/api/auth/me").status_code == 200
+
+
 def test_a_role_granted_by_hand_is_not_touched_by_the_sync(hub):
     hub.configure()
     _, c = hub.sign_in()
@@ -640,6 +731,70 @@ def test_every_sso_admin_route_refuses_anonymous_and_workspace_admins(hub):
             assert who.request(method, path, json=body).status_code == 403, (method, path)
 
 
+def _superadmin_on_an_issued_password(hub):
+    """A second platform superadmin whose password an administrator has just issued.
+    Returns (their signed-in client, the issued password)."""
+    r = hub.admin.post("/api/auth/users", json={"workspace_id": "ws-a", "username": "ops",
+                                                "role": "admin"})
+    assert r.status_code == 201, r.text
+    hub.ws.add_platform_admin("ops", now_epoch=T0)
+    c = hub.client()
+    signed = hub.password_login(c, "ops", r.json()["password"])
+    assert signed.status_code == 200 and signed.json()["must_change_password"] is True
+    assert signed.json()["is_superadmin"] is True
+    return c, r.json()["password"]
+
+
+def test_a_superadmin_on_an_issued_password_reaches_no_sso_admin_route(hub):
+    """AU-2. The holder of an issued password could add a provider, map a group to admin
+    and enable it: a way in that outlives the owner's password change."""
+    hub.configure()
+    ops, _issued = _superadmin_on_an_issued_password(hub)
+    before = (hub.sso.list_idps(), hub.sso.list_mappings("okta"), hub.sso.get_policy())
+    for method, path, body in ADMIN_ROUTES:
+        r = ops.request(method, path, json=body)
+        assert r.status_code == 403, (method, path, r.text)
+        assert "change your password" in r.json()["detail"], (method, path)
+    assert ops.put("/api/admin/sso/idps/evil", json={
+        "issuer": hub.idp.issuer, "client_id": hub.idp.client_id,
+        "client_secret": hub.idp.client_secret,
+        "redirect_uri": "https://overwatch.example.test/api/auth/sso/evil/callback",
+    }).status_code == 403
+    assert (hub.sso.list_idps(), hub.sso.list_mappings("okta"), hub.sso.get_policy()) == before
+
+
+def test_an_issued_password_cannot_enrol_a_second_factor(hub):
+    """AU-2. Enrolling binds the account to the authenticator of whoever holds the issued
+    password, and locks its owner out of the change form that asks for the code."""
+    ops, _issued = _superadmin_on_an_issued_password(hub)
+    r = ops.post("/api/auth/totp/begin")
+    assert r.status_code == 403 and "change your password" in r.json()["detail"]
+    assert hub.users.totp_state("ops") is None
+    # a pending secret minted before the reset cannot be confirmed either
+    pending = hub.users.begin_totp_enrolment("ops")
+    from engine import aws_totp
+    r = ops.post("/api/auth/totp/confirm",
+                 json={"totp_code": aws_totp.code_at(pending["secret"],
+                                                     aws_totp.counter_at(hub.clock()))})
+    assert r.status_code == 403 and "recovery_codes" not in r.json()
+    assert hub.users.totp_enabled("ops") is False
+
+
+def test_the_same_superadmin_reaches_them_once_the_password_is_their_own(hub):
+    """The lock is the issued password, not the account: its owner changes it on the
+    sign-in form, as ever, and is the superadmin again."""
+    hub.configure()
+    ops, issued = _superadmin_on_an_issued_password(hub)
+    assert ops.get("/api/auth/me").status_code == 200       # the way out stays open
+    own = "ops-own-long-Passw0rd"
+    assert ops.post("/api/auth/password", json={
+        "username": "ops", "current_password": issued, "new_password": own}).status_code == 200
+    assert hub.password_login(ops, "ops", own).status_code == 200
+    assert ops.get("/api/admin/sso/idps").status_code == 200
+    assert ops.get("/api/admin/sso/policy").status_code == 200
+    assert ops.post("/api/auth/totp/begin").status_code == 200
+
+
 def test_the_client_secret_is_stored_as_a_reference_and_kept_on_update(hub):
     hub.configure()
     row = hub.sso.store.get_idp("okta")
@@ -675,6 +830,96 @@ def test_the_issuer_cannot_change_under_a_live_provider_and_a_change_revokes(hub
     assert hub.admin.put("/api/admin/sso/idps/okta",
                          json={"issuer": "https://other.example.test"}).status_code == 200
     assert hub.ws.principal_memberships(user) == {}
+
+
+def _idp_body(hub, idp_id, **spec):
+    return {"issuer": hub.idp.issuer, "client_id": hub.idp.client_id,
+            "client_secret": hub.idp.client_secret,
+            "redirect_uri": f"https://overwatch.example.test/api/auth/sso/{idp_id}/callback",
+            "scopes": "profile email groups", **spec}
+
+
+def test_a_second_provider_entry_with_the_same_issuer_is_refused(hub):
+    """AU-4. Two entries with one issuer sign the SAME account in, and each re-syncs only
+    its own grants, so a role one gave outlived the group through the other."""
+    hub.configure(mappings=(("ow-admins", "ws-a", "admin"),))
+    r = hub.admin.put("/api/admin/sso/idps/okta2", json=_idp_body(hub, "okta2"))
+    assert r.status_code == 400 and r.json()["detail"]["error"] == "config_invalid"
+    assert "'okta'" in r.json()["detail"]["message"]
+    assert hub.sso.get_idp("okta2") is None
+    # ... and an existing entry cannot be moved onto another's issuer
+    other = "https://login.example.test/tenant/v2.0"
+    assert hub.admin.put("/api/admin/sso/idps/entra",
+                         json=_idp_body(hub, "entra", issuer=other)).status_code == 200
+    r = hub.admin.put("/api/admin/sso/idps/entra", json={"issuer": hub.idp.issuer})
+    assert r.status_code == 400
+    assert hub.sso.get_idp("entra")["issuer"] == other
+
+
+def test_one_entry_per_issuer_leaves_ordinary_provider_administration_alone(hub):
+    """The legitimate cases: updating a provider in place (its own issuer is not a
+    conflict with itself), a second provider with another issuer, and re-creating a
+    provider after deleting it."""
+    hub.configure()
+    r = hub.admin.put("/api/admin/sso/idps/okta", json={"display_name": "Renamed"})
+    assert r.status_code == 200 and r.json()["display_name"] == "Renamed"
+    assert hub.admin.put("/api/admin/sso/idps/okta", json=_idp_body(hub, "okta")).status_code == 200
+    assert hub.admin.put("/api/admin/sso/idps/entra", json=_idp_body(
+        hub, "entra", issuer="https://login.example.test/tenant/v2.0")).status_code == 200
+    assert _signed_in(hub.sign_in()[0])
+    hub.admin.post("/api/admin/sso/idps/okta/enabled", json={"enabled": False})
+    assert hub.admin.post("/api/admin/sso/idps/okta/enabled",
+                          json={"enabled": True}).status_code == 200       # no twin: allowed
+    hub.admin.post("/api/admin/sso/idps/okta/enabled", json={"enabled": False})
+    assert hub.admin.delete("/api/admin/sso/idps/okta").status_code == 204
+    assert hub.admin.put("/api/admin/sso/idps/okta3", json=_idp_body(hub, "okta3")).status_code == 200
+
+
+def _legacy_twin(hub, idp_id="okta2", mappings=(("everyone", "ws-b", "auditor"),)):
+    """A second entry with okta's issuer, written the way a hub from before AU-4 holds
+    it: straight into the store, enabled."""
+    row = cnapp_sso.validate_idp(idp_id, _idp_body(hub, idp_id))
+    hub.sso.store.put_idp(row, secret_ref=hub.sso.store.get_idp("okta")["client_secret_ref"],
+                          actor="root")
+    hub.sso.store.set_enabled(idp_id, True)
+    for value, ws, role in mappings:
+        assert hub.admin.post(f"/api/admin/sso/idps/{idp_id}/mappings", json={
+            "value": value, "workspace_id": ws, "role": role}).status_code == 201
+
+
+def test_entries_that_already_share_an_issuer_still_load_sign_in_and_can_be_edited(hub):
+    """A database from before the refusal is not broken by it: both entries list, both
+    sign people in, and either can be edited, disabled and deleted."""
+    hub.configure(mappings=(("ow-admins", "ws-a", "admin"),))
+    _legacy_twin(hub)
+    assert [r["idp_id"] for r in hub.admin.get("/api/admin/sso/idps").json()] == ["okta", "okta2"]
+    assert _signed_in(hub.sign_in(idp_id="okta2", claims={"groups": ["everyone"]})[0])
+    assert _signed_in(hub.sign_in(idp_id="okta")[0])
+    r = hub.admin.put("/api/admin/sso/idps/okta2", json={"display_name": "Second"})
+    assert r.status_code == 200, r.text
+    assert hub.admin.post("/api/admin/sso/idps/okta2/enabled",
+                          json={"enabled": False}).status_code == 200
+    assert hub.admin.delete("/api/admin/sso/idps/okta2").status_code == 204
+
+
+def test_disabling_one_of_two_same_issuer_entries_withdraws_its_roles_for_good(hub):
+    """AU-4 on existing data. The role okta granted must not come back to life through
+    okta2, and okta cannot be re-enabled beside it."""
+    hub.configure(mappings=(("ow-admins", "ws-a", "admin"),))
+    _legacy_twin(hub)
+    _, c = hub.sign_in(claims={"groups": ["ow-admins", "everyone"]})
+    user = c.get("/api/auth/me").json()["username"]
+    assert hub.ws.principal_memberships(user) == {"ws-a": "admin"}
+    assert hub.admin.post("/api/admin/sso/idps/okta/enabled",
+                          json={"enabled": False}).status_code == 200
+    assert c.get("/api/auth/me").status_code == 401
+    assert hub.ws.principal_memberships(user) == {}
+    cb, c2 = hub.sign_in(idp_id="okta2", claims={"groups": ["everyone"]})
+    assert _signed_in(cb)
+    assert hub.ws.principal_memberships(user) == {"ws-b": "auditor"}
+    r = hub.admin.post("/api/admin/sso/idps/okta/enabled", json={"enabled": True})
+    assert r.status_code == 400 and "'okta2'" in r.json()["detail"]["message"]
+    assert hub.sso.get_idp("okta")["enabled"] is False
 
 
 def test_disabling_a_provider_signs_out_everyone_who_came_through_it(hub):
@@ -715,7 +960,8 @@ def test_the_test_action_reports_endpoints_hosts_and_keys(hub):
 
 def test_the_public_provider_list_shows_names_only(hub):
     hub.configure()
-    hub.configure(idp_id="entra", enable=False, mappings=())
+    hub.configure(idp_id="entra", enable=False, mappings=(),
+                  issuer="https://login.example.test/tenant/v2.0")
     r = hub.client().get("/api/auth/sso/providers")
     assert r.json() == {"providers": [{"idp_id": "okta", "display_name": "Corp Okta"}],
                         "password_login": "all"}
@@ -782,6 +1028,95 @@ def test_sso_sign_in_still_works_when_passwords_are_restricted(hub):
     hub.configure()
     _require_sso(hub, "root")
     assert _signed_in(hub.sign_in()[0])
+
+
+def _break_glass_in_a_workspace(hub):
+    """SSO required; break-glass = root and bg-ops, a local account whose only role is
+    in ws-a. Alice signs in through the provider as ws-a's admin. Returns her client."""
+    hub.configure(mappings=(("ow-admins", "ws-a", "admin"),))
+    for name in ("bg-ops", "colleague"):
+        hub.users.create_user(name, PW)
+        hub.ws.add_member("ws-a", name, role="auditor", added_by="root", now_epoch=T0)
+    assert _require_sso(hub, "root", "bg-ops").status_code == 200
+    cb, alice = hub.sign_in()
+    assert _signed_in(cb)
+    assert alice.get("/api/auth/me").json()["memberships"] == {"ws-a": "admin"}
+    return alice
+
+
+def test_a_workspace_admin_cannot_reset_or_disable_a_break_glass_account(hub):
+    """AU-7. A reset is the account's password, and a break-glass account keeps password
+    sign-in while everyone else is held to the identity provider: a workspace admin who
+    reset one held a way in that survived their own removal at the provider."""
+    alice = _break_glass_in_a_workspace(hub)
+    before = hub.users.get_user("bg-ops")["password_hash"]
+    r = alice.post("/api/auth/users/bg-ops/password", json={"workspace_id": "ws-a"})
+    assert r.status_code == 403 and r.json()["detail"] == "requires platform superadmin"
+    assert hub.users.get_user("bg-ops")["password_hash"] == before
+    r = alice.post("/api/auth/users/bg-ops/status",
+                   json={"workspace_id": "ws-a", "status": "disabled"})
+    assert r.status_code == 403
+    assert hub.users.get_user("bg-ops")["status"] == "active"
+    assert hub.password_login(hub.client(), "bg-ops").status_code == 200
+    # nor are its details listed, and the row does not say it is break-glass
+    rows = {u["username"]: u for u in
+            alice.get("/api/auth/users", params={"workspace_id": "ws-a"}).json()}
+    assert set(rows["bg-ops"]) == {"username", "role", "withheld"}
+    assert "break" not in rows["bg-ops"]["withheld"]
+
+
+def test_a_workspace_admin_cannot_create_an_account_under_a_break_glass_name(hub):
+    """The list can name an account that does not exist yet while single sign-on is not
+    required. Whoever creates it receives its password."""
+    hub.configure(mappings=(("ow-admins", "ws-a", "admin"),))
+    r = hub.admin.put("/api/admin/sso/policy",
+                      json={"sso_required": False, "break_glass": ["root", "future-bg"]})
+    assert r.status_code == 200, r.text
+    _, alice = hub.sign_in()
+    r = alice.post("/api/auth/users", json={"workspace_id": "ws-a", "username": "future-bg",
+                                            "role": "auditor"})
+    assert r.status_code == 409 and "password" not in r.json()
+    assert r.json()["detail"] == cnapp_authn_api.USERNAME_NOT_AVAILABLE
+    assert hub.users.get_user("future-bg") is None
+    assert hub.admin.post("/api/auth/users", json={
+        "workspace_id": "ws-a", "username": "future-bg", "role": "auditor"}).status_code == 201
+
+
+def test_break_glass_accounts_stay_manageable_by_a_superadmin_and_others_by_their_admin(hub):
+    """The legitimate cases: the superadmin resets and disables a break-glass account,
+    and the workspace admin (an SSO account) still manages an ordinary colleague."""
+    alice = _break_glass_in_a_workspace(hub)
+    r = alice.post("/api/auth/users/colleague/password", json={"workspace_id": "ws-a"})
+    assert r.status_code == 200 and r.json()["password"], r.text
+    assert alice.post("/api/auth/users/colleague/status",
+                      json={"workspace_id": "ws-a", "status": "disabled"}).status_code == 200
+    r = hub.admin.post("/api/auth/users/bg-ops/password", json={"workspace_id": "ws-a"})
+    assert r.status_code == 200 and r.json()["password"], r.text
+    assert hub.admin.post("/api/auth/users/bg-ops/status",
+                          json={"workspace_id": "ws-a", "status": "disabled"}).status_code == 200
+    assert hub.admin.post("/api/auth/users/bg-ops/status",
+                          json={"workspace_id": "ws-a", "status": "active"}).status_code == 200
+
+
+def test_without_single_sign_on_there_are_no_break_glass_accounts():
+    """``add_auth_routes`` without a policy (a hub with local accounts only, and every
+    test hub that mounts the auth routes alone) manages accounts as before."""
+    from store import cnapp_backend as B
+    import tempfile
+    be = B.backend_for(f"sqlite:///{tempfile.mkdtemp()}/plain.db", check_same_thread=False)
+    users, ws = cnapp_authn.UserStore(be), cnapp_workspace.WorkspaceStore(be)
+    ws.create_workspace("ws-a", name="a", now_epoch=T0)
+    for name, role in (("anna", "admin"), ("bg-ops", "auditor")):
+        users.create_user(name, PW)
+        ws.add_member("ws-a", name, role=role, added_by="root", now_epoch=T0)
+    api = FastAPI()
+    cnapp_authn_api.add_auth_routes(api, users, ws)
+    app = FastAPI()
+    app.mount("/api", api)
+    anna = TestClient(app)
+    assert Hub.password_login(anna, "anna").status_code == 200
+    assert anna.post("/api/auth/users/bg-ops/password",
+                     json={"workspace_id": "ws-a"}).status_code == 200
 
 
 # ── the shipped entry point ──────────────────────────────────────────────────
