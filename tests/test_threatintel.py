@@ -256,6 +256,19 @@ class TestThreatIntelService(unittest.TestCase):
         self.assertIsNone(r["counts"]["ioc_matches"])
         self.assertIn("ioc_reason", r)
 
+    def test_copilot_says_ioc_matching_was_not_evaluated_rather_than_none_or_zero(self):
+        from engine import aws_copilot_agent
+        text, _cites = aws_copilot_agent._c_threat_intel(
+            {"counts": {"enriched": 0, "actively_exploited": 0, "ioc_matches": None},
+             "summary": {}, "cves": []})
+        self.assertIn("IOC matching was not evaluated", text)
+        self.assertNotIn("None IOC", text)
+        self.assertNotIn("0 IOC match", text)
+        text, _cites = aws_copilot_agent._c_threat_intel(
+            {"counts": {"enriched": 0, "actively_exploited": 0, "ioc_matches": 0},
+             "summary": {}, "cves": []})
+        self.assertIn("0 IOC match(es).", text)
+
 
 if __name__ == "__main__":
     unittest.main()
