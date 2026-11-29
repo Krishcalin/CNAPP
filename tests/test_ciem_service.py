@@ -102,6 +102,27 @@ def test_org_ciem_rollup():
     assert all(p["account"] == ACCT for p in out["principals"])
 
 
+def test_org_ciem_names_the_accounts_it_does_not_cover():
+    """CA-6: the roll-up is over accounts with a stored graph. An active account with no
+    scan, or with a scan that stored no graph, is declared and not silently skipped."""
+    svc = _svc(_graph())
+    out = svc.org_ciem()
+    assert out["accounts_without_scan"] == [] and out["accounts_without_scan_total"] == 0
+    assert out["accounts_without_graph"] == [] and out["accounts_without_graph_truncated"] is False
+    for acct, payload in (("222233334444", None),
+                          ("333344445555", {"account": "333344445555", "results": []})):
+        svc.registry.upsert_account(acct, now_epoch=1000, role_arn="r", external_id_ref="ssm://x")
+        svc.registry.set_onboarding_status(acct, "active", 1000)
+        if payload:
+            svc.results.put(acct, payload)
+    out = svc.org_ciem()
+    assert out["counts"]["principals"] == 4                 # the scanned account's, unchanged
+    assert out["accounts_without_scan"] == ["222233334444"]
+    assert out["accounts_without_scan_total"] == 1
+    assert out["accounts_without_graph"] == ["333344445555"]
+    assert [a["account"] for a in out["accounts"]] == [ACCT]
+
+
 # ── API ────────────────────────────────────────────────────────────────────────────
 try:
     from hub import cnapp_api

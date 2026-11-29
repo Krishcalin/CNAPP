@@ -119,6 +119,8 @@ const META: Record<string, NodeMeta> = {
 
   // Kubernetes
   KubePod: { icon: Hexagon, label: 'Pod', tone: 'var(--info)' },
+  // a cluster's node, carrying which cloud instance it is (engine/k8s_nodes)
+  KubeNode: { icon: Server, label: 'K8s node', tone: 'var(--info)' },
   // the image a pod runs, by digest, with its CVEs (engine/k8s_image_vulns)
   KubeImage: { icon: Container, label: 'Running image', tone: 'var(--info)' },
   KubeServiceAccount: { icon: BadgeCheck, label: 'K8s service account', tone: 'var(--accent)' },

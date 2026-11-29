@@ -20,8 +20,12 @@ CKV_AZURE_115 / KICS 599318f2 (private cluster only, ignoring authorized ranges,
 public cluster restricted to ranges fails them and passes AZ-AKS-02), CKV_AZURE_6 on ARM
 (does not exempt a private cluster), CKV_AZURE_236 and CKV_AZURE_134 (each half of
 AZ-AI-01, which is keys AND every network), CKV_AZURE_218 (rejects TLS 1.2 predefined
-policies AZ-AGW-02 accepts), and KICS 6ccb85d7 (requires a private endpoint as well as
-private nodes).
+policies AZ-AGW-02 accepts), KICS 6ccb85d7 (requires a private endpoint as well as
+private nodes), and KICS bc280331 (its query fires on the cloud-platform scope whatever
+the service account, while GCP-VM-02 is the default account with that scope and GCP-VM-39
+any other account: a hit does not say which of the two failed. Read in the query's
+``query.rego`` on 2026-11-29; it was mapped to GCP-VM-02 while that check covered every
+account).
 
 HOW EACH ID WAS VERIFIED (2026-11-11), read off the published catalogues rather than from
 memory: Checkov ids from its policy index (checkov.io, "5.Policy Index" pages for
@@ -152,10 +156,11 @@ RULES: Tuple[EngineRule, ...] = (
     _ck("CKV_GCP_30", ["GCP-VM-01"], [TF]),
     _kx("3cb4af0b-056d-4fb1-8b95-fdc4593625ff", ["GCP-VM-01"], [TF],
         "Using Default Service Account"),
+    # GCP-VM-02 is the default service account with full scope since review 2026-11-22
+    # K-7, which is what CKV_GCP_31 decides. KICS bc280331 ("VM With Full Cloud Access")
+    # is no longer here: see the module docstring.
     _ck("CKV_GCP_31", ["GCP-VM-02"], [TF],
-        "fires only for the default service account (or none named) with full scope"),
-    _kx("bc280331-27b9-4acb-a010-018e8098aa5d", ["GCP-VM-02"], [TF],
-        "VM With Full Cloud Access", "matches only the short alias 'cloud-platform'"),
+        "passes an instance whose name starts with gke-"),
     _ck("CKV_GCP_32", ["GCP-VM-03"], [TF]),
     _kx("3e4d5ce6-3280-4027-8010-c26eeea1ec01", ["GCP-VM-03"], [TF],
         "Project-wide SSH Keys Are Enabled In VM Instances"),

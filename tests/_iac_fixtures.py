@@ -346,6 +346,21 @@ resource "google_compute_project_metadata" "project" {
     team = "web"
   }
 }
+resource "google_service_account" "wide" {
+  account_id = "wide"
+}
+resource "google_compute_instance" "wide" {
+  name         = "vm-wide"
+  machine_type = "e2-small"
+  zone         = "europe-west1-b"
+  network_interface {
+    network = "default"
+  }
+  service_account {
+    email  = google_service_account.wide.email
+    scopes = ["cloud-platform"]
+  }
+}
 resource "google_compute_instance" "bad" {
   name           = "vm-bad"
   machine_type   = "e2-small"

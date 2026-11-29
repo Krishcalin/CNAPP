@@ -6,6 +6,112 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased — AccuKnox parity
 
+### Fixed — the MCP server on a real report (review 2026-11-29, MC-1 to MC-10)
+
+The MCP server (`hub/cnapp_mcp.py`) was tested against a report written by hand in the
+test file. That report had keys that no writer emits, so several tools did not work on a
+report the scanner or the hub produces. The tests now read the golden reports.
+
+- **Coverage (MC-1).** The scanner's `--json` report has no coverage manifest.
+  `overwatch_coverage` returned empty lists and `complete: null` for it, which reads as
+  "nothing was unevaluated". It now returns `complete: false`, says the manifest is absent,
+  and returns `posture_coverage` and the rows that say NOT EVALUATED. For the hub's shape it
+  also returns `not_enumerable`, `scanned_regions`, `region_scope` and `enumerated`.
+- **Redaction (MC-2, MC-7).** Every bare resource name was served: bucket names, user
+  names, instance ids. The server now learns the names from each finding's `resource`, the
+  attack-path nodes, the choke points and the label that ends a message, and replaces them
+  in all text it returns. ARNs are matched in any letter case and end at closing
+  punctuation. E-mail addresses are redacted. Pseudonyms are 12 hex digits, not 6. The
+  scanner's placeholder words (`account`, `all-users`) stay readable. `docs/MCP.md` lists
+  what is not caught.
+- **Check reference (MC-3).** `overwatch_check_reference` failed for every check, because
+  `finding_catalog` is a list. It now works, and returns the reference fields only, never
+  the `affected` resources or `evidence` that the report keeps beside them.
+- **Zero rows (MC-4).** Filters ignore letter case. A result filtered by check or section
+  carries `not_evaluated`; `coverage_note` and `filter_matched_nothing_known` say when zero
+  rows is not a clean answer.
+- **Data marking (MC-5).** Every tool result starts with a `_notice` that the rest is
+  untrusted data from the scanned estate.
+- **Choke points (MC-6)** are cut at `limit`, and `choke_point_count` gives the total.
+- **Audit (MC-8).** The audit row's size and SHA-256 are over the exact text returned.
+  The server does not start when the audit log is empty or cannot be opened. A result
+  whose audit row cannot be written is withheld. This changes earlier behaviour: such a
+  result used to be served.
+- **Client configuration (MC-9).** The documented configuration could not start the
+  server. It now uses `-m hub.cnapp_mcp` with `PYTHONPATH`, and a test starts it.
+- **Summary and protocol (MC-10).** The summary has FAIL and WARN counts by severity, and
+  gives a reason when the report has no scan time. A message with no `id` is not run and
+  not answered.
+- **Not changed:** the scanner's `--json` report and the AWS goldens. Writing the coverage
+  manifest into that report would let the server name every unevaluated check; that is a
+  separate decision.
+
+### Added — two more Oracle Cloud attack paths
+
+- **`OCI-PATH-02` (HIGH):** an instance the internet can reach, or a user whose sign-in is
+  weak (no MFA on a console password, or an API key past 90 days), may manage a
+  compartment that has compartments under it. Compartments inherit their parent's
+  policies, so the grant reaches all of them.
+- **`OCI-PATH-03` (HIGH):** a weakly signed-in user holds both `use groups` and `use users`
+  in the tenancy, with nothing excluding the group that administers it, and so can add
+  themself to that group. Oracle's documented guard, `where target.group.name !=
+  'Administrators'`, closes it.
+- Both use the reads the scan already makes: **no new policy statement to apply.** Their
+  paths are ranked with the others; a user with a weak sign-in is an entry.
+- `OCI-PATH-01` now reports unread root-compartment policies as not established.
+- The Oracle sandbox plants `OCI-PATH-02`, and `OCI-PATH-01` and `OCI-PATH-03` when
+  `plant_tenancy_paths` is set.
+
+### Added — Kubernetes node identity: which cloud instance a node is
+
+A cluster scan now reads which cloud instance each node runs on, and the cross-cloud view
+joins the node to that instance when the scope that holds it is connected.
+
+- **The read:** each node's name and `spec.providerID`, through the `nodes` list the reader
+  role already grants (D37). The role did not change.
+- **The shapes** are the ones the cloud providers' own code builds (cloud-provider-aws,
+  cloud-provider-gcp, cloud-provider-azure). `docs/MULTICLOUD_ROADMAP.md` §13 records each
+  file, commit and line. Any other value is reported as not established.
+- **A new check, `K8S-NI-01`** (LOW, a relationship to review). It reports the kinds of
+  instance the nodes are, and WARNs for a node that names none. It never fails. A cluster
+  whose role lacks `nodes` shows it as not evaluated and names the `list nodes` grant.
+- **A new node kind, `KubeNode`.** A pod's edge to its node is conditional, because whether
+  the pod can reach the instance metadata endpoint is not read. Only a `hostNetwork` pod's
+  edge is unconditional.
+- **The cross-cloud view** gains `node_links` and `node_link_counts`: every node, with the
+  instance it is or the reason none is joined.
+- **Changed output:** a cluster's stored graph now holds its nodes, the pods the internet
+  reaches and the `hostNetwork` pods outside the system namespaces. Its inventory gains
+  `node_identity`. Its results gain the `K8S-NI-01` rows.
+- **Not yet joined:** an AWS instance the AWS scan did not draw (it draws an instance's
+  profile only when the instance is internet-exposed), and an Azure scale set instance
+  (the Azure inventory reads virtual machines only). Both are listed with the reason.
+
+### Added — Alibaba Cloud, first slice
+
+- **An Alibaba Cloud account can be connected and scanned** (International site). The scan
+  reads the account's RAM users, their console logon profiles, MFA devices and AccessKey
+  pairs. Each read needs one RAM action, the one Alibaba's API reference names for it:
+  `ram:ListUsers`, `ram:GetLoginProfile`, `ram:GetUserMFAInfo`, `ram:ListAccessKeys`.
+- **Two checks:** `ALI-IAM-01` (HIGH), a RAM user who can sign in to the console has no MFA
+  device bound, and `ALI-IAM-02` (MEDIUM), an active AccessKey pair is older than 90 days.
+  A read that is refused, throttled or fails is reported as NOT EVALUATED with the action
+  it needed. One user's failed read is that user's warning. No CIS number is cited.
+- **How the hub signs in.** It assumes a scanner role you create, with an ExternalId, and
+  checks which account the role acts in before reading anything. The ExternalId is kept in
+  the secret store, never in the connection. Today the hub signs that call with an
+  AccessKey pair of its own RAM user, a long-lived secret, so the connection is rated
+  DEGRADED. The keyless methods (`oidc_role`, `ecs_role`) can be stored and are refused
+  when a scan starts, with the reason.
+- **Refused:** the China site, any mainland China region, a Resource Directory or folder
+  (only one account is scanned), and `ResourceDirectoryAccountAccessRole`.
+- **Not yet:** a console form, roles and policies, regional resources, the access graph and
+  attack paths, and Alibaba's own security services. `deploy/alibaba/README.md` is the
+  onboarding guide.
+- **New dependencies:** `alibabacloud_ram20150501==1.5.0`, `alibabacloud_sts20150401==1.2.0`
+  and `alibabacloud_tea_openapi==0.4.8`, imported only by `providers/ali_client.py`.
+  NETWORK.md lists the two hosts called: `sts.<region>.aliyuncs.com` and `ram.aliyuncs.com`.
+
 ### Changed — settings are named `MONITORCLOUD_*`; the `OVERWATCH_*` names are still read
 
 The rename to MonitorCloud left the product's own settings under the old name. They are now

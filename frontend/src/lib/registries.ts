@@ -2,7 +2,7 @@
 // the Registries screen. The hub validates everything again; these only shape what is shown
 // and what is sent, so the screen never says more than the hub stored.
 
-import type { RegistryConnectorRow, RegistryPattern, RegistryPatterns } from '../api/types'
+import type { OciImageRow, RegistryConnectorRow, RegistryPattern, RegistryPatterns } from '../api/types'
 
 export type Level = 'repositories' | 'tags'
 export type Side = 'include' | 'exclude'
@@ -60,7 +60,9 @@ export function lastScanLabel(r: Pick<RegistryConnectorRow, 'last_scan' | 'confi
   const gaps = ls.gaps ?? 0
   const gapText = gaps ? ` (${gaps} part${gaps === 1 ? '' : 's'} could not be read)` : ''
   if (ls.status === 'failed') return { text: 'Failed', tone: 'crit', detail: `Nothing could be scanned${gapText}.` }
-  if (ls.status === 'incomplete') return { text: 'Incomplete', tone: 'med', detail: `${ls.ok} of ${ls.images} images scanned${gapText}.` }
+  const unmatched = ls.unmatched ?? 0
+  const matchText = unmatched ? `; ${unmatched} scanned image${unmatched === 1 ? ' was' : 's were'} not fully matched against CVEs` : ''
+  if (ls.status === 'incomplete') return { text: 'Incomplete', tone: 'med', detail: `${ls.ok} of ${ls.images} images scanned${gapText}${matchText}.` }
   return { text: 'Completed', tone: 'ok', detail: `${ls.ok} of ${ls.images} images scanned.` }
 }
 
@@ -125,6 +127,9 @@ export function registrySummary(rows: readonly RegistryConnectorRow[]): Registry
   const images = sum((ls) => ls.images)
   const okImages = sum((ls) => ls.ok)
   const unreadImages = Math.max(0, images - okImages)
+  // scanned, yet not (fully) matched against vulnerability signatures: their zero is not
+  // "no known CVE" (CB-1)
+  const unmatchedImages = sum((ls) => ls.unmatched ?? 0)
   // a scan that failed, or that could not enumerate part of the registry, read less than
   // the registry holds whatever its image counts say
   const failed = scannedRows.filter((r) => {
@@ -138,6 +143,7 @@ export function registrySummary(rows: readonly RegistryConnectorRow[]): Registry
   }
   if (failed) gaps.push(`${failed} registr${failed === 1 ? 'y’s' : 'ies’'} latest scan failed or was incomplete`)
   if (unreadImages) gaps.push(`${unreadImages} image${unreadImages === 1 ? '' : 's'} could not be scanned`)
+  if (unmatchedImages) gaps.push(`${unmatchedImages} scanned image${unmatchedImages === 1 ? ' was' : 's were'} not fully matched against CVEs`)
   const whole = gaps.length === 0
   const note = scannedRows.length === 0
     ? (rows.length ? 'No registry has a stored scan yet, so there are no vulnerability counts. This is not a count of zero.' : null)
@@ -152,4 +158,54 @@ export function registrySummary(rows: readonly RegistryConnectorRow[]): Registry
     registries: rows.length, scanned: scannedRows.length, unscanned, images, okImages, unreadImages,
     critical: tile(sum((ls) => ls.critical), 'crit'), high: tile(sum((ls) => ls.high), 'high'), note,
   }
+}
+
+// ── one image's CVE cell ──────────────────────────────────────────────────────
+export interface CveCell {
+  /** 'clean': the green "no known CVE"; 'count': a number; 'unmatched': no claim */
+  kind: 'clean' | 'count' | 'unmatched'
+  text: string
+  tone: Tone
+  /** the reason, shown beside the cell whenever it is not empty */
+  detail: string
+}
+
+/**
+ * What a scanned image's CVE cell says. The row used to turn green on `vuln_count === 0`
+ * alone, so an image scanned by a hub that held no signature, or one whose OS packages
+ * the engine could not inventory, read "no known CVE" for a match that never ran (CB-1).
+ * Green needs the hub to state that matching happened; a count found by a partial match
+ * is a lower bound and says so.
+ */
+export function cveCell(im: Pick<OciImageRow, 'vuln_count' | 'matched' | 'match_note'>): CveCell {
+  const why = im.match_note || 'the hub did not say why'
+  if (im.matched === true) {
+    return im.vuln_count === 0
+      ? { kind: 'clean', text: 'no known CVE', tone: 'ok', detail: '' }
+      : { kind: 'count', text: `${im.vuln_count} CVE`, tone: 'muted', detail: '' }
+  }
+  if (im.matched === false) {
+    return im.vuln_count === 0
+      ? { kind: 'unmatched', text: 'not matched', tone: 'med', detail: why }
+      : { kind: 'count', text: `at least ${im.vuln_count} CVE`, tone: 'med', detail: `not fully matched: ${why}` }
+  }
+  // a row stored before the hub recorded whether matching ran
+  const old = 'This scan was stored before the hub recorded whether CVE matching ran. Scan the registry again.'
+  return im.vuln_count === 0
+    ? { kind: 'unmatched', text: 'CVE match not recorded', tone: 'muted', detail: old }
+    : { kind: 'count', text: `${im.vuln_count} CVE`, tone: 'muted', detail: old }
+}
+
+// ── a member restricted to visibility groups ──────────────────────────────────
+/**
+ * The hub answers a restricted member with no registry at all and refuses an add with a
+ * 403 (cnapp_api /registries): a registry is workspace-wide, so no group can select it.
+ * The screen used to read that as "No registry yet. Add one here" (CB-7).
+ */
+export const RESTRICTED_REGISTRIES =
+  'Registries are workspace-wide, and your view is limited to visibility groups, so none is shown here ' +
+  'and you cannot add one. This does not mean the workspace has no registry. Ask a workspace administrator.'
+
+export function registriesAccess(v: { restricted: boolean } | null | undefined): { canAdd: boolean; withheld: string | null } {
+  return v?.restricted ? { canAdd: false, withheld: RESTRICTED_REGISTRIES } : { canAdd: true, withheld: null }
 }

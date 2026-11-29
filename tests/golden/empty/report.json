@@ -13175,5 +13175,9 @@
         "why": "the cluster scan lists Ingresses only for the addresses and host names of their load balancers (the attack surface), not their routes, and does not list gateways or HTTP routes; reading routes is a new grant on the overwatch-reader ClusterRole"
       }
     ]
+  },
+  "patch_compliance": {
+    "as_of_epoch": 1768478400,
+    "instances": []
   }
 }

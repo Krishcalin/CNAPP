@@ -236,3 +236,43 @@ class TestApi(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ── review 2026-11-29, CB-17: the 500-row cap is declared and the roll-up is a count ──
+def _admission_service():
+    from store import aws_state
+    from hub.cnapp_registry import AccountRegistry
+    from hub.cnapp_service import InMemoryResultStore, PlatformService
+    reg = AccountRegistry.open(":memory:")
+    return PlatformService(
+        registry=reg, results=InMemoryResultStore(), hub_role_arn="a", cfn_template_url="b",
+        secret_writer=lambda a, v: "ssm://x", secret_reader=lambda r: "x",
+        state=aws_state.StateStore(reg._be), clock=lambda: 5000)
+
+
+def test_the_admission_roll_up_counts_the_ledger_not_the_page():
+    svc = _admission_service()
+    for i in range(520):
+        svc.state.record_admission_decision(
+            {"cluster": "prod", "kind": "Pod", "name": f"p{i}",
+             "decision": "deny" if i % 4 else "warn", "reasons": ["privileged"]}, 1000 + i)
+    out = svc.admission_decisions()
+    assert len(out["decisions"]) == 500                       # the page
+    assert out["decisions_total"] == 520 and out["decisions_truncated"] is True
+    assert out["summary"] == {"total": 520, "deny": 390, "warn": 130}
+    assert out["decisions"][0]["name"] == "p519"              # newest first
+
+
+def test_a_small_admission_ledger_is_whole_and_says_so():
+    svc = _admission_service()
+    svc.state.record_admission_decision({"workspace_id": "ws-a", "cluster": "ca",
+                                         "decision": "deny", "reasons": ["x"]}, 1000)
+    svc.state.record_admission_decision({"workspace_id": "ws-b", "cluster": "cb",
+                                         "decision": "warn", "reasons": ["y"]}, 2000)
+    out = svc.admission_decisions()
+    assert out["decisions_total"] == 2 and out["decisions_truncated"] is False
+    assert out["summary"] == {"total": 2, "deny": 1, "warn": 1}
+    # the count is isolated exactly as the list is
+    assert svc.state.count_admission_decisions(workspace_id="ws-a") == {"deny": 1}
+    assert svc.state.count_admission_decisions(cluster="cb") == {"warn": 1}
+    assert svc.state.count_admission_decisions(workspace_id="ws-none") == {}

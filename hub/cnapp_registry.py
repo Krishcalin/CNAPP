@@ -215,13 +215,16 @@ class AccountRegistry:
         ts = make_scan_ts(now_epoch)
         err_code = next((c.error_code for c in result.checks
                          if c.status == "fail" and c.error_code), None)
-        # serialized() across the pool: the consecutive_failures increment is a cross-
-        # connection read-modify-write; a pooled transaction() alone gives per-row atomicity
-        # but not mutual exclusion, so two concurrent UNAUTHORIZED validations on two pooled
-        # connections would each read N and write N+1 (lost update). On sqlite it is a
-        # reentrant no-op. record_health is infrequent (validation cadence), so serializing
-        # it does not touch the concurrent scan/findings path.
+        # The consecutive_failures increment is a read-modify-write; a pooled transaction()
+        # alone gives per-row atomicity but not mutual exclusion, so two concurrent
+        # UNAUTHORIZED validations on two connections would each read N and write N+1 (lost
+        # update). serialized() orders the threads of this process, and lock_key orders the
+        # PROCESSES sharing the database (the hub and the scan worker both validate): on
+        # Postgres it is an advisory lock on this connection's key, held to the end of the
+        # transaction (review PG-5). On sqlite both are no-ops. record_health is infrequent
+        # (validation cadence), so serializing it does not touch the scan/findings path.
         with self._be.serialized(), self._be.transaction():   # atomic read-modify-write
+            self._be.lock_key("connection-health:%s|%s" % (account, role_arn))
             prev = self._be.query_one("SELECT consecutive_failures FROM connection_health "
                                       "WHERE account=? AND role_arn=?", (account, role_arn))
             prev_cf = int(prev["consecutive_failures"]) if prev else 0
@@ -278,6 +281,8 @@ class AccountRegistry:
         """Record whether a hub-side component works. A failure keeps the time it began
         and counts consecutive failing observations; a success clears both."""
         with self._be.serialized(), self._be.transaction():
+            # Across processes too, as record_health (review PG-5).
+            self._be.lock_key("hub-health:%s" % component)
             prev = self._be.query_one("SELECT * FROM hub_health WHERE component=?",
                                       (component,))
             prev = dict(prev) if prev else {}

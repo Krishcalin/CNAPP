@@ -2,7 +2,7 @@
 
 MonitorCloud reads an Oracle Cloud tenancy with an API key: the Identity API in the home
 region, and the Networking, Compute and Object Storage APIs in every subscribed region. It
-runs seven checks:
+runs nine checks:
 
 | Check | Severity | What it finds |
 |---|---|---|
@@ -13,6 +13,8 @@ runs seven checks:
 | `OCI-OBJ-01` | HIGH | An Object Storage bucket allows public reads |
 | `OCI-MON-01` | MEDIUM | Cloud Guard is not enabled for the tenancy |
 | `OCI-PATH-01` | CRITICAL | An instance the internet can reach is in a dynamic group that can administer the tenancy |
+| `OCI-PATH-02` | HIGH | An instance the internet can reach, or a user whose sign-in is weak, may manage a compartment that has compartments under it, which inherit the grant |
+| `OCI-PATH-03` | HIGH | A user whose sign-in is weak may change group membership with nothing excluding the group that administers the tenancy, and so can add themself to it |
 
 It also reads the tenancy's public IP addresses and the records of its public DNS zones, so
 the attack surface's outward view covers Oracle Cloud as it covers the other clouds.
@@ -23,6 +25,19 @@ in (their matching rules), and which groups and dynamic groups a root-compartmen
 lets `manage all-resources` or `manage policies` in tenancy. `OCI-PATH-01` is decided on
 that graph, and its attack paths and choke points are ranked like the other clouds'. The
 route table is not read, so an exposed hop is marked as carrying a condition.
+
+The same graph decides two more paths, from the same reads (no new statement to apply):
+
+- `OCI-PATH-02`. A policy that lets a group or dynamic group `manage all-resources` or
+  `manage policies` in a compartment also holds in every compartment under it (Oracle:
+  "Compartments inherit any policies from their parent compartment"). It fails when the
+  holder is easy to become: an instance the internet reaches, or a user whose sign-in is
+  weak, meaning `OCI-IAM-01` or `OCI-IAM-02` fails for them.
+- `OCI-PATH-03`. Adding a user to a group takes both `use groups` and `use users`
+  (Oracle's IAM policy reference). A weakly signed-in user who holds both in the tenancy
+  can add themself to the group that administers it, unless both statements carry the
+  condition Oracle documents: `where target.group.name != 'Administrators'`. A `where`
+  clause MonitorCloud cannot decide marks the hop as carrying a condition.
 
 `read instances` lets the key read an instance's metadata, which can hold SSH keys and
 cloud-init user data. MonitorCloud drops `metadata` and `extended_metadata` as each list

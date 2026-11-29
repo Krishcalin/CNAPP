@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { assetDetail, assetHref, instanceDetail, instanceHref, seg, vulnFix } from './surfaceDetail'
+import { assetDetail, assetHref, instanceDetail, instanceHref, seg, vulnFix, detailLimits, mayClaimNoFix } from './surfaceDetail'
 import type { AttackPath, ChokePoint, FindingCatalogEntry, IngestedVuln } from '../api/types'
 
 const ENI = 'arn:aws:ec2:us-east-1:111111111111:network-interface/eni-1'
@@ -167,5 +167,44 @@ describe('instanceDetail', () => {
   it('instanceHref carries the account and the instance id', () => {
     expect(instanceHref({ id: 'i-1', account: '111111111111' })).toBe(
       '/patch-management/instance?account=111111111111&id=i-1')
+  })
+})
+
+// CA-5: the detail pages filtered the summary's top-10 choke points and said nothing.
+describe('detailLimits', () => {
+  const choke = (id: string) => ({ node_id: id }) as unknown as ChokePoint
+  it('a whole choke-point list has no note and allows the "no recorded fix" line', () => {
+    const l = detailLimits({ choke_points: [choke('a')], choke_points_total: 1, choke_points_truncated: false })
+    expect(l).toEqual({ chokesCut: false, chokesNote: null, pathsPartial: false, pathsNote: null })
+    expect(mayClaimNoFix(l, { summaryUnread: false, vulnsCut: false })).toBe(true)
+  })
+  it('a cut list says the page checked the top ten only', () => {
+    const l = detailLimits({ choke_points: Array.from({ length: 10 }, (_x, i) => choke(String(i))),
+      choke_points_total: 37, choke_points_truncated: true })
+    expect(l.chokesCut).toBe(true)
+    expect(l.chokesNote).toBe('This page checked the top 10 choke points only, of 37 (+27 more). This resource may be a choke point that is not among them.')
+    expect(mayClaimNoFix(l, { summaryUnread: false, vulnsCut: false })).toBe(false)
+  })
+  it('a truncated flag with no total still counts as cut', () => {
+    const l = detailLimits({ choke_points: [choke('a')], choke_points_truncated: true })
+    expect(l.chokesCut).toBe(true)
+    expect(l.chokesNote).toMatch(/^This page checked the top 1 choke points only\./)
+  })
+  it('an unread summary checked nothing, so nothing may be claimed', () => {
+    const l = detailLimits(null)
+    expect(l.chokesCut).toBe(true)
+    expect(mayClaimNoFix(l, { summaryUnread: true, vulnsCut: false })).toBe(false)
+  })
+  it('a cut vulnerability list also withholds the claim', () => {
+    const l = detailLimits({ choke_points: [], choke_points_total: 0, choke_points_truncated: false })
+    expect(mayClaimNoFix(l, { summaryUnread: false, vulnsCut: true })).toBe(false)
+  })
+  it('reads the partial-paths flag and quotes the caveat the scan gave', () => {
+    const l = detailLimits({ choke_points: [], choke_points_total: 0, choke_points_truncated: false,
+      attack_paths_partial: true, caveats: ['x', 'The ranked attack paths are partial: the search budget ran out.'] })
+    expect(l.pathsPartial).toBe(true)
+    expect(l.pathsNote).toContain('a path that is not listed here may exist')
+    expect(l.pathsNote).toContain('the search budget ran out')
+    expect(detailLimits({ choke_points: [] }).pathsNote).toBeNull()
   })
 })

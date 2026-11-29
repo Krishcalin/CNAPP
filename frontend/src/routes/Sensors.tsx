@@ -97,7 +97,7 @@ export function Sensors() {
           <Cpu size={22} className="text-accent" /> Sensors
         </h1>
         <p className="text-ink2 text-sm mt-1">
-          The owned eBPF runtime sensors for your {org ? 'entire estate' : `account ${scope}`}.
+          The owned eBPF runtime sensors enrolled for {org ? 'the active AWS accounts in view' : `account ${scope}`}.
           This is an <b>opt-in SKU</b> that adds kernel-level runtime detail. Enrolled sensors send
           process, syscall and network telemetry to your own hub. The data only comes in to your hub,
           so the zero-telemetry rule still holds. Their runtime detections go into the same

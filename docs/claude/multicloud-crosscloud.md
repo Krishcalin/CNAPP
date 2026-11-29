@@ -85,7 +85,31 @@ Moved out of `CLAUDE.md`. `CLAUDE.md` holds the rules every task needs.
   - **Cross-cloud console screen:** `routes/CrossCloud.tsx` + `lib/crosscloud.ts`. A node's
     cloud is the one the hub states (`nodes` in the view, `cnapp_stitch.node_rows`). It is
     never guessed from an id. `/cross-cloud` is in `SCOPE_AWARE_ROUTES` because it is the
-    same under every scope. Raise `ESTATE_VIEW` when the view reads more (it is 5).
+    same under every scope. Raise `ESTATE_VIEW` when the view reads more (it is 7). The
+    view names the connected accounts and scopes with no stored scan
+    (`scopes_without_scan`, set in `PlatformService.estate`), and `coverage.complete` is
+    false while there are any: the screen says "Every connected scope was joined" only of
+    the connected ones.
+  - **A cluster's node and the instance it is (2026-11-29):** `cnapp_stitch.stitch_nodes`.
+    - **The join is an EQUALITY** on what the node's `spec.providerID` names
+      (`engine/k8s_nodes`, see `multicloud-kubernetes.md`): an EC2 instance id, a Compute
+      Engine project, zone and name, or an Azure virtual machine id, compared ignoring case.
+    - **It draws `KubeNode -ATTACHED_TO-> instance`** only when the union holds that
+      instance. The instance's own identity is whatever that cloud's scan drew from it.
+      No edge runs from the instance back into the cluster.
+    - **A missing other side is a row, never an edge.** The view's `node_links` lists
+      every node as `joined`, `unresolved`, `undetermined` or `no_instance`, with the
+      reason. `node_link_counts` counts every node before the list is cut at 200.
+    - **The field is the cluster's own claim.** When nodes of more than one cluster name
+      one instance, every such edge is conditioned. An instance id that two connected
+      accounts hold joins neither.
+    - **What is rarely joined today:**
+      - AWS: the scan draws an instance's profile only for an internet-exposed instance.
+        A private node is `unresolved`, or joined with no identity.
+      - Azure: the inventory reads virtual machines, not scale sets. A scale set node is
+        `unresolved` and says so.
+    - The console does not show `node_links` yet. A path through a node is drawn like
+      any other path.
 - **Contract v2 (decision #7, 2026-11-24):** AWS output changed on purpose, in one release.
   - **Federation facts and Identity Center are on by default** (see above).
   - **EKS nodes name their twin.**

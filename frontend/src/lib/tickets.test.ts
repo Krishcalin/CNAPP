@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { annotateTickets, ticketDiscrepancy, type StoredTicket } from './tickets'
+import {
+  annotateTickets, disagreements, NO_CHECK, NO_STORED_SCAN, noteCell, scanCell, ticketDiscrepancy, type StoredTicket,
+} from './tickets'
 import type { Connector } from '../api/types'
 
 const conn = (id: string): Connector => ({
@@ -40,12 +42,53 @@ describe('annotateTickets (port of PlatformService.account_tickets)', () => {
     expect(out.discrepancies).toBe(2)
     expect(out.tickets[0].connector_name).toBe('SN c1')
   })
-  it('a row without a check id is never "present"', () => {
-    const out = annotateTickets('1', [row(null, 'closed')], [conn('c1')], new Set(['A']))
-    expect(out.tickets[0].finding_present).toBe(false)
-    expect(out.tickets[0].discrepancy).toBeNull()
+  it('a row without a check id is never "present", and never "resolved" either', () => {
+    const out = annotateTickets('1', [row(null, 'closed'), row(null, 'open')], [conn('c1')], new Set(['A']))
+    expect(out.tickets.map((t) => [t.finding_present, t.finding_reason, t.discrepancy])).toEqual([
+      [null, NO_CHECK, null], [null, NO_CHECK, null],
+    ])
   })
   it('an account with no catalog is not reported as scanned', () => {
     expect(annotateTickets('1', [], [conn('c1')], new Set()).scanned).toBe(false)
+  })
+})
+
+// ── review 2026-11-29, CB-3: "resolved" needs a scan that looked ──────────────
+describe('three-valued finding_present (CB-3)', () => {
+  it('nothing established is never a disagreement', () => {
+    expect(ticketDiscrepancy('open', null)).toBeNull()
+    expect(ticketDiscrepancy('closed', null)).toBeNull()
+  })
+
+  it('an account with no stored scan establishes nothing about any ticket', () => {
+    const out = annotateTickets('1', [row('A', 'open'), row('B', 'closed')], [conn('c1')], new Set())
+    expect(out.scanned).toBe(false)
+    expect(out.tickets.map((t) => [t.finding_present, t.finding_reason, t.discrepancy])).toEqual([
+      [null, NO_STORED_SCAN, null], [null, NO_STORED_SCAN, null],
+    ])
+    expect(out.discrepancies).toBe(0)
+  })
+
+  it('the scan cell says "not established" with the reason, never "not present"', () => {
+    expect(scanCell({ finding_present: null, finding_reason: 'the latest scan could not evaluate this check' }, true))
+      .toEqual({ text: 'not established: the latest scan could not evaluate this check', established: false })
+    expect(scanCell({ finding_present: null }, true).text).toBe('not established: the hub did not say why')
+    expect(scanCell({ finding_present: true }, true)).toEqual({ text: 'still present', established: true })
+    expect(scanCell({ finding_present: false }, true)).toEqual({ text: 'passed in the latest scan', established: true })
+  })
+
+  it('reads `scanned`: an older hub answering false for an unscanned account is not believed', () => {
+    const old = { finding_present: false, discrepancy: 'finding_resolved_ticket_open' as const, error: null }
+    expect(scanCell(old, false)).toEqual({ text: `not established: ${NO_STORED_SCAN}`, established: false })
+    expect(noteCell(old, false)).toEqual({ text: 'Nothing to compare the ticket with', tone: 'muted' })
+    expect(disagreements({ scanned: false, tickets: [{ ...old } as never] })).toBe(0)
+    // the same row from a scanned account is the disagreement it says it is
+    expect(noteCell(old, true)).toEqual({ text: 'A rescan resolved the finding, but the ticket is still open', tone: 'crit' })
+    expect(disagreements({ scanned: true, tickets: [{ ...old } as never] })).toBe(1)
+  })
+
+  it('a ticket that could not be read shows its error first', () => {
+    expect(noteCell({ finding_present: true, discrepancy: null, error: '401' }, true)).toEqual({ text: 'Could not read: 401', tone: 'crit' })
+    expect(noteCell({ finding_present: true, discrepancy: null, error: null }, true)).toEqual({ text: 'agrees', tone: 'muted' })
   })
 })

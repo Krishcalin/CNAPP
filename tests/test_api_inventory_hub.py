@@ -181,3 +181,49 @@ def test_the_postgres_twin_declares_api_specs():
     (ddl,) = [s for s in aws_state_dialect.POSTGRES_DDL
               if "CREATE TABLE IF NOT EXISTS api_specs(" in s]
     assert "ingested_epoch BIGINT NOT NULL" in ddl and "PRIMARY KEY(account, doc_id)" in ddl
+
+
+# ── review 2026-11-29, CB-4: the organization view says what it does not cover ──
+def test_the_org_view_names_the_scopes_it_could_not_include(hub):
+    svc, results, client = hub
+    v = client("viewer").get("/org/apis").json()
+    # ACCT is scanned and read; LATER is active and was never scanned
+    assert v["scopes_total"] == 2 and v["scopes_scanned"] == 1
+    assert v["scopes_without_scan"] == [LATER] and v["scopes_without_scan_total"] == 1
+    assert v["scopes_not_read"] == [] and v["not_read"] == [] and v["sources"] == []
+    # a scan that carries no inventory, and one whose source read failed
+    old = _payload(LATER, [])
+    del old["api_inventory"]
+    results.put(LATER, old)
+    v = client("viewer").get("/org/apis").json()
+    assert v["scopes_scanned"] == 2 and v["scopes_without_scan"] == []
+    assert v["scopes_not_read"] == [LATER]
+    assert [(n["scope_uid"], n["surface"]) for n in v["not_read"]] == [(LATER, "API inventory")]
+    partial = _payload(LATER, [])
+    partial["api_inventory"] = INV.inventory(
+        [], provider="aws",
+        sources=[{"source": "apigateway:GetRestApis", "read": False, "detail": "AccessDenied"},
+                 {"source": "apigatewayv2:GetApis", "read": True, "detail": ""}],
+        not_read=[{"surface": "AppSync", "why": "not read by this scanner"}])
+    results.put(LATER, partial)
+    v = client("viewer").get("/org/apis").json()
+    assert v["scopes_not_read"] == []
+    assert [(x["scope_uid"], x["source"]) for x in v["sources"]] == [
+        (LATER, "apigateway:GetRestApis")]                 # only the failed read
+    assert v["sources_total"] == 1 and v["not_read_total"] == 1
+    assert v["not_read"][0] == {"surface": "AppSync", "why": "not read by this scanner",
+                                "scope_uid": LATER}
+
+
+def test_an_org_with_no_scanned_scope_reports_none_scanned():
+    reg = AccountRegistry.open(":memory:")
+    reg.upsert_account(ACCT, now_epoch=1000, role_arn="r", external_id_ref="ssm://x")
+    reg.set_onboarding_status(ACCT, "active", 1000)
+    svc = PlatformService(
+        registry=reg, results=InMemoryResultStore(), hub_role_arn="a", cfn_template_url="b",
+        secret_writer=lambda a, v: "ssm://x", secret_reader=lambda r: "x",
+        connectors=cc.ConnectorStore(reg._be), state=aws_state.StateStore(reg._be),
+        clock=lambda: 5000)
+    v = svc.org_api_inventory()
+    assert v["scopes_scanned"] == 0 and v["scopes_total"] == 1
+    assert v["scopes_without_scan"] == [ACCT] and v["entries"] == []

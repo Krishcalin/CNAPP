@@ -1,4 +1,5 @@
-"""Every Azure, Google Cloud, Kubernetes and Oracle check is wired to something a scan runs.
+"""Every Azure, Google Cloud, Kubernetes, Oracle and Alibaba check is wired to something a
+scan runs.
 
 The AWS guard (tests/test_aws_api_names.py) follows calls from the scanner's ``run``. The
 other clouds declare each check once (``DEFS``, registered in ``aws_checkdef.REGISTRY``)
@@ -18,8 +19,8 @@ import os
 import re
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PREFIXES = ("azure_", "gcp_", "k8s_", "oracle_")
-ID_PREFIXES = ("AZ-", "GCP-", "K8S-", "OCI-")
+PREFIXES = ("azure_", "gcp_", "k8s_", "oracle_", "ali_")
+ID_PREFIXES = ("AZ-", "GCP-", "K8S-", "OCI-", "ALI-")
 
 #: Checks emitted outside a dispatch table: id or id prefix -> the module that emits it.
 OTHER_EMITTERS = {
@@ -136,3 +137,11 @@ def test_every_provider_function_is_called_by_production_code():
 def test_the_guards_catch_an_unwired_check():
     assert _emitter_for("K8S-NODE-07") == "k8s_runner_checks"
     assert _emitter_for("GCP-VM-99") is None
+
+
+def test_the_alibaba_modules_and_checks_are_inside_the_guards():
+    """A provider whose prefix the guards do not walk is a provider nothing guards."""
+    assert {"ali_checks", "ali_inventory"} <= set(_modules())
+    assert {"ALI-IAM-01", "ALI-IAM-02"} <= dispatched_ids()
+    assert {"ALI-IAM-01", "ALI-IAM-02"} <= set(declared_ids())
+    assert _emitter_for("ALI-IAM-99") is None

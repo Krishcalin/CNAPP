@@ -631,7 +631,7 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
 - **A pod's annotation is never the evidence.** An annotated service account with no matching cloud-side credential is an INFO hint and no edge; a cluster whose issuer could not be read matches nothing rather than matching loosely.
 - **A pod carries an account's reach only if it holds the account's token**, read from its spec (`k8s_kiem.pod_tokens`). With automount off and no projected token it carries nothing, so it is neither a finding nor a path. A projected token with the API server's audience reaches the API; one with an explicit audience (the workload-identity webhook injects `api://AzureADTokenExchange`) reaches only what accepts that audience. In the join, a pod whose token the federated credential does not accept keeps a CONDITIONED path: the trust is real, but that foothold needs one more step. Residual: when one account's pods differ (some project the exchange token, some do not), the condition is per pod, so it is exact; when one account federates to several identities with different audiences, a pod that matches any of them is treated as matching all.
 - **Never across workspaces, structurally.** A call that names no workspace lists every tenant's scopes, so the hub partitions the graphs by each scope's own workspace and joins each partition on its own; it does not rely on the caller having scoped the request.
-- **Not yet:** the AKS adapter (connecting an AKS cluster with an Entra token and the CA from ARM) — it cannot be verified without a tenant, so it is deliberately left for when one exists; node identity through `spec.providerID` and the kubelet identity, which needs a `nodes` read and the IMDS egress question; IRSA and EKS Pod Identity on the generic connector (the EKS scanner still owns those, `aws_live_scanner`); and GKE, OKE and Alibaba RRSA matchers.
+- **Not yet:** the AKS adapter (connecting an AKS cluster with an Entra token and the CA from ARM) — it cannot be verified without a tenant, so it is deliberately left for when one exists; node identity through `spec.providerID` and the kubelet identity *(built in part on 2026-11-29, see §6.5 "Node identity"; the IMDS egress question is still not read, so that hop is conditioned)*; IRSA and EKS Pod Identity on the generic connector (the EKS scanner still owns those, `aws_live_scanner`); and GKE, OKE and Alibaba RRSA matchers.
 
 **Progress: Platform slice 1** (branch `feat/phase1-platform-estate`, built on Kubernetes slice 3). Graph rows and the estate path job.
 
@@ -1127,6 +1127,13 @@ See §6.6 for all three.
 - **Bought signals:** SAS (including agentless CWPP and AI-SPM), ActionTrail, Cloud Config and Data Security Center.
 - **Coverage:** ACK/RRSA, ACR, Function Compute, PAI/Model Studio.
 
+**Progress: Alibaba A0, first slice (2026-11-29).** The provider plugin and two checks; details in `docs/claude/multicloud-alibaba.md`.
+- **Built:** `providers/ali_plugin.py` (registered) and `providers/ali_client.py` (the only importer of the official SDK, D15: `alibabacloud_ram20150501` 1.5.0 and `alibabacloud_sts20150401` 1.2.0, so collection follows §4.9, not the REST signer named above). The RAM users of one account, their logon profiles, MFA devices and AccessKey pairs; `ALI-IAM-01` and `ALI-IAM-02`.
+- **Onboarding as designed, in part:** every session is `sts:AssumeRole` with the ExternalId, the assumed account is checked before any read, and `ResourceDirectoryAccountAccessRole` is refused. The scanner policy is the four RAM actions the reads use, which is narrower than `ReadOnlyAccess`.
+- **Not as designed, for the owner:** the hub's own identity. Only an AccessKey pair works (DEGRADED, §3 principle 3). `oidc_role` is built to the SDK's API and refused because the hub has no token source (§13: whether Alibaba accepts the hub's AWS-signed token is still open); `ecs_role` is refused. The ExternalId is read from a secret the operator stores; the hub does not mint it yet.
+- **Refused:** the China site, and any mainland China STS region.
+- **Not yet:** everything else in this block, the gate, and CIS mapping (no CIS number is cited).
+
 **Kubernetes P5 (4 ew → ~149 checks):**
 - An air-gap collector producing signed snapshots (the vendored Ed25519 already signs, `aws_ed25519.py:107`).
 - Tetragon ingest and a node shim.
@@ -1387,7 +1394,7 @@ Kubeconfig **exec plugins are refused**.
 - hostPath PersistentVolumes
 - webhook-configuration writes
 
-**Node identity.** Resolved through `spec.providerID`. Pods can also reach it via IMDS when there is no egress policy. *(Not built: Kubernetes slice 3 took the workload-identity half of the chain, which is cloud-authoritative. Node identity needs a `nodes` read the `overwatch-reader` role does not have yet, and `spec.providerID`'s per-distro shapes were not verified from an official source — see §13.)*
+**Node identity.** Resolved through `spec.providerID`. Pods can also reach it via IMDS when there is no egress policy. *(Built in part, 2026-11-29: `engine/k8s_nodes.py` reads each node's `spec.providerID` by the shapes §13 records, through the `nodes` read D37 granted, and `cnapp_stitch.stitch_nodes` joins the node to the instance when a connected scope's graph holds it. The pod's hop to its node is conditioned unless the pod is `hostNetwork`, because reaching the metadata endpoint is not read. Not built: the instances most nodes run on are not in the cloud graphs yet. The AWS scan draws an instance's profile only for an internet-exposed instance (`aws_live_scanner`, the exposure section), and the Azure inventory reads no scale sets, so those nodes are listed as unresolved, or joined with no identity, and the row says so.)*
 
 **Workload identity.** Edges come from the authoritative cloud-side trust, never from the annotation:
 
@@ -1718,7 +1725,23 @@ Pin each one with a Phase-0 contract test or a sandbox spike.
   - The CIS GKE version: 2.0.0 (cisecurity.org) or 1.9.0 (a vendor notice)?
 - **Kubernetes, CIS:** CIS lists the Kubernetes Benchmark at 2.1.0; `engine/k8s_cis.py` cites 2.0, verified against kube-bench's `cfg/cis-2.0`. Re-verify section 5's numbering against the 2.1.0 document before citing it.
 - **Kubernetes:** MutatingAdmissionPolicy GA in 1.36.
-- **Kubernetes, node identity:** the `spec.providerID` shapes for AKS VMSS and availability-set node pools, and whether `kubernetes.azure.com/cluster` is on every AKS node kind, are NOT verified from an official source (the AKS label page lists the label as reserved but says nothing per node type, and the cloud-provider-azure docs were not reachable). Verify both before resolving a node to its cloud instance; until then Kubernetes slice 3 resolves only the workload-identity half of the pod → cloud chain.
+- **Kubernetes, node identity:** the `spec.providerID` shapes are VERIFIED, on 2026-11-29, from the code of the three cloud providers that builds and parses the field. Each file was fetched from `raw.githubusercontent.com/<repository>/<commit>/<path>` at the commit named. `engine/k8s_nodes.py` implements these shapes and no other.
+  - **AWS** (`kubernetes/cloud-provider-aws`, commit `8026d6a1305e7dd152053123b40a6b957bc463d6`):
+    - `pkg/providers/v1/instances.go`, the comment on `KubernetesInstanceID`: "`aws:///<zone>/<awsInstanceId>`", "`aws:////<awsInstanceId>`", "`aws:///<zone>/fargate-<eni-ip-address>`" and "`<awsInstanceId>`"; and `var awsInstanceRegMatch = regexp.MustCompile("^i-[^/]*$")`.
+    - `pkg/providers/v1/aws.go`, `InstanceID`: `return "/" + aws.ToString(inst.Placement.AvailabilityZone) + "/" + aws.ToString(inst.InstanceId), nil`; and `pkg/providers/v1/instances_v2.go`: `return c.ProviderName() + "://" + instanceID, nil`.
+    - `pkg/providers/v1/variant/fargate/fargate.go`: `fargateNodeNamePrefix = "fargate-"`.
+    - The bare `<awsInstanceId>` form carries no scheme, so it is NOT implemented: it is reported as undetermined.
+  - **Google Cloud** (`kubernetes/cloud-provider-gcp`, commit `b712ef473510636f3e43ee135cc7633965c9cde1`):
+    - `providers/gce/gce_util.go`: "A providerID is build out of '${ProviderName}://${project-id}/${zone}/${instance-name}'", and `` var providerIDRE = regexp.MustCompile(`^` + ProviderName + `://([^/]+)/([^/]+)/([^/]+)$`) ``; `providers/gce/gce.go`: `ProviderName = "gce"`.
+  - **Azure** (`kubernetes-sigs/cloud-provider-azure`, commit `7448362e8cb6a56d16235940fb4e604a01de87d9`):
+    - `pkg/provider/azure_vmss.go`, the comment on `GetNodeNameByProviderID`: "vmas providerID: `azure:///subscriptions/subsid/resourceGroups/rg/providers/Microsoft.Compute/virtualMachines/aks-nodepool1-27053986-0`" and "vmss providerID: `azure:///subscriptions/subsid/resourceGroups/rg/providers/Microsoft.Compute/virtualMachineScaleSets/aks-agentpool-22126781-vmss/virtualMachines/1`".
+    - The same file: `` vmssVMResourceIDTemplate = `/subscriptions/(?:.*)/resourceGroups/(.+)/providers/Microsoft.Compute/virtualMachineScaleSets/(.+)/virtualMachines/(?:\d+)` `` and `vmssVMProviderIDRE = regexp.MustCompile(fmt.Sprintf("%s%s", "azure://", vmssVMResourceIDTemplate))`. So a scale set instance is named by a number, and only that is implemented.
+    - `pkg/provider/azure_vmssflex.go`: a flexible scale set machine has the virtual machine shape, "`azure:///subscriptions/sub/resourceGroups/rg/providers/Microsoft.Compute/virtualMachines/flexprofile-mp-0_df53ee36`".
+    - `pkg/provider/azure_standard.go` lower-cases the resource group (`ConvertResourceGroupNameToLower`) and `azure_vmss.go` compares with `strings.EqualFold`, so the join compares ignoring case.
+  - **Still NOT verified:**
+    - That every node kind of EKS, GKE and AKS is written by exactly this code. The sources are the upstream cloud providers, not a managed service's node. A node of another shape (an autoscaler's, a hybrid node's, a virtual node's) is reported as undetermined, never guessed.
+    - Whether `kubernetes.azure.com/cluster` is on every AKS node kind. The join does not use the label, so the question is left open.
+    - Any other cloud's shape (Oracle, Alibaba). A node that names another provider is reported as such and joined to nothing.
 - **Azure, flexible federated credentials:** `claimsMatchingExpression` (wildcard subjects) is documented for GitHub, GitLab and Terraform Cloud issuers only, is preview, and is absent from the 2024-11-30 API `engine/azure_federation` reads. If it ever admits a Kubernetes issuer, a wildcard trust must expand to every matching service account (§6.5 "a wildcard trust expands"), which the exact-subject matcher does not do.
 
 ---

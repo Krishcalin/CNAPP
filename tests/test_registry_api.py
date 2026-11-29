@@ -107,3 +107,26 @@ def test_list_registry_images_skips_digestless_placeholder():
     svc = _svc(g, [])
     digs = [im["digest"] for im in svc.list_registry_images(ACCT)]
     assert digs == ["sha256:deployed"]               # digest-less placeholder dropped
+
+
+# ── review 2026-11-29, CB-10: the Registry tab reads the scope views, whose head says
+#    whether a scan has reached the account ──────────────────────────────────────────
+def test_the_scope_registry_views_say_when_the_account_was_never_scanned():
+    import pytest
+    from hub import cnapp_api
+    if not cnapp_api._HAVE_FASTAPI:
+        pytest.skip("fastapi not installed")
+    TestClient = pytest.importorskip("fastapi.testclient").TestClient
+    svc = _svc(_graph(), [])
+    never = "210987654321"
+    svc.registry.upsert_account(never, now_epoch=1000, role_arn="r", external_id_ref="ssm://x")
+    svc.registry.set_onboarding_status(never, "active", 1000)
+    c = TestClient(cnapp_api.create_app(svc, current_role=lambda: "auditor"))
+    for view in ("repos", "images"):
+        scanned = c.get(f"/scopes/{ACCT}/registry/{view}").json()
+        assert scanned["scanned"] is True and len(scanned["items"]) >= 1
+        unscanned = c.get(f"/scopes/{never}/registry/{view}")
+        assert unscanned.status_code == 200, unscanned.text
+        # no rows AND scanned false: "not looked at", which the bare list cannot say
+        assert unscanned.json()["scanned"] is False and unscanned.json()["items"] == []
+    assert svc.list_registry_repos(never) == []          # the bare list, kept for its callers

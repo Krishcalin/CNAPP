@@ -138,11 +138,18 @@ ENVIRONMENTS: Dict[str, Tuple[Environment, ...]] = {
         _oci("oc4", "oraclegovcloud.uk", "uk-gov"),
     ),
     "alibaba": (
-        Environment("alibaba", "international", "commercial", **_ALIBABA),
+        Environment("alibaba", "international", "commercial",
+                    note="STS is called on the region a connection names (never a "
+                         "mainland China region), to assume the scanner role; RAM "
+                         "answers on one central host. sts.aliyuncs.com is where the SDK "
+                         "sends the regions its own endpoint map lists; the hub names "
+                         "the regional host itself and does not call it. Resource "
+                         "Center is not read yet.", **_ALIBABA),
         Environment("alibaba", "china", "china", same_hosts_as="international",
                     note="The same API domain as the international site. The China "
                          "site is a separate account system, so it is a separate "
-                         "partition.", **_ALIBABA),
+                         "partition. A China-site connection can be stored and is "
+                         "refused when a session is opened.", **_ALIBABA),
     ),
     "kubernetes": (
         Environment("kubernetes", "default", None,

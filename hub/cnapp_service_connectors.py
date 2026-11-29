@@ -495,6 +495,7 @@ class ConnectorsService:
             origin = f"{c.connector_id}:{project}"
             seen = set()
             with state._be.transaction():
+                state._be.lock_key("ingest:" + account)     # as ingest_document: the sources union
                 for i in res.issues:
                     wid = aws_ingest.pulled_weakness_id(i, origin)
                     seen.add((node_id, wid))
@@ -549,25 +550,28 @@ class ConnectorsService:
     def account_tickets(self, account_id: str) -> dict:
         """The tickets MonitorCloud filed for an account, each beside its finding.
 
-        ``finding_present`` is read from the latest scan's catalog; ``discrepancy`` names
-        a disagreement between the tracker and the scan. Nothing here changes a finding:
-        a closed ticket on a present finding is reported, not obeyed."""
+        ``finding_present`` is read from the latest scan (``cc.finding_presence``): True
+        for a finding in its catalog, False only when the scan evaluated the check and it
+        passed, None with ``finding_reason`` when no scan established it either way.
+        ``discrepancy`` names a disagreement between the tracker and the scan, and there
+        is none where the scan established nothing. Nothing here changes a finding: a
+        closed ticket on a present finding is reported, not obeyed."""
         store = self._require_connectors()
         ws = self._account_ws(account_id)
         conns = {c.connector_id: c for c in store.list_connectors(workspace_id=ws)}
         p = self.results.get_latest(account_id) or {}
-        present = {e.get("check_id") for e in p.get("finding_catalog", []) or []}
         rows = []
         for r in store.list_ticket_status(account=account_id, workspace_id=ws):
             c = conns.get(r["connector_id"])
             if c is None:
                 continue
-            fp = r.get("check_id") in present
+            fp, why = cc.finding_presence(r.get("check_id"), p)
             rows.append({"connector_id": r["connector_id"], "connector_name": c.name,
                          "connector_type": c.type, "check_id": r.get("check_id"),
                          "external_ref": r.get("external_ref"), "state": r.get("state"),
                          "raw_status": r.get("raw_status"), "synced_at": r.get("synced_at"),
                          "error": r.get("error"), "finding_present": fp,
+                         "finding_reason": why,
                          "discrepancy": cc.ticket_discrepancy(r.get("state") or "", fp)})
         return {"account": account_id, "scanned": bool(p), "tickets": rows,
                 "discrepancies": sum(1 for x in rows if x["discrepancy"])}

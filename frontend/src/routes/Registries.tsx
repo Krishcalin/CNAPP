@@ -1,14 +1,18 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Server, PlayCircle, Loader2, PackageCheck, AlertTriangle, Plus, Pencil, Trash2, X, FlaskConical, Eye, EyeOff,
 } from 'lucide-react'
 import { useFetch } from '../lib/useFetch'
 import { api } from '../api/client'
 import { relTime } from '../lib/format'
+import { serverCapNote } from '../lib/cap'
+import { myVisibility, VISIBILITY_LIVE } from '../api/visibility'
+import { useWorkspace } from '../state/workspaceContext'
 import { Card, Loader, ErrorNote, Empty, Chip, StackBar } from '../components/ui'
 import { RunningVulnerablePanel } from '../components/DashboardPanels'
 import {
-  allLabels, chipsOf, intervalLabel, INTERVALS, jfrogCloudHost, lastScanLabel, lines, patternsOf, registrySummary,
+  allLabels, chipsOf, cveCell, intervalLabel, INTERVALS, jfrogCloudHost, lastScanLabel, lines, patternsOf,
+  registriesAccess, registrySummary,
   type Level, type PatternChip, type Side, type Tone,
 } from '../lib/registries'
 import type {
@@ -87,16 +91,19 @@ const TONE: Record<Tone, { fg: string; bg: string }> = {
   muted: { fg: 'var(--ink3)', bg: 'var(--panel2)' },
 }
 
-function sevChips(im: { critical: number; high: number; vuln_count: number }) {
+export function SevChips({ im }: { im: OciImageRow }) {
+  // green only when the hub states that CVE matching ran (lib/registries.cveCell)
+  const c = cveCell(im)
+  const t = TONE[c.tone]
   return (
     <div className="flex items-center gap-1.5">
       {im.critical > 0 && <Chip fg="var(--crit)" bg="var(--critbg)">{im.critical} crit</Chip>}
       {im.high > 0 && <Chip fg="var(--high)" bg="var(--highbg)">{im.high} high</Chip>}
-      {im.vuln_count === 0 ? (
-        <Chip fg="var(--low)" bg="var(--lowbg)">no known CVE</Chip>
-      ) : (
-        <span className="text-xs text-ink3 font-mono tabular-nums">{im.vuln_count} CVE</span>
-      )}
+      {c.kind === 'count' && c.tone === 'muted'
+        ? <span className="text-xs text-ink3 font-mono tabular-nums">{c.text}</span>
+        : <Chip fg={t.fg} bg={t.bg}>{c.text}</Chip>}
+      {/* the reason is on the row, not in a tooltip */}
+      {c.detail && <span className="text-[11px] text-ink3 max-w-[300px] whitespace-normal">{c.detail}</span>}
     </div>
   )
 }
@@ -133,7 +140,7 @@ function ImageRow({ im, registry }: { im: OciImageRow; registry?: string }) {
           <Chip key={s} fg="var(--ink2)" bg="var(--panel2)" mono>{s}</Chip>
         ))}
         {/* not scanned means no vulnerability count at all, not a count of zero */}
-        {im.ok && sevChips(im)}
+        {im.ok && <SevChips im={im} />}
       </span>
     </div>
   )
@@ -255,6 +262,13 @@ function RegistryTable({ rows, onEdit, onChanged }: {
                     <div>{new Date(ls.scanned_epoch * 1000).toLocaleString()}</div>
                     <div className="text-ink3">{relTime(ls.scanned_epoch)} · {ls.trigger === 'scheduled' ? 'on schedule' : 'by hand'}</div>
                     {(ls.running ?? 0) > 0 && <div className="text-accent">{ls.running} running in a scanned cluster</div>}
+                    {/* what the stored scan said it could not do: kept after the result box is closed */}
+                    {(ls.notes ?? []).length > 0 && (
+                      <ul className="mt-1 list-disc pl-4 text-ink3 whitespace-normal max-w-[320px]">
+                        {ls.notes.map((n, i) => <li key={i}>{n}</li>)}
+                        {serverCapNote(ls.notes.length, ls.notes_total) && <li>{serverCapNote(ls.notes.length, ls.notes_total)} notes</li>}
+                      </ul>
+                    )}
                   </>) : <span className="text-ink3">never</span>}
                 </td>
                 <td className="px-4 py-3">
@@ -589,6 +603,17 @@ export function Registries() {
   const [editor, setEditor] = useState<{ row: RegistryConnectorRow | null } | null>(null)
   const { data, loading, error } = useFetch(() => api.registryConnectors(), [tick])
   const reload = () => setTick((t) => t + 1)
+  // A member restricted to visibility groups is answered with no registry at all, and an
+  // add is refused: say that, instead of "No registry yet. Add one here" (CB-7).
+  const { active } = useWorkspace()
+  const [restricted, setRestricted] = useState(false)
+  useEffect(() => {
+    if (!VISIBILITY_LIVE) return
+    let alive = true
+    myVisibility(active).then((v) => { if (alive) setRestricted(!!v.restricted) }).catch(() => { /* the list's own error shows */ })
+    return () => { alive = false }
+  }, [active])
+  const access = registriesAccess({ restricted })
   const labels = data ? allLabels(data) : []
   const shown = data ? data.filter((r) => !label || (r.labels ?? []).includes(label)) : []
   return (
@@ -604,13 +629,18 @@ export function Registries() {
             the same SBOM and OSV engine as ECR. Read-only: images are pulled and inspected, never changed.
           </p>
         </div>
-        <button onClick={() => setEditor({ row: null })} className="flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold text-white ow-grad">
-          <Plus size={15} /> Add registry
-        </button>
+        {access.canAdd && (
+          <button onClick={() => setEditor({ row: null })} className="flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold text-white ow-grad">
+            <Plus size={15} /> Add registry
+          </button>
+        )}
       </div>
       {loading && <Loader label="Loading registries…" />}
       {error && <ErrorNote msg={error} />}
-      {data && data.length === 0 && (
+      {access.withheld && (
+        <Empty icon={<Server size={22} />}>{access.withheld}</Empty>
+      )}
+      {!access.withheld && data && data.length === 0 && (
         <Empty icon={<Server size={22} />}>
           No registry yet. Add one here, or declare it in the hub's <span className="font-mono text-ink2">CNAPP_REGISTRIES</span> setting.
         </Empty>

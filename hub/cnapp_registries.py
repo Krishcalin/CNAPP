@@ -130,10 +130,37 @@ def definition_from(body: dict, *, previous: Optional[dict] = None) -> dict:
     return d
 
 
+#: What the side-scan engine writes in a note when it inventoried or matched less than the
+#: image holds (engine/aws_sidescan.sidescan_filesystem, collect_app_packages). An image
+#: carrying one was pulled and read, yet its count of vulnerabilities is a count over part
+#: of its software, so the row may not read "no known CVE".
+UNMATCHED_MARKERS = ("inventory skipped", "packages unmatched", "not CVE-matched",
+                     "CVE match skipped", "not inventoried", "inventory may be incomplete",
+                     "inventory is incomplete")
+NO_SIGNATURES = ("no vulnerability signatures are loaded on this hub, so no package was "
+                 "matched against any CVE")
+
+
+def match_state(ok: bool, notes, signatures_loaded: bool) -> dict:
+    """Whether an image's packages were matched against vulnerability signatures:
+    ``{"matched", "match_note"}``. ``matched`` is True only when signatures were loaded and
+    the engine reported no part of the inventory or the match as skipped. An image that
+    could not be scanned at all is not matched either, and its own ``note`` says why."""
+    if not ok:
+        return {"matched": False, "match_note": ""}
+    why = [] if signatures_loaded else [NO_SIGNATURES]
+    why += [n for n in (notes or ()) if isinstance(n, str)
+            and any(m in n for m in UNMATCHED_MARKERS)]
+    return {"matched": not why, "match_note": "; ".join(why)}
+
+
 def scan_status(entry: dict) -> str:
-    """``completed`` only when enumeration fell short nowhere and every image was scanned."""
+    """``completed`` only when enumeration fell short nowhere, every image was scanned and
+    no scanned image says its packages were matched short (``matched`` is False; a row
+    stored before that field existed does not say, and is read as it was)."""
     images = entry.get("images") or []
-    short = bool(entry.get("gaps")) or any(not im.get("ok") for im in images)
+    short = (bool(entry.get("gaps")) or any(not im.get("ok") for im in images)
+             or any(im.get("matched") is False for im in images))
     if not short:
         return "completed"
     return "incomplete" if any(im.get("ok") for im in images) else "failed"

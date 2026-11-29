@@ -116,3 +116,70 @@ def test_license_policy_override_computed_on_read():
     svc._license_policy = {"deny": [], "review": ["strong_copyleft"], "allow": ["permissive"], "ids": {}}
     names = {f["name"] for f in svc.list_license_findings(ACCT)}
     assert "agpl-lib" not in names and "gpl-lib" in names
+
+
+# ── review 2026-11-29, CB-2: the display cap never decides the license verdicts ──
+def _big_sbom(svc, permissive=5100):
+    st = svc.state
+    st.record_sbom_snapshot({"snapshot_id": "big", "account": ACCT, "node_id": INST,
+                             "subject_key": "k-big", "source_format": "cyclonedx",
+                             "component_count": permissive + 3, "ingested_epoch": 1})
+    comps = [{"purl_identity": f"pkg:npm/p{i}", "name": f"p{i:05d}", "version": "1",
+              "license_spdx": "MIT", "license_category": "permissive"}
+             for i in range(permissive)]
+    comps += [
+        {"purl_identity": "pkg:npm/prop", "name": "vendor-blob", "version": "1",
+         "license_spdx": "LicenseRef-Proprietary", "license_category": "proprietary"},
+        {"purl_identity": "pkg:npm/gpl", "name": "gpl-lib", "version": "1",
+         "license_spdx": "GPL-3.0-only", "license_category": "strong_copyleft"},
+        {"purl_identity": "pkg:npm/unk", "name": "mystery", "version": "1",
+         "license_spdx": None, "license_category": "unknown"}]
+    st.insert_sbom_components("big", comps)
+    return len(comps)
+
+
+def test_license_findings_are_evaluated_over_every_component_not_the_display_cap():
+    svc = _svc()
+    total = _big_sbom(svc)
+    # the bare list is still cut at the display cap, and the cut is exactly the rows a
+    # license policy is about: permissive sorts first
+    listed = svc.list_sbom_components(ACCT)
+    assert len(listed) == 5000 and {r["license_category"] for r in listed} == {"permissive"}
+    lf = {f["name"]: f["verdict"] for f in svc.list_license_findings(ACCT)}
+    assert lf == {"vendor-blob": "deny", "gpl-lib": "review", "mystery": "review"}
+    # and the view the console reads declares the cut, with a total that is a count
+    view = svc.sbom_components_view(ACCT)
+    assert len(view["components"]) == 5000
+    assert view["components_total"] == total and view["components_truncated"] is True
+    one = svc.sbom_components_view(ACCT, license="proprietary")
+    assert [c["name"] for c in one["components"]] == ["vendor-blob"]
+    assert one["components_total"] == 1 and one["components_truncated"] is False
+
+
+def test_components_view_of_a_small_sbom_is_whole_and_account_scoped():
+    svc = _svc()
+    svc.ingest_document(ACCT, doc=_cdx_inventory(), target_resource=INST)
+    view = svc.sbom_components_view(ACCT)
+    assert view["components_total"] == 4 == len(view["components"])
+    assert view["components_truncated"] is False
+    other = svc.sbom_components_view("999988887777")
+    assert other == {"components": [], "components_total": 0, "components_truncated": False}
+    assert svc.state.count_components(ACCT, license_category="unknown") == 1
+    snap = svc.state.list_sbom_snapshots(ACCT)[0]["snapshot_id"]
+    assert svc.state.count_components("999988887777", snapshot_id=snap) == 0
+
+
+def test_the_components_view_route_declares_its_cut():
+    import pytest
+    from hub import cnapp_api
+    if not cnapp_api._HAVE_FASTAPI:
+        pytest.skip("fastapi not installed")
+    TestClient = pytest.importorskip("fastapi.testclient").TestClient
+    svc = _svc()
+    svc.ingest_document(ACCT, doc=_cdx_inventory(), target_resource=INST)
+    c = TestClient(cnapp_api.create_app(svc, current_role=lambda: "auditor"))
+    r = c.get(f"/accounts/{ACCT}/sbom/components", params={"license": "unknown"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert [x["name"] for x in body["components"]] == ["mystery"]
+    assert body["components_total"] == 1 and body["components_truncated"] is False

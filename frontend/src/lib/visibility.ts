@@ -173,10 +173,22 @@ export function selectorPhrases(g: VisibilityGroup): string[] {
  * the member stays restricted (the hub narrows, never widens), so the screen must not
  * render the gap as nothing.
  */
-export function restrictionGroupNames(r: Restriction, groups: VisibilityGroup[]): string[] {
+export function restrictionGroupNames(r: Restriction, groups: VisibilityGroup[], groupsKnown = true): string[] {
   const byId = new Map(groups.map(g => [g.group_id, g.name]))
   if (!r.group_ids.length) return ['no group: sees no account or scope']
-  return r.group_ids.map(id => byId.get(id) ?? `${id} (deleted)`)
+  // with the group list unread, an id that matches nothing is not a deleted group
+  return r.group_ids.map(id => byId.get(id) ?? (groupsKnown ? `${id} (deleted)` : `${id} (group names not loaded)`))
+}
+
+/**
+ * What a card that lists hub rows shows. A read that FAILED is 'error', never 'empty':
+ * the Restricted members card turned a failed read into [] and printed "Nobody is
+ * restricted: every member sees the whole workspace" (review 2026-11-29, CB-8).
+ */
+export function listState(rows: readonly unknown[] | null | undefined, error: string | null | undefined): 'error' | 'loading' | 'empty' | 'rows' {
+  if (error) return 'error'
+  if (rows == null) return 'loading'
+  return rows.length === 0 ? 'empty' : 'rows'
 }
 
 /** Who set a restriction, in words. */

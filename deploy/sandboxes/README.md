@@ -19,6 +19,14 @@ FAIL. A check that comes back WARN or NOT EVALUATED instead is the finding.
   domain has **no NS records pointing at it**. The record is then never resolvable on the
   internet, so nobody can take it over, while MonitorCloud still reads it through the
   cloud's API.
+- **Oracle Cloud: two paths reach the whole tenancy.** `OCI-PATH-01` and `OCI-PATH-03` end
+  at tenancy administration, so their policy is attached to the root compartment and
+  cannot be confined to the throwaway compartment. They are planted only with
+  `-var plant_tenancy_paths=true` (and `instance_shape`, `instance_image_ocid`). With it,
+  an instance with a public IP and SSH open to the internet may manage the tenancy until
+  you destroy the sandbox. Set it only in a tenancy that is itself disposable, and
+  destroy straight after the run. The instance is given no SSH key, and the sandbox user
+  is given no password and no API key.
 - **Some resources cost money while they exist** (the Azure free App Service tier and the
   storage are small; the DNS zones are billed per month). Destroy the sandbox when done.
 
@@ -37,6 +45,9 @@ FAIL. A check that comes back WARN or NOT EVALUATED instead is the finding.
 | `oracle` | `OCI-NET-02` | a security list admitting `0.0.0.0/0` to TCP 3389 |
 | `oracle` | `OCI-OBJ-01` | a bucket with `ObjectRead` public access |
 | `oracle` | `OCI-IAM-01` | a user who may use a console password and has no MFA |
+| `oracle` | `OCI-PATH-02` | that user's group may `manage all-resources` in a compartment with a compartment under it |
+| `oracle` | `OCI-PATH-01` | only with `plant_tenancy_paths = true`: an instance with a public IP behind the open security list, in a dynamic group that may `manage all-resources in tenancy` |
+| `oracle` | `OCI-PATH-03` | only with `plant_tenancy_paths = true`: that user's group may `use groups` and `use users` in the tenancy with no guard on Administrators |
 
 `tests/test_sandboxes.py` keeps this table true: every check it names is a registered check
 of that provider.
@@ -73,6 +84,13 @@ terraform destroy
 ```
 
 ## Still open after a run
+
+`OCI-PATH-03` finds the group that administers the tenancy from the policies the scan
+lists. Oracle documents a built-in policy for the Administrators group; whether
+ListPolicies returns it has not been seen in a real tenancy. If it does not, the check
+comes back NOT EVALUATED with "built-in" in its message, and that is the finding.
+The Oracle sandbox's attack-path Terraform was checked against the provider's 6.21.0
+documents, not applied.
 
 Cloud Run domain mappings are not read yet because Google's reference does not say that a
 mapping's name is its domain. A Google Cloud sandbox run with a domain mapping would settle

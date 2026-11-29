@@ -14,7 +14,7 @@
     "PASS": 30,
     "FAIL": 38,
     "WARN": 2,
-    "INFO": 11
+    "INFO": 12
   },
   "severity_counts": {
     "CRITICAL": 0,
@@ -188,7 +188,7 @@
     "posture_grade": "C",
     "posture_grade_provisional": false,
     "posture_grade_withheld": false,
-    "checks_evaluated": 47,
+    "checks_evaluated": 48,
     "checks_not_evaluated": 0,
     "coverage_pct": 100.0,
     "unassessed_penalty": 0.0,

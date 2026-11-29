@@ -941,6 +941,61 @@ storing a credential and add it to the secret's name, then `claim_connection`, n
 through `GET /claims`. A released or refused claim's secret stays in the secret store.
 The purge that would let a validated-then-released id go to another workspace.
 
+### Review 2026-11-29: who may do what on `/auth/*` and single sign-on (AU-1 to AU-10)
+
+The routes are in `hub/cnapp_authn_api.py` and `hub/cnapp_sso_api.py`. They read the
+session themselves, so each rule below is asked there and not by `current_principal`.
+
+- **"Administers a workspace" means an unrestricted admin (AU-1).** `_administers(actor,
+  ws)` is true only for the admin role with no visibility restriction. The reset, status,
+  create and listing checks all use it for every workspace the target account belongs to.
+  **A new check that asks "is the caller an admin of the account's other workspaces" must
+  use it**, not `role_in(ws) == "admin"`.
+- **An issued password reaches three routes only (AU-2).** `require_own_password(store,
+  username, doing)` refuses a session whose `must_change_password` is set. User management,
+  every `/admin/sso/*` route and `/auth/totp/begin` and `/confirm` call it. `/auth/me`,
+  `/auth/password` and `/auth/logout` stay open. **A new route that reads the session
+  cookie itself must call it.**
+- **Deleting a mapping withdraws roles (AU-3).** `SsoService.delete_mapping` removes every
+  role that provider granted in the mapping's workspace, removes the restriction single
+  sign-on set beside it, and closes those people's sessions. A membership row records the
+  provider and not the mapping, so the withdrawal is by workspace. The next sign-in grants
+  again what another mapping still gives. Roles granted by hand are kept.
+- **One provider entry for each issuer (AU-4).** `put_idp` answers 400 for a new entry, or a
+  change of issuer, onto an issuer another entry holds. The local account is derived from
+  the issuer and the subject, so two entries would sign the same account in, and each
+  re-syncs only its own roles. Entries saved before this still load and still sign people
+  in. Disabling one of them withdraws its roles, and it cannot be enabled again while the
+  other is enabled. A pair that is left enabled keeps the old behaviour until then.
+- **The throttle's client address (AU-5).** `_client_source` reads
+  `CNAPP_AUTH_SOURCE_HEADER` from the right: the last value, or
+  `CNAPP_AUTH_SOURCE_TRUSTED_HOPS` values from the end. Too few values, or a hop count that
+  is not 1 to 16, give the connection's address. docs/PRODUCTION.md has the operator's
+  view.
+- **Only a platform superadmin re-enables an account (AU-6).** A workspace admin still
+  disables and resets. The store does not record who disabled an account, so it cannot
+  tell a workspace admin's decision from a superadmin's. **Open:** a workspace admin can
+  still add an account that holds no role anywhere to their own workspace and then reset
+  it. Closing that needs a recorded owning workspace for each account, which is a schema
+  change and a product decision.
+- **Break-glass accounts are a superadmin's (AU-7).** `add_auth_routes(...,
+  sso_policy=sso.get_policy)` gives the user routes the break-glass list. A workspace
+  admin gets 403 for a reset or a status change on a listed account and 409 for creating
+  one, whether or not single sign-on is required at that moment.
+- **`/auth/totp/confirm` confirms a pending enrolment only (AU-8).** On an enrolled account
+  it answers 409 and looks at no code. A wrong code counts as a failed sign-in, and a
+  locked account or client gets 429.
+- **The account listing (AU-9).** `GET /auth/users` sends a workspace admin the full row
+  only for an account they could also reset. For any other member it sends `username`,
+  `role` and `withheld` (the reason). The console shows the reason and draws no actions
+  (`lib/accountRow.ts`). `POST /auth/users` gives a workspace admin one 409 text
+  (`USERNAME_NOT_AVAILABLE`) for every name they may not create.
+- **New usernames (AU-10).** `cnapp_authn.check_new_username` admits 1 to 64 characters:
+  lower-case letters and digits, then also `. _ @ + -`. It is applied on create only.
+  Sign-in, the bootstrap administrator (`create_user`) and single sign-on accounts
+  (`create_sso_user`) are not held to it. A sign-in name over 128 characters is throttled
+  under its digest.
+
 ### What the figures rest on, and what to do first (the five AWS slices)
 
 Five slices that share one aim: every claim the console makes says what it was computed
@@ -996,3 +1051,149 @@ does) and words the fields that edge stores:
 
 It lists only the hops that are conditional or have an unread layer. A conditional hop with
 no stored reason, or a hop that is not in the graph, says so.
+
+### Console review of 2026-11-29 (set B): what a screen may not say
+
+- **A registry image is "no known CVE" only when the hub states that matching ran.**
+  `scan_registry_connector` marks each image `matched` / `match_note`
+  (`cnapp_registries.match_state`): false when the hub holds no vulnerability record (also
+  one gap, stage `vulnerability-match`) or when a side-scan note says part of the inventory
+  was skipped (`UNMATCHED_MARKERS`). `scan_status` is then `incomplete`. The console
+  decides the cell in `lib/registries.cveCell`. A row stored before the field existed
+  claims nothing.
+- **`CNAPP_VULN_DB` is loaded** (`cnapp_vulndb_refresh.offline_bundle_from_env`, called by
+  `cnapp_server.build_service`). `GET /org/vulndb/status` carries `offline_bundle` and
+  `has_signatures` reflects the static bundle. The live-fetched feed wins when
+  `CNAPP_VULNDB_LIVE_FETCH` is on.
+- **License findings are evaluated over every component** (`list_components(limit=None)`),
+  never the 5,000-row display cap. `GET /accounts/{id}/sbom/components` is the component
+  list with its cut declared; the bare `/components` list is kept for the CLI.
+- **A ticket's `finding_present` is three-valued** (`cnapp_connectors.finding_presence`):
+  None, with `finding_reason`, when no scan established it. There is then no discrepancy.
+- **`GET /org/apis` says what it does not cover**: `scopes_total`, `scopes_without_scan`,
+  `scopes_not_read`, and the merged `not_read` and failed `sources`, each capped and
+  declared. `GET /org/sbom/estate` names `accounts_without_scan`. The cross-cloud view
+  names `scopes_without_scan` (see `multicloud-crosscloud.md`).
+- **`GET /admission/decisions` declares its 500-row cut** (`decisions_total`,
+  `decisions_truncated`); its summary is a COUNT over the ledger.
+- **Roles & Access and Visibility Groups act on `lib/workspace.adminWorkspace`**: the
+  workspace on screen, always named. A failed read is an error in its card
+  (`lib/visibility.listState`), never an empty list. Destructive administrative actions ask
+  first (`lib/runAction.confirmed`); an action that fails says so (`runAction`).
+- **Not yet:** `list_deliveries` has no limit on the hub (the console draws the newest 500
+  and says so); the license-findings list itself is uncapped; the Admission screen's
+  cluster chips come from the listed page only.
+
+## The MCP server (`hub/cnapp_mcp.py`), after the 2026-11-29 review
+
+A local stdio server that reads one finished report. `docs/MCP.md` is the operator's
+document; these are the rules for changing the code.
+
+- **It reads two report shapes, and they differ.** `python -m engine.aws_live_scanner --json`
+  writes `posture_coverage` and no `coverage` manifest. The hub's stored projection has
+  `coverage` and no `timestamp`. `finding_catalog` is a list in both. Test a tool over
+  `tests/golden/exposed/report.json` and `hub.serialized.json`, not over a dict written in
+  the test: the first tests used keys that no writer emits.
+- **No manifest means not complete.** `_coverage_view` is the one reading of coverage, used
+  by the summary, coverage and findings tools. `complete` is true only when a manifest says
+  so and no row, count or ledger entry contradicts it.
+- **Redaction learns names from structure.** `estate_names` lists the fields that hold a
+  name by construction: each finding's `resource`, path nodes and edge ends, choke points,
+  and the ` | label` that ends a message. `Redactor.learn` records them and `text` replaces
+  each one wherever it appears as a word. The patterns (ARN, account id, IP, the other
+  clouds' ids, e-mail) run second. A new report field that holds a name must be added to
+  `estate_names`.
+- **`SCANNER_PLACEHOLDERS` is the only exemption for a `resource`.** The server must not
+  import the scanner, so the list is carried in the module. A test reads
+  `engine/aws_live_scanner.py` and fails if a word on the list is not a string constant in
+  the resource position of an `_add` call. A placeholder that is missing from the list is
+  pseudonymised, which is the safe direction.
+- **`overwatch_check_reference` is not redacted**, so it returns only `_REFERENCE_FIELDS`.
+  Never add `affected` or `evidence` to that tuple.
+- **Audit.** The row's `bytes` and `sha256` are over the exact text of the result.
+  `main()` refuses to start when the audit log cannot be opened. A result whose row cannot
+  be written is withheld.
+- **A message with no `id` is never run or answered.**
+
+## Patch compliance: what the scan stores (2026-11-29)
+
+`patch_overview` and `org_patch` read the `patch_compliance` slice of an account's latest
+stored scan. The AWS scan now writes it (`engine/aws_patch.py`; see
+`docs/claude/aws-live-scanner.md`). `serialize_scanner` carries two keys:
+
+- `patch_compliance`: `{"as_of_epoch", "instances"}` in the shape of `PatchDataset` in
+  `frontend/src/lib/patch.ts`. It is present when at least one region was read.
+- `patch_compliance_gap`: `{"reason", "missing_actions", "regions"}`. It is present when a
+  read was refused, throttled or failed, when a cap was reached, or when the scan did not
+  run the EC2 section.
+
+A stored scan with neither key was made before the collection existed. It is not a clean
+fleet.
+
+Fields a reader of the slice must allow for:
+
+- `released_epoch` of a missing patch is `null`. Systems Manager does not state it.
+- `severity_stated` is `false` when the vendor gave no severity. The row is then filed
+  MEDIUM, and `vendor_severity` holds what was read.
+- `missing_read` is `false` when the list of an instance was not read in full.
+  `missing_stated` is what Systems Manager counts.
+- `environment` is `Not tagged` or `Not stated` when no environment tag was read.
+
+## Console review 2026-11-29: what a screen says when data was not read
+
+Nine findings (CA-1 to CA-9) against six screens and the hub methods that feed them. The
+rule in each is rule 2 or rule 16: a figure that was not collected, not evaluated or cut is
+stated with its reason. It is never a zero, a Pass or a dash.
+
+**Patch Management.** `patch_overview` and `org_patch` answer one of three states
+(`PlatformService._patch_slice`):
+
+| Stored scan carries | Answer |
+|---|---|
+| `patch_compliance` | `collected: true`, with `as_of_epoch` and `instances`. Zero instances is a stated zero. |
+| `patch_compliance` and `patch_compliance_gap` | the same, plus `gap` (`reason`, `missing_actions`, `regions`): some regions were not read. |
+| `patch_compliance_gap` alone | `collected: false`, `reason` from the gap, and `gap`. |
+| neither | `collected: false` with `PATCH_NOT_COLLECTED`. |
+
+`org_patch` adds `accounts_collected`, and three declared lists: `accounts_without_scan`,
+`accounts_not_collected` (each with its reason) and `accounts_partial`. It stamps every
+instance with its own account's `as_of_epoch`, so a patch's age is measured against the
+scan that reported it. The console (`lib/patch.ts`: `patchCollection`, `orgPatchCoverage`)
+draws the reason in place of the dashboard when nothing was collected, reports the oldest
+patch per severity, and withholds ages when no scan time was sent.
+
+**Image Assurance.** The gate reads only CVE rows ingested from an SBOM or scanner document.
+The CVE counts beside an image come from the scan graph's `HAS_VULN` edges, which the gate
+does not read. `image_assurance` gives each image one of three states: `evaluated: true`
+with `passed` true or false, or `evaluated: false` with `passed: null` and a `reason`
+(counted under `counts.not_evaluated`). The graph edges are not fed to the gate: they hold a
+severity but none of the KEV, fix or reachability facts the policy also decides on. The
+denied-license rule runs over the image's own latest SBOM; `license_evaluated: false` says
+none is stored. `lib/imageassurance.ts` mirrors this for sample mode.
+
+**Vulnerabilities.** `GET /accounts/{id}/vulns?declare=1` and `GET /org/vulns?declare=1`
+answer `{vulns, vulns_total, vulns_truncated}`. Without `declare` the bare list is unchanged.
+The screen, the patch instance page and the attack surface asset page read the declared
+form and say when the hub cut the list (`lib/vulns.ts: vulnCutNote`). A row whose owner is
+not mapped to a resource reads "owner not mapped · reachability not evaluated" and has its
+own facet. The KEV field names the catalog it was checked against (`kevText`).
+
+**Threat Intel.** `threat_intel` counts every ingested row and caps its own `cves` list with
+`cves_total`. A scan stored without a resource graph answers `ioc_evaluated: false`,
+`ioc_reason` and a null `ioc_matches`. `org_threat_intel` adds `accounts_without_scan` and
+`ioc_unread_accounts`.
+
+**Organization views.** `org_ciem`, `org_patch`, `org_threat_intel` and
+`org_image_assurance` are built from the active AWS accounts that have a stored scan. Each
+declares `accounts_without_scan` (`org_ciem` also `accounts_without_graph`), and the console
+prints one line under the header (`lib/orgdata.ts: unscannedAccountsNote`). None of these
+screens says "entire estate".
+
+**Asset detail pages.** Both take choke points from the account summary, which lists ten.
+`lib/surfaceDetail.ts: detailLimits` says when that list or the scan's path list is cut, and
+`mayClaimNoFix` withholds "No item on this page has a recorded fix" in that case.
+
+**Attack Surface.** A failed read of the outside-in results or of the outside-estate records
+is shown as an error in its panel, and the empty-list sentence then does not claim that
+every exposure check completed (`lib/easm.ts: surfaceEmptyText`). A scope no scan has
+reached shows `NotScanned` instead of five zero tiles.

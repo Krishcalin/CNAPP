@@ -164,10 +164,16 @@ def test_the_default_session_opener_hands_the_plugin_the_unmasked_connection(mon
     ("111111111111", "POST /scans"),
     ("ali.account.1234567890123456", "no alibaba provider plugin"),
 ])
-def test_a_scope_this_hub_cannot_scan_is_refused(target, says):
+def test_a_scope_this_hub_cannot_scan_is_refused(target, says, monkeypatch):
     svc, client, cid = _hub()
     if target.startswith("ali."):
-        # Alibaba Cloud has no plugin yet; Oracle Cloud gained one in its first slice.
+        # Every provider has a plugin now, so the refusal is proven on a hub whose
+        # registry lacks the Alibaba one.
+        from engine import cnapp_provider
+        from hub import cnapp_service
+        full = cnapp_service.provider_registry()
+        monkeypatch.setattr(cnapp_service, "_PROVIDERS", cnapp_provider.ProviderRegistry(
+            [full.get(n) for n in full.names() if n != "alibaba"]))
         svc.scopes._be.execute(
             "INSERT INTO cloud_connections(connection_id, workspace_id, provider, environment,"
             " root_scope_uid, auth_method, created_at, updated_at) VALUES"

@@ -143,7 +143,7 @@ def test_cdr_cross_tenant_account_incidents_404():
 def test_cdr_org_incidents_excludes_other_tenant():
     svc = _svc()
     svc.state.upsert_cdr_detection(B_ACCT, {"id": "d-b", "source": "guardduty", "type": "x",
-                                            "title": "B incident", "severity": "HIGH",
+                                            "title": "B incident", "severity": 8.0,
                                             "incident": True, "priority_score": 90}, 100)
     ca = _client(_member("ws-a", role="viewer"), svc)
     assert ca.get("/org/incidents", headers={"X-Workspace-Id": "ws-a"}).json() == []   # excluded

@@ -12,7 +12,8 @@ import {
 } from '../components/assetSections'
 import { nodeMeta } from '../lib/nodes'
 import { capNote } from '../lib/cap'
-import { assetDetail, vulnFix } from '../lib/surfaceDetail'
+import { assetDetail, vulnFix, detailLimits, mayClaimNoFix } from '../lib/surfaceDetail'
+import { vulnCutNote } from '../lib/vulns'
 import type { SurfaceAsset } from '../api/types'
 
 function Exposure({ a }: { a: SurfaceAsset }) {
@@ -64,7 +65,7 @@ export function AttackSurfaceAsset() {
   const paths = useFetch(() => api.paths(account), [account])
   const summary = useFetch(() => api.accountSummary(account), [account])
   const catalog = useFetch(() => api.findings(account), [account])
-  const vulns = useFetch(() => api.listVulns(account), [account])
+  const vulns = useFetch(() => api.listVulnsView(account), [account])
 
   const back = (
     <Link to="/attack-surface" className="inline-flex items-center gap-1.5 text-xs font-semibold text-accent hover:underline mb-4">
@@ -86,7 +87,11 @@ export function AttackSurfaceAsset() {
   }
 
   const d = assetDetail(id, paths.data ?? [], summary.data?.choke_points ?? [],
-                        catalog.data ?? [], vulns.data ?? [])
+                        catalog.data ?? [], vulns.data?.vulns ?? [])
+  // What this page could not check: the summary lists the top ten choke points only, the
+  // scan's path list may be partial, and the hub may have cut the vulnerability list.
+  const limits = detailLimits(summary.loading || summary.error ? null : summary.data)
+  const vulnsCut = vulns.data ? vulnCutNote(vulns.data, 'The vulnerabilities on this page') : null
   const meta = nodeMeta(asset.kind)
   const Icon = meta.icon
   const fixes = d.misconfigurations.filter((m) => m.entry.steps.length > 0 || m.entry.remediation_cmd)
@@ -117,8 +122,11 @@ export function AttackSurfaceAsset() {
         {paths.loading ? <Loader />
           : paths.error ? <Unread what="Attack paths" error={paths.error} />
           : d.attacks.length === 0
-            ? <Nothing>No ranked path starts at this asset. It is reachable from the internet, but the scan found no route from it to crown-jewel data or to an administrator capability. This covers only the paths the engine ranks. It is not a guarantee.</Nothing>
+            ? <Nothing>{limits.pathsPartial
+                ? 'No path in the scan\u2019s list starts at this asset. It is reachable from the internet. Whether a route leads from it to crown-jewel data or to an administrator capability is not established, because the list is partial.'
+                : 'No ranked path starts at this asset. It is reachable from the internet, but the scan found no route from it to crown-jewel data or to an administrator capability. This covers only the paths the engine ranks. It is not a guarantee.'}</Nothing>
             : d.attacks.map((p, i) => <Attack key={i} p={p} account={account} />)}
+        {!paths.loading && !paths.error && limits.pathsNote && <Nothing>{limits.pathsNote}</Nothing>}
       </Section>
 
       <Section n="03" icon={<Bug size={14} />} title="Vulnerabilities" count={vulns.error ? undefined : d.vulnerabilities.length}>
@@ -127,6 +135,7 @@ export function AttackSurfaceAsset() {
           : d.vulnerabilities.length === 0
             ? <Nothing>No vulnerability is recorded on this asset or on a resource that its paths pass through. The hub holds vulnerabilities from the scan's own engines and from ingested scanner results. A resource that none of them covered shows none here.</Nothing>
             : <Vulnerabilities rows={d.vulnerabilities} />}
+        {vulnsCut && <Nothing>{vulnsCut} A vulnerability on this asset or its paths may be among the rows the hub did not send.</Nothing>}
       </Section>
 
       <Section n="04" icon={<Settings2 size={14} />} title="Misconfigurations" count={catalog.error ? undefined : d.misconfigurations.length}>
@@ -167,8 +176,12 @@ export function AttackSurfaceAsset() {
           </Card>
         )}
         {d.chokes.length === 0 && fixes.length === 0 && fixable.length === 0 && (
-          <Nothing>No item above has a recorded fix. If the asset does not need to be public, remove its public entry point. That closes the exposure, whatever resources are behind it.</Nothing>
+          <Nothing>
+            {mayClaimNoFix(limits, { summaryUnread: Boolean(summary.error), vulnsCut: vulnsCut !== null }) ? 'No item above has a recorded fix. ' : ''}
+            If the asset does not need to be public, remove its public entry point. That closes the exposure, whatever resources are behind it.
+          </Nothing>
         )}
+        {limits.chokesNote && <Nothing>{limits.chokesNote}</Nothing>}
         {summary.error && <Unread what="Choke points" error={summary.error} />}
       </Section>
     </>,

@@ -10,6 +10,96 @@
    ],
    "edges": [
     [
+     "ocid1.user.oc1..alice",
+     "ocid1.group.oc1..platformops",
+     "HAS_ROLE"
+    ],
+    [
+     "ocid1.group.oc1..platformops",
+     "ow:oracle:admin:oracle.tenancy.ocid1.tenancy.oc1..aaaaaaaatenancy0001:ocid1.compartment.oc1..prod",
+     "CAN_PRIVESC_TO"
+    ]
+   ],
+   "entry": "ocid1.user.oc1..alice",
+   "factors": {
+    "boost": 1.0,
+    "exploitability": 1.0,
+    "exposure": 0.9,
+    "impact": 0.85,
+    "privilege": 1.0,
+    "reach": 0.7
+   },
+   "hard_floor_applied": false,
+   "kev": false,
+   "nodes": [
+    "ocid1.user.oc1..alice",
+    "ocid1.group.oc1..platformops",
+    "ow:oracle:admin:oracle.tenancy.ocid1.tenancy.oc1..aaaaaaaatenancy0001:ocid1.compartment.oc1..prod"
+   ],
+   "rationale": "score 80 = exposure 0.90 x exploit 1.00 x impact 1.00 x reach 0.70 x boost 1.00",
+   "score": 80,
+   "severity": "CRITICAL",
+   "terminal": "ow:oracle:admin:oracle.tenancy.ocid1.tenancy.oc1..aaaaaaaatenancy0001:ocid1.compartment.oc1..prod",
+   "terminal_kind": "admin",
+   "vuln_pivot": false
+  },
+  {
+   "active_threat": false,
+   "conditioned": false,
+   "direct_public_crown": false,
+   "driving_findings": [
+    "ATTACK-01"
+   ],
+   "edges": [
+    [
+     "ocid1.user.oc1..svc-ci",
+     "ocid1.group.oc1..groupadmins",
+     "HAS_ROLE"
+    ],
+    [
+     "ocid1.group.oc1..groupadmins",
+     "ocid1.group.oc1..admins",
+     "CAN_PRIVESC_TO"
+    ],
+    [
+     "ocid1.group.oc1..admins",
+     "ow:oracle:admin:oracle.tenancy.ocid1.tenancy.oc1..aaaaaaaatenancy0001",
+     "CAN_PRIVESC_TO"
+    ]
+   ],
+   "entry": "ocid1.user.oc1..svc-ci",
+   "factors": {
+    "boost": 1.0,
+    "exploitability": 1.0,
+    "exposure": 0.9,
+    "impact": 0.85,
+    "privilege": 1.0,
+    "reach": 0.49
+   },
+   "hard_floor_applied": false,
+   "kev": false,
+   "nodes": [
+    "ocid1.user.oc1..svc-ci",
+    "ocid1.group.oc1..groupadmins",
+    "ocid1.group.oc1..admins",
+    "ow:oracle:admin:oracle.tenancy.ocid1.tenancy.oc1..aaaaaaaatenancy0001"
+   ],
+   "rationale": "score 80 = exposure 0.90 x exploit 1.00 x impact 1.00 x reach 0.49 x boost 1.00",
+   "score": 80,
+   "severity": "CRITICAL",
+   "terminal": "ow:oracle:admin:oracle.tenancy.ocid1.tenancy.oc1..aaaaaaaatenancy0001",
+   "terminal_kind": "admin",
+   "vuln_pivot": false
+  },
+  {
+   "active_threat": false,
+   "conditioned": false,
+   "direct_public_crown": false,
+   "driving_findings": [
+    "ATTACK-01"
+   ],
+   "edges": [
+    [
      "internet",
      "ocid1.vnic.oc1..web",
      "EXPOSED_TO"
@@ -57,46 +147,75 @@
   }
  ],
  "caveats": [
-  "covers the tenancy and the 1 compartment(s) under it that this identity can list"
+  "covers the tenancy and the 2 compartment(s) under it that this identity can list"
  ],
  "choke_points": [
   {
    "is_true_choke": true,
+   "label": "ocid1.group.oc1..platformops",
+   "node_id": "ocid1.group.oc1..platformops",
+   "node_kind": "OracleGroup",
+   "paths_severed": 1,
+   "remediation_hint": "Narrow the policy statement that lets this group manage the tenancy (oci iam policy update ...).",
+   "targets_fully_blocked": [
+    "ow:oracle:admin:oracle.tenancy.ocid1.tenancy.oc1..aaaaaaaatenancy0001:ocid1.compartment.oc1..prod"
+   ],
+   "total_paths": 3,
+   "weighted_score": 80.0
+  },
+  {
+   "is_true_choke": false,
    "label": "ocid1.vnic.oc1..web",
    "node_id": "ocid1.vnic.oc1..web",
    "node_kind": "OracleVnic",
    "paths_severed": 1,
    "remediation_hint": "Remove the VNIC's public IP, or the 0.0.0.0/0 rule of its subnet's security list (oci network security-list update ...).",
-   "targets_fully_blocked": [
-    "ow:oracle:admin:oracle.tenancy.ocid1.tenancy.oc1..aaaaaaaatenancy0001"
-   ],
-   "total_paths": 1,
+   "targets_fully_blocked": [],
+   "total_paths": 3,
    "weighted_score": 80.0
   },
   {
-   "is_true_choke": true,
+   "is_true_choke": false,
    "label": "ocid1.instance.oc1..web",
    "node_id": "ocid1.instance.oc1..web",
    "node_kind": "OracleInstance",
    "paths_severed": 1,
    "remediation_hint": "Remove the instance's public IP or the security list rule that admits the internet, or take it out of the privileged dynamic group (oci network security-list update ... / oci iam dynamic-group update ...).",
-   "targets_fully_blocked": [
-    "ow:oracle:admin:oracle.tenancy.ocid1.tenancy.oc1..aaaaaaaatenancy0001"
-   ],
-   "total_paths": 1,
+   "targets_fully_blocked": [],
+   "total_paths": 3,
    "weighted_score": 80.0
   },
   {
-   "is_true_choke": true,
+   "is_true_choke": false,
+   "label": "ocid1.group.oc1..groupadmins",
+   "node_id": "ocid1.group.oc1..groupadmins",
+   "node_kind": "OracleGroup",
+   "paths_severed": 1,
+   "remediation_hint": "Narrow the policy statement that lets this group manage the tenancy (oci iam policy update ...).",
+   "targets_fully_blocked": [],
+   "total_paths": 3,
+   "weighted_score": 80.0
+  },
+  {
+   "is_true_choke": false,
+   "label": "ocid1.group.oc1..admins",
+   "node_id": "ocid1.group.oc1..admins",
+   "node_kind": "OracleGroup",
+   "paths_severed": 1,
+   "remediation_hint": "Narrow the policy statement that lets this group manage the tenancy (oci iam policy update ...).",
+   "targets_fully_blocked": [],
+   "total_paths": 3,
+   "weighted_score": 80.0
+  },
+  {
+   "is_true_choke": false,
    "label": "ocid1.dynamicgroup.oc1..web",
    "node_id": "ocid1.dynamicgroup.oc1..web",
    "node_kind": "OracleDynamicGroup",
    "paths_severed": 1,
    "remediation_hint": "Narrow the policy statement that lets this dynamic group manage the tenancy, or its matching rule (oci iam policy update ... / oci iam dynamic-group update ...).",
-   "targets_fully_blocked": [
-    "ow:oracle:admin:oracle.tenancy.ocid1.tenancy.oc1..aaaaaaaatenancy0001"
-   ],
-   "total_paths": 1,
+   "targets_fully_blocked": [],
+   "total_paths": 3,
    "weighted_score": 80.0
   }
  ],
@@ -7312,6 +7431,71 @@
   },
   {
    "affected": [
+    "ocid1.user.oc1..alice"
+   ],
+   "check_id": "OCI-PATH-02",
+   "compliance": {
+    "HIPAA": "164.312(a)(1)",
+    "NIST": "AC-6",
+    "PCI-DSS": "7.2.1",
+    "SOC2": "CC6.3"
+   },
+   "count": 1,
+   "distinct": 1,
+   "evidence": [
+    {
+     "message": "can sign in with a console password and MFA is not activated; in group PlatformOps, which may manage all-resources in compartment prod, which the 1 compartment(s) under it inherit (payments) (policy delegated) | alice",
+     "resource": "ocid1.user.oc1..alice",
+     "status": "FAIL"
+    }
+   ],
+   "impact": "Compromising one exposed instance or one weak sign-in gives control of a compartment and every compartment under it.",
+   "remediation_cmd": "oci iam policy update --policy-id <POLICY_OCID> --statements file://statements.json  # name the one compartment the group works in, or grant less than manage all-resources on the parent",
+   "risk": "A policy lets a group or dynamic group manage all-resources (or manage policies, which lets it grant itself the rest) in a compartment that has other compartments under it. Compartments inherit their parent's policies, so the grant reaches every compartment below, whatever the statement seems to name. Here the holder is easy to become: an instance the internet can reach, which signs requests as its dynamic group with no stored credential, or a user whose sign-in is weak (a console password with no MFA, or an old API key). Whoever takes that over administers the whole subtree.",
+   "section": "OCI-ATTACK-PATH",
+   "severity": "HIGH",
+   "status": "FAIL",
+   "steps": [
+    "Decide which compartment the group really works in, and name that one in the statement instead of its parent.",
+    "Or grant the resource types the work needs instead of manage all-resources.",
+    "Close the entry as well: turn on MFA or rotate the old API key for the user, or remove the instance's public IP or the 0.0.0.0/0 rule.",
+    "Re-scan and confirm OCI-PATH-02 passes."
+   ]
+  },
+  {
+   "affected": [
+    "ocid1.user.oc1..svc-ci"
+   ],
+   "check_id": "OCI-PATH-03",
+   "compliance": {
+    "HIPAA": "164.312(a)(1)",
+    "NIST": "AC-6",
+    "PCI-DSS": "7.2.1",
+    "SOC2": "CC6.3"
+   },
+   "count": 1,
+   "distinct": 1,
+   "evidence": [
+    {
+     "message": "active key is 214 days old (limit 90); in group GroupAdmins, which may use groups and use users in tenancy (policy delegated) and so can add the user to group Administrators, which may manage all-resources in tenancy (policy root) | svc-ci",
+     "resource": "ocid1.user.oc1..svc-ci",
+     "status": "FAIL"
+    }
+   ],
+   "impact": "A stolen password or API key of this user is enough to administer the tenancy.",
+   "remediation_cmd": "oci iam policy update --policy-id <POLICY_OCID> --statements file://statements.json  # add: where target.group.name != 'Administrators' to both the use groups and the use users statement",
+   "risk": "A user whose sign-in is weak (a console password with no MFA, or an old API key) is allowed to change group membership: they hold both use groups and use users in the tenancy, which is what adding a user to a group takes. Nothing in those statements excludes the group that administers the tenancy, so the user can add themself to it. Whoever gets the password or the key becomes a tenancy administrator in one request.",
+   "section": "OCI-ATTACK-PATH",
+   "severity": "HIGH",
+   "status": "FAIL",
+   "steps": [
+    "Add the condition Oracle documents to both statements: where target.group.name != 'Administrators' (and any other group that administers the tenancy).",
+    "Turn on MFA for the user, or rotate the old API key.",
+    "Re-scan and confirm OCI-PATH-03 passes."
+   ]
+  },
+  {
+   "affected": [
     "ocid1.tenancy.oc1..aaaaaaaatenancy0001/ocid1.user.oc1..bob/aa:bb:04",
     "ocid1.tenancy.oc1..aaaaaaaatenancy0001/ocid1.user.oc1..svc-ci/aa:bb:01"
    ],
@@ -7384,21 +7568,21 @@
  "graph": {
   "edge_kinds": {
    "ATTACHED_TO": 2,
-   "CAN_PRIVESC_TO": 2,
+   "CAN_PRIVESC_TO": 5,
    "EXPOSED_TO": 1,
-   "HAS_ROLE": 3
+   "HAS_ROLE": 6
   },
-  "edges": 8,
+  "edges": 14,
   "node_kinds": {
-   "AdminCapability": 1,
+   "AdminCapability": 2,
    "InternetSource": 1,
    "OracleDynamicGroup": 2,
-   "OracleGroup": 2,
+   "OracleGroup": 5,
    "OracleInstance": 2,
    "OracleUser": 5,
    "OracleVnic": 2
   },
-  "nodes": 15
+  "nodes": 19
  },
  "graph_full": {
   "directed": true,
@@ -7407,6 +7591,39 @@
     "kind": "HAS_ROLE",
     "source": "ocid1.user.oc1..bob",
     "target": "ocid1.group.oc1..admins"
+   },
+   {
+    "kind": "HAS_ROLE",
+    "source": "ocid1.user.oc1..alice",
+    "target": "ocid1.group.oc1..platformops"
+   },
+   {
+    "kind": "HAS_ROLE",
+    "source": "ocid1.user.oc1..alice",
+    "target": "ocid1.group.oc1..helpdesk"
+   },
+   {
+    "kind": "HAS_ROLE",
+    "source": "ocid1.user.oc1..svc-ci",
+    "target": "ocid1.group.oc1..groupadmins"
+   },
+   {
+    "conditioned": false,
+    "grant": "manage all-resources in compartment prod, which the 1 compartment(s) under it inherit (payments)",
+    "kind": "CAN_PRIVESC_TO",
+    "policy": "prod",
+    "source": "ocid1.dynamicgroup.oc1..functions",
+    "statement": "Allow dynamic-group functions to manage all-resources in compartment prod",
+    "target": "ow:oracle:admin:oracle.tenancy.ocid1.tenancy.oc1..aaaaaaaatenancy0001:ocid1.compartment.oc1..prod"
+   },
+   {
+    "conditioned": false,
+    "grant": "manage all-resources in tenancy",
+    "kind": "CAN_PRIVESC_TO",
+    "policy": "root",
+    "source": "ocid1.dynamicgroup.oc1..web",
+    "statement": "allow dynamic-group web to manage all-resources in tenancy",
+    "target": "ow:oracle:admin:oracle.tenancy.ocid1.tenancy.oc1..aaaaaaaatenancy0001"
    },
    {
     "conditioned": false,
@@ -7418,13 +7635,23 @@
     "target": "ow:oracle:admin:oracle.tenancy.ocid1.tenancy.oc1..aaaaaaaatenancy0001"
    },
    {
+    "adds_member": true,
     "conditioned": false,
-    "grant": "manage all-resources in tenancy",
+    "grant": "use groups and use users in tenancy",
     "kind": "CAN_PRIVESC_TO",
-    "policy": "root",
-    "source": "ocid1.dynamicgroup.oc1..web",
-    "statement": "allow dynamic-group web to manage all-resources in tenancy",
-    "target": "ow:oracle:admin:oracle.tenancy.ocid1.tenancy.oc1..aaaaaaaatenancy0001"
+    "policy": "delegated",
+    "source": "ocid1.group.oc1..groupadmins",
+    "statement": "Allow group GroupAdmins to use groups in tenancy; Allow group GroupAdmins to use users in tenancy",
+    "target": "ocid1.group.oc1..admins"
+   },
+   {
+    "conditioned": false,
+    "grant": "manage all-resources in compartment prod, which the 1 compartment(s) under it inherit (payments)",
+    "kind": "CAN_PRIVESC_TO",
+    "policy": "delegated",
+    "source": "ocid1.group.oc1..platformops",
+    "statement": "Allow group PlatformOps to manage all-resources in compartment prod",
+    "target": "ow:oracle:admin:oracle.tenancy.ocid1.tenancy.oc1..aaaaaaaatenancy0001:ocid1.compartment.oc1..prod"
    },
    {
     "kind": "HAS_ROLE",
@@ -7472,7 +7699,8 @@
    {
     "id": "ocid1.user.oc1..alice",
     "kind": "OracleUser",
-    "name": "alice"
+    "name": "alice",
+    "weak_sign_in": "can sign in with a console password and MFA is not activated"
    },
    {
     "id": "ocid1.user.oc1..bob",
@@ -7482,7 +7710,8 @@
    {
     "id": "ocid1.user.oc1..svc-ci",
     "kind": "OracleUser",
-    "name": "svc-ci"
+    "name": "svc-ci",
+    "weak_sign_in": "active key is 214 days old (limit 90)"
    },
    {
     "id": "ocid1.user.oc1..fed",
@@ -7505,6 +7734,21 @@
     "name": "Readers"
    },
    {
+    "id": "ocid1.group.oc1..platformops",
+    "kind": "OracleGroup",
+    "name": "PlatformOps"
+   },
+   {
+    "id": "ocid1.group.oc1..groupadmins",
+    "kind": "OracleGroup",
+    "name": "GroupAdmins"
+   },
+   {
+    "id": "ocid1.group.oc1..helpdesk",
+    "kind": "OracleGroup",
+    "name": "HelpDesk"
+   },
+   {
     "id": "ocid1.dynamicgroup.oc1..web",
     "kind": "OracleDynamicGroup",
     "matching_rule": "ANY {instance.compartment.id = 'ocid1.compartment.oc1..prod'}",
@@ -7515,6 +7759,16 @@
     "kind": "OracleDynamicGroup",
     "matching_rule": "ALL {resource.type = 'fnfunc'}",
     "name": "functions"
+   },
+   {
+    "compartment": "ocid1.compartment.oc1..prod",
+    "id": "ow:oracle:admin:oracle.tenancy.ocid1.tenancy.oc1..aaaaaaaatenancy0001:ocid1.compartment.oc1..prod",
+    "inherited_by": [
+     "ocid1.compartment.oc1..payments"
+    ],
+    "kind": "AdminCapability",
+    "name": "administer compartment prod and the 1 under it",
+    "scope": "oracle.tenancy.ocid1.tenancy.oc1..aaaaaaaatenancy0001"
    },
    {
     "compartment": "ocid1.compartment.oc1..prod",
@@ -7559,20 +7813,20 @@
  "permission_ledger": null,
  "posture_coverage": {
   "caveat": "",
-  "checks_evaluated": 7,
+  "checks_evaluated": 9,
   "checks_not_evaluated": 0,
   "coverage_pct": 100.0,
   "posture_grade": "F",
   "posture_grade_provisional": false,
   "posture_grade_withheld": false,
-  "posture_score": 56.0,
+  "posture_score": 46.0,
   "unassessed_penalty": 0.0,
   "unassessed_penalty_is_lower_bound": false,
   "unassessed_unknown_severity": 0,
-  "worst_case_score": 56.0
+  "worst_case_score": 46.0
  },
  "posture_grade": "F",
- "posture_score": 56.0,
+ "posture_score": 46.0,
  "region": "oc1",
  "results": [
   {
@@ -7884,10 +8138,40 @@
    "section": "OCI-ATTACK-PATH",
    "severity": "CRITICAL",
    "status": "FAIL"
+  },
+  {
+   "check_id": "OCI-PATH-02",
+   "compliance": {
+    "HIPAA": "164.312(a)(1)",
+    "NIST": "AC-6",
+    "PCI-DSS": "7.2.1",
+    "SOC2": "CC6.3"
+   },
+   "message": "can sign in with a console password and MFA is not activated; in group PlatformOps, which may manage all-resources in compartment prod, which the 1 compartment(s) under it inherit (payments) (policy delegated) | alice",
+   "remediation_cmd": "oci iam policy update --policy-id <POLICY_OCID> --statements file://statements.json  # name the one compartment the group works in, or grant less than manage all-resources on the parent",
+   "resource": "ocid1.user.oc1..alice",
+   "section": "OCI-ATTACK-PATH",
+   "severity": "HIGH",
+   "status": "FAIL"
+  },
+  {
+   "check_id": "OCI-PATH-03",
+   "compliance": {
+    "HIPAA": "164.312(a)(1)",
+    "NIST": "AC-6",
+    "PCI-DSS": "7.2.1",
+    "SOC2": "CC6.3"
+   },
+   "message": "active key is 214 days old (limit 90); in group GroupAdmins, which may use groups and use users in tenancy (policy delegated) and so can add the user to group Administrators, which may manage all-resources in tenancy (policy root) | svc-ci",
+   "remediation_cmd": "oci iam policy update --policy-id <POLICY_OCID> --statements file://statements.json  # add: where target.group.name != 'Administrators' to both the use groups and the use users statement",
+   "resource": "ocid1.user.oc1..svc-ci",
+   "section": "OCI-ATTACK-PATH",
+   "severity": "HIGH",
+   "status": "FAIL"
   }
  ],
  "summary": {
-  "FAIL": 8,
+  "FAIL": 10,
   "INFO": 1,
   "PASS": 9,
   "WARN": 3

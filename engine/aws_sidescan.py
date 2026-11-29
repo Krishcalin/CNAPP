@@ -111,6 +111,19 @@ def _norm_tar_path(name: str) -> Optional[str]:
     return "/".join(parts)
 
 
+# Where the OS inventory is read from (parse_os_release's two paths and every path
+# collect_inventory opens). A layer member at one of these that the overlay could not keep
+# is not "no packages": merge_layers names it in ``stats["skipped_package_db"]``.
+OS_INVENTORY_PATHS = (
+    "/etc/os-release", "/usr/lib/os-release",
+    "/var/lib/dpkg/status", "/lib/apk/db/installed",
+    "/var/lib/rpm/rpmdb.sqlite", "/usr/lib/sysimage/rpm/rpmdb.sqlite",
+    "/var/lib/rpm/Packages.manifest", "/var/lib/rpm/.manifest", "/var/lib/rpm/Packages",
+)
+_SKIP = "\x00skip"          # merged-map marker: a member the overlay saw and could not keep
+_SKIP_EXAMPLES = 5
+
+
 def merge_layers(layers: List[bytes], *, max_file_bytes: int = 10_000_000,
                  max_total_bytes: int = 1_000_000_000, max_entries: int = 500_000,
                  notes: Optional[List[str]] = None,
@@ -123,7 +136,17 @@ def merge_layers(layers: List[bytes], *, max_file_bytes: int = 10_000_000,
     ``stats`` (optional, mutated): records ``dropped_layers`` (whole layers that failed
     to open — a corrupt blob) and ``truncated`` (the entry cap was hit) so a caller that
     needs a COMPLETE rootfs (the registry side-scan) can fail-closed rather than scan a
-    partial filesystem. Callers that tolerate a partial rootfs simply omit ``stats``."""
+    partial filesystem. Callers that tolerate a partial rootfs simply omit ``stats``.
+
+    A member the overlay saw but could not keep is never dropped without a word. It is
+    counted in ``stats`` by reason -- ``skipped_oversize`` (over ``max_file_bytes``),
+    ``skipped_total_cap`` (past ``max_total_bytes``), ``unresolved_links`` (a hard link
+    whose source is in no layer so far, or a directory symlink chain on the way to a
+    package database that does not end), ``skipped_unreadable`` (the member raised) -- and
+    each reason is one entry in ``notes``. A skipped member hides the lower layers' file
+    at the same path, as the real one would have. ``stats["skipped_package_db"]`` lists
+    the :data:`OS_INVENTORY_PATHS` among them: an image whose package database was skipped
+    has an UNREAD inventory, not an empty one."""
     def _drop(key):
         if stats is not None:
             stats[key] = stats.get(key, 0) + 1 if key == "dropped_layers" else True
@@ -197,32 +220,58 @@ def merge_layers(layers: List[bytes], *, max_file_bytes: int = 10_000_000,
                     src = _norm_tar_path(m.linkname)
                     if src in layer_files:
                         files_this[rel] = layer_files[src]
+                        continue
+                    # The source may be a file of a lower layer; anything else (absent,
+                    # later in this layer, itself skipped) is an unresolved link.
+                    low = merged.get("/" + src) if src is not None else None
+                    if src in files_this:
+                        low = files_this[src]
+                    if isinstance(low, bytes) or (isinstance(low, tuple) and low[0] == _SKIP):
+                        files_this[rel] = low
+                    else:
+                        files_this[rel] = (_SKIP, "unresolved_links")
                     continue
                 if m.isfile():
-                    if (m.size or 0) > max_file_bytes or total > max_total_bytes:
+                    if (m.size or 0) > max_file_bytes:
+                        files_this[rel] = (_SKIP, "skipped_oversize")
+                        continue
+                    if total > max_total_bytes:
+                        files_this[rel] = (_SKIP, "skipped_total_cap")
                         continue
                     f = tf.extractfile(m)
                     if f is None:
+                        files_this[rel] = (_SKIP, "skipped_unreadable")
                         continue
                     data = f.read(max_file_bytes + 1)
                     if len(data) > max_file_bytes:
+                        files_this[rel] = (_SKIP, "skipped_oversize")
                         continue
                     files_this[rel] = data
                     layer_files[rel] = data
                     total += len(data)
             except Exception:
+                # A member that raises part-way (a damaged header field, a short read).
+                bad = _norm_tar_path(getattr(m, "name", "") or "")
+                if bad:
+                    files_this[bad] = (_SKIP, "skipped_unreadable")
                 continue
-        # whiteouts hit LOWER layers only: delete from `merged` BEFORE folding this layer
-        for d in opaque:
-            if d == "":
-                merged.clear()                   # root opaque clears the whole lower tree
-                continue
-            pref = "/" + d
-            for k in [k for k in merged if k == pref or k.startswith(pref + "/")]:
-                del merged[k]
-        for t in whiteout:
-            p = "/" + t
-            for k in [k for k in merged if k == p or k.startswith(p + "/")]:
+        # whiteouts hit LOWER layers only: delete from `merged` BEFORE folding this layer.
+        # One pass over the lower tree, however many whiteouts the layer holds: a scan of
+        # the whole map per whiteout was quadratic in a layer of nothing but whiteouts.
+        if "" in opaque:
+            merged.clear()                       # root opaque clears the whole lower tree
+        gone = {"/" + d for d in opaque if d != ""} | {"/" + t for t in whiteout}
+        if gone and merged:
+            def _hidden(k: str) -> bool:
+                if k in gone:
+                    return True
+                i = k.rfind("/")
+                while i > 0:
+                    if k[:i] in gone:
+                        return True
+                    i = k.rfind("/", 0, i)
+                return False
+            for k in [k for k in merged if _hidden(k)]:
                 del merged[k]
         merged.update({"/" + rel: v for rel, v in files_this.items()})
         try:
@@ -247,6 +296,7 @@ def merge_layers(layers: List[bytes], *, max_file_bytes: int = 10_000_000,
     # regardless of tar member order): bake real-file bytes into the link path; drop
     # unresolved / cyclic. A symlink whited-out or overwritten by a real file in an
     # upper layer never reaches here (it participated in per-layer overlay above).
+    dirlinks: Dict[str, str] = {}                # symlinks that did not end at a file
     for linkpath, val in list(merged.items()):
         if not (isinstance(val, tuple) and val[0] == "\x00sym"):
             continue
@@ -257,17 +307,74 @@ def merge_layers(layers: List[bytes], *, max_file_bytes: int = 10_000_000,
             seen.add(cur)
             nxt = _resolve_target(cur, cur_val[1])
             tv = merged.get(nxt)
-            if isinstance(tv, bytes):
-                baked = tv
+            if isinstance(tv, bytes) or (isinstance(tv, tuple) and tv[0] == _SKIP):
+                baked = tv                       # a link to a skipped file is skipped too
                 break
             if isinstance(tv, tuple) and tv[0] == "\x00sym":
                 cur, cur_val = nxt, tv
                 continue
             break                                # dead end
-        if isinstance(baked, bytes):
+        if baked is not None:
             merged[linkpath] = baked
         else:
+            dirlinks[linkpath] = val[1]
             del merged[linkpath]
+
+    # A package database reached through a directory symlink (/var/lib/rpm ->
+    # ../../usr/lib/sysimage/rpm, a merged-/usr /lib -> usr/lib) is stored in the tar under
+    # its real directory only, so the path the parsers open is absent from the map. Follow
+    # the directory links for those paths; a chain that does not end is an unresolved link.
+    def _through_dirlinks(path: str):
+        cur = path
+        for _ in range(8):
+            v = merged.get(cur)
+            if v is not None:
+                return v
+            parts = [s for s in cur.split("/") if s]
+            for i in range(1, len(parts)):
+                anc = "/" + "/".join(parts[:i])
+                if anc in dirlinks:
+                    base = _resolve_target(anc, dirlinks[anc]).rstrip("/")
+                    cur = base + "/" + "/".join(parts[i:])
+                    break
+            else:
+                return None                      # no link on the way: the file is absent
+        return (_SKIP, "unresolved_links")
+
+    if dirlinks:
+        for want in OS_INVENTORY_PATHS:
+            if want not in merged:
+                got = _through_dirlinks(want)
+                if got is not None:
+                    merged[want] = got
+
+    # What is still a skip marker was skipped in the image's FINAL filesystem (an upper
+    # layer's real file or whiteout at the same path has already replaced the rest).
+    counts: Dict[str, int] = {}
+    examples: Dict[str, List[str]] = {}
+    lost_db: List[str] = []
+    for path in [k for k, v in merged.items() if isinstance(v, tuple) and v[0] == _SKIP]:
+        reason = merged.pop(path)[1]
+        counts[reason] = counts.get(reason, 0) + 1
+        if len(examples.setdefault(reason, [])) < _SKIP_EXAMPLES:
+            examples[reason].append(path)
+        if path in OS_INVENTORY_PATHS:
+            lost_db.append(path)
+    why = {"skipped_oversize": f"larger than the {max_file_bytes}-byte per-file cap",
+           "skipped_total_cap": f"past the {max_total_bytes}-byte cap on the whole image",
+           "unresolved_links": "a link whose target is in no layer",
+           "skipped_unreadable": "not readable in the layer"}
+    for reason in sorted(counts):
+        if stats is not None:
+            stats[reason] = stats.get(reason, 0) + counts[reason]
+        if notes is not None:
+            shown = ", ".join(sorted(examples[reason]))
+            more = counts[reason] - len(examples[reason])
+            notes.append(f"{counts[reason]} image file(s) not read ({why.get(reason, reason)}): "
+                         f"{shown}{f' and {more} more' if more > 0 else ''} — their content "
+                         "was not scanned")
+    if lost_db and stats is not None:
+        stats["skipped_package_db"] = sorted(lost_db)
     return merged
 
 
@@ -602,35 +709,103 @@ def parse_rpm_header_blob(blob: bytes) -> Optional[RpmHeader]:
                      arch=str(vals.get("arch", "")), sourcerpm=str(vals.get("sourcerpm", "")))
 
 
-def parse_rpmdb_sqlite(db_bytes: bytes, os: OSRelease) -> List[Package]:
+# The sqlite rpmdb is a file from a customer's disk or image, and sqlite runs whatever its
+# schema says: a ``Packages`` that is a view over an endless query never returns, and one
+# that yields a large blob per row exhausts memory. The read is therefore bounded three
+# ways, and every bound that trips is an Unsupported (a stated gap), never a hang.
+_RPMDB_SQLITE_PROGRESS_EVERY = 1000        # virtual-machine instructions per callback
+_RPMDB_SQLITE_MAX_CALLBACKS = 20_000       # so 20 million instructions for the whole read
+_RPMDB_SQLITE_MAX_ROWS = 200_000           # no host installs this many packages
+_RPMDB_SQLITE_SLACK_BYTES = 1_000_000      # header bytes may not exceed the file by more
+
+
+def parse_rpmdb_sqlite(db_bytes: bytes, os: OSRelease,
+                       notes: Optional[List[str]] = None) -> List[Package]:
     """Parse a modern (RPM 4.16+) sqlite rpmdb: SELECT the Packages blobs and
     decode each header. Raises :class:`Unsupported` for a file that is not sqlite (a
-    Berkeley DB rpmdb is read by :func:`parse_rpmdb_bdb` from its own path)."""
+    Berkeley DB rpmdb is read by :func:`parse_rpmdb_bdb` from its own path), and for one
+    sqlite cannot read within the bounds above: a corrupt file, a ``Packages`` that is not
+    an ordinary table, a query that runs past its step budget, more rows or more header
+    bytes than the file could hold. Rows that are not rpm headers are counted into
+    ``notes`` as a PARTIAL inventory, as the Berkeley DB reader does."""
     if db_bytes[:16] != b"SQLite format 3\x00":
         raise Unsupported("rpmdb is not sqlite (Berkeley-DB/NDB container)")
     import os as _os
     import sqlite3
     import tempfile
+    from pathlib import Path
+    max_bytes = len(db_bytes) + _RPMDB_SQLITE_SLACK_BYTES
+    blobs: List[bytes] = []
+    undecodable = 0
     fd, tmp = tempfile.mkstemp(suffix=".sqlite")
     try:
         with _os.fdopen(fd, "wb") as fh:
             fh.write(db_bytes)
-        conn = sqlite3.connect(tmp)
+        conn = None
         try:
-            rows = conn.execute("SELECT blob FROM Packages").fetchall()
+            # Read-only and immutable: nothing is written beside the copy, and a database
+            # left in WAL mode opens without its -wal and -shm files.
+            conn = sqlite3.connect(Path(tmp).as_uri() +
+                                   "?mode=ro&immutable=1", uri=True)
+            calls = [0]
+
+            def _budget() -> int:
+                calls[0] += 1
+                return 1 if calls[0] > _RPMDB_SQLITE_MAX_CALLBACKS else 0   # non-zero aborts
+
+            conn.set_progress_handler(_budget, _RPMDB_SQLITE_PROGRESS_EVERY)
+            kinds = conn.execute("SELECT type, sql FROM sqlite_master WHERE name = 'Packages'"
+                                 ).fetchmany(4)
+            if len(kinds) != 1 or kinds[0][0] != "table" or \
+                    str(kinds[0][1] or "").lstrip().upper().startswith("CREATE VIRTUAL"):
+                raise Unsupported("rpmdb.sqlite holds no ordinary table named Packages")
+            # length() does not materialise a value, so an oversized one is refused before
+            # sqlite builds it.
+            cur = conn.execute("SELECT typeof(blob), length(blob), CASE WHEN typeof(blob) = "
+                               "'blob' AND length(blob) <= ? THEN blob END FROM Packages",
+                               (max_bytes,))
+            rows = total = 0
+            for typ, size, blob in cur:
+                rows += 1
+                if rows > _RPMDB_SQLITE_MAX_ROWS:
+                    raise Unsupported(f"rpmdb.sqlite holds more than {_RPMDB_SQLITE_MAX_ROWS} "
+                                      "rows")
+                if typ != "blob" or blob is None:
+                    if typ == "blob":
+                        raise Unsupported("rpmdb.sqlite holds a header larger than the file")
+                    undecodable += 1
+                    continue
+                total += int(size or 0)
+                if total > max_bytes:
+                    raise Unsupported("rpmdb.sqlite yields more header bytes than the file "
+                                      "holds")
+                blobs.append(bytes(blob))
+        except (sqlite3.Error, sqlite3.Warning, MemoryError, OverflowError) as e:
+            raise Unsupported(f"rpmdb.sqlite not readable ({type(e).__name__}: "
+                              f"{str(e)[:120]})")
         finally:
-            conn.close()
+            if conn is not None:
+                try:
+                    conn.close()
+                except sqlite3.Error:
+                    pass
     finally:
         try:
             _os.unlink(tmp)
         except OSError:
             pass
     out: List[Package] = []
-    for (blob,) in rows:
-        h = parse_rpm_header_blob(blob if isinstance(blob, (bytes, bytearray)) else bytes(blob))
-        if h is None or h.name in ("gpg-pubkey",):
+    for blob in blobs:
+        h = parse_rpm_header_blob(blob)
+        if h is None:
+            undecodable += 1
+            continue
+        if h.name in ("gpg-pubkey",):
             continue
         out.append(_rpm_package(h, os))
+    if undecodable and notes is not None:
+        notes.append(f"rpmdb (sqlite): {undecodable} row(s) are not rpm headers -- the OS "
+                     "package inventory of this host is PARTIAL")
     return out
 
 
@@ -741,7 +916,7 @@ def collect_inventory(ext: FilesystemExtractor, os: OSRelease,
         for p in ("/var/lib/rpm/rpmdb.sqlite", "/usr/lib/sysimage/rpm/rpmdb.sqlite"):
             db = ext.read_file(p)
             if db:
-                return parse_rpmdb_sqlite(db, os)   # may raise Unsupported
+                return parse_rpmdb_sqlite(db, os, notes)   # may raise Unsupported
         for p in ("/var/lib/rpm/Packages.manifest", "/var/lib/rpm/.manifest"):
             man = ext.read_file(p)
             if man:
@@ -945,7 +1120,13 @@ def _apk_parse(v: str):
         numpart, letter = ml.group(1), ml.group(2)
     else:
         numpart = v
-    nums = [int(x) for x in numpart.split(".") if x != ""]
+    # The version is text from a package database. A segment that is not a number
+    # ("2abc") compares by its leading digits; int() on it raised out of the whole match.
+    nums = []
+    for x in numpart.split("."):
+        if x != "":
+            lead = re.match(r"[0-9]+", x)
+            nums.append(int(lead.group(0)) if lead else 0)
     return nums, letter, suffix_w, suffix_n, rev
 
 
@@ -999,7 +1180,8 @@ def _semver_pre_cmp(a: str, b: str) -> int:
         return -1
     ai, bi = a.split("."), b.split(".")
     for x, y in zip(ai, bi):
-        xd, yd = x.isdigit(), y.isdigit()
+        # ASCII digits only: str.isdigit() is also true of "\u00b2", which int() refuses
+        xd, yd = x.isascii() and x.isdigit(), y.isascii() and y.isdigit()
         if xd and yd:
             c = (int(x) > int(y)) - (int(x) < int(y))
         elif xd:
@@ -1376,20 +1558,35 @@ def enrich_match(rec: dict, pkg: Package, fixed: Optional[str],
 def match_vulns(inv: List[Package], feed: OSVFeed, epss_feed: Mapping[str, float],
                 kev_set: AbstractSet[str], exploit_set: AbstractSet[str] = frozenset(),
                 instance_id: str = "",
-                nvd: Optional[Mapping[str, dict]] = None) -> List[EnrichedMatch]:
+                nvd: Optional[Mapping[str, dict]] = None,
+                notes: Optional[List[str]] = None) -> List[EnrichedMatch]:
     """Match a package inventory against an OSV feed with ecosystem-correct
     version comparison. Dedups (cve, binary-name) to kill source-vs-binary
     double-counting. ``nvd`` (optional) is the NVD enrichment map used to fill a
-    CVSS base score the OSV record lacks."""
+    CVSS base score the OSV record lacks.
+
+    A version is text from a package database or a lockfile, and a comparator can refuse
+    it (a number of several thousand digits is one int() will not parse). With ``notes``
+    given, such a package is not compared, the rest of the inventory still is, and one note
+    says how many packages were NOT CVE-matched. Without ``notes`` the exception is raised
+    as before, because nothing would carry the gap."""
     out: List[EnrichedMatch] = []
     seen: set = set()
+    uncompared: List[str] = []
     for pkg in inv:
         cmp = cmp_for(pkg.origin)
         recs = feed.query(pkg.ecosystem, pkg.name, pkg.purl)
         if pkg.source and pkg.source != pkg.name:
             recs = recs + feed.query(pkg.ecosystem, pkg.source)
         for rec in recs:
-            affected, fixed = _record_affects(rec, pkg, cmp)
+            try:
+                affected, fixed = _record_affects(rec, pkg, cmp)
+            except Exception as e:
+                if notes is None:
+                    raise
+                uncompared.append(f"{pkg.name} {str(pkg.version)[:40]} "
+                                  f"({type(e).__name__})")
+                break                         # this package is not compared at all
             if not affected:
                 continue
             cve = prefer_cve(rec)
@@ -1398,6 +1595,12 @@ def match_vulns(inv: List[Package], feed: OSVFeed, epss_feed: Mapping[str, float
                 continue
             seen.add(key)
             out.append(enrich_match(rec, pkg, fixed, epss_feed, kev_set, exploit_set, nvd))
+    if uncompared and notes is not None:
+        more = len(uncompared) - 3
+        notes.append(f"{len(uncompared)} package version(s) could not be compared with the "
+                     f"vulnerability feed: {'; '.join(uncompared[:3])}"
+                     f"{f' and {more} more' if more > 0 else ''} — those packages were NOT "
+                     "CVE-matched")
     return out
 
 
@@ -1610,18 +1813,41 @@ def parse_poetry_lock(data) -> List[Package]:
     text = _asdict_text(data)
     out: List[Package] = []
     seen = set()
-    for blk in re.split(r"(?m)^\[\[package\]\]\s*$", text)[1:]:
-        nm = re.search(r'(?m)^\s*name\s*=\s*"([^"]+)"', blk)
-        ver = re.search(r'(?m)^\s*version\s*=\s*"([^"]+)"', blk)
-        if not nm or not ver:
-            continue
-        if re.search(r'(?m)^\s*type\s*=\s*"(git|directory|file|url)"', blk):
-            continue                          # non-PyPI source
-        name, v = _pep503(nm.group(1)), ver.group(1)
+
+    def _close(blk: Optional[dict]) -> None:
+        if not blk or "name" not in blk or "version" not in blk or blk.get("skip"):
+            return
+        name, v = _pep503(blk["name"]), blk["version"]
         if (name, v) not in seen:
             seen.add((name, v))
             out.append(_lang_pkg("pypi", name, v))
+
+    # One pass, one anchored match per line. The earlier reader searched each block three
+    # times with a multi-line pattern whose leading whitespace could span lines, which is
+    # quadratic in a run of blank lines (review finding SS-4).
+    blk: Optional[dict] = None
+    for line in text.split("\n"):
+        body = line.strip()
+        if body == "[[package]]" and line.startswith("[[package]]"):
+            _close(blk)
+            blk = {}
+            continue
+        if blk is None or not body:
+            continue
+        m = _POETRY_FIELD.match(body)
+        if not m:
+            continue
+        key, val = m.group(1), m.group(2)
+        if key == "type":
+            if val in ("git", "directory", "file", "url"):
+                blk["skip"] = True            # non-PyPI source
+        else:
+            blk.setdefault(key, val)          # the first one in the block, as before
+    _close(blk)
     return out
+
+
+_POETRY_FIELD = re.compile(r'(name|version|type)\s*=\s*"([^"]+)"')
 
 
 def _toml_packages(text: str):
@@ -1921,7 +2147,13 @@ def collect_app_packages(ext: FilesystemExtractor,
             if walked >= max_files and notes is not None:
                 notes.append(f"app-package walk truncated at max_files={max_files} under "
                              f"{root} — inventory may be incomplete")
-        except Exception:
+        except Exception as e:
+            # The walk of this root stopped on an error. The manifests it had not reached
+            # are unread, which is not the same as there being none.
+            if notes is not None:
+                notes.append(f"app-package walk of {root} stopped on an error "
+                             f"({type(e).__name__}: {str(e)[:120]}) — manifests under {root} "
+                             "are PARTIALLY inventoried")
             continue
     if notes is not None and failures[0] > _MANIFEST_NOTE_CAP:
         notes.append(f"... and {failures[0] - _MANIFEST_NOTE_CAP} more manifest(s) not read "
@@ -2055,17 +2287,23 @@ def _preview(m: bytes) -> str:
 
 def scan_secrets(ext: FilesystemExtractor, roots=("/home", "/root", "/etc", "/var/www", "/opt", "/srv"),
                  max_files: int = 20000, max_file_bytes: int = 1_000_000,
-                 entropy_min: float = 4.0) -> List[SecretFinding]:
+                 entropy_min: float = 4.0,
+                 notes: Optional[List[str]] = None) -> List[SecretFinding]:
     """Scan the extracted filesystem for on-disk secrets: known sensitive paths +
     content regexes (entropy-gated for the noisy ones). Only a first4…last4
-    preview is retained — never the secret itself."""
+    preview is retained — never the secret itself. ``max_files`` is one budget across
+    all ``roots``; when it runs out with files left, ``notes`` says where the scan
+    stopped and which roots it never reached."""
     out: List[SecretFinding] = []
     scanned = 0
     seen_paths: set = set()
     # (a) known sensitive paths
-    for root in roots:
-        for path in ext.walk(root, max_files):
+    for ri, root in enumerate(roots):
+        capped = False
+        # One more than the budget that is left: a path past it is how the cap is seen.
+        for path in ext.walk(root, max_files - scanned + 1):
             if scanned >= max_files:
+                capped = True
                 break
             for kind, rx in _SECRET_PATHS:
                 if rx.search(path) and not path.endswith(".pub"):
@@ -2091,7 +2329,18 @@ def scan_secrets(ext: FilesystemExtractor, roots=("/home", "/root", "/etc", "/va
                                              match_preview=_preview(tok),
                                              entropy=round(shannon_entropy(tok_s), 2),
                                              severity="HIGH"))
+        if capped:
+            if notes is not None:
+                notes.append(file_cap_note("secret scan", max_files, root, roots[ri + 1:]))
+            break
     return out
+
+
+def file_cap_note(what: str, max_files: int, root: str, unreached) -> str:
+    """The note a scan leaves when its file budget ran out with files still unread."""
+    rest = ", ".join(unreached)
+    return (f"{what} stopped at its {max_files}-file budget under {root} — the rest of "
+            f"{root}{f' and all of {rest}' if rest else ''} was NOT scanned")
 
 
 def scan_text_secrets(data, source: str = "", entropy_min: float = 4.0) -> List[SecretFinding]:
@@ -2200,6 +2449,7 @@ def sidescan_filesystem(ext: FilesystemExtractor, feed: Optional[OSVFeed],
 
     # OS package inventory (best-effort; may be empty for a scratch/app-only image)
     packages: List[Package] = []
+    inventory_failed = False                 # an Unsupported database has its own note
     if osr is None:
         # Windows host? Probe the registry SOFTWARE hive so a Windows host is NOT silently
         # reported as "os-release skipped" (a misleading false-clean). The regf walker is
@@ -2225,6 +2475,7 @@ def sidescan_filesystem(ext: FilesystemExtractor, feed: Optional[OSVFeed],
             packages = collect_inventory(ext, osr, notes)
         except Unsupported as e:
             notes.append(f"package DB not decodable ({e}) — OS inventory skipped for this host")
+            inventory_failed = True
     elif osr.id == "amzn":
         # Amazon Linux advisories are ALAS, NOT published to OSV, so there is no feed to
         # match against. Inventory the host anyway, but say so explicitly — otherwise an
@@ -2235,11 +2486,22 @@ def sidescan_filesystem(ext: FilesystemExtractor, feed: Optional[OSVFeed],
             packages = collect_inventory(ext, osr, notes)
         except Unsupported as e:
             notes.append(f"package DB not decodable ({e}) — OS inventory skipped for this host")
+            inventory_failed = True
     else:
         try:
             packages = collect_inventory(ext, osr, notes)
         except Unsupported as e:
             notes.append(f"package DB not decodable ({e}) — OS inventory skipped for this host")
+            inventory_failed = True
+
+    if osr is not None and osr.pkgmgr and not packages and not inventory_failed:
+        # A known distribution with no package read: the database is not where the parsers
+        # look (a distroless layout, a path behind a link), was not readable, or is empty.
+        # None of those is a host with nothing installed.
+        notes.append(f"'{osr.id}' is a {osr.pkgmgr} distribution, but no {osr.pkgmgr} package "
+                     "database was read (absent from where the parsers look, unreadable, or "
+                     "listing nothing installed) — the OS package inventory is EMPTY and no "
+                     "OS CVE was matched; this is not a clean result")
 
     # language app-dependency inventory (independent of OS detection = CWPP-06)
     packages = packages + collect_app_packages(ext, notes=notes)
@@ -2248,8 +2510,9 @@ def sidescan_filesystem(ext: FilesystemExtractor, feed: Optional[OSVFeed],
     if feed is None:
         notes.append("no vulnerability feed (--vuln-db) — CVE match skipped; inventory only")
     elif packages:
-        vulns = match_vulns(packages, feed, epss, kev, exploits, instance_id=instance_id)
-    secrets = scan_secrets(ext) if do_secrets else []
+        vulns = match_vulns(packages, feed, epss, kev, exploits, instance_id=instance_id,
+                            notes=notes)
+    secrets = scan_secrets(ext, notes=notes) if do_secrets else []
     malware: List["MalwareFinding"] = []
     if do_malware:
         from engine import aws_sidescan_malware         # near use; avoids an import cycle

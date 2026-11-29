@@ -175,6 +175,44 @@ def test_registry_record_health_pyformat_and_txn():
     assert any("ON CONFLICT (account, role_arn) DO UPDATE SET" in s for s in fc.sql_log)
     assert fc.commits == 1                                   # single txn commit
     assert res.next_revalidation_epoch == 100 + cadence(ConnectionHealth.HEALTHY)
+    # review PG-5: the hub and the worker are two processes, and serialized() is a lock
+    # inside one. The count is read under an advisory lock on the connection's key, taken
+    # as the first statement of the transaction.
+    assert fc.first_in_txn() == [
+        (D.PG_ADVISORY_LOCK, (D.PG_LOCK_CLASS, "connection-health:%s|r" % ACCT))]
+    assert "consecutive_failures FROM connection_health" in fc.sql_log[fc.txn_starts[0] + 1]
+
+
+def test_registry_record_hub_health_counts_under_a_lock_on_the_component():
+    """Review PG-5: ten failing observations from each of two processes counted ten."""
+    fc = FakeConn()
+    fc.stub("FROM hub_health", ["component", "status", "detail", "failing_since",
+                                "consecutive_failures", "updated_epoch"],
+            [("secrets", "failing", "x", 5, 3, 5)])
+    row = _registry_on(fc).record_hub_health("secrets", ok=False, detail="x", now_epoch=9)
+    assert row["consecutive_failures"] == 4 and row["failing_since"] == 5
+    assert fc.first_in_txn() == [
+        (D.PG_ADVISORY_LOCK, (D.PG_LOCK_CLASS, "hub-health:secrets"))]
+    assert "FROM hub_health WHERE component=%s" in fc.sql_log[fc.txn_starts[0] + 1]
+
+
+def test_classify_and_diff_takes_the_accounts_lock_first():
+    """Review PG-6: two scans of one account classified at once both found a finding
+    absent and both inserted it; the loser's whole scan rolled back on findings_pkey.
+    SQLite's BEGIN IMMEDIATE serialises the two; on Postgres the per-account advisory
+    lock, which was defined and never taken, is the transaction's first statement."""
+    from types import SimpleNamespace as NS
+    fc = FakeConn()
+    fc.stub("SELECT COUNT(*) FROM findings", ["n"], [(1,)])
+    st = S.StateStore(_pg(fc))
+    rows = [NS(check_id="S3-001", resource="b", status="FAIL", severity="HIGH",
+               message="m", section="S3")]
+    st.classify_and_diff(ACCT, "s1", S.make_scan_ts(1000), rows)
+    lock = (D.PG_ADVISORY_LOCK, (D.PG_LOCK_CLASS, ACCT))
+    assert lock in fc.first_in_txn()
+    at = fc.execute_log.index(lock)
+    touched = [i for i, s in enumerate(fc.sql_log) if "findings" in s]
+    assert touched and min(touched) > at, "a finding was read before the account's lock"
 
 
 def test_registry_list_scan_jobs_uses_backend_operational_error():
@@ -217,6 +255,11 @@ def test_connect_builds_pool_configure_forces_autocommit(monkeypatch):
 
         def open(self, **kw):
             captured["opened"] = True
+            captured["open_kw"] = kw
+
+        @staticmethod
+        def check_connection(conn):
+            pass
 
     monkeypatch.setattr(psycopg_pool, "ConnectionPool", FakePool)
     be = B.PostgresBackend.connect("postgresql://u@h/db")
@@ -226,6 +269,26 @@ def test_connect_builds_pool_configure_forces_autocommit(monkeypatch):
     fc = FakeConn()
     captured["configure"](fc)
     assert fc.autocommit is True and fc.row_factory is not None
+    # review PG-7: a connection is tested before it is handed out (after a database
+    # restart every pooled one is dead), and a statement waits for a free connection for
+    # the pool's own timeout, not the 3-second connect timeout.
+    assert captured["check"] is not None
+    assert captured["check"] == FakePool.check_connection
+    assert captured["timeout"] == B.POOL_WAIT_SECONDS == 30
+    assert captured["open_kw"] == {"wait": True, "timeout": 3}   # startup still fails fast
+    monkeypatch.setenv("CNAPP_DB_POOL_TIMEOUT", "7.5")
+    B.PostgresBackend.connect("postgresql://u@h/db")
+    assert captured["timeout"] == 7.5
+    for bad in ("0", "-1", "soon"):
+        monkeypatch.setenv("CNAPP_DB_POOL_TIMEOUT", bad)
+        with pytest.raises(D.StateBackendUnavailable):
+            B.PostgresBackend.connect("postgresql://u@h/db")
+
+
+def test_the_pool_check_is_the_installed_pools_own():
+    """The name is read from the installed psycopg_pool, not from memory."""
+    import psycopg_pool
+    assert callable(psycopg_pool.ConnectionPool.check_connection)
 
 
 def test_transaction_goes_through_psycopg_transaction_cm():
@@ -304,3 +367,113 @@ def test_statestore_legacy_raw_conn_path_works():
     st = S.StateStore(sqlite3.connect(":memory:"))
     st._migrate()
     assert st.open_findings("acct") == []          # dict(row) access must not raise
+
+
+# ── review PG-2: a NUL character in stored text ──────────────────────────────
+NUL = chr(0)
+REPL = chr(0xFFFD)
+
+
+def test_nul_is_replaced_in_every_parameter_path_on_postgres():
+    """Postgres refuses U+0000 in TEXT, so one such string was a 500, and inside
+    classify_and_diff it aborted the transaction and none of the scan was stored. Every
+    way a parameter reaches the driver replaces it."""
+    fc = FakeConn()
+    fc.stub("RETURNING id", ["id"], [(7,)])
+    be = _pg(fc)
+    bad, good = "a" + NUL + "b", "a" + REPL + "b"
+    be.execute("UPDATE t SET a=? WHERE b=?", (bad, 1))
+    be.executemany("INSERT INTO t(a) VALUES(?)", [(bad,), ("plain",)])
+    be.query_one("SELECT 1 FROM t WHERE a=?", [bad])
+    be.query_all("SELECT 1 FROM t WHERE a=?", (bad,))
+    be.scalar("SELECT 1 FROM t WHERE a=?", (bad,))
+    be.upsert("t", ["k", "v"], ["k"], ["v"], (bad, b"\x00raw"))
+    be.upsert_many("t", ["k", "v"], ["k"], ["v"], [(bad, 2)])
+    be.insert_returning_id("INSERT INTO t(a) VALUES(?)", (bad,))
+    with be.transaction():
+        be.lock_key(bad)
+    assert len(fc.execute_log) == 10
+    for sql, params in fc.execute_log:
+        assert not any(isinstance(p, str) and NUL in p for p in params), sql
+    assert [p for _, ps in fc.execute_log for p in ps if isinstance(p, str)].count(good) == 9
+    assert (fc.execute_log[6][1][1]) == b"\x00raw"       # bytes are not text: untouched
+
+
+def test_nul_is_replaced_the_same_way_on_sqlite_and_clean_parameters_are_untouched():
+    """Both engines store the same text. A parameter list with no NUL is passed through
+    as the very same object, so nothing changes for an ordinary statement."""
+    params = ("plain", 1, None, b"\x00")
+    assert S.clean_params(params) is params
+    assert S.clean_params({"a": "x"}) == {"a": "x"}
+    assert S.clean_params({"a": "x" + NUL}) == {"a": "x" + REPL}
+    assert S.clean_params(["x" + NUL, 2]) == ("x" + REPL, 2)
+    be = B.backend_for(":memory:")
+    try:
+        be.execute("INSERT INTO workspaces(workspace_id,name,slug,status,created_at,updated_at) "
+                   "VALUES(?,?,?,?,?,?)", ("ws-1", "prod" + NUL, "ws-1", "active", 1, 1))
+        assert be.scalar("SELECT name FROM workspaces WHERE name=?",
+                         ("prod" + NUL,)) == "prod" + REPL
+    finally:
+        be.close()
+
+
+def test_a_scan_with_a_nul_in_a_message_or_a_resource_keeps_its_findings():
+    """The finding key is computed in Python and compared with the key read back from
+    the row, so the key replaces the character exactly as the stored parameter does:
+    a second identical scan must report nothing new and nothing resolved."""
+    from types import SimpleNamespace as NS
+    st = S.StateStore(B.backend_for(":memory:"))
+    rows = [NS(check_id="S3-001", resource="bucket-1", status="FAIL", severity="HIGH",
+               message="tag value a" + NUL + "b", section="S3"),
+            NS(check_id="S3-002", resource="bucket" + NUL + "2", status="FAIL",
+               severity="HIGH", message="m", section="S3")]
+    assert S.finding_key("S3-002", "bucket" + NUL + "2") == "S3-002|bucket" + REPL + "2"
+    ts = S.make_scan_ts(1000)
+    st.record_scan("111111111111", "s1", ts, 50.0, {})
+    d1 = st.classify_and_diff("111111111111", "s1", ts, rows)
+    assert len(d1["new"]) == 2
+    ts2 = S.make_scan_ts(2000)
+    st.record_scan("111111111111", "s2", ts2, 50.0, {})
+    d2 = st.classify_and_diff("111111111111", "s2", ts2, rows)
+    assert d2["new"] == [] and d2["resolved"] == [] and d2["still_open"] == 2
+    stored = {f["finding_key"]: f for f in st.open_findings("111111111111")}
+    assert set(stored) == {"S3-001|bucket-1", "S3-002|bucket" + REPL + "2"}
+    assert stored["S3-001|bucket-1"]["message"] == "tag value a" + REPL + "b"
+
+
+# ── review PG-3: a CHECK is replaced in one statement, and only when it differs ──
+def test_no_check_upgrade_drops_a_constraint_in_a_statement_of_its_own():
+    """DROP CONSTRAINT and ADD CONSTRAINT were two autocommit statements on every start:
+    when the ADD failed the DROP had committed and the table had no CHECK at all."""
+    upgrades = [s for s in D.POSTGRES_ALTERS if "DROP CONSTRAINT" in s]
+    assert len(upgrades) == 2
+    for stmt, (table, name) in zip(upgrades, (
+            ("workspace_members", "workspace_members_role_check"),
+            ("connectors", "connectors_type_check"))):
+        assert stmt.count(";") == 2 and stmt.endswith("END IF; END $$")   # one ALTER inside
+        assert (f"ALTER TABLE {table} DROP CONSTRAINT IF EXISTS {name}, "
+                f"ADD CONSTRAINT {name} CHECK (") in stmt
+        assert stmt.startswith("DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint")
+        assert f"to_regclass('{table}')" in stmt and f"conname = '{name}'" in stmt
+    assert not any(s.lstrip().upper().startswith("ALTER TABLE") and "DROP CONSTRAINT" in s
+                   for s in D.POSTGRES_ALTERS)
+
+
+def test_the_guard_compares_the_definition_as_postgres_returns_it():
+    """The text pg_get_constraintdef returned on PostgreSQL 16.16 for the role CHECK. The
+    guard skips the ALTER (and its ACCESS EXCLUSIVE lock) when the stored text is this."""
+    want = ("CHECK ((role = ANY (ARRAY['auditor'::text, 'viewer'::text, 'ingest'::text, "
+            "'analyst'::text, 'admin'::text])))")
+    assert D.postgres_in_check_def("role", D.WORKSPACE_ROLES) == want
+    stmt = D.postgres_check_upgrade("workspace_members", "workspace_members_role_check",
+                                    "role", D.WORKSPACE_ROLES)
+    assert "pg_get_constraintdef(oid) = '" + want.replace("'", "''") + "'" in stmt
+    # the same roles the table is created with, on both engines
+    listed = "CHECK(role IN (%s))" % ",".join("'%s'" % r for r in D.WORKSPACE_ROLES)
+    assert listed in " ".join(D.POSTGRES_DDL) and listed in S._DDL
+    # every connector type is in the guard and in the constraint
+    conn = D.postgres_check_upgrade("connectors", "connectors_type_check", "type",
+                                    S.CONNECTOR_TYPES)
+    guard, added = conn.split("ADD CONSTRAINT")
+    for t in S.CONNECTOR_TYPES:
+        assert guard.count("''%s''::text" % t) == 1 and added.count("'%s'" % t) == 1

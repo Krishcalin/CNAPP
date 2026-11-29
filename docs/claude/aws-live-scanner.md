@@ -195,6 +195,48 @@ parsers live in `aws_deepplane.py`.
 - **Verification.** A read-only adversarial review found 3 defects (a HIGH dpkg-comparator
   missed-CVE FN, a MEDIUM `backend`-key default-path JSON leak, a LOW latent delta-cap
   stale-bytes defect). All were fixed + regression-tested before merge.
+- **What a corrupt, oversized or unreadable input becomes (side-scan gaps).** The parsers
+  read a customer's disk, image or zip, so every bound and every failure is a stated gap
+  that reaches a finding or the coverage block, never a hang, an exception that ends the
+  scan, or zero packages:
+  - *sqlite rpmdb* (`parse_rpmdb_sqlite`): opened read-only and immutable; `Packages` must
+    be an ordinary table; a progress handler stops the query at a step budget; rows and
+    header bytes are capped by what the file could hold. Any sqlite error or tripped bound
+    is `Unsupported`, reported as "package DB not decodable". Rows that are not rpm
+    headers are counted into a PARTIAL note.
+  - *image layers* (`merge_layers`): a member over the per-file cap, past the total cap,
+    behind a hard link that resolves in no layer, or unreadable is counted in `stats`
+    (`skipped_oversize`, `skipped_total_cap`, `unresolved_links`, `skipped_unreadable`) and
+    stated in one note per reason. It hides the lower layer's copy. A package database
+    behind a directory symlink is followed. `stats["skipped_package_db"]` lists the
+    `OS_INVENTORY_PATHS` among the skipped, and `aws_registry_sbom.scan_pulled_layers`
+    fails the image closed on it (`package-db-unread: <path>`), as it does for a dropped
+    layer. The per-file cap is 10,000,000 bytes, so an image whose `rpmdb.sqlite` is
+    larger is reported as not scanned rather than as having no packages.
+  - *a known distribution with no package read* gets its own note from
+    `sidescan_filesystem` ("this is not a clean result"): a distroless layout, a database
+    that is not where the parsers look, an empty one.
+  - *ECR layer pull* (`aws_sidescan_image.fetch_ecr_layers`): a zstd layer, more than
+    `max_layers` layers, or a layer with no digest raises `ImageFetchUnavailable`, as
+    `aws_registry_oci.pull_layers` does, so the image is a "side-scan skipped" row.
+  - *filesystem readers* (`aws_sidescan_vfs.FsExtractor`): any exception from the ext4 or
+    XFS reader that is not already a `SideScanUnavailable` becomes `FsCorrupt` and is
+    counted as a gap. A block map is kept on a cached inode only up to
+    `MAP_CACHE_EXTENTS` extents; the ext indirect walk refuses a pointer block reached
+    twice.
+  - *file budgets*: `scan_secrets` and `scan_malware` share one `max_files` budget across
+    their roots and say where it ran out and which roots were never reached. The
+    app-package walk notes a root whose walk stopped on an error.
+  - *Lambda zips* (`merge_lambda_artifact`): entries are capped in number, bytes read
+    count toward the total cap whether kept or not, and an entry that cannot be read is
+    counted and named.
+  - *version comparison*: `match_vulns(notes=...)` does not let one version a comparator
+    refuses end the match; the package is named as NOT CVE-matched.
+  - *where the notes go*: every `SideScanResult.notes` entry is an INFO row. `CWPP-04`
+    under SIDESCAN for an instance and under ECR for a registry image, `LMB-07` for a
+    Lambda artifact (a scan that raises there is a WARN `NOT EVALUATED` for that
+    function). `per_instance[].complete` in the side-scan report is False when the block
+    read stopped part-way or the extractor recorded any gap.
 
 ### CNAPP Phase 7 additions (v2.8.0) — remediation + code-to-cloud ("close the loop")
 
@@ -306,6 +348,59 @@ half; `tests/test_nist_universe_widening.py`).
     `aws_ingest._ingest_predicates`.
   - `aws_forensics.py` + `GET …/forensics/timeline` (`FORENSIC-00` fail-open, read-only
     CloudTrail `LookupEvents`, management events only).
+
+### Patch compliance collected for the Patch Management screen (2026-11-29)
+
+The Patch Management screen reads a `patch_compliance` slice of the stored scan. Until this
+slice, only the demo seed wrote it, so every real scan showed no instance and no missing
+patch (review CA-1). The AWS scan now collects it. It is a data slice: it adds no check id.
+
+- **Where.** `AWSLiveScanner._collect_patch_compliance` runs last in the EC2 section, in
+  every region the section runs in. The shaping is `engine/aws_patch.py`, which is pure.
+- **Reads** (all granted in both scanner-role templates, none new):
+  `ssm:DescribeInstanceInformation`, `ssm:DescribeInstancePatchStates`,
+  `ssm:DescribeInstancePatches` and `ec2:DescribeInstances`.
+  - It reuses what SSM-01 and SSM-02 read in the same region: the managed-node list and
+    the patch states they asked for.
+  - It reads the patch list only for an instance whose patch state counts a missing or
+    failed patch. The Windows check (WINVULN) reuses that list.
+- **Fields.** The docstring of `engine/aws_patch.py` names the API field behind every
+  field of the slice. Two things Systems Manager does not state:
+  - `released_epoch` is `None`. `PatchComplianceData` has no release date.
+  - A severity outside Critical, Important or High, Moderate or Medium, and Low is filed
+    MEDIUM, as `aws_winvuln` does. The row carries `severity_stated: false` and the
+    `vendor_severity` that was read.
+  - Each instance also carries `region`, `missing_stated` (what the patch state counts) and
+    `missing_read` (whether the list was read in full).
+- **States.**
+  - COMPLIANT: a patch state that counts nothing missing, failed or non-compliant, and an
+    agent that is online.
+  - NON_COMPLIANT: the patch state counts something missing, failed or non-compliant.
+  - SCAN_FAILED: Systems Manager holds the node and its posture is not known. There is no
+    patch state, or the agent is not online behind a clean state, or this scan could not
+    read the state. `note` says which.
+  - UNMANAGED: a running EC2 instance Systems Manager does not hold. A stopped instance
+    Systems Manager does not hold is not listed.
+- **Never a false clean.** The scan sets two attributes, and both writers
+  (`save_json` and `hub.cnapp_service.serialize_scanner`) carry them:
+  - `patch_compliance = {"as_of_epoch", "instances"}` once one region's managed-node list
+    was read. No managed instance is then a stated zero.
+  - `patch_compliance_gap = {"reason", "missing_actions", "regions"}` when a read was
+    refused, throttled or failed, or a cap was reached. It stands alone when no region was
+    read, and beside a partial `patch_compliance` otherwise. `missing_actions` lists an
+    action only when it was refused.
+  - A scan that did not run the EC2 section carries only the gap, and the reason says so.
+  - Neither key means a scan made before the collection existed.
+  - A failed read also becomes a COVERAGE-00 row of the EC2 section, through the call guard.
+- **Caps** (`engine/aws_patch.py`): the patch list is read for at most
+  `DETAIL_INSTANCE_CAP` (200) instances a scan and `DETAIL_PAGE_CAP` (50) pages of 100 rows
+  an instance. A refused list read stops further list reads for the scan. Three failed
+  list reads in a row stop them for the region. Each is recorded in the gap, and the
+  instances keep their state and counts.
+- **Tests.** `tests/test_aws_patch.py`, and the `patched` estate of
+  `tests/_golden_estate.py` with its goldens under `tests/golden/patched/`.
+- **Not yet.** The release date of a patch (it would need another read), tags of nodes
+  that are not EC2 instances, and patch data for the other clouds.
 
 ### Detailed finding reports (`aws_finding_detail.py`, v2.19.0)
 

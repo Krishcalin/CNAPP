@@ -18,7 +18,7 @@ import { shortLabel, nodeMeta } from '../lib/nodes'
 import { cap, serverCapNote } from '../lib/cap'
 import {
   cvssBand, cvssFigure, descriptionText, epssFigure, exposureTags, impactLines, intelNames, kevFigure,
-  NO_INTEL, noAffectedText, versionText, type Held,
+  NO_INTEL, noAffectedText, versionText, httpHref, type Held,
 } from '../lib/cveDetail'
 import type { CveAffected, CveDetail as TCve } from '../api/types'
 
@@ -240,7 +240,9 @@ function Body({ d }: { d: TCve }) {
                 {d.references.map((r) => (
                   <li key={r.url} className="text-xs flex items-start gap-1.5 min-w-0">
                     <ExternalLink size={12} className="mt-0.5 shrink-0 text-ink3" />
-                    <a href={r.url} target="_blank" rel="noopener noreferrer" className="text-accent hover:underline break-all">{r.url}</a>
+                    {httpHref(r.url)
+                      ? <a href={httpHref(r.url)!} target="_blank" rel="noopener noreferrer" className="text-accent hover:underline break-all">{r.url}</a>
+                      : <span className="text-ink2 break-all" title="Not an http or https address, so it is not a link.">{r.url}</span>}
                     {r.type && <span className="text-ink3 shrink-0">{r.type.toLowerCase()}</span>}
                   </li>
                 ))}

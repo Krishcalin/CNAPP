@@ -9,6 +9,9 @@ import { api } from '../api/client'
 import { Card, Loader, ErrorNote, Empty, Chip } from '../components/ui'
 import { ThreatIntelSources } from '../components/ThreatIntelSources'
 import { cveHref } from '../lib/cveDetail'
+import { iocTile } from '../lib/threatintel'
+import { unscannedAccountsNote } from '../lib/orgdata'
+import { serverCapNote } from '../lib/cap'
 import type { IngestedVuln, IocHit, ThreatIntelView } from '../api/types'
 
 const SEV: Record<string, { fg: string; bg: string }> = {
@@ -19,8 +22,9 @@ const SEV: Record<string, { fg: string; bg: string }> = {
 }
 const band = (b: string | undefined) => SEV[(b || '').toUpperCase()] ?? { fg: 'var(--ink3)', bg: 'var(--panel2)' }
 
-function Kpi({ label, value, tone, active, onClick }: {
-  label: string; value: number; tone: string; active?: boolean; onClick?: () => void
+// `value: null` is a figure the hub withheld: the tile prints the reason, never a zero.
+function Kpi({ label, value, tone, active, onClick, note }: {
+  label: string; value: number | null; tone: string; active?: boolean; onClick?: () => void; note?: string | null
 }) {
   const Tag = onClick ? 'button' : 'div'
   return (
@@ -28,8 +32,11 @@ function Kpi({ label, value, tone, active, onClick }: {
       className={`text-left rounded-2xl border bg-panel shadow-sm px-4 py-3 transition-all ${
         active ? 'border-transparent' : 'border-line'} ${onClick ? 'hover:bg-panel2' : ''}`}
       style={active ? { boxShadow: `0 0 0 2px ${tone}` } : undefined}>
-      <div className="text-2xl font-extrabold tabular-nums leading-none" style={{ color: tone }}>{value.toLocaleString()}</div>
+      {value == null
+        ? <div className="text-sm font-bold leading-tight text-ink2">not evaluated</div>
+        : <div className="text-2xl font-extrabold tabular-nums leading-none" style={{ color: tone }}>{value.toLocaleString()}</div>}
       <div className="text-xs font-semibold uppercase tracking-wide mt-2 text-ink3">{label}</div>
+      {note && <div className="text-[12px] text-ink2 mt-1.5 leading-snug">{note}</div>}
     </Tag>
   )
 }
@@ -144,6 +151,8 @@ export function ThreatIntel() {
   if (error && !data) return <ErrorNote msg={error} />
   if (!data) return null
   const s = data.summary
+  const ioc = iocTile(data)
+  const cvesCut = serverCapNote(data.cves.length, data.cves_total)
 
   return (
     <div className="p-6 md:p-8 max-w-[1440px] mx-auto">
@@ -152,11 +161,12 @@ export function ThreatIntel() {
           <Crosshair size={22} className="text-accent" /> Threat Intel
         </h1>
         <p className="text-ink2 text-sm mt-1">
-          Threat actor information for your {org ? 'entire estate' : `account ${scope}`}. It shows which threat actors,
+          Threat actor information for {org ? 'the scanned AWS accounts in view' : `account ${scope}`}. It shows which threat actors,
           campaigns and ransomware families exploit the CVEs you have, which CVEs are being exploited
           now, and which estate identifiers match an indicator blocklist. KEV says a vulnerability is
           exploited. This page says who exploits it, and the sources below say who reported it.
         </p>
+        {org && <p className="text-ink3 text-xs mt-1">{unscannedAccountsNote(data, 'these figures')}</p>}
       </div>
 
       <ThreatIntelSources onFeedChanged={onFeedChanged} />
@@ -166,8 +176,13 @@ export function ThreatIntel() {
         <Kpi label="Actively exploited" value={s.actively_exploited} tone="var(--crit)"
              active={activeOnly} onClick={() => setActiveOnly((v) => !v)} />
         <Kpi label="CVEs with intel" value={s.enriched} tone="var(--ink)" />
-        <Kpi label="IOC matches" value={s.ioc_matches} tone="var(--high)" />
+        <Kpi label="IOC matches" value={ioc.value} note={ioc.note} tone="var(--high)" />
       </div>
+      {cvesCut && (
+        <div className="mb-4 text-xs text-ink2">
+          The list below holds the first {data.cves.length.toLocaleString()} of {data.cves_total?.toLocaleString()} CVEs with threat actor information ({cvesCut}). The figures above count all of them.
+        </div>
+      )}
 
       {(s.top_actors.length > 0 || s.top_ransomware.length > 0) && (
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 mb-4 text-xs">

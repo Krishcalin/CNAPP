@@ -1,12 +1,14 @@
 import { useMemo, useState } from 'react'
 import {
-  BadgeCheck, ShieldAlert, Search, RotateCcw, CircleCheck, CircleX, Boxes, Package,
+  BadgeCheck, ShieldAlert, Search, RotateCcw, CircleCheck, CircleX, Boxes, Package, CircleHelp,
 } from 'lucide-react'
 import { useScope, isOrgScope } from '../state/scope'
 import { useFetch } from '../lib/useFetch'
 import { api } from '../api/client'
 import { Card, Loader, ErrorNote, Empty, Chip } from '../components/ui'
 import { cap } from '../lib/cap'
+import { imageState, countsOf, licenseNote, type ImageState } from '../lib/imageassurance'
+import { unscannedAccountsNote } from '../lib/orgdata'
 import type { ImageAssuranceRow, ImageGatePolicy } from '../api/types'
 
 function Kpi({ label, value, tone, active, dim, onClick }: {
@@ -49,11 +51,17 @@ function PolicyCard({ p }: { p: ImageGatePolicy }) {
   )
 }
 
-function ImageRow({ img, org }: { img: ImageAssuranceRow; org: boolean }) {
-  const ok = img.passed
-  const fg = ok ? 'var(--low)' : 'var(--crit)'
-  const bg = ok ? 'var(--lowbg)' : 'var(--critbg)'
-  const Icon = ok ? CircleCheck : CircleX
+// Three states, never two: an image the gate was not given is drawn neutral, not green.
+const STATE: Record<ImageState, { label: string; fg: string; bg: string; Icon: typeof CircleCheck }> = {
+  pass: { label: 'Pass', fg: 'var(--low)', bg: 'var(--lowbg)', Icon: CircleCheck },
+  blocked: { label: 'Blocked', fg: 'var(--crit)', bg: 'var(--critbg)', Icon: CircleX },
+  not_evaluated: { label: 'Not evaluated', fg: 'var(--ink2)', bg: 'var(--panel2)', Icon: CircleHelp },
+}
+
+function ImageRow({ img, org, policy }: { img: ImageAssuranceRow; org: boolean; policy: ImageGatePolicy }) {
+  const state = imageState(img)
+  const { fg, bg, Icon, label } = STATE[state]
+  const lic = licenseNote(img, policy)
   return (
     <Card className="p-4 flex flex-col gap-3">
       <div className="flex items-start justify-between gap-2">
@@ -68,7 +76,7 @@ function ImageRow({ img, org }: { img: ImageAssuranceRow; org: boolean }) {
         </div>
         <span className="shrink-0 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] font-bold uppercase tracking-wide"
               style={{ color: fg, background: bg }}>
-          <Icon size={11} /> {ok ? 'Pass' : 'Blocked'}
+          <Icon size={11} /> {label}
         </span>
       </div>
 
@@ -77,12 +85,19 @@ function ImageRow({ img, org }: { img: ImageAssuranceRow; org: boolean }) {
         {org && img.account && <Chip mono>{img.account}</Chip>}
         {typeof img.critical === 'number' && img.critical > 0 && <Chip fg="var(--crit)" bg="var(--critbg)">{img.critical} critical</Chip>}
         {typeof img.high === 'number' && img.high > 0 && <Chip fg="var(--high)" bg="var(--highbg)">{img.high} high</Chip>}
-        {typeof img.vuln_count === 'number' && <Chip>{img.vuln_count} CVE{img.vuln_count === 1 ? '' : 's'}</Chip>}
+        {typeof img.vuln_count === 'number' && <Chip>{img.vuln_count} CVE{img.vuln_count === 1 ? '' : 's'} in the scan graph</Chip>}
         {(img.scan_sources ?? []).map((s) => <Chip key={s} mono>{s}</Chip>)}
       </div>
 
-      {ok ? (
-        <div className="text-xs text-ink3">Passes the gate. No policy violations.</div>
+      {state === 'not_evaluated' ? (
+        <div className="rounded-lg bg-panel2 px-3 py-2 text-xs text-ink2">
+          {img.reason ?? 'The gate did not evaluate this image, and the hub gave no reason. This is not a pass.'}
+        </div>
+      ) : state === 'pass' ? (
+        <div className="text-xs text-ink3">
+          Passes the gate on the CVEs ingested for it. No policy violations.
+          {lic && <span className="block text-ink2 mt-1">{lic}</span>}
+        </div>
       ) : (
         (() => {
           const v = cap(img.violations, 6)
@@ -115,7 +130,7 @@ export function ImageAssurance() {
 
   const images = useMemo(() => data?.images ?? [], [data])
   const visible = useMemo(() => images.filter((i) => {
-    if (failingOnly && i.passed) return false
+    if (failingOnly && imageState(i) !== 'blocked') return false
     if (q) {
       const s = q.toLowerCase()
       if (!(i.repository || '').toLowerCase().includes(s)
@@ -129,7 +144,7 @@ export function ImageAssurance() {
   if (loading) return <Loader />
   if (error) return <ErrorNote msg={error} />
   if (!data) return null
-  const c = data.counts
+  const c = countsOf(data)
 
   return (
     <div className="p-6 md:p-8 max-w-[1440px] mx-auto">
@@ -138,18 +153,22 @@ export function ImageAssurance() {
           <BadgeCheck size={22} className="text-accent" /> Image Assurance
         </h1>
         <p className="text-ink2 text-sm mt-1">
-          The image gate for your {org ? 'entire estate' : `account ${scope}`}. It lists every registry
-          image and whether it passes the assurance policy. The policy checks known-exploited and reachable CVEs,
-          a minimum severity, whether a fix is available, and VEX. In CI the same policy fails the build for a
-          blocked image. This page shows the current state of the images you have already pushed.
+          The image gate for {org ? 'the scanned AWS accounts in view' : `account ${scope}`}. It lists the registry
+          images the latest scan recorded with a digest, and what the assurance policy says of each. The policy checks
+          known-exploited and reachable CVEs, a minimum severity, whether a fix is available, denied licenses, and VEX.
+          The gate reads the CVEs and SBOM you have ingested for an image. An image with nothing ingested is
+          not evaluated. That is not a pass, whatever the registry's own scan found. In CI the same policy fails the build for a
+          blocked image.
         </p>
+        {org && <p className="text-ink3 text-xs mt-1">{unscannedAccountsNote(data, 'these images')}</p>}
       </div>
 
       <PolicyCard p={data.policy} />
 
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-5">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5">
         <Kpi label="Images" value={c.total} tone="var(--ink)" />
         <Kpi label="Passing" value={c.passed} tone="var(--low)" />
+        <Kpi label="Not evaluated" value={c.not_evaluated} tone="var(--ink2)" />
         <Kpi label="Blocked" value={c.failed} tone="var(--crit)"
              active={failingOnly} dim={!failingOnly && q !== ''}
              onClick={() => setFailingOnly((v) => !v)} />
@@ -181,7 +200,7 @@ export function ImageAssurance() {
           ? <Card className="p-4"><Empty icon={<BadgeCheck size={22} />}>No images match these filters.</Empty></Card>
           : (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-              {visible.map((img) => <ImageRow key={`${img.account ?? ''}:${img.node_id ?? img.image}`} img={img} org={org} />)}
+              {visible.map((img) => <ImageRow key={`${img.account ?? ''}:${img.node_id ?? img.image}`} img={img} org={org} policy={data.policy} />)}
             </div>
           )}
     </div>

@@ -176,9 +176,14 @@ def _c_external_surface(r: dict):
 
 def _c_image_assurance(r: dict):
     c = r.get("counts") or {}
-    blocked = [i for i in (r.get("images") or []) if not i.get("passed")]
+    # ``evaluated: false`` is an image the gate was never given: neither blocked nor passing.
+    blocked = [i for i in (r.get("images") or [])
+               if i.get("evaluated") is not False and not i.get("passed")]
     lines = [f"**{c.get('total', 0)} image(s)**; {c.get('failed', len(blocked))} blocked by the "
              f"assurance gate, {c.get('passed', 0)} passing."]
+    if c.get("not_evaluated"):
+        lines.append(f"_{c['not_evaluated']} image(s) were not evaluated: no SBOM or scanner "
+                     "document has been ingested for them, so the gate has no verdict._")
     for i in _top(blocked, 5):
         first = (i.get("violations") or ["policy violation"])[0]
         lines.append(f"- **{i.get('repository') or i.get('image')}** — {first}")
@@ -189,9 +194,14 @@ def _c_threat_intel(r: dict):
     c = r.get("counts") or {}
     s = r.get("summary") or {}
     cves = r.get("cves") or []
+    # ``ioc_matches`` is None when no stored scan carried a resource graph to match
+    # indicators against: that is "not evaluated", never zero matches.
+    ioc = c.get("ioc_matches", 0)
+    ioc_text = ("IOC matching was not evaluated (no resource graph)" if ioc is None
+                else f"{ioc} IOC match(es)")
     lines = [f"**{c.get('enriched', 0)} CVE(s)** in scope carry threat intel; "
              f"{c.get('actively_exploited', 0)} are actively exploited; "
-             f"{c.get('ioc_matches', 0)} IOC match(es)."]
+             f"{ioc_text}."]
     actors = ", ".join(a["name"] for a in _top(s.get("top_actors"), 4))
     rw = ", ".join(x["name"] for x in _top(s.get("top_ransomware"), 4))
     if actors:

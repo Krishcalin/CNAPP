@@ -158,18 +158,25 @@ def test_registry_refuses_two_plugins_for_one_provider():
 # ── F5: the hub dispatches through the registry ──────────────────────────────
 def test_the_hub_registry_holds_the_aws_plugin():
     from hub import cnapp_service
-    from providers import aws_plugin, azure_plugin, gcp_plugin, k8s_plugin, oracle_plugin
+    from providers import (ali_plugin, aws_plugin, azure_plugin, gcp_plugin, k8s_plugin,
+                           oracle_plugin)
     reg = cnapp_service.provider_registry()
-    assert reg.names() == ("aws", "azure", "gcp", "kubernetes", "oracle") and reg.get("aws") is aws_plugin.PROVIDER
+    assert reg.names() == ("alibaba", "aws", "azure", "gcp", "kubernetes", "oracle")
+    assert reg.get("aws") is aws_plugin.PROVIDER
+    assert reg.get("alibaba") is ali_plugin.PROVIDER
     assert reg.get("azure") is azure_plugin.PROVIDER
     assert reg.get("gcp") is gcp_plugin.PROVIDER
     assert reg.get("kubernetes") is k8s_plugin.PROVIDER
     assert reg.get("oracle") is oracle_plugin.PROVIDER
 
 
-def test_default_runner_refuses_a_scope_with_no_plugin():
+def test_default_runner_refuses_a_scope_with_no_plugin(monkeypatch):
     from hub import cnapp_service
-    # Alibaba Cloud has no plugin yet (Oracle Cloud gained one in its first slice).
+    # Every provider has a plugin now (Alibaba Cloud gained one in its first slice), so the
+    # refusal is proven on a hub whose registry lacks one.
+    full = cnapp_service.provider_registry()
+    monkeypatch.setattr(cnapp_service, "_PROVIDERS", P.ProviderRegistry(
+        [full.get(n) for n in full.names() if n != "alibaba"]))
     spec = cnapp_service.ScanSpec(scope_uid="ali.account.1234567890123456")
     with pytest.raises(P.UnknownProvider):
         cnapp_service.default_scan_runner(object(), spec)

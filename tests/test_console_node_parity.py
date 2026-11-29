@@ -51,6 +51,8 @@ KNOWN_KINDS = frozenset({
     "DanglingDNSRecord",
     # kubernetes (Kubernetes slice 3 adds KubeUser / KubeGroup for the KIEM graph)
     "KubePod", "KubeServiceAccount", "KubeUser", "KubeGroup",
+    # a cluster node and which cloud instance it is (engine/k8s_nodes)
+    "KubeNode",
     # the image a pod runs, with its CVEs (engine/k8s_image_vulns)
     "KubeImage",
     # crown-jewel data terminals (most arrive via _dspm_emit, not add_node)

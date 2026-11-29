@@ -35,12 +35,33 @@ import json
 import threading
 from typing import Dict, Iterable, List, Mapping, Optional, Sequence
 
+from store.aws_state import bound_key
+
 #: Keys per ``IN (...)`` read, so a large estate does not build one enormous statement.
 CHUNK = 500
 #: How long an estate job's lease lasts without a heartbeat (as the scan queues').
 LEASE_SECONDS = 600
 #: The estate key of a hub that serves one tenant (no WorkspaceStore wired).
 ALL = "*"
+#: The longest node id stored in a key column, in UTF-8 bytes (review PG-4). graph_edges'
+#: primary key holds two of them beside the scope and the kind, and a PostgreSQL index row
+#: is limited to 2704 bytes. A longer id is stored bounded (``aws_state.bound_key``) with
+#: the whole id in the row's props under ``FULL_ID`` / ``FULL_SRC`` / ``FULL_DST``, and is
+#: read back whole, so an edge still names its nodes exactly.
+GRAPH_ID_MAX_BYTES = 900
+FULL_ID, FULL_SRC, FULL_DST = "__full_id", "__full_source", "__full_target"
+
+
+def _key_and_props(props: dict, *ids) -> tuple:
+    """Each of ``ids`` is (a full id, the props name that keeps it when it is too long to
+    be a key). Returns the stored key of each, then the props as JSON."""
+    keys = []
+    for full, name in ids:
+        key = bound_key(full, GRAPH_ID_MAX_BYTES)
+        if key != full:
+            props = {**props, name: full}
+        keys.append(key)
+    return (*keys, json.dumps(props, default=str, sort_keys=True))
 
 
 def graph_digest(graph: Optional[Mapping]) -> str:
@@ -91,16 +112,22 @@ class GraphRows:
             self._be.execute("UPDATE graph_scopes SET updated_at=? WHERE scope_uid=?",
                              (int(now), scope_uid))
             return int(dict(row)["version"])
-        nodes = [(scope_uid, str(n["id"]), str(n.get("kind") or "Unknown"),
-                  json.dumps({k: v for k, v in n.items() if k not in ("id", "kind")},
-                             default=str, sort_keys=True))
-                 for n in (graph or {}).get("nodes", []) if n.get("id") is not None]
-        edges = [(scope_uid, str(e["source"]), str(e["target"]), str(e.get("kind") or ""),
-                  json.dumps({k: v for k, v in e.items()
-                              if k not in ("source", "target", "kind")},
-                             default=str, sort_keys=True))
-                 for e in (graph or {}).get("edges", [])
-                 if e.get("source") is not None and e.get("target") is not None]
+        nodes = []
+        for n in (graph or {}).get("nodes", []):
+            if n.get("id") is None:
+                continue
+            key, props = _key_and_props(
+                {k: v for k, v in n.items() if k not in ("id", "kind")},
+                (str(n["id"]), FULL_ID))
+            nodes.append((scope_uid, key, str(n.get("kind") or "Unknown"), props))
+        edges = []
+        for e in (graph or {}).get("edges", []):
+            if e.get("source") is None or e.get("target") is None:
+                continue
+            src, dst, props = _key_and_props(
+                {k: v for k, v in e.items() if k not in ("source", "target", "kind")},
+                (str(e["source"]), FULL_SRC), (str(e["target"]), FULL_DST))
+            edges.append((scope_uid, src, dst, str(e.get("kind") or ""), props))
         with self._be.transaction():
             self._be.execute("DELETE FROM graph_nodes WHERE scope_uid=?", (scope_uid,))
             self._be.execute("DELETE FROM graph_edges WHERE scope_uid=?", (scope_uid,))
@@ -156,16 +183,19 @@ class GraphRows:
                     f"SELECT scope_uid, node_id, kind, props_json FROM graph_nodes WHERE "
                     f"scope_uid IN ({marks}) ORDER BY scope_uid, node_id", tuple(part)):
                 r = dict(r)
+                props = _loads(r["props_json"])
+                node_id = props.pop(FULL_ID, r["node_id"])
                 out[r["scope_uid"]]["nodes"].append(
-                    {**_loads(r["props_json"]), "id": r["node_id"], "kind": r["kind"]})
+                    {**props, "id": node_id, "kind": r["kind"]})
             for r in self._be.query_all(
                     f"SELECT scope_uid, src, dst, kind, props_json FROM graph_edges WHERE "
                     f"scope_uid IN ({marks}) ORDER BY scope_uid, src, dst, kind",
                     tuple(part)):
                 r = dict(r)
+                props = _loads(r["props_json"])
+                src, dst = props.pop(FULL_SRC, r["src"]), props.pop(FULL_DST, r["dst"])
                 out[r["scope_uid"]]["edges"].append(
-                    {**_loads(r["props_json"]), "source": r["src"], "target": r["dst"],
-                     "kind": r["kind"]})
+                    {**props, "source": src, "target": dst, "kind": r["kind"]})
         return out
 
 

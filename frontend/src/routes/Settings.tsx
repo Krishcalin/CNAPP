@@ -8,9 +8,10 @@ import { useFetch } from '../lib/useFetch'
 import { api } from '../api/client'
 import { Card, Loader, ErrorNote, Empty, SevDot } from '../components/ui'
 import { useDeepLinkPanel } from '../lib/deeplink'
-import { capNote } from '../lib/cap'
+import { cap, capNote } from '../lib/cap'
 import { fromFormValues, toFormValues, type FieldSpec } from '../lib/connectorConfig'
-import { DISCREPANCY_TEXT, STATE_LABEL } from '../lib/tickets'
+import { disagreements, noteCell, scanCell, STATE_LABEL } from '../lib/tickets'
+import { runAction } from '../lib/runAction'
 import type { AccountTickets, Connector, ConnectorRule, ConnectorType, Delivery, TestResult, PreviewHit, PullSummary, TrustedRange } from '../api/types'
 
 // ── per-type metadata: label, accent, config fields, and the secret's name ──────
@@ -432,19 +433,21 @@ function RuleEditor({ connectorId, onDone }: { connectorId: string; onDone: () =
   const [checkGlob, setCheckGlob] = useState('')
   const [onPath, setOnPath] = useState<'any' | 'yes' | 'no'>('any')
   const [busy, setBusy] = useState(false)
+  // a refused or failed request is shown; it used to vanish as an unhandled rejection (CB-11)
+  const [err, setErr] = useState<string | null>(null)
   const create = async () => {
     setBusy(true)
-    try {
-      await api.createRule(connectorId, {
-        name: name || 'rule', min_severity: minSev,
-        check_globs: checkGlob.trim() ? [checkGlob.trim()] : [],
-        on_attack_path: onPath === 'any' ? null : onPath === 'yes',
-      })
-      onDone()
-    } finally { setBusy(false) }
+    const ok = await runAction(() => api.createRule(connectorId, {
+      name: name || 'rule', min_severity: minSev,
+      check_globs: checkGlob.trim() ? [checkGlob.trim()] : [],
+      on_attack_path: onPath === 'any' ? null : onPath === 'yes',
+    }), setErr)
+    setBusy(false)
+    if (ok) onDone()
   }
   return (
     <div className="rounded-xl border border-line2 p-3 flex flex-col gap-2.5" style={{ background: 'var(--panel2)' }}>
+      {err && <ErrorNote msg={err} title="The rule was not added." />}
       <div className="grid grid-cols-2 gap-2">
         <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder="Rule name" />
         <select className={inputCls} value={minSev} onChange={(e) => setMinSev(e.target.value)}>
@@ -474,14 +477,20 @@ function RulesPanel({ connector, previewAccount, accountScoped }:
   const [preview, setPreview] = useState<PreviewHit[] | null>(null)
   const [previewing, setPreviewing] = useState(false)
 
+  // a refused or failed request is shown beside the rules (CB-11)
+  const [err, setErr] = useState<string | null>(null)
   const runPreview = async () => {
     setPreviewing(true)
-    try { setPreview(await api.previewRules(previewAccount)) } finally { setPreviewing(false) }
+    await runAction(async () => { setPreview(await api.previewRules(previewAccount)) }, setErr, 'The preview did not run')
+    setPreviewing(false)
   }
-  const del = async (id: number) => { await api.deleteRule(connector.connector_id, id); bump() }
+  const del = async (id: number) => {
+    if (await runAction(() => api.deleteRule(connector.connector_id, id), setErr, 'The rule was not deleted')) bump()
+  }
 
   return (
     <div className="px-4 pb-4 pt-1 flex flex-col gap-2 border-t border-line2">
+      {err && <div className="pt-2"><ErrorNote msg={err} title="That did not work." /></div>}
       <div className="flex items-center gap-2 pt-2">
         <span className="text-xs font-bold text-ink2 flex items-center gap-1.5"><Radio size={13} /> Routing rules</span>
         <span className="text-xs text-ink3">— a finding is sent when it matches any enabled rule</span>
@@ -533,8 +542,19 @@ function ConnectorRow({ c, previewAccount, accountScoped, onChanged, onEdit, dat
   const [open, setOpen] = useState(false)
   const [test, setTest] = useState<TestResult | null>(null)
   const [testing, setTesting] = useState(false)
-  const toggle = async () => { await api.enableConnector(c.connector_id, !c.enabled); onChanged() }
-  const runTest = async () => { setTesting(true); try { setTest(await api.testConnector(c.connector_id)) } finally { setTesting(false) } }
+  // Enable, test and delete used to fail with nothing on screen: the request was refused
+  // (a 403 for a member who may not manage connectors, a 5xx) and the row looked as it
+  // did before (CB-11). The reason is now drawn under the row.
+  const [err, setErr] = useState<string | null>(null)
+  const toggle = async () => {
+    if (await runAction(() => api.enableConnector(c.connector_id, !c.enabled), setErr,
+      c.enabled ? 'The connector was not disabled' : 'The connector was not enabled')) onChanged()
+  }
+  const runTest = async () => {
+    setTesting(true)
+    await runAction(async () => { setTest(await api.testConnector(c.connector_id)) }, setErr, 'The test did not run')
+    setTesting(false)
+  }
   // P1.9: an inbound code-scanner connector is pulled, not sent to
   const inbound = !!TYPES[c.type].inbound
   const [pull, setPull] = useState<PullSummary | null>(null)
@@ -545,7 +565,10 @@ function ConnectorRow({ c, previewAccount, accountScoped, onChanged, onEdit, dat
     try { setPull(await api.pullConnector(c.connector_id)); onChanged() }
     catch (e) { setPullErr(String((e as Error)?.message ?? e)) } finally { setPulling(false) }
   }
-  const remove = async () => { if (confirm(`Delete connector “${c.name}” and its rules?`)) { await api.deleteConnector(c.connector_id); onChanged() } }
+  const remove = async () => {
+    if (!confirm(`Delete connector “${c.name}” and its rules?`)) return
+    if (await runAction(() => api.deleteConnector(c.connector_id), setErr, 'The connector was not deleted')) onChanged()
+  }
 
   return (
     <div data-tour={dataTour} className="rounded-xl border border-line bg-panel">
@@ -585,6 +608,7 @@ function ConnectorRow({ c, previewAccount, accountScoped, onChanged, onEdit, dat
           </button>
         </div>
       </div>
+      {err && <div className="mx-4 mb-2"><ErrorNote msg={err} title="That did not work." /></div>}
       {test && (
         <div className="mx-4 mb-2 rounded-lg px-3 py-2 text-xs flex items-center gap-2"
           style={{ background: test.ok ? 'color-mix(in srgb, var(--low) 10%, transparent)' : 'var(--critbg)', color: test.ok ? 'var(--low)' : 'var(--crit)' }}>
@@ -621,13 +645,22 @@ function ConnectorRow({ c, previewAccount, accountScoped, onChanged, onEdit, dat
 function statusColor(s: string): string {
   return s === 'sent' ? 'var(--low)' : s === 'failed' ? 'var(--crit)' : 'var(--ink3)'
 }
+const DELIVERY_ROWS = 500
 function DeliveriesTab() {
   const { data, loading, error } = useFetch<Delivery[]>(() => api.listDeliveries(), [])
   if (loading) return <Loader />
   if (error) return <ErrorNote msg={error} />
   if (!data || data.length === 0) return <Card className="p-2"><Empty icon={<Bell size={26} />}>No deliveries yet. Enable a connector, add a rule, then run a scan.</Empty></Card>
+  // The hub's delivery log has no limit. The newest DELIVERY_ROWS are drawn, and the cut
+  // is stated beside the table (lib/cap).
+  const shown = cap(data, DELIVERY_ROWS)
   return (
     <Card className="overflow-hidden">
+      {shown.note && (
+        <div role="status" className="px-4 py-2.5 text-xs text-ink2 border-b border-line">
+          Showing the {shown.shown.length.toLocaleString()} most recent of {shown.total.toLocaleString()} deliveries ({shown.note}).
+        </div>
+      )}
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
@@ -641,7 +674,7 @@ function DeliveriesTab() {
             </tr>
           </thead>
           <tbody>
-            {data.map((d) => (
+            {shown.shown.map((d) => (
               <tr key={d.id} className="border-b border-line2 last:border-0">
                 <td className="px-4 py-2.5"><span className="inline-flex items-center gap-1.5 font-semibold text-xs" style={{ color: statusColor(d.status) }}><span className="h-2 w-2 rounded-full" style={{ background: statusColor(d.status) }} />{d.status}</span></td>
                 <td className="px-4 py-2.5 font-mono text-xs text-ink2">{d.account}</td>
@@ -703,9 +736,14 @@ function TicketsTab({ account, accountScoped }: { account: string; accountScoped
         ? <Card className="p-2"><Empty icon={<Inbox size={26} />}>No ticket status yet. Turn on “Read ticket status back” on a ticketing connector, then read status now.</Empty></Card>
         : (
           <Card className="overflow-hidden">
-            {data.discrepancies > 0 && (
+            {!data.scanned && (
+              <div className="px-4 py-2.5 text-xs font-semibold border-b border-line" style={{ background: 'var(--medbg)', color: 'var(--med)' }}>
+                No scan of this account is stored, so there is nothing to compare these tickets with. No ticket is shown as resolved or as disagreeing.
+              </div>
+            )}
+            {disagreements(data) > 0 && (
               <div className="px-4 py-2.5 text-xs font-semibold border-b border-line" style={{ background: 'var(--critbg)', color: 'var(--crit)' }}>
-                {data.discrepancies} ticket(s) disagree with the latest scan.
+                {disagreements(data)} ticket(s) disagree with the latest scan.
               </div>
             )}
             <div className="overflow-x-auto">
@@ -730,13 +768,12 @@ function TicketsTab({ account, accountScoped }: { account: string; accountScoped
                         <span className="font-semibold" style={{ color: ticketStateColor(t.state) }}>{STATE_LABEL[t.state]}</span>
                         {t.raw_status && t.raw_status !== STATE_LABEL[t.state] && <span className="text-ink3"> ({t.raw_status})</span>}
                       </td>
-                      <td className="px-4 py-2.5 text-xs text-ink2">{t.finding_present ? 'still present' : 'not present'}</td>
+                      {/* what the scan established, or that it established nothing and why */}
+                      <td className="px-4 py-2.5 text-xs" style={{ color: scanCell(t, data.scanned).established ? 'var(--ink2)' : 'var(--med)' }}>{scanCell(t, data.scanned).text}</td>
                       <td className="px-4 py-2.5 text-xs">
-                        {t.error
-                          ? <span style={{ color: 'var(--crit)' }}>Could not read: {t.error}</span>
-                          : t.discrepancy
-                            ? <span className="font-semibold" style={{ color: 'var(--crit)' }}>{DISCREPANCY_TEXT[t.discrepancy]}</span>
-                            : <span className="text-ink3">agrees</span>}
+                        {noteCell(t, data.scanned).tone === 'crit'
+                          ? <span className={t.error ? '' : 'font-semibold'} style={{ color: 'var(--crit)' }}>{noteCell(t, data.scanned).text}</span>
+                          : <span className="text-ink3">{noteCell(t, data.scanned).text}</span>}
                       </td>
                     </tr>
                   ))}

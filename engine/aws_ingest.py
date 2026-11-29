@@ -910,7 +910,10 @@ def _sast_startline(res: dict) -> Optional[int]:
     for loc in res.get("locations", []) or []:
         region = ((loc.get("physicalLocation") or {}).get("region")) or {}
         sl = region.get("startLine")
-        if isinstance(sl, int):
+        # A SARIF line number is 1-based, and the column it is stored in is a 32-bit
+        # INTEGER: SQLite takes any integer and PostgreSQL refuses one past 2**31 - 1,
+        # which failed the whole upload (review PG-8). Anything else is "no line stated".
+        if isinstance(sl, int) and not isinstance(sl, bool) and 0 < sl < 2 ** 31:
             return sl
     return None
 

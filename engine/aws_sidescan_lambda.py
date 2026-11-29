@@ -20,15 +20,24 @@ class LambdaArtifactUnavailable(Exception):
 def merge_lambda_artifact(function_zip: Optional[bytes], layer_zips=(), *,
                           max_file_bytes: int = 5_000_000,
                           max_total_bytes: int = 300_000_000,
+                          max_entries: int = 200_000,
                           notes: Optional[List[str]] = None) -> Dict[str, bytes]:
     """Unzip the function code under /var/task and each layer under /opt (later layers
     overwrite earlier, mirroring the Lambda runtime) into a merged path->bytes map.
-    PURE and fail-open: a bad zip / oversize entry becomes a note, never a crash."""
+    PURE and fail-open: a bad zip / oversize entry becomes a note, never a crash.
+
+    Three bounds, each stated in ``notes`` when it trips: ``max_file_bytes`` per entry,
+    ``max_total_bytes`` of bytes READ (an entry skipped for its size still cost that much
+    decompression, so it counts), and ``max_entries`` across the artifact. An entry that
+    cannot be read (a bad CRC, an encrypted or unsupported entry) is counted and stated
+    too: its dependencies are unread, not absent."""
     merged: Dict[str, bytes] = {}
     total = 0
+    entries = 0
+    unreadable: List[str] = []
 
     def _add(blob: Optional[bytes], prefix: str):
-        nonlocal total
+        nonlocal total, entries
         if not blob:
             return
         try:
@@ -39,15 +48,24 @@ def merge_lambda_artifact(function_zip: Optional[bytes], layer_zips=(), *,
             return
         try:
             infos = zf.infolist()
-        except Exception:
+        except Exception as e:
+            if notes is not None:
+                notes.append(f"lambda artifact entries could not be listed: {e}")
             infos = []
         for info in infos:
+            rel = None
             try:
                 if info.is_dir():
                     continue
                 rel = _norm_tar_path(info.filename)      # strip ./, leading /, reject ..
                 if not rel:
                     continue
+                entries += 1
+                if entries > max_entries:
+                    if notes is not None:
+                        notes.append(f"lambda artifact entry cap {max_entries} reached — "
+                                     "truncated")
+                    return
                 if total > max_total_bytes:
                     if notes is not None:
                         notes.append(f"lambda artifact total cap {max_total_bytes} reached — truncated")
@@ -56,18 +74,25 @@ def merge_lambda_artifact(function_zip: Optional[bytes], layer_zips=(), *,
                 # zip can understate it and force full-stream decompression = zip-bomb DoS).
                 with zf.open(info) as fh:
                     data = fh.read(max_file_bytes + 1)
+                total += len(data)                       # read is read, kept or not
                 if len(data) > max_file_bytes:
                     if notes is not None:
                         notes.append(f"lambda artifact entry >{max_file_bytes}B skipped: {rel}")
                     continue
                 merged[prefix + "/" + rel] = data
-                total += len(data)
-            except Exception:
+            except Exception as e:
+                unreadable.append(f"{rel or '?'} ({type(e).__name__})")
                 continue
 
     _add(function_zip, "/var/task")
     for lz in (layer_zips or ()):
         _add(lz, "/opt")
+    if unreadable and notes is not None:
+        more = len(unreadable) - 3
+        notes.append(f"{len(unreadable)} lambda artifact entr"
+                     f"{'y' if len(unreadable) == 1 else 'ies'} could not be read: "
+                     f"{'; '.join(unreadable[:3])}{f' and {more} more' if more > 0 else ''} "
+                     "— their contents were NOT scanned")
     return merged
 
 

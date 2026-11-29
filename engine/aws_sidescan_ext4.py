@@ -40,8 +40,9 @@ import stat as _stat
 import struct
 from typing import List, Optional, Tuple
 
-from engine.aws_sidescan_vfs import (LRU, MAX_DIR_BYTES, MAX_MAP_BLOCKS, BlockDev, FsCorrupt,
-                                     FsUnsupported, Node, crc16, crc32c_raw)
+from engine.aws_sidescan_vfs import (LRU, MAP_CACHE_EXTENTS, MAX_DIR_BYTES, MAX_MAP_BLOCKS,
+                                     BlockDev, FsCorrupt, FsUnsupported, Node, crc16,
+                                     crc32c_raw)
 
 EXT_MAGIC = 0xEF53
 
@@ -359,7 +360,8 @@ class Ext4Fs:
             self._extent_node(ii, ii.raw[0x28:0x64], None, True, out, set())
         else:
             out = self._indirect(ii)
-        ii.map = out
+        if len(out) <= MAP_CACHE_EXTENTS:
+            ii.map = out
         return out
 
     def _extent_node(self, ii: _Ino, data: bytes, expect_depth: Optional[int], root: bool,
@@ -422,6 +424,7 @@ class Ext4Fs:
         ptrs = bs // 4
         runs: List[List[int]] = []
         visited = [0]
+        seen: set = set()
 
         def emit(lblk: int, pblk: int) -> None:
             if lblk >= nblocks:
@@ -432,10 +435,17 @@ class Ext4Fs:
                 runs[-1][1] += 1
             else:
                 runs.append([lblk, 1, pblk])
+                if len(runs) > MAX_EXTENTS:
+                    raise FsCorrupt(f"inode {ii.ino}: more than {MAX_EXTENTS} extents")
 
         def walk(pblk: int, level: int, base: int) -> None:
             if base >= nblocks:
                 return
+            # No two pointers of one file name the same pointer block; a map that does is
+            # a loop or a block reused to multiply the walk, as in the extent tree.
+            if pblk in seen:
+                raise FsCorrupt(f"inode {ii.ino}: pointer block {pblk} reached twice")
+            seen.add(pblk)
             visited[0] += 1
             if visited[0] > MAX_MAP_BLOCKS // 4:
                 raise FsCorrupt(f"inode {ii.ino}: indirect block map visits more than "

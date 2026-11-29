@@ -46,7 +46,7 @@ const BAND_ORDER = [
   'AzureLoadBalancer', 'AzureApplicationGateway',
   'OracleVnic',
   'EC2Instance', 'GceInstance', 'OracleInstance', 'LambdaFunction', 'CloudRunService', 'CloudFunction',
-  'ECSFargateTask', 'ECSTaskDefinition', 'KubePod', 'GkeCluster',
+  'ECSFargateTask', 'ECSTaskDefinition', 'KubePod', 'KubeNode', 'GkeCluster',
   'ECRImage', 'KubeImage', 'ECRRepository', 'SageMakerNotebook', 'BedrockAgent',
   'AzureAIServicesAccount', 'AzureMLWorkspace', 'AzureSearchService', 'AzureAIFoundryProject',
   'AzureAgentApplication',

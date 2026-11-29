@@ -60,6 +60,20 @@ nothing until a platform superadmin configures it under **Single Sign-On** in th
    Only a superadmin can grant it, and only explicitly.
 4. **Test**, then **enable**.
 
+Three rules to know before you change a provider that people already use:
+
+- **One provider entry for each issuer.** The hub refuses a second entry with an issuer
+  that another entry already has. To grant more roles to the same people, add mappings to
+  the existing entry. If your hub already has two entries with one issuer, both keep
+  working. When you disable one of them, the hub withdraws the roles it granted, and you
+  cannot enable it again while the other is enabled.
+- **Deleting a mapping signs people out.** The hub withdraws every role that provider
+  granted in the mapping's workspace and ends those people's sessions. When they sign in
+  again, they get the roles that the remaining mappings give them. Roles that an
+  administrator granted by hand are not changed.
+- **A new superadmin must change the issued password first.** Until then, that account
+  cannot open the Single Sign-On settings or set up an authenticator.
+
 For an IdP on a private network, you must approve its host name:
 
 ```
@@ -74,7 +88,9 @@ local accounts (`PUT /api/admin/sso/policy`). These named accounts are the break
 accounts. The hub refuses this unless a provider is enabled and at least one break-glass
 account is a platform superadmin. This way an IdP outage cannot stop everybody from
 signing in. Turning it on ends every other password session. Break-glass accounts keep
-their password, their second factor and the sign-in throttle (R-03).
+their password, their second factor and the sign-in throttle (R-03). Only a platform
+superadmin can reset the password of a break-glass account, disable it or create it. A
+workspace admin cannot, even when the account is a member of their workspace.
 
 **SAML 2.0 is not available** yet. It needs an XML-signature library, and adding one is
 the owner's decision (docs/DECISIONS.md, D24). For an IdP that supports only SAML,
@@ -201,6 +217,50 @@ second is to set `FORWARDED_ALLOW_IPS` to the proxy's address so that `auto` can
 detect HTTPS. The first option does not depend on setting the second one
 correctly.
 
+## The sign-in throttle behind a proxy
+
+Set **`CNAPP_AUTH_SOURCE_HEADER`** whenever a proxy or load balancer stands in front of
+the app. Name the header that proxy writes the client address into, for example
+`X-Forwarded-For`.
+
+The hub limits failed sign-ins for each account and for each client address. By
+default, the client address is the address of the network connection. Behind a proxy,
+that is the proxy's address for every request, so all clients share one limit:
+
+- 50 failed password sign-ins in 15 minutes, from anyone, lock password sign-in for
+  **everyone** for 15 minutes. Nobody needs an account to do this.
+- 100 single sign-on attempts started and not finished, from anyone, make single
+  sign-on answer "too many sign-ins are in progress" for everyone until the attempts
+  expire, which takes 10 minutes.
+
+With the header set, each client has its own limit.
+
+| Setting | Value | Meaning |
+|---|---|---|
+| `CNAPP_AUTH_SOURCE_HEADER` | a header name; unset by default | The header your proxy writes the client address into. |
+| `CNAPP_AUTH_SOURCE_TRUSTED_HOPS` | `1` to `16`; default `1` | How many of your own proxies add a value to that header before the request reaches the hub. |
+
+The hub reads the header from the right. A proxy adds the address it saw to the end of
+the header, after anything the client sent. So the last value was written by your proxy,
+and the values before it may be the client's own text. With one proxy, the hub uses the
+last value. With two proxies in a row, for example a CDN and then a load balancer, set
+`CNAPP_AUTH_SOURCE_TRUSTED_HOPS=2`. The hub then uses the second value from the end,
+which is the client that the CDN saw.
+
+Three things to check:
+
+- The proxy must add to the header or replace it on every request. If the proxy passes
+  the client's header through unchanged, the client chooses its own address and the
+  limit for each address does not hold.
+- Do not set the hop count higher than the number of proxies you run. The extra values
+  it would count are the client's.
+- If the header has fewer values than the hop count, or the hop count is not a number
+  from 1 to 16, the hub ignores the header and uses the connection's address. This is
+  the shared limit described above. It is never a value the client chose.
+
+The limit for each account does not depend on any of this. Five failed sign-ins lock an
+account for 15 minutes, and longer each time it happens again, up to 4 hours.
+
 ## Database
 
 ```
@@ -209,6 +269,18 @@ CNAPP_DB_URL=postgresql://user:pass@host:5432/overwatch
 
 Schema creation and migration run at startup. Take a backup before the first start
 on an existing database, because migrations change constraints in place.
+
+Each process (the hub, the scan worker) keeps its own pool of connections:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `CNAPP_DB_POOL_MIN` | `2` | Connections kept open. |
+| `CNAPP_DB_POOL_MAX` | `10` | The most connections one process opens. |
+| `CNAPP_DB_POOL_TIMEOUT` | `30` | Seconds a statement waits for a free connection before it fails. |
+
+A connection is tested before it is used, so a database restart or a failover does
+not fail the statements that follow it. If the server cannot be reached at startup
+the process stops after 3 seconds; that limit is separate from `CNAPP_DB_POOL_TIMEOUT`.
 
 ## Workspaces: suspending, archiving, and who owns an account
 
@@ -247,6 +319,7 @@ expiry: its workspace validates it as usual, or onboards again if it expires fir
 - [ ] `GET /` serves the console; `GET /api/auth/me` returns 401 unauthenticated
 - [ ] Sign in as the bootstrap admin, then **change that password**
 - [ ] Confirm the session cookie carries `Secure` and `HttpOnly` in browser devtools
+- [ ] Behind a proxy: `CNAPP_AUTH_SOURCE_HEADER` names the header the proxy writes
 - [ ] Onboard one account from start to finish. This is the only real test of the secret store
 - [ ] Confirm a `secretsmanager://` ref appears in the DB and **no plaintext**
 

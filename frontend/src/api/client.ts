@@ -10,6 +10,7 @@ import type {
   TrendRow, DriftDigest, DigestDelivery, MttrStat,
   IngestedVuln, IngestDoc, IngestResult, SastFinding, VulnDbStatus,
   SbomSubject, SbomSnapshot, SbomComponent, SbomDiffData, LicenseFinding, VexStatementRow, SbomEstate,
+  SbomComponentsView, ScopeItems,
   RegistryRepo, RegistryImage, RegistryConnectorRow, OciImageRow, RegistryScanResult,
   RegistryRequest, PatternTestResult, RunningVulnerableImages,
   CopilotAnswer, BlastRadius, Project, ProjectDetail, ControlRow, OrgAttackPaths, MitreCoverage,
@@ -32,7 +33,8 @@ import type { ClusterDetail as ClusterDetailView } from '../lib/clusterDetail'
 import type { OrgCodeSecrets, OrgComplianceFrameworks, OrgCoverage, OrgDast, OrgRuntime, OrgTrends, OverviewLayout, SavedPanel } from '../lib/dashboard'
 import type { AiPosture, AiRuntime } from '../lib/aiDashboard'
 import { computeExternalSurface, surfaceCounts, surfaceCoverage, rankAssets, MODEL_LIMITS } from '../lib/easm'
-import { computeImageAssurance, DEFAULT_POLICY as IMAGE_GATE_DEFAULT } from '../lib/imageassurance'
+import { computeImageAssurance, DEFAULT_POLICY as IMAGE_GATE_DEFAULT, type SbomContext } from '../lib/imageassurance'
+import { asVulnListView, type VulnListView } from '../lib/vulns'
 import { computeThreatIntel } from '../lib/threatintel'
 import { agenticAnswer } from '../lib/copilotAgent'
 import { evaluate as evalWql, type WqlResult } from '../lib/wql'
@@ -42,7 +44,7 @@ import { controlsForAccount, rollupControls, type ControlDef } from '../lib/cont
 import { policiesForAccount, rollupPolicies, type PolicyDef } from '../lib/policy'
 import { pickCopilotAnswer } from '../lib/copilot'
 import {
-  emptyView as emptyApiView, sortEntries as sortApiEntries, summarize as summarizeApis,
+  emptyView as emptyApiView, orgFromViews as orgApisFromViews,
   type ApiInventoryView, type OrgApiView,
 } from '../lib/apis'
 import { findingInProject, severityCounts, type ProjectMatch } from '../lib/projects'
@@ -482,6 +484,26 @@ const vulnApi = {
     if (!SAMPLE) return get<IngestedVuln[]>(API_BASE + '/org/vulns' + vulnQS(q))
     return (await vulnApi._allVulns()).sort((a, b) => b.priority_score - a.priority_score)
   },
+  // The same lists with the hub's cut DECLARED (`declare=1`): the bare list stops at the
+  // hub's limit and cannot say so. The sample fixture is whole, and says so.
+  listVulnsView: async (id: string, q: VulnQuery = {}): Promise<VulnListView> => {
+    if (!SAMPLE) {
+      const qs = vulnQS(q)
+      return asVulnListView(await get<VulnListView | IngestedVuln[]>(
+        API_BASE + safePath`/accounts/${id}/vulns` + (qs ? `${qs}&declare=1` : '?declare=1')))
+    }
+    const vulns = await vulnApi.listVulns(id, q)
+    return { vulns, vulns_total: vulns.length, vulns_truncated: false }
+  },
+  orgVulnsView: async (q: VulnQuery = {}): Promise<VulnListView> => {
+    if (!SAMPLE) {
+      const qs = vulnQS(q)
+      return asVulnListView(await get<VulnListView | IngestedVuln[]>(
+        API_BASE + '/org/vulns' + (qs ? `${qs}&declare=1` : '?declare=1')))
+    }
+    const vulns = await vulnApi.orgVulns(q)
+    return { vulns, vulns_total: vulns.length, vulns_truncated: false }
+  },
   getVuln: async (id: string, cve: string): Promise<IngestedVuln[]> => {
     if (!SAMPLE) return get<IngestedVuln[]>(API_BASE + safePath`/accounts/${id}/vulns/${cve}`)
     return (await vulnApi._allVulns()).filter((r) => r.account === id && r.cve === cve)
@@ -628,6 +650,20 @@ const sbomApi = {
     if (opts.license) rows = rows.filter((c) => c.license_category === opts.license)
     return rows
   },
+  // The same rows with the hub's cut declared: `components_total` is a count over every
+  // component, so the Components tab can say when it lists 5,000 of more (CB-2). The
+  // sample fixture is whole, and says so in the same three fields.
+  componentsView: async (id: string, opts: { snapshot?: string; license?: string } = {}): Promise<SbomComponentsView> => {
+    if (!SAMPLE) {
+      const q = new URLSearchParams()
+      if (opts.snapshot) q.set('snapshot', opts.snapshot)
+      if (opts.license) q.set('license', opts.license)
+      return get<SbomComponentsView>(API_BASE + safePath`/accounts/${id}/sbom/components` + (q.toString() ? `?${q}` : ''))
+    }
+    let rows = await get<SbomComponent[]>('/sample/components.json').catch(() => [])
+    if (opts.license) rows = rows.filter((c) => c.license_category === opts.license)
+    return { components: rows, components_total: rows.length, components_truncated: false }
+  },
   licenseFindings: async (id: string): Promise<LicenseFinding[]> => {
     if (!SAMPLE) return get<LicenseFinding[]>(API_BASE + safePath`/accounts/${id}/license-findings`)
     return get<LicenseFinding[]>('/sample/license_findings.json').catch(() => [])
@@ -653,6 +689,17 @@ const sbomApi = {
     if (!SAMPLE) return get<RegistryImage[]>(API_BASE + safePath`/accounts/${id}/registry/images` + (repo ? `?repo=${encodeURIComponent(repo)}` : ''))
     const all = await get<RegistryImage[]>('/sample/registry_images.json').catch(() => [])
     return repo ? all.filter((im) => im.repository === repo || im.image_uri === repo) : all
+  },
+  // The Registry tab reads the scope twins of the two routes above: the same rows under
+  // a head that says whether a scan has reached the account, so an account never scanned
+  // is not drawn as one with no repository (CB-10). The sample account is a scanned one.
+  registryReposView: async (id: string): Promise<ScopeItems<RegistryRepo>> => {
+    if (!SAMPLE) return get<ScopeItems<RegistryRepo>>(API_BASE + safePath`/scopes/${id}/registry/repos`)
+    return { scanned: true, items: await get<RegistryRepo[]>('/sample/registry_repos.json').catch(() => []) }
+  },
+  registryImagesView: async (id: string): Promise<ScopeItems<RegistryImage>> => {
+    if (!SAMPLE) return get<ScopeItems<RegistryImage>>(API_BASE + safePath`/scopes/${id}/registry/images`)
+    return { scanned: true, items: await get<RegistryImage[]>('/sample/registry_images.json').catch(() => []) }
   },
   // ── Batch 6: non-AWS registry connectors (GHCR/Docker Hub/Harbor/ACR) ──
   registryConnectors: async (): Promise<RegistryConnectorRow[]> => {
@@ -1040,6 +1087,9 @@ const EMPTY_CIEM: CiemView = {
   principals: [], basis: 'graph',
   counts: { principals: 0, admin: 0, privesc: 0, wildcard: 0, with_unused: 0 },
 }
+// The sample organization: every account in it has a stored scan. The hub declares this on
+// each organization view; the sample mirrors say the same so the screens read alike.
+const SAMPLE_ORG_COVERAGE = { accounts_without_scan: [] as string[], accounts_without_scan_total: 0, accounts_without_scan_truncated: false }
 const ciemApi = {
   ciem: async (id: string): Promise<CiemView> => {
     if (!SAMPLE) return get<CiemView>(API_BASE + safePath`/accounts/${id}/ciem`)
@@ -1048,6 +1098,7 @@ const ciemApi = {
   orgCiem: async (): Promise<OrgCiemView> => {
     if (!SAMPLE) return get<OrgCiemView>(`${API_BASE}/org/ciem`)
     return get<OrgCiemView>('/sample/ciem_org.json')
+      .then((v): OrgCiemView => ({ ...SAMPLE_ORG_COVERAGE, accounts_without_graph: [], accounts_without_graph_total: 0, ...v }))
       .catch(() => ({ principals: [], accounts: [], basis: 'graph' as const, counts: { principals: 0, privesc: 0, over_privileged: 0 } }))
   },
 }
@@ -1156,19 +1207,33 @@ const apisApi = {
   orgApis: async (): Promise<OrgApiView> => {
     if (!SAMPLE) return get<OrgApiView>(`${API_BASE}/org/apis`)
     const fx = await apisFixture()
-    const views = Object.values(fx.scopes)
-    const entries = sortApiEntries(views.flatMap((v) => v.entries.map((e) => ({ ...e, scope_uid: v.scope_uid }))))
-    return { scopes_scanned: views.filter((v) => v.scanned).length, summary: summarizeApis(entries),
-      entries, entries_total: entries.length, entries_truncated: false }
+    // joined the way the hub joins them, with what the scopes do not cover (lib/apis)
+    return orgApisFromViews(Object.values(fx.scopes))
   },
+}
+
+// The SBOM fixtures the image-assurance mirror reads: which images have an ingested SBOM
+// and which of its components the license policy denies. A fixture that cannot be read
+// leaves the image without an SBOM, which the mirror states as "not evaluated".
+async function sampleSbomContext(): Promise<SbomContext> {
+  const [snapshots, components, licenseFindings] = await Promise.all([
+    get<SbomContext['snapshots']>('/sample/sbom_snapshots.json').catch(() => []),
+    get<SbomContext['components']>('/sample/components.json').catch(() => []),
+    get<SbomContext['licenseFindings']>('/sample/license_findings.json').catch(() => [])])
+  return { snapshots, components, licenseFindings }
 }
 
 const patchApi = {
   patchOverview: async (scope: string): Promise<PatchDataset> => {
     if (!SAMPLE)
       return get<PatchDataset>(scope === 'org' ? `${API_BASE}/org/patch` : API_BASE + safePath`/accounts/${scope}/patch`)
-    const ds = await get<PatchDataset>('/sample/patch_org.json').catch(() => ({ as_of_epoch: 0, instances: [] }))
-    return scope === 'org' ? ds : { ...ds, instances: ds.instances.filter((i) => i.account === scope) }
+    // A fixture that cannot be read is not an empty fleet: it is "not collected".
+    const ds = await get<PatchDataset>('/sample/patch_org.json').catch((): PatchDataset => ({
+      as_of_epoch: 0, instances: [], collected: false, reason: 'The sample patch data could not be read.' }))
+    if (ds.collected === false) return ds
+    // The fixture IS collected patch data (the hub says so itself on a live answer).
+    return scope === 'org' ? { ...ds, collected: true }
+      : { ...ds, collected: true, instances: ds.instances.filter((i) => i.account === scope) }
   },
 }
 
@@ -1532,17 +1597,19 @@ export const api = {
   // parity-mirrored imageassurance.ts (same shape as cnapp_service.image_assurance).
   imageAssurance: async (id: string): Promise<ImageAssurance> => {
     if (!SAMPLE) return get<ImageAssurance>(API_BASE + safePath`/accounts/${id}/image-assurance`)
-    const [imgs, vulns] = await Promise.all([
+    const [imgs, vulns, ctx] = await Promise.all([
       get<RegistryImage[]>(`/sample/registry_images.json`).catch(() => [] as RegistryImage[]),
-      get<IngestedVuln[]>(`/sample/vulns.json`).catch(() => [] as IngestedVuln[])])
-    return computeImageAssurance(imgs, vulns, IMAGE_GATE_DEFAULT)
+      get<IngestedVuln[]>(`/sample/vulns.json`).catch(() => [] as IngestedVuln[]),
+      sampleSbomContext()])
+    return computeImageAssurance(imgs, vulns, IMAGE_GATE_DEFAULT, ctx)
   },
   orgImageAssurance: async (): Promise<ImageAssurance> => {
     if (!SAMPLE) return get<ImageAssurance>(`${API_BASE}/org/image-assurance`)
-    const [imgs, vulns] = await Promise.all([
+    const [imgs, vulns, ctx] = await Promise.all([
       get<RegistryImage[]>(`/sample/registry_images.json`).catch(() => [] as RegistryImage[]),
-      get<IngestedVuln[]>(`/sample/vulns.json`).catch(() => [] as IngestedVuln[])])
-    return computeImageAssurance(imgs, vulns, IMAGE_GATE_DEFAULT)
+      get<IngestedVuln[]>(`/sample/vulns.json`).catch(() => [] as IngestedVuln[]),
+      sampleSbomContext()])
+    return computeImageAssurance(imgs, vulns, IMAGE_GATE_DEFAULT, ctx)
   },
 
   // ASPM (P1.8 / P1.10): code findings traced commit -> attestation -> image digest ->
@@ -1606,7 +1673,8 @@ export const api = {
       ? { directed: true, multigraph: false,
           nodes: graphs.flatMap((g) => g?.nodes ?? []), edges: [] }
       : null
-    return computeThreatIntel(feed, allVulns, merged)
+    return { ...computeThreatIntel(feed, allVulns, merged), ...SAMPLE_ORG_COVERAGE,
+      ioc_unread_accounts: SAMPLE_ACCOUNTS.filter((_a, i) => !graphs[i]), ioc_unread_accounts_total: graphs.filter((g) => !g).length }
   },
 
   // MITRE ATT&CK / D3FEND alignment. Live hits the read-only hub route; sample runs the

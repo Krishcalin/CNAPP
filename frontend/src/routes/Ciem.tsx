@@ -19,6 +19,7 @@ import { useFetch } from '../lib/useFetch'
 import { api } from '../api/client'
 import { Card, Loader, ErrorNote, Empty, StackBar, Chip } from '../components/ui'
 import { cap } from '../lib/cap'
+import { unscannedAccountsNote } from '../lib/orgdata'
 import { useDeepLinkPanel } from '../lib/deeplink'
 import {
   analysed, filterPrincipals, filtersActive, overPrivileged, principalHeadline, principalTiles, stateCounts,
@@ -246,7 +247,7 @@ function Panel({ p, onClose }: { p: CiemPrincipal; onClose: () => void }) {
                   <CopyBtn text={policyText} />
                 </div>
                 <pre className="text-[12px] font-mono text-ink2 overflow-x-auto rounded-lg p-3 leading-relaxed" style={{ background: 'var(--panel2)' }}>{policyText}</pre>
-                <div className="text-[12px] text-ink3 mt-1.5">OverWatch generates this policy and applies nothing. Review it before you use it.</div>
+                <div className="text-[12px] text-ink3 mt-1.5">MonitorCloud generates this policy and applies nothing. Review it before you use it.</div>
               </div>
             ) : <div className="text-sm text-ink2">{p.rightsize.advice || 'No policy was generated for this principal.'}</div>}
           </Block>
@@ -342,9 +343,15 @@ export function Ciem() {
             className="rounded-lg border border-line bg-panel pl-8 pr-3 py-1.5 text-sm text-ink placeholder:text-ink3 outline-none focus:border-accent/50 w-60" />
         </div>
       </div>
-      <p className="text-ink2 text-sm mb-4">
-        {org ? 'Organization' : `Account ${scope}`} · {all.length.toLocaleString()} role{all.length === 1 ? '' : 's'} and user{all.length === 1 ? '' : 's'} · {counts.admin} effective admin · {counts.escalate + counts.gated} can escalate · {risky} over-privileged
+      <p className={`text-ink2 text-sm ${data.org ? 'mb-1' : 'mb-4'}`}>
+        {org ? 'Scanned AWS accounts in view' : `Account ${scope}`} · {all.length.toLocaleString()} role{all.length === 1 ? '' : 's'} and user{all.length === 1 ? '' : 's'} · {counts.admin} effective admin · {counts.escalate + counts.gated} can escalate · {risky} over-privileged
       </p>
+      {data.org && (
+        <p className="text-ink3 text-xs mb-4">
+          {unscannedAccountsNote(data.org, 'these principals')}
+          {(data.org.accounts_without_graph_total ?? 0) > 0 && ` ${data.org.accounts_without_graph_total} more ${data.org.accounts_without_graph_total === 1 ? 'account has a scan that' : 'accounts have scans that'} stored no resource graph, so ${data.org.accounts_without_graph_total === 1 ? 'its' : 'their'} principals are not here either: ${(data.org.accounts_without_graph ?? []).join(', ')}.`}
+        </p>
+      )}
 
       {basis === 'graph' && all.length > 0 && (
         <Card className="p-3 mb-4 text-sm text-ink2 flex items-start gap-2.5">

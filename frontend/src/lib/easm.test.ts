@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, it, expect } from 'vitest'
 import {
-  surfaceCoverage, coverageGaps, emptySurfaceText, EXPOSURE_CHECKS, NOT_MODELLED, MODEL_LIMITS,
+  surfaceCoverage, coverageGaps, emptySurfaceText, surfaceEmptyText, EXPOSURE_CHECKS, NOT_MODELLED, MODEL_LIMITS,
   computeExternalSurface, rankAssets, FACTORS, WHY_HOPS_CAP,
 } from './easm'
 import type { GraphFull } from '../api/types'
@@ -72,6 +72,17 @@ describe('what an empty surface may say', () => {
     expect(emptySurfaceText({ complete: true })).toContain('every exposure check completed')
     expect(emptySurfaceText({ complete: false })).toContain('does not mean nothing is reachable')
     expect(emptySurfaceText(undefined)).not.toContain('nothing is')
+  })
+
+  // CA-7: the screen swallowed two failed reads and still ended on the clean sentence.
+  it('withholds the clean sentence when a side read of the screen failed', () => {
+    expect(surfaceEmptyText({ complete: true }, [])).toBe(emptySurfaceText({ complete: true }))
+    const one = surfaceEmptyText({ complete: true }, ['The outside-in scan results'])
+    expect(one).not.toContain('every exposure check completed')
+    expect(one).toContain('The outside-in scan results could not be read')
+    const two = surfaceEmptyText({ complete: true }, ['The outside-in scan results', 'the records that point outside what is scanned'])
+    expect(two).toContain('The outside-in scan results and the records that point outside what is scanned could not be read')
+    expect(two).toContain('not the whole view from outside')
   })
 
   it('names each gap, account and fleet', () => {

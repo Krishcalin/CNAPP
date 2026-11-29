@@ -16,7 +16,12 @@ Environment:
   CNAPP_STATIC_DIR       built SPA path (default ``frontend/dist``; served only if present).
   CNAPP_HUB_ROLE_ARN     hub role ARN stamped into onboarding launch URLs.
   CNAPP_CFN_TEMPLATE_URL scanner-role CFN template URL for the quick-create link.
-  CNAPP_VULN_DB          OSV/EPSS/KEV bundle path (mounted read-only; optional).
+  CNAPP_VULN_DB          OSV/EPSS/KEV bundle path (mounted read-only; optional). The JSON
+                         scripts/overwatch_vulndb.py builds. With CNAPP_VULNDB_PUBKEY set it
+                         loads only if <path>.sig verifies. Without this file and without
+                         live fetch the hub holds no signature and matches no CVE, and the
+                         Signatures screen and every registry scan say so. Not read when
+                         CNAPP_VULNDB_LIVE_FETCH is on.
   CNAPP_VULNDB_LIVE_FETCH  "1" opts INTO a live "update signatures" button that fetches CISA
                          KEV / FIRST.org EPSS / OSV over HTTPS (public INGRESS; off by default;
                          superadmin-gated). Unset keeps the offline signed-bundle-only path.
@@ -444,6 +449,9 @@ def build_service():
     aws_partitions, partition_sessions, ambient = _aws_partitions_from_env()
     assume_role_fn, client_factory = _validation_seams(partition_sessions, ambient)
     marketplace = _marketplace_settings()
+    # The static signature bundle (CNAPP_VULN_DB). A file that does not load is no bundle,
+    # with the reason kept for the Signatures screen.
+    offline_bundle, offline_source = cnapp_vulndb_refresh.offline_bundle_from_env()
     svc = cnapp_service.PlatformService(
         registry=reg,
         # Persisted, so a hub restart no longer blanks every screen that renders a
@@ -485,6 +493,7 @@ def build_service():
         # deployment sets CNAPP_VULNDB_LIVE_FETCH=1 — air-gapped/offline hubs leave it unset
         # and keep the signed-bundle-only path (CNAPP_VULN_DB). See engine/aws_vulnfeed_fetch.
         vulndb_refresher=cnapp_vulndb_refresh.from_env(),
+        vuln_bundle=offline_bundle, vuln_bundle_source=offline_source,
         # Opt-in LIVE threat intelligence from operator-configured MISP feeds and an OpenCTI
         # platform (D33). None unless CNAPP_THREATINTEL_LIVE_FETCH=1 names a source; the
         # curated pack above is then all there is, with no egress.
@@ -657,7 +666,8 @@ def create_app_with_local_auth(*, service=None):
 
     def configure(api):
         cnapp_authn_api.add_auth_routes(
-            api, store, workspaces, password_login_allowed=sso.password_login_allowed)
+            api, store, workspaces, password_login_allowed=sso.password_login_allowed,
+            sso_policy=sso.get_policy)
         cnapp_sso_api.add_sso_routes(api, store, workspaces, sso)
 
     static_dir = os.environ.get("CNAPP_STATIC_DIR", os.path.join(

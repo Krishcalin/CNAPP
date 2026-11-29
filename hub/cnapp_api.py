@@ -2519,7 +2519,16 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
     def vulns(account_id: str, min_band: Optional[str] = None, kev: Optional[bool] = None,
               on_path: Optional[bool] = None, source: Optional[str] = None,
               node: Optional[str] = None, include_suppressed: bool = True,
-              sort: str = "priority", limit: int = Query(2000, ge=1)):
+              sort: str = "priority", limit: int = Query(2000, ge=1),
+              declare: bool = False):
+        # ``declare=1`` answers {vulns, vulns_total, vulns_truncated}: the same rows with
+        # the cut stated. The bare list (the default, kept for existing callers) cannot
+        # say it stopped at ``limit``.
+        if declare:
+            return service.list_vulns_view(
+                account_id, min_band=min_band, kev=kev, on_path=on_path, source=source,
+                node=node, include_suppressed=include_suppressed, sort=sort,
+                limit=_clamp(limit))
         return service.list_vulns(
             account_id, min_band=min_band, kev=kev, on_path=on_path, source=source,
             node=node, include_suppressed=include_suppressed, sort=sort,
@@ -2603,6 +2612,13 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
     def components(account_id: str, snapshot: Optional[str] = None, license: Optional[str] = None):
         return service.list_sbom_components(account_id, snapshot=snapshot, license=license)
 
+    @app.get("/accounts/{account_id}/sbom/components",
+             dependencies=[Depends(account_gate("auditor"))])
+    def sbom_components_view(account_id: str, snapshot: Optional[str] = None,
+                             license: Optional[str] = None):
+        # the same rows as /components, with the cut declared (components_total is a count)
+        return service.sbom_components_view(account_id, snapshot=snapshot, license=license)
+
     @app.get("/accounts/{account_id}/license-findings", dependencies=[Depends(account_gate("auditor"))])
     def license_findings(account_id: str):
         return service.list_license_findings(account_id)
@@ -2630,7 +2646,12 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
     @app.get("/org/vulns")
     def org_vulns(min_band: Optional[str] = None, kev: Optional[bool] = None,
                   on_path: Optional[bool] = None, limit: int = Query(2000, ge=1),
+                  declare: bool = False,
                   scope: Scope = Depends(require("auditor"))):
+        if declare:          # the rows of every account ranked together, the cut stated
+            return declared(scope, service.org_vulns_view(
+                min_band=min_band, kev=kev, on_path=on_path, limit=_clamp(limit),
+                workspace_id=scope.workspace_id, visible=scope.visibility))
         return service.org_vulns(min_band=min_band, kev=kev, on_path=on_path,
                                  limit=_clamp(limit), workspace_id=scope.workspace_id,
                                  visible=scope.visibility)

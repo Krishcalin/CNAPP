@@ -183,6 +183,92 @@ class TestThreatIntelService(unittest.TestCase):
         self.assertEqual(r["ioc_hits"][0]["kind"], "domain")
         self.assertEqual(r["ioc_hits"][0]["indicator"], "malicious-c2.example.com")
 
+    # ── a scan with no graph: indicators were not matched, which is not zero matches ──
+    def test_scan_without_a_graph_says_ioc_matching_was_not_evaluated(self):
+        _svc, _trivy_sarif, ACCT, INST = self._h()
+        svc = _svc()
+        svc.results.put(ACCT, {"account": ACCT, "graph_full": None,
+                               "attack_paths": [], "finding_catalog": [], "results": []})
+        r = svc.threat_intel(ACCT)
+        self.assertIs(r["ioc_evaluated"], False)
+        self.assertIsNone(r["counts"]["ioc_matches"])
+        self.assertIsNone(r["summary"]["ioc_matches"])
+        self.assertIn("no resource graph", r["ioc_reason"])
+        self.assertEqual(r["ioc_hits"], [])
+
+    def test_scan_with_a_graph_and_no_hit_is_a_stated_zero(self):
+        _svc, _trivy_sarif, ACCT, INST = self._h()
+        r = _svc().threat_intel(ACCT)
+        self.assertIs(r["ioc_evaluated"], True)
+        self.assertEqual(r["counts"]["ioc_matches"], 0)
+        self.assertNotIn("ioc_reason", r)
+
+    def test_threat_intel_counts_every_row_and_declares_the_list_cut(self):
+        """CA-4: the view was computed over the list route's first 2000 rows."""
+        _svc, _trivy_sarif, ACCT, INST = self._h()
+        svc = _svc()
+        svc.ingest_document(ACCT, doc=_trivy_sarif(), target_resource=INST)
+        seen = {}
+        real = svc.state.list_ingested_vulns
+
+        def spy(account, **kw):
+            seen.update(kw)
+            return real(account, **kw)
+        svc.state.list_ingested_vulns = spy
+        r = svc.threat_intel(ACCT)
+        self.assertEqual(seen["limit"], svc.VULN_VIEW_ALL)
+        self.assertEqual(r["cves_total"], len(r["cves"]))
+        self.assertIs(r["cves_truncated"], False)
+        svc.THREAT_INTEL_CVES_CAP = 0
+        cut = svc.threat_intel(ACCT)
+        self.assertEqual(cut["cves"], [])
+        self.assertIs(cut["cves_truncated"], True)
+        self.assertGreaterEqual(cut["cves_total"], 1)
+        self.assertGreaterEqual(cut["counts"]["enriched"], 1)   # counted before the cut
+
+    def test_org_threat_intel_names_unscanned_and_graphless_accounts(self):
+        """CA-6: the fleet roll-up declares what it does not cover."""
+        _svc, _trivy_sarif, ACCT, INST = self._h()
+        svc = _svc()
+        svc.ingest_document(ACCT, doc=_trivy_sarif(), target_resource=INST)
+        for acct, payload in (("222222222222", None),
+                              ("333333333333", {"account": "333333333333", "graph_full": None})):
+            svc.registry.upsert_account(acct, now_epoch=1000)
+            svc.registry.set_onboarding_status(acct, "active", 1000)
+            if payload:
+                svc.results.put(acct, payload)
+        r = svc.org_threat_intel()
+        self.assertEqual(r["accounts_without_scan"], ["222222222222"])
+        self.assertEqual(r["accounts_without_scan_total"], 1)
+        self.assertEqual(r["ioc_unread_accounts"], ["333333333333"])
+        self.assertIs(r["ioc_evaluated"], True)             # one account was matched
+        self.assertEqual(r["counts"]["ioc_matches"], 0)
+        self.assertTrue(any(c["cve"] == "CVE-2021-44228" and c["account"] == ACCT
+                            for c in r["cves"]))
+        self.assertEqual(r["cves_total"], len(r["cves"]))
+
+    def test_org_threat_intel_with_no_graph_anywhere_withholds_the_ioc_count(self):
+        _svc, _trivy_sarif, ACCT, INST = self._h()
+        svc = _svc()
+        svc.results.put(ACCT, {"account": ACCT, "graph_full": None})
+        r = svc.org_threat_intel()
+        self.assertIs(r["ioc_evaluated"], False)
+        self.assertIsNone(r["counts"]["ioc_matches"])
+        self.assertIn("ioc_reason", r)
+
+    def test_copilot_says_ioc_matching_was_not_evaluated_rather_than_none_or_zero(self):
+        from engine import aws_copilot_agent
+        text, _cites = aws_copilot_agent._c_threat_intel(
+            {"counts": {"enriched": 0, "actively_exploited": 0, "ioc_matches": None},
+             "summary": {}, "cves": []})
+        self.assertIn("IOC matching was not evaluated", text)
+        self.assertNotIn("None IOC", text)
+        self.assertNotIn("0 IOC match", text)
+        text, _cites = aws_copilot_agent._c_threat_intel(
+            {"counts": {"enriched": 0, "actively_exploited": 0, "ioc_matches": 0},
+             "summary": {}, "cves": []})
+        self.assertIn("0 IOC match(es).", text)
+
 
 if __name__ == "__main__":
     unittest.main()

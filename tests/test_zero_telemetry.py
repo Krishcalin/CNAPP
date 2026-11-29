@@ -1309,7 +1309,9 @@ def test_the_poisoned_fixture_is_not_shipped():
 #   G1  the server cannot start without an explicit operator acknowledgement,
 #   G2  it never imports the scanner (which would let it reach AWS, and would put one
 #       stray coloured print between us and a corrupted protocol stream),
-#   G3  redaction is the DEFAULT construction, not an option somebody remembers.
+#   G3  redaction is the DEFAULT construction, not an option somebody remembers, and it
+#       replaces the names a report holds by structure, not only the forms a pattern
+#       can recognise.
 #
 # What it does NOT prove, and what no test here could: that the client kept the data
 # inside the boundary. That is documented in docs/MCP.md and stated in the server's own
@@ -1355,6 +1357,44 @@ def test_g3_redaction_is_the_default_construction():
     assert "123456789012" not in r.text("account 123456789012")
     assert "10.0.0.4" not in r.text("host 10.0.0.4")
     assert "secret-bucket" not in r.text("arn:aws:s3:::secret-bucket")
+
+
+def test_g3_redaction_is_structural_not_only_pattern_matching():
+    """The promise is "identifiers are redacted", and a bucket name, a user name or an
+    instance id matches no pattern. So the server learns the names from the fields that
+    hold one by construction, and the default server does that with no call site having
+    to remember: over the scanner's own golden report, no finding's `resource` reaches
+    the client unless it is one of the scanner's placeholder words."""
+    import json
+    import pathlib
+    import re
+    from hub import cnapp_mcp
+    path = pathlib.Path(__file__).resolve().parent / "golden" / "exposed" / "report.json"
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    red = cnapp_mcp.Redactor()
+    srv = cnapp_mcp.Server(cnapp_mcp.Report(str(path)), red, cnapp_mcp.Audit(None, False))
+    exempt = ({w.lower() for w in cnapp_mcp.SCANNER_PLACEHOLDERS}
+              | {r["section"].lower() for r in raw["results"]} | {raw["region"].lower()})
+    names = {r["resource"] for r in raw["results"]} - {""}
+    names = {n for n in names if n.lower() not in exempt}
+    assert {"alice", "app-role", "golden-public-data", "i-1", "eni-1"} <= names
+    served = []
+    for tool, args in (("overwatch_findings", {"limit": 500}),
+                       ("overwatch_attack_paths", {"limit": 200}),
+                       ("overwatch_scan_summary", {}), ("overwatch_coverage", {})):
+        out = srv.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                          "params": {"name": tool, "arguments": args}})
+        body = json.loads(out["result"]["content"][0]["text"])
+        assert body.pop("_notice") == cnapp_mcp.DATA_NOTICE
+        for own in ("note", "coverage_note", "scanned_at_note"):
+            body.pop(own, None)
+        served.append(json.dumps(body))
+    assert json.loads(served[0])["returned"] == len(raw["results"])
+    blob = "\n".join(served)
+    for name in sorted(names):
+        word = re.compile(r"(?<![A-Za-z0-9_\-])" + re.escape(name) + r"(?![A-Za-z0-9_\-])",
+                          re.IGNORECASE)
+        assert not word.search(blob), f"{name!r} reached the client with redaction on"
 
 
 def test_g4_the_server_writes_diagnostics_to_stderr_only():

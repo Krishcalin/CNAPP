@@ -7,6 +7,10 @@ import {
   type AppUser, type CreatedUser, type Member, type RoleCatalogue,
 } from '../api/roles'
 import { Card, Loader, ErrorNote, Empty, Chip } from '../components/ui'
+import { accountRow } from '../lib/accountRow'
+import { useWorkspace } from '../state/workspaceContext'
+import { accountsRefusedQuietly, adminWorkspace } from '../lib/workspace'
+import { confirmed } from '../lib/runAction'
 
 /**
  * Who is in this workspace, and what each of them may do.
@@ -17,12 +21,12 @@ import { Card, Loader, ErrorNote, Empty, Chip } from '../components/ui'
  * returns the same list `cnapp_workspace.ASSIGNABLE_ROLES` gates on, with the
  * description the gate enforces.
  *
- * THE WORKSPACE IS NOT TAKEN FROM `me.memberships` ALONE. The local dev server
- * authenticates every request as a superadmin with NO memberships, and mounts
- * no /auth routes at all — so deriving the workspace from that map left this
- * screen showing "Members of —" and loading forever. It defaults to the
- * workspace a single-tenant install has, which is also the one a superadmin is
- * implicitly an admin of.
+ * THE WORKSPACE IS THE ONE ON SCREEN (lib/workspace.adminWorkspace, as Visibility
+ * Groups): the workspace picker's choice; with one membership, that one; on a
+ * single-tenant install the default. It used to be the first key of
+ * `me.memberships`, else ws-default, so a platform administrator (no memberships)
+ * who had picked another workspace listed and changed ws-default's members. The
+ * heading always names it.
  *
  * PERMISSION IS ASSUMED WHEN IT CANNOT BE READ, for the same reason. Greying
  * out controls that would in fact work is worse than letting the API answer:
@@ -34,8 +38,6 @@ import { Card, Loader, ErrorNote, Empty, Chip } from '../components/ui'
  * in this workspace and is defined nowhere in MonitorCloud, so the whole screen
  * rendered as unstyled text.
  */
-
-const DEFAULT_WORKSPACE = 'ws-default'
 
 const ROLE_TONE: Record<string, { fg: string; bg: string }> = {
   admin: { fg: 'var(--crit)', bg: 'var(--critbg)' },
@@ -78,9 +80,13 @@ export default function Roles() {
   const [me, setMe] = useState<Me | null>(null)
   const [meKnown, setMeKnown] = useState(false)
   const [catalogue, setCatalogue] = useState<RoleCatalogue | null>(null)
-  const [workspace, setWorkspace] = useState(DEFAULT_WORKSPACE)
+  const { active, options } = useWorkspace()
+  const workspace = adminWorkspace(active, options)
   const [members, setMembers] = useState<Member[] | null>(null)
   const [users, setUsers] = useState<AppUser[] | null>(null)
+  // a failed read is not an empty list: each card keeps its own error (CB-12)
+  const [membersErr, setMembersErr] = useState('')
+  const [usersErr, setUsersErr] = useState('')
   const [principal, setPrincipal] = useState('')
   const [role, setRole] = useState('auditor')
   const [newUser, setNewUser] = useState({ username: '', display: '', role: 'auditor' })
@@ -94,8 +100,6 @@ export default function Roles() {
     fetchMe()
       .then(m => {
         setMe(m); setMeKnown(Boolean(m))
-        const first = Object.keys(m?.memberships ?? {})[0]
-        if (first) setWorkspace(first)
       })
       // No /auth/me on this entrypoint. Not an error: the API still enforces.
       .catch(() => { setMe(null); setMeKnown(false) })
@@ -104,13 +108,19 @@ export default function Roles() {
 
   function refresh(ws: string) {
     if (!ws) return
-    setMembers(null); setUsers(null); setError('')
+    setMembers(null); setUsers(null); setError(''); setMembersErr(''); setUsersErr('')
     listMembers(ws)
       .then(setMembers)
-      .catch(e => { setMembers([]); setError(String(e?.message ?? e)) })
-    // A non-admin cannot list accounts. Not worth shouting about on a screen
-    // they are allowed to read the rest of.
-    listUsers(ws).then(setUsers).catch(() => setUsers([]))
+      .catch(e => { setMembers(null); setMembersErr(String(e?.message ?? e) || 'the request failed') })
+    // A non-admin cannot list accounts. Not worth shouting about on a screen they are
+    // allowed to read the rest of: that one refusal hides the card. Any other failure
+    // is shown in it.
+    listUsers(ws).then(setUsers).catch(e => {
+      setUsers(null)
+      const msg = String(e?.message ?? e) || 'the request failed'
+      setUsersErr(accountsRefusedQuietly(msg) ? '' : msg)
+      if (accountsRefusedQuietly(msg)) setUsers([])
+    })
   }
   useEffect(() => { refresh(workspace) }, [workspace])
 
@@ -153,35 +163,44 @@ export default function Roles() {
     })
   }
 
-  const revoke = (m: Member) => run(async () => {
-    try {
-      await removeMember(workspace, m.principal)
-      setNotice(`${m.principal} was removed from ${workspace}.`)
-      refresh(workspace)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'the member could not be removed')
-    }
-  })
+  const revoke = (m: Member) => {
+    if (!confirmed(`Remove ${m.principal} from the workspace ${workspace}? They lose their ${m.role} role here at once.`)) return
+    run(async () => {
+      try {
+        await removeMember(workspace, m.principal)
+        setNotice(`${m.principal} was removed from ${workspace}.`)
+        refresh(workspace)
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'the member could not be removed')
+      }
+    })
+  }
 
-  const toggleStatus = (u: AppUser) => run(async () => {
+  const toggleStatus = (u: AppUser) => {
     const next = u.status === 'active' ? 'disabled' : 'active'
+    // an account is one account for the whole platform, not this workspace's copy
+    if (next === 'disabled' && !confirmed(`Disable the account ${u.username}? It is signed out and cannot sign in to ANY workspace until it is enabled again.`)) return
+    run(async () => {
     try {
       await setUserStatus(workspace, u.username, next)
       setNotice(`${u.username} is now ${next}.`); refresh(workspace)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'the status could not be changed')
     }
-  })
+    })
+  }
 
-  const resetPassword = (u: AppUser) => run(async () => {
-    try {
-      setIssued(await resetUserPassword(workspace, u.username)); refresh(workspace)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'the password could not be reset')
-    }
-  })
+  const resetPassword = (u: AppUser) => {
+    if (!confirmed(`Reset the password of ${u.username}? Their current password stops working in every workspace, and a one-time password is shown to you once.`)) return
+    run(async () => {
+      try {
+        setIssued(await resetUserPassword(workspace, u.username)); refresh(workspace)
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'the password could not be reset')
+      }
+    })
+  }
 
-  const workspaces = Object.keys(me?.memberships ?? {})
   const roleOptions = catalogue?.roles ?? []
 
   return (
@@ -195,29 +214,14 @@ export default function Roles() {
         {/* Both children below are conditional, so on the common case - one
             workspace, viewed by an admin - this row has nothing in it, and an
             empty flex row still spends its mt-3 as a gap under the paragraph. */}
-        {(workspaces.length > 1 || (meKnown && !isAdmin)) && (
+        {/* The workspace every control below acts on, always named. It follows the
+            workspace picker; this screen has no picker of its own. */}
         <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-ink3">
-          {/* Shown only when there is a CHOICE to make. A single-workspace
-              install rendered its internal id - "ws-default" - as a bare chip
-              with no label, in the position a control occupies, which reads as
-              a setting the reader is expected to understand and act on. It is
-              neither: it is a database key, and there is nothing to pick. */}
-          {workspaces.length > 1 && (
-            <label className="flex items-center gap-2">
-              <span>Workspace</span>
-              <select className={INPUT} value={workspace} aria-label="Workspace"
-                      onChange={e => setWorkspace(e.target.value)}>
-                {workspaces.map(w => (
-                  <option key={w} value={w}>{w} — you are {me?.memberships[w]}</option>
-                ))}
-              </select>
-            </label>
-          )}
+          <span>Workspace: <b className="font-mono text-ink2">{workspace}</b>{options.length > 1 ? '. Pick another with the workspace picker.' : ''}</span>
           {meKnown && !isAdmin && (
             <span>You are {myRole || 'not a member'} here, so these controls are read-only.</span>
           )}
         </div>
-        )}
       </div>
 
       {catalogue && (
@@ -308,9 +312,16 @@ export default function Roles() {
 
       <Card className="p-5">
         <Title icon={<Users size={15} className="text-ink3" />}>
-          {workspaces.length > 1 ? `Members of ${workspace}` : 'Members'}
+          Members of {workspace}
         </Title>
-        {members === null && <Loader />}
+        {membersErr && (
+          <div className="mt-2 flex flex-col gap-2">
+            <ErrorNote msg={membersErr} title="The members did not load." />
+            <p className="text-xs text-ink3">Who is a member of {workspace} is not known until this loads. It is not an empty workspace.</p>
+            <div><button className={BTN} onClick={() => refresh(workspace)}>Try again</button></div>
+          </div>
+        )}
+        {members === null && !membersErr && <Loader />}
         {members !== null && members.length === 0 && (
           <Empty>Nobody is a member of this workspace yet.</Empty>
         )}
@@ -341,40 +352,62 @@ export default function Roles() {
         )}
       </Card>
 
+      {usersErr && (
+        <Card className="p-5">
+          <Title icon={<UserCog size={15} className="text-ink3" />}>Local accounts</Title>
+          <div className="mt-2 flex flex-col gap-2">
+            <ErrorNote msg={usersErr} title="The accounts did not load." />
+            <p className="text-xs text-ink3">This is not an empty list: the accounts could not be read.</p>
+            <div><button className={BTN} onClick={() => refresh(workspace)}>Try again</button></div>
+          </div>
+        </Card>
+      )}
       {users !== null && users.length > 0 && (
         <Card className="p-5">
           <Title icon={<UserCog size={15} className="text-ink3" />}>Local accounts</Title>
+          {/* An account is platform-wide. A platform administrator is listed every
+              account, including ones with no role in this workspace. */}
+          <p className="text-xs text-ink3">
+            An account is one account for the whole platform. Disable and Reset password act on the
+            account itself, in every workspace it belongs to, not only in {workspace}.
+            {me?.is_superadmin && ' As a platform administrator you are shown every account on the hub: “no role here” is an account with no role in this workspace.'}
+          </p>
           <div className="mt-2 flex flex-col divide-y divide-line">
             {users.map(u => {
               const isMe = u.username === me?.username
+              // What the row says and offers, including the two cases where the
+              // server holds something back: see lib/accountRow.ts.
+              const row = accountRow(u, {
+                username: me?.username ?? null, known: meKnown,
+                isSuperadmin: Boolean(me?.is_superadmin), isAdmin,
+              })
               return (
                 <div key={u.username} className="flex flex-wrap items-center gap-3 py-2.5">
                   <div className="flex-1 min-w-[14rem]">
                     <div className="font-mono text-sm text-ink truncate">
                       {u.username}{isMe && <span className="text-ink3"> (you)</span>}
                     </div>
-                    <div className="text-xs text-ink3">
-                      {u.status}
-                      {Boolean(u.must_change_password) && ' · must change password'}
-                      {' · '}
-                      {u.last_login_at
-                        ? `last signed in ${new Date(u.last_login_at * 1000).toLocaleDateString()}`
-                        : 'never signed in'}
-                    </div>
+                    <div className="text-xs text-ink3">{row.detail}</div>
                   </div>
                   {/* No role here is a real state: the account exists and can
                       sign in to nothing. */}
                   {u.role
                     ? <RoleChip role={u.role} />
                     : <span className="text-xs text-ink3">no role here</span>}
-                  <button className={BTN} disabled={!isAdmin || busy}
-                          onClick={() => resetPassword(u)}>Reset password</button>
-                  <button className={BTN}
-                          disabled={!isAdmin || busy || (isMe && u.status === 'active')}
-                          title={isMe ? 'You cannot disable your own account' : ''}
-                          onClick={() => toggleStatus(u)}>
-                    {u.status === 'active' ? 'Disable' : 'Enable'}
-                  </button>
+                  {/* A withheld account is a platform superadmin's to manage, so
+                      neither action is drawn for it. */}
+                  {!row.withheld && (
+                    <>
+                      <button className={BTN} disabled={!row.canReset || busy}
+                              onClick={() => resetPassword(u)}>Reset password</button>
+                      <button className={BTN}
+                              disabled={!row.canToggle || busy}
+                              title={row.toggleBlocked}
+                              onClick={() => toggleStatus(u)}>
+                        {row.toggleLabel}
+                      </button>
+                    </>
+                  )}
                 </div>
               )
             })}

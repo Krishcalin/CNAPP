@@ -41,8 +41,20 @@ Moved out of `CLAUDE.md`. `CLAUDE.md` holds the rules every task needs. The EKS 
   The `kubernetes.io/bootstrapping: rbac-defaults` label on a binding and a `system:` name
   exempt nothing. `operator_grants` removes the shipped grants; the `K8S-RBAC` checks,
   `k8s_kiem.reach_admin` and the IaC RBAC checks judge what is left.
-- **Still exempt on the subject alone:** the service accounts of the system namespaces
-  (`k8s_core.is_system_account`). That is K-3, the owner's decision.
+- **Exempt from FAIL on the subject alone, and said (K-3, decided 2026-11-29):** the
+  service accounts of the system namespaces (`k8s_core.is_system_account`: an account
+  there, one named as a user, or the namespace's group). A grant an operator-made binding
+  gives one is a WARN row marked `NOT EVALUATED` (`k8s_checks._system_account_row`). The
+  row names the binding, the role and the account, and says why it is not a FAIL. This
+  holds for `K8S-RBAC-03` and `K8S-RBAC-05` to `-11`, and for the group in `K8S-RBAC-02`.
+  - **Why the marker.** An unmarked WARN counts the check's controls as failed. A PASS
+    beside the row would be a clean result. With the marker the control is not evaluated
+    and the row is in the finding catalogue.
+  - **What it costs.** A check with such a row and no FAIL counts as not evaluated in
+    posture coverage, and `aws_state.coverage_exclusions` leaves the check out of
+    auto-resolution while the row is there.
+  - **Still silent:** `k8s_kiem.reach_admin` (`K8S-KIEM-01`) and the IaC RBAC checks skip
+    these accounts without a row.
 - **The source.** Kubernetes' bootstrap policy test data
   (`plugin/pkg/auth/authorizer/rbac/bootstrappolicy/testdata/` in kubernetes/kubernetes),
   the three binding files at the `.0` tag of each minor from 1.26 to 1.37. They are kept as
@@ -73,6 +85,45 @@ Moved out of `CLAUDE.md`. `CLAUDE.md` holds the rules every task needs. The EKS 
   - **Where the CVEs come from:** the runner's image reads (same vouching as its image
     checks), and the hub's registry scans (`ScanRequest.image_vulns`).
   - **What an unknown image does:** an image neither source covers adds nothing.
+
+## Node identity (2026-11-29)
+
+`engine/k8s_nodes.py` (pure) reads which cloud instance a node is from `spec.providerID`.
+- **The shapes are the cloud providers' own.** They were read from the code of
+  cloud-provider-aws, cloud-provider-gcp and cloud-provider-azure, and
+  `docs/MULTICLOUD_ROADMAP.md` §13 holds each file, commit and quoted line.
+  - AWS: `aws:///<zone>/<instance id>` and `aws:////<instance id>`. A
+    `fargate-<address>` node is AWS but is not an instance.
+  - Google Cloud: `gce://<project>/<zone>/<instance>`.
+  - Azure: `azure:///subscriptions/.../Microsoft.Compute/virtualMachines/<name>`, and
+    `.../virtualMachineScaleSets/<set>/virtualMachines/<number>`.
+- **Never add a shape from memory.** A value that is none of these is undetermined, with
+  the reason. It is never guessed and never dropped. To add a shape, fetch the provider's
+  code, record the file, commit and line in §13, then add the pattern and its test.
+- **The read** is the `nodes` list D37 granted. Only the name and `spec.providerID` are
+  used. The reader role did not change.
+- **The check** is `K8S-NI-01` (section `K8S-KIEM`, LOW). It is a relationship to review:
+  - INFO: one row per kind of instance, never one per node.
+  - WARN: nodes with no `spec.providerID`, or with a cloud's scheme in an unverified shape.
+  - INFO: nodes of a provider nothing is joined for (`k3s://`, `kind://`).
+  - NOT EVALUATED when `nodes` was not read, naming `list nodes`. It never fails.
+  - `K8S-NODE-01..10` are the runner's node CIS checks, which is why this one is `NI`.
+- **The inventory** stores `node_identity`: counts per instance kind and per reason. It is
+  `None` when the nodes were not read. No instance id is kept there.
+- **The graph** (`k8s_nodes.attach`, called by `k8s_kiem.analyze`): every listed node is a
+  `KubeNode` carrying the parsed facts. `KubePod -ATTACHED_TO-> KubeNode` is drawn for:
+  - a pod already on the KIEM graph;
+  - a pod the internet reaches (`k8s_exposure`), which is then drawn;
+  - a `hostNetwork` pod outside the system namespaces, which is then drawn.
+
+  The edge is CONDITIONED, because whether a pod reaches the instance metadata endpoint is
+  not read. Only a `hostNetwork` pod's edge is unconditioned. Other pods are not drawn.
+- **The join to the instance** is the stitcher's (`cnapp_stitch.stitch_nodes`), see
+  `multicloud-crosscloud.md`. A cluster's own scan never draws a cloud instance.
+- **Not yet:**
+  - The EKS path inside the AWS scanner does not draw nodes.
+  - A `hostNetwork` pod of a system namespace is not drawn for that alone.
+  - A privileged or host-mounting pod is not treated as on the node.
 
 ## Internet-exposed pods (2026-11-29)
 
@@ -117,7 +168,8 @@ Whether the edge holds:
   reads `RESOURCES`, and the goldens pin it. A distribution-only check goes in
   `k8s_checks.DISTRO_ONLY`. On another distribution it is one "not applicable" INFO and
   no coverage gap. The reader role must grant `RESOURCES` plus `ADAPTER_RESOURCES`
-  exactly, and still never `nodes` or `secrets`. Three new checks, `K8S-OCP-01..03`.
+  exactly, and still never `secrets` or `nodes/proxy` (`nodes` itself came with D37, below).
+  Three new checks, `K8S-OCP-01..03`.
 - **The cluster fleet (2026-11-26).** The Clusters screen and the nodes read (D37).
   - **Reads:** `nodes` joins `k8s_source.RESOURCES` (`list nodes`, granted in
     `deploy/kubernetes/overwatch-reader.yaml`); `nodes/proxy`, `/log`, `/stats` and
@@ -137,8 +189,8 @@ Whether the edge holds:
     `GET /org/clusters/namespaces` and `/workloads` (with `not_inventoried`).
   - **Console:** `routes/Clusters.tsx` (`lib/clusters.ts`): three tabs, a label filter,
     scan and cadence for selected clusters with each outcome listed.
-  - **Not yet:** node identity in the graph (`spec.providerID` shapes are not verified);
-    admission decisions per connected cluster.
+  - **Not yet:** admission decisions per connected cluster. Node identity is built, see
+    "Node identity" above.
 - **A cluster's detail page and workload hygiene (2026-11-26).**
   - **Checks** (`engine/k8s_checks.py`, section `K8S-WORKLOAD`, over app-namespace pods,
     no new read): `K8S-WL-01` no readiness probe, `-02` no liveness probe (containers

@@ -16800,5 +16800,26 @@
         "why": "the cluster scan lists Ingresses only for the addresses and host names of their load balancers (the attack surface), not their routes, and does not list gateways or HTTP routes; reading routes is a new grant on the overwatch-reader ClusterRole"
       }
     ]
+  },
+  "patch_compliance": {
+    "as_of_epoch": 1768478400,
+    "instances": [
+      {
+        "id": "i-1",
+        "name": "web",
+        "account": "123456789012",
+        "region": "us-east-1",
+        "environment": "Not tagged",
+        "os_family": "Not stated",
+        "patch_group": "",
+        "state": "UNMANAGED",
+        "last_scan_epoch": null,
+        "reboot_pending": false,
+        "note": "Running EC2 instance with no Systems Manager registration in us-east-1. Its patches cannot be assessed",
+        "missing_stated": null,
+        "missing_read": false,
+        "missing": []
+      }
+    ]
   }
 }

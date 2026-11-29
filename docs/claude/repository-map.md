@@ -93,6 +93,7 @@ AWS-Security-Scanner/
 │   ├── aws_finding_detail.py       # Finding detail — risk/impact/step-by-step remediation for all 606 checks, pure offline data (GENERATED)
 │   ├── aws_engine_eol.py           # Managed-service EOL — honest EOL-* date signals for RDS/Aurora/ElastiCache/OpenSearch/Redshift, pure
 │   ├── aws_winvuln.py              # Windows OS-vuln — SSM DescribeInstancePatches real MSRC CVEs + WINEOL-* lifecycle, pure
+│   ├── aws_patch.py                # Patch compliance slice — SSM patch states + missing patches shaped for the Patch Management screen, pure
 │   ├── aws_sidescan_lambda.py      # Lambda artifact side-scan — zip/layer merge → OSV pipeline (DictExtractor subclass), pure
 │   ├── aws_sidescan_image.py       # Container-image side-scan — OCI/Docker layer overlay + ECR fetch → OSV pipeline, pure
 │   ├── aws_graph_neptune_loader.py # Neptune live loader — S3 bulk-load + openCypher runners (mock-tested), pure builders
@@ -179,5 +180,6 @@ AWS-Security-Scanner/
 - Both scanners are read-only -- `aws_live_scanner.py` uses only `describe`/`get`/`list` boto3 calls
 - `aws_offline_scanner.py` is pure static analysis -- no AWS connectivity
 - Non-AWS cloud SDKs live only in their provider's `providers/<prefix>*.py` modules (D15); no ambient credential chains
+- Alibaba Cloud's modules are named `ali_*`: `providers/ali_plugin.py`, `providers/ali_client.py` (the SDK), `engine/ali_inventory.py` (the RAM reads) and `engine/ali_checks.py` (`ALI-IAM-01`, `ALI-IAM-02`); onboarding is `deploy/alibaba/README.md`
 - AWS output changes only deliberately: the golden parity harness pins it byte-for-byte
 - The primary branch is `main`

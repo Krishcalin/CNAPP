@@ -11,6 +11,9 @@ model's empty output (tests/_fake_aws.py).
                   NACL) whose instance-profile role can iam:AttachRolePolicy (→ admin),
                   an admin user with an old access key and no MFA, and a public bucket.
                   It drives the graph, EXPOSURE, ATTACK-01 and CORRELATE.
+  * ``patched`` — five instances for the patch compliance slice (engine/aws_patch): a
+                  compliant one, a Linux and a Windows one with missing patches, a
+                  managed node with no patch state, and one Systems Manager does not hold.
 
 Change these and the golden outputs change with them — regenerate deliberately with
 ``python tests/test_aws_golden_parity.py --update`` and say why in the commit.
@@ -149,6 +152,96 @@ _EXPOSED = {
         "ServerSideEncryptionConfigurationNotFoundError"),
 }
 
+# ── patched: five instances, to drive the patch compliance slice (engine/aws_patch) ──
+# One compliant, one Linux and one Windows instance with missing patches of different
+# severities, one managed node that has never reported a patch state, and one running
+# instance Systems Manager does not hold. Nothing here is internet-facing.
+def _patch_instance(iid, name, env, **extra):
+    return {"InstanceId": iid, "ImageId": "ami-1", "State": {"Name": "running"},
+            "PrivateIpAddress": "10.0.1.20", "LaunchTime": _dt(2025, 6, 1),
+            "MetadataOptions": {"HttpTokens": "required", "HttpEndpoint": "enabled",
+                                "HttpPutResponseHopLimit": 1},
+            "PlatformDetails": "Linux/UNIX",
+            "Tags": [{"Key": "Name", "Value": name}, {"Key": "Environment", "Value": env}],
+            **extra}
+
+
+def _ssm_node(iid, platform_type, platform_name, version, ping="Online"):
+    return {"InstanceId": iid, "PingStatus": ping, "ResourceType": "EC2Instance",
+            "PlatformType": platform_type, "PlatformName": platform_name,
+            "PlatformVersion": version, "ComputerName": f"{iid}.internal",
+            "LastPingDateTime": _dt(2026, 1, 15)}
+
+
+def _patch_state(iid, group, *, missing=0, failed=0, pending=0, critical=0, security=0):
+    return {"InstanceId": iid, "PatchGroup": group,
+            "BaselineId": "pb-0123456789abcdef0", "Operation": "Scan",
+            "OperationStartTime": _dt(2026, 1, 14), "OperationEndTime": _dt(2026, 1, 14),
+            "InstalledCount": 40, "MissingCount": missing, "FailedCount": failed,
+            "InstalledPendingRebootCount": pending,
+            "CriticalNonCompliantCount": critical, "SecurityNonCompliantCount": security,
+            "OtherNonCompliantCount": 0}
+
+
+def _patch_row(kb, title, classification, severity, state, cves=""):
+    return {"Title": title, "KBId": kb, "Classification": classification,
+            "Severity": severity, "State": state, "CVEIds": cves,
+            "InstalledTime": _dt(2025, 12, 1) if state.startswith("INSTALLED")
+            else _dt(1970, 1, 1)}
+
+
+_PATCH_STATES = {
+    "i-0a000001": _patch_state("i-0a000001", "al2-prod"),
+    "i-0a000002": _patch_state("i-0a000002", "al2-prod", missing=3, failed=1, pending=1,
+                               critical=1, security=2),
+    "i-0a000003": _patch_state("i-0a000003", "win-dev", missing=2, critical=1, security=1),
+}
+_PATCH_ROWS = {
+    "i-0a000002": [
+        _patch_row("kernel.x86_64", "kernel.x86_64:0:5.10.230-223.885.amzn2", "Security",
+                   "Critical", "MISSING", "CVE-2025-0001,CVE-2025-0002"),
+        _patch_row("openssl.x86_64", "openssl.x86_64:1:1.0.2k-24.amzn2.0.14", "Security",
+                   "Important", "MISSING", "CVE-2025-0003"),
+        _patch_row("curl.x86_64", "curl.x86_64:0:8.3.0-1.amzn2.0.8", "Security",
+                   "Medium", "FAILED"),
+        _patch_row("tzdata.noarch", "tzdata.noarch:0:2025b-1.amzn2", "Bugfix",
+                   "Unspecified", "MISSING"),
+        _patch_row("bash.x86_64", "bash.x86_64:0:4.2.46-34.amzn2", "Bugfix",
+                   "Low", "INSTALLED"),
+    ],
+    "i-0a000003": [
+        _patch_row("KB5050001", "2026-01 Cumulative Update for Windows Server 2022",
+                   "SecurityUpdates", "Critical", "MISSING", "CVE-2026-0010"),
+        _patch_row("KB5050002", "2026-01 Servicing Stack Update", "Updates", "Low",
+                   "MISSING"),
+        _patch_row("KB5040001", "2025-12 Cumulative Update for Windows Server 2022",
+                   "SecurityUpdates", "Critical", "INSTALLED", "CVE-2025-0020"),
+    ],
+}
+
+_PATCHED = {
+    ("iam", "GetAccountPasswordPolicy"): ClientErrorSpec("NoSuchEntity"),
+    ("ec2", "DescribeInstances"): {"Reservations": [{"Instances": [
+        _patch_instance("i-0a000001", "cache-01", "Production"),
+        _patch_instance("i-0a000002", "web-01", "Production"),
+        _patch_instance("i-0a000003", "build-win", "Development", Platform="Windows",
+                        PlatformDetails="Windows"),
+        _patch_instance("i-0a000004", "scratch-01", "Sandbox"),
+        _patch_instance("i-0a000005", "batch-01", "Staging"),
+    ]}]},
+    ("ssm", "DescribeInstanceInformation"): {"InstanceInformationList": [
+        _ssm_node("i-0a000001", "Linux", "Amazon Linux", "2"),
+        _ssm_node("i-0a000002", "Linux", "Amazon Linux", "2"),
+        _ssm_node("i-0a000003", "Windows", "Microsoft Windows Server 2022 Datacenter",
+                  "10.0.20348"),
+        _ssm_node("i-0a000005", "Linux", "Ubuntu", "22.04"),
+    ]},
+    ("ssm", "DescribeInstancePatchStates"): lambda region, InstanceIds=(), **_kw: {
+        "InstancePatchStates": [_PATCH_STATES[i] for i in InstanceIds if i in _PATCH_STATES]},
+    ("ssm", "DescribeInstancePatches"): lambda region, InstanceId="", **_kw: {
+        "Patches": list(_PATCH_ROWS.get(InstanceId, []))},
+}
+
 ESTATES = {
     # An empty account has no password policy, which AWS answers with NoSuchEntity. The
     # model's empty output (no PasswordPolicy key) is an answer AWS never gives, and the
@@ -157,4 +250,5 @@ ESTATES = {
     "empty": {**_IDENTITY,
               ("iam", "GetAccountPasswordPolicy"): ClientErrorSpec("NoSuchEntity")},
     "exposed": {**_IDENTITY, **_EXPOSED},
+    "patched": {**_IDENTITY, **_PATCHED},
 }

@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react'
-import { ShieldHalf, Search, RotateCcw, Ban, TriangleAlert, Boxes, Lock } from 'lucide-react'
+import { ShieldHalf, Search, RotateCcw, Ban, TriangleAlert, Boxes, Lock, EyeOff } from 'lucide-react'
 import { useFetch } from '../lib/useFetch'
 import { api } from '../api/client'
 import { Card, Loader, ErrorNote, Empty, Chip } from '../components/ui'
 import { relTime } from '../lib/format'
-import type { AdmissionDecision } from '../api/types'
+import { admissionState } from '../lib/admission'
+import type { AdmissionDecision, AdmissionLedger } from '../api/types'
 
 const DEC: Record<string, { label: string; fg: string; bg: string; icon: typeof Ban }> = {
   deny: { label: 'Denied', fg: 'var(--crit)', bg: 'var(--critbg)', icon: Ban },
@@ -53,10 +54,19 @@ function Row({ d }: { d: AdmissionDecision }) {
 
 export function Admission() {
   const { data, loading, error } = useFetch(() => api.admissionDecisions(), [])
+  if (loading) return <Loader />
+  if (error) return <ErrorNote msg={error} />
+  if (!data) return null
+  return <AdmissionBody data={data} />
+}
+
+/** The screen over a ledger the hub answered. Exported for Admission.test.ts. */
+export function AdmissionBody({ data }: { data: AdmissionLedger }) {
   const [q, setQ] = useState('')
   const [only, setOnly] = useState<string | null>(null)
+  const st = admissionState(data)
 
-  const rows = useMemo(() => data?.decisions ?? [], [data])
+  const rows = useMemo(() => data.decisions ?? [], [data])
   const visible = useMemo(() => rows.filter((d) => {
     if (only && d.decision !== only) return false
     if (q) {
@@ -68,9 +78,6 @@ export function Admission() {
   }), [rows, q, only])
   const dirty = q !== '' || only !== null
 
-  if (loading) return <Loader />
-  if (error) return <ErrorNote msg={error} />
-  if (!data) return null
   const s = data.summary
   const p = data.policy
 
@@ -91,8 +98,22 @@ export function Admission() {
         </p>
       </div>
 
+      {st.withheld ? (
+        // A restricted member: the hub shows no decision and says why. Zero tiles and "no
+        // decisions are recorded" would say the webhook blocked nothing (CB-6).
+        <Card className="p-5">
+          <div className="flex items-start gap-3 text-sm text-ink2">
+            <EyeOff size={18} className="mt-0.5 shrink-0" style={{ color: 'var(--med)' }} />
+            <div>
+              <div className="font-semibold text-ink">Admission decisions are not shown to you</div>
+              <p className="mt-1">{st.withheld}</p>
+              <p className="mt-1 text-ink3">This is not a count of zero: decisions may be recorded. Ask a workspace administrator who is not restricted to visibility groups.</p>
+            </div>
+          </div>
+        </Card>
+      ) : (<>
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-4">
-        <Kpi label="Recent decisions" value={s.total} tone="var(--ink)" />
+        <Kpi label={st.countsAreTotals ? 'Decisions recorded' : 'Recent decisions'} value={s.total} tone="var(--ink)" />
         <Kpi label="Denied" value={s.deny} tone="var(--crit)"
              active={only === 'deny'} onClick={() => setOnly((o) => o === 'deny' ? null : 'deny')} />
         <Kpi label="Warned" value={s.warn} tone="var(--med)"
@@ -121,15 +142,17 @@ export function Admission() {
         )}
       </Card>
 
+      {st.cut && <p role="status" className="text-xs text-ink2 mb-3">{st.cut}</p>}
       {rows.length === 0
         ? <Card className="p-4"><Empty icon={<Boxes size={22} />}>No admission decisions are recorded. The webhook is opt-in. To see decisions here, enable it on a workspace and deploy the in-cluster component.</Empty></Card>
         : visible.length === 0
-          ? <Card className="p-4"><Empty icon={<ShieldHalf size={22} />}>No decisions match these filters.</Empty></Card>
+          ? <Card className="p-4"><Empty icon={<ShieldHalf size={22} />}>No decisions match these filters{st.cut ? ' among the decisions shown' : ''}.</Empty></Card>
           : (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
               {visible.map((d, i) => <Row key={d.id ?? i} d={d} />)}
             </div>
           )}
+      </>)}
     </div>
   )
 }

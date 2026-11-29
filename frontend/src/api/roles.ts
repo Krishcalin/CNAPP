@@ -71,10 +71,15 @@ export const removeMember = (workspaceId: string, principal: string) =>
  * cannot arrive. The server rolls the account back if the grant fails. */
 export interface AppUser {
   username: string
-  display_name: string
-  status: string
-  must_change_password: boolean | number
-  last_login_at: number | null
+  /** Absent, with the four fields below, on a WITHHELD row (see `withheld`). */
+  display_name?: string
+  status?: string
+  must_change_password?: boolean | number
+  last_login_at?: number | null
+  /** The server's reason for sending only the name and the role: the account is
+   *  not this workspace's alone, and its details are a platform superadmin's to
+   *  read. Shown in the row. A missing field is never drawn as a blank. */
+  withheld?: string
   /** The role this user holds IN THE WORKSPACE BEING VIEWED. Null means they
    *  have an account but no membership here — which is exactly the half-state
    *  worth seeing rather than hiding. */

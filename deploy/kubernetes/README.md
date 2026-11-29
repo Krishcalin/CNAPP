@@ -25,10 +25,12 @@ account. It needs no agent, never reads a Secret, and never reaches a node.
    role applied before they were added lacks them: apply the file again. Until then the
    connection shows as degraded, scans still run, and the two lists are named gaps.
 
-   Nodes are read for the Clusters screen only (D37): the count, how many are Ready or
-   cordoned, and their kubelet versions. Nothing else of a node is kept, and no check reads
-   one. A role applied before this lacks `nodes`: apply the file again. Until then the node
-   count is shown as not read.
+   Nodes are read for two things (D37). The Clusters screen shows the count, how many are
+   Ready or cordoned, and their kubelet versions. Node identity (`K8S-NI-01`) reads each
+   node's name and `spec.providerID`, which names the cloud instance the node runs on.
+   Nothing else of a node is kept. A role applied before this lacks `nodes`: apply the
+   file again. Until then the node count is shown as not read, and `K8S-NI-01` is not
+   evaluated and names the `list nodes` grant.
 
 2. **Create a token.**
 

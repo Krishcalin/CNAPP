@@ -131,7 +131,13 @@ def test_an_aws_account_reads_and_sets_the_cadence_its_account_row_holds(hub):
     assert hub.client("ws-b").get(f"/scopes/{acct}/schedule").status_code == 404
 
 
-def test_a_provider_with_no_plugin_cannot_be_scheduled(hub):
+def test_a_provider_with_no_plugin_cannot_be_scheduled(hub, monkeypatch):
+    # Every provider has a plugin now, so this runs on a hub whose registry lacks one.
+    from engine import cnapp_provider
+    from hub import cnapp_service
+    full = cnapp_service.provider_registry()
+    monkeypatch.setattr(cnapp_service, "_PROVIDERS", cnapp_provider.ProviderRegistry(
+        [full.get(n) for n in full.names() if n != "alibaba"]))
     a = hub.client("ws-a")
     r = a.post("/connections", json={
         "provider": "alibaba", "environment": "international", "root_scope_kind": "rd",
@@ -235,3 +241,18 @@ def test_v52_creates_the_table_on_a_database_that_lacks_it():
             "SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
         be.raw.close()
         assert "scope_schedules" in have
+
+
+def test_setting_a_cadence_takes_the_scopes_lock_first_on_postgres():
+    """DELETE then INSERT: two concurrent calls for one scope both deleted, and the second
+    INSERT failed on scope_schedules_pkey (measured on PostgreSQL 16: 40 of 40 pairs)."""
+    from fake_psycopg import FakeConn
+    from hub import cnapp_scopes
+    from store.aws_state_dialect import PG_ADVISORY_LOCK, PG_LOCK_CLASS
+    fc = FakeConn()
+    store = cnapp_scopes.ScopeStore(cnapp_backend.PostgresBackend(fc), resolvable_schemes=())
+    store.get_scope = lambda uid: {"scope_uid": uid}
+    assert store.set_scan_schedule("azure.sub.1", "daily", now=5) == "daily"
+    assert fc.first_in_txn() == [
+        (PG_ADVISORY_LOCK, (PG_LOCK_CLASS, "scope-schedule:azure.sub.1"))]
+    assert fc.sql_log[fc.txn_starts[0] + 1].startswith("DELETE FROM scope_schedules")

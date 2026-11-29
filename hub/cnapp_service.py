@@ -141,7 +141,10 @@ DEFAULT_SPEC = ScanSpec()
 #: The version of what ``PlatformService.estate`` computes. Bumped when a view reads more
 #: than it did, so a materialised estate from the older view is recomputed, not served.
 #: 5: contract v2, the cross-cloud view joins EKS-built nodes to a connected cluster's.
-ESTATE_VIEW = 5
+#: 6: the cross-cloud view joins a cluster's nodes to the cloud instances they are.
+#: 7: the cross-cloud view names the connected scopes with no stored scan
+#:    (``scopes_without_scan``) and is not complete while there are any.
+ESTATE_VIEW = 7
 #: The workspace of something no workspace owns. Not a valid workspace id (it holds a
 #: space), so it selects nothing; used where None would mean "every workspace".
 _NO_WORKSPACE = "no workspace"
@@ -381,6 +384,12 @@ def serialize_scanner(sc) -> dict:
                                        "limited_exposure", "held_public",
                                        "cluster_inventory")
            if isinstance(getattr(sc, k, None), dict)},
+        # Patch compliance an AWS scan read from Systems Manager (engine/aws_patch):
+        # ``patch_compliance`` holds the instances of the regions that were read, and
+        # ``patch_compliance_gap`` says what was not read and why. A scan that carries
+        # neither was made before the collection existed; it did not find a clean fleet.
+        **{k: getattr(sc, k) for k in ("patch_compliance", "patch_compliance_gap")
+           if isinstance(getattr(sc, k, None), dict)},
         # The v1 row is defined once, in cnapp_finding (F7); the provider-neutral v2
         # finding adds provider / scope / location only where a reader asks for it.
         "results": [cnapp_finding.v1_row(r) for r in sc.results],
@@ -416,12 +425,14 @@ def provider_registry() -> cnapp_provider.ProviderRegistry:
     hub never imports a provider (or boto3) — tests that inject a scan_runner never do."""
     global _PROVIDERS
     if _PROVIDERS is None:
-        from providers import aws_plugin, azure_plugin, gcp_plugin, k8s_plugin, oracle_plugin
+        from providers import (ali_plugin, aws_plugin, azure_plugin, gcp_plugin, k8s_plugin,
+                               oracle_plugin)
         _PROVIDERS = cnapp_provider.ProviderRegistry([aws_plugin.PROVIDER,
                                                       azure_plugin.PROVIDER,
                                                       gcp_plugin.PROVIDER,
                                                       k8s_plugin.PROVIDER,
-                                                      oracle_plugin.PROVIDER])
+                                                      oracle_plugin.PROVIDER,
+                                                      ali_plugin.PROVIDER])
     return _PROVIDERS
 
 
@@ -458,7 +469,7 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
                  connectors=None, http_post: Optional[Callable] = None, hub_base: str = "",
                  connector_id_gen: Callable[[], str] = lambda: "conn-" + secrets.token_hex(6),
                  crosswalk=None, state=None, vuln_bundle=None, workspaces=None, metering=None,
-                 vulndb_refresher=None,
+                 vulndb_refresher=None, vuln_bundle_source: Optional[dict] = None,
                  threat_intel=None, threat_intel_pubkey=None,
                  threatintel_refresher=None,
                  copilot_llm: Optional[Callable] = None,
@@ -591,6 +602,9 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
         # read with no restart (the OSV cache re-keys on records identity below). Off by
         # default: no refresher → the static ``vuln_bundle`` (CNAPP_VULN_DB) path is unchanged.
         self._vulndb_refresher = vulndb_refresher
+        # What cnapp_vulndb_refresh.offline_bundle_from_env said about CNAPP_VULN_DB (None
+        # when unset): the Signatures screen shows whether the file loaded, and why not.
+        self._vuln_bundle_source = vuln_bundle_source
         self._vuln_bundle_data = (vulndb_refresher.bundle_callable
                                   if vulndb_refresher is not None else vuln_bundle)
         self._osv_feed_cache = None
@@ -2665,14 +2679,36 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
         (P0.4), each tagged with its scope. Capped and declared: the per-scope view carries
         every entry and every spec."""
         entries: List[dict] = []
-        scanned = 0
+        scanned = total = 0
+        # What the list below does NOT cover, per scope (review 2026-11-29, CB-4): a scope
+        # no scan has reached, a scanned scope whose scan carries no inventory, a source
+        # whose read failed, a surface the scan does not read. The organization view used
+        # to drop all four, so a partly read organization read as a whole one.
+        without_scan: List[str] = []
+        unread_scopes: List[str] = []
+        not_read: List[dict] = []
+        failed_sources: List[dict] = []
         for s in self.list_scopes(workspace_id=workspace_id, visible=visible):
-            v = self.api_inventory(s["scope_uid"])
-            scanned += int(bool(v["scanned"]))
-            entries += [{**e, "scope_uid": s["scope_uid"]} for e in v["entries"]]
+            uid = s["scope_uid"]
+            v = self.api_inventory(uid)
+            total += 1
+            if not v["scanned"]:
+                without_scan.append(uid)
+                continue
+            scanned += 1
+            if not v["read"]:
+                unread_scopes.append(uid)
+            not_read += [{**n, "scope_uid": uid} for n in v.get("not_read") or ()]
+            failed_sources += [{**x, "scope_uid": uid} for x in v.get("sources") or ()
+                               if not x.get("read")]
+            entries += [{**e, "scope_uid": uid} for e in v["entries"]]
         entries.sort(key=lambda e: (-len(e.get("issues") or ()), e["provider"], e["name"],
                                     e["entry_id"]))
-        return {"scopes_scanned": scanned,
+        return {"scopes_scanned": scanned, "scopes_total": total,
+                **capped(without_scan, 50, "scopes_without_scan"),
+                **capped(unread_scopes, 50, "scopes_not_read"),
+                **capped(not_read, 100, "not_read"),
+                **capped(failed_sources, 100, "sources"),
                 "summary": cnapp_api_inventory.summary(entries),
                 **capped(entries, 500, "entries")}
 
@@ -3027,32 +3063,100 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
             "posture_coverage": p.get("posture_coverage"),
         }
 
+    #: Said when a stored scan carries neither ``patch_compliance`` nor
+    #: ``patch_compliance_gap``: it was made by a scanner that did not read patch state.
+    PATCH_NOT_COLLECTED = (
+        "The latest stored scan of this account did not read AWS Systems Manager Patch "
+        "Manager, so MonitorCloud holds no patch compliance for it. Nothing here is "
+        "patched and nothing is missing: the data was not collected.")
+
+    @staticmethod
+    def _patch_gap(p: dict) -> Optional[dict]:
+        """The scan's own statement of the Patch Manager reads it could not make
+        (``patch_compliance_gap``), or None when it states none."""
+        g = p.get("patch_compliance_gap")
+        if not isinstance(g, dict):
+            return None
+        return {"reason": str(g.get("reason") or "A Systems Manager patch read was "
+                              "denied, throttled or failed."),
+                "missing_actions": [str(x) for x in (g.get("missing_actions") or [])],
+                "regions": [str(x) for x in (g.get("regions") or [])]}
+
+    def _patch_slice(self, p: dict) -> dict:
+        """One stored scan's patch answer, in one of three states. ``collected: true``
+        when the scan carries ``patch_compliance`` (zero instances is then a stated
+        zero), with ``gap`` beside it when some regions were not read. ``collected:
+        false`` with the gap's reason when every read failed, or with
+        ``PATCH_NOT_COLLECTED`` when the scan never tried. Never an empty fleet for
+        data that was not read (rule 2)."""
+        pc = p.get("patch_compliance")
+        gap = self._patch_gap(p)
+        if isinstance(pc, dict):
+            out = {"collected": True, "as_of_epoch": int(pc.get("as_of_epoch") or 0),
+                   "instances": list(pc.get("instances") or [])}
+            if gap:
+                out["gap"] = gap
+            return out
+        out = {"collected": False, "as_of_epoch": 0, "instances": [],
+               "reason": gap["reason"] if gap else self.PATCH_NOT_COLLECTED}
+        if gap:
+            out["gap"] = gap
+        return out
+
     def patch_overview(self, account_id: str) -> Optional[dict]:
         """The SSM Patch Manager compliance slice of an account's latest scan — managed
         instances and the patches missing on each. Feeds the per-account Patch Management
-        screen. None (→404) if the account has no scan; an empty {instances: []} if the
-        scan carried no patch data (the screen then renders an honest empty dashboard)."""
+        screen. None (→404) if the account has no scan. A scan that did not collect patch
+        state answers ``collected: false`` with the reason (``_patch_slice``), never an
+        empty fleet."""
         p = self.results.get_latest(account_id)
         if not p:
             return None
-        pc = p.get("patch_compliance") or {}
-        return {"as_of_epoch": int(pc.get("as_of_epoch") or 0),
-                "instances": list(pc.get("instances", []))}
+        return self._patch_slice(p)
 
     def org_patch(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
-        """Patch compliance merged across all active accounts — the fleet Patch Management
-        view. ``as_of`` is the most recent account scan's reference time. Scoped to
+        """Patch compliance merged across the active AWS accounts — the fleet Patch
+        Management view. Each instance carries its own account's ``as_of_epoch``, so a
+        patch's age is measured against the scan that reported it; the top-level
+        ``as_of_epoch`` is the most recent of them. The accounts the view does NOT cover
+        are declared: ``accounts_without_scan`` (no stored scan),
+        ``accounts_not_collected`` (a scan with no patch data, each with its reason) and
+        ``accounts_partial`` (patch data with regions not read). Scoped to
         ``workspace_id`` (a tenant); None => every workspace (superadmin/single-tenant)."""
         as_of = 0
         instances: List[dict] = []
+        unscanned: List[str] = []
+        not_collected: List[dict] = []
+        partial: List[dict] = []
+        n_collected = 0
         for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
-            p = self.results.get_latest(a["account_id"])
+            acct = a["account_id"]
+            p = self.results.get_latest(acct)
             if not p:
+                unscanned.append(acct)
                 continue
-            pc = p.get("patch_compliance") or {}
-            as_of = max(as_of, int(pc.get("as_of_epoch") or 0))
-            instances += list(pc.get("instances", []))
-        return {"as_of_epoch": as_of, "instances": instances}
+            sl = self._patch_slice(p)
+            if not sl["collected"]:
+                not_collected.append({"account": acct, "reason": sl["reason"],
+                                      **({"gap": sl["gap"]} if sl.get("gap") else {})})
+                continue
+            n_collected += 1
+            if sl.get("gap"):
+                partial.append({"account": acct, "gap": sl["gap"]})
+            as_of = max(as_of, sl["as_of_epoch"])
+            instances += [{**i, "as_of_epoch": sl["as_of_epoch"]} if isinstance(i, dict) else i
+                          for i in sl["instances"]]
+        out = {"collected": n_collected > 0, "as_of_epoch": as_of, "instances": instances,
+               "accounts_collected": n_collected,
+               **capped(unscanned, 50, "accounts_without_scan"),
+               **capped(not_collected, 50, "accounts_not_collected"),
+               **capped(partial, 50, "accounts_partial")}
+        if not n_collected:
+            out["reason"] = (
+                "No active AWS account in view has a stored scan that collected patch "
+                "compliance." if (unscanned or not_collected) else
+                "There is no active AWS account in view, so there is no patch compliance to show.")
+        return out
 
     def org_overview(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """Roll every active account's latest scan into an org posture summary.
@@ -3215,6 +3319,15 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
                 self._aws_by_tenant({a: graphs[a] for a in aws if a in graphs})),
             "computed_at": now, "fingerprint": fp,
         }
+        # The cross-cloud view joins the scopes that have a stored graph. A connected
+        # account or scope with none was never joined, so the view names it and is not
+        # complete: "every connected scope was joined" has to be true of the connected
+        # ones, not only the scanned ones (review 2026-11-29, CB-5).
+        xc = payload["cross_cloud"]
+        without = sorted(k for k in keys if k not in graphs)
+        xc.update(capped(without, 50, "scopes_without_scan"))
+        if without and isinstance(xc.get("coverage"), dict):
+            xc["coverage"] = {**xc["coverage"], "complete": False}
         self.estate_store.put(key, fp, now, payload)
         return payload
 
@@ -3379,7 +3492,8 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
         empty = {"workload_identity_edges": [], "federation_edges": [],
                  "shared_subjects": [], "shared_groups": [], "open_boundaries": [],
                  "paths": [], "choke_points": [], "managed_clusters": [],
-                 "eks_aliases": [], "nodes": {}}
+                 "eks_aliases": [], "node_links": [], "node_link_counts": {},
+                 "nodes": {}}
         if self.scopes is None:
             return {"scopes": [], "accounts": [], **empty,
                     "note": "this hub has no scope store"}
@@ -3399,6 +3513,7 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
         wi, fed, subjects, boundaries, paths, chokes, groups = [], [], [], [], [], [], []
         clusters: List[dict] = []
         aliases: List[dict] = []
+        node_links: List[dict] = []
         truncated, complete, blind, unassessed = [], True, [], []
         ic = {"read": False, "instances": 0, "gaps": []}
         nodes: Dict[str, dict] = {}
@@ -3420,12 +3535,18 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
             groups += res.groups
             clusters += res.clusters or []
             aliases += res.aliases or []
+            node_links += res.node_links or []
             boundaries += [b.to_dict() for b in res.boundaries]
             paths += res.paths
             chokes += res.chokes
             # What the console needs to draw a hop: its kind and its cloud, read from the
             # union the paths were found in, never inferred from the shape of an id.
             nodes.update(cnapp_stitch.node_rows(res.graph, _cross_cloud_ids(res)))
+            # and the node rows this partition can put in the cut list below
+            shown = sorted(res.node_links or [], key=_node_link_order)[:200]
+            nodes.update(cnapp_stitch.node_rows(res.graph, [
+                i for row in shown
+                for i in [row.get("node"), row.get("instance"), *(row.get("identities") or ())]]))
             complete = complete and res.coverage["complete"]
             truncated += res.coverage["truncated"]
             # The join is only as complete as the scans it joins: an Azure scope whose
@@ -3453,6 +3574,11 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
             # EKS-built nodes joined to the same object in a connected cluster's own scan
             # (contract v2, cnapp_stitch.merge_aliases)
             **capped(aliases, 200, "eks_aliases"),
+            # each cluster node and the cloud instance it is, or why none is joined
+            # (cnapp_stitch.stitch_nodes). The joined ones come first; the counts are of
+            # every node, before the cut.
+            **capped(sorted(node_links, key=_node_link_order), 200, "node_links"),
+            "node_link_counts": _count_by(node_links, "state"),
             "nodes": nodes,
             # An AWS account scanned without its federation facts is only partly
             # assessed here: the trusts IAMPE-23 flags are stitched, but a role that
@@ -4442,8 +4568,10 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
         live-fetch is not enabled, so the UI can explain how to turn it on."""
         from hub import cnapp_vulndb_refresh
         if self._vulndb_refresher is None:
-            return cnapp_vulndb_refresh.dormant_status()
-        return self._vulndb_refresher.status()
+            return cnapp_vulndb_refresh.dormant_status(self._vuln_bundle(),
+                                                       self._vuln_bundle_source)
+        return {**self._vulndb_refresher.status(),
+                "offline_bundle": self._vuln_bundle_source}
 
     def vulndb_refresh(self, *, triggered_by: str = "", feed: Optional[str] = None) -> dict:
         """Fetch the latest public feeds and hot-swap the signature DB. ``feed`` (one of
@@ -4677,6 +4805,11 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
 
         tool = source_tool or parsed.source_tool
         with state._be.transaction():
+            # One upload per account at a time. Each row's ``sources`` is read, united with
+            # this tool and written back; on Postgres two tools uploading the same finding
+            # at once each read "no row" and the later write dropped the other tool
+            # (measured: 59 of 60 rows lost one). SQLite's write lock already orders them.
+            state._be.lock_key("ingest:" + account_id)
             # an embedded CycloneDX analysis.state=not_affected is recorded into the SAME
             # durable ledger as standalone VEX, so suppression has ONE source of truth and a
             # later standalone doc can't order-dependently clobber it.
@@ -4940,18 +5073,33 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
         if not p:
             return None
         feed = self._threat_feed()
-        rows = self.list_vulns(account_id)
+        # Every ingested row, not the list route's first 2000: the counts below are over
+        # the account's whole inventory, and the rendered list declares its own cut.
+        rows = self.list_vulns(account_id, limit=self.VULN_VIEW_ALL)
         cves = sorted(
             [r for r in rows if r.get("threat_intel")],
             key=lambda r: (not r.get("ti_actively_exploited"), -(r.get("priority_score") or 0),
                            r.get("cve") or ""))
-        ioc = self._ioc_hits(feed, p.get("graph_full") or {})
+        # A scan stored without its full graph has no identifiers to match indicators
+        # against. That is "not evaluated", never zero matches (rule 2).
+        graph = p.get("graph_full")
+        ioc_evaluated = isinstance(graph, dict)
+        ioc = self._ioc_hits(feed, graph) if ioc_evaluated else []
         summ = aws_threatintel.summarize(feed, rows)
-        summ["ioc_matches"] = len(ioc)
-        return {"summary": summ, "cves": cves, "ioc_hits": ioc,
-                "counts": {"enriched": summ["enriched"],
-                           "actively_exploited": summ["actively_exploited"],
-                           "ioc_matches": len(ioc)}}
+        summ["ioc_matches"] = len(ioc) if ioc_evaluated else None
+        out = {"summary": summ, **capped(cves, self.THREAT_INTEL_CVES_CAP, "cves"),
+               "ioc_hits": ioc, "ioc_evaluated": ioc_evaluated,
+               "counts": {"enriched": summ["enriched"],
+                          "actively_exploited": summ["actively_exploited"],
+                          "ioc_matches": summ["ioc_matches"]}}
+        if not ioc_evaluated:
+            out["ioc_reason"] = ("The latest stored scan of this account carries no "
+                                 "resource graph, so indicators of compromise were not "
+                                 "matched against its resources.")
+        return out
+
+    #: How many threat-intelligence CVE rows one view lists (``cves_total`` has the rest).
+    THREAT_INTEL_CVES_CAP = 2000
 
     @staticmethod
     def _ioc_hits(feed: dict, graph_dict: dict) -> List[dict]:
@@ -4976,24 +5124,49 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
         return hits
 
     def org_threat_intel(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
-        """Fleet adversary-context roll-up across every active account."""
+        """Fleet adversary-context roll-up across every active AWS account with a stored
+        scan. The accounts it does not cover are declared: ``accounts_without_scan`` (no
+        scan) and ``ioc_unread_accounts`` (a scan with no resource graph, whose
+        indicators were not matched). With any of the latter ``ioc_matches`` counts the
+        accounts that were matched only; with none matched at all it is None."""
         feed = self._threat_feed()
         cves: List[dict] = []
         ioc: List[dict] = []
+        unscanned: List[str] = []
+        ioc_unread: List[str] = []
+        n_ioc_read = 0
         for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
-            r = self.threat_intel(a["account_id"])
-            if not r:
+            acct = a["account_id"]
+            p = self.results.get_latest(acct)
+            if not p:
+                unscanned.append(acct)
                 continue
-            for c in r["cves"]:
-                cves.append({**c, "account": a["account_id"]})
-            for h in r["ioc_hits"]:
-                ioc.append({**h, "account": a["account_id"]})
+            for r in self.list_vulns(acct, limit=self.VULN_VIEW_ALL):
+                if r.get("threat_intel"):
+                    cves.append({**r, "account": acct})
+            graph = p.get("graph_full")
+            if not isinstance(graph, dict):
+                ioc_unread.append(acct)
+                continue
+            n_ioc_read += 1
+            for h in self._ioc_hits(feed, graph):
+                ioc.append({**h, "account": acct})
+        cves.sort(key=lambda r: (not r.get("ti_actively_exploited"),
+                                 -(r.get("priority_score") or 0), r.get("cve") or ""))
         summ = aws_threatintel.summarize(feed, cves)
-        summ["ioc_matches"] = len(ioc)
-        return {"summary": summ, "cves": cves, "ioc_hits": ioc,
-                "counts": {"enriched": summ["enriched"],
-                           "actively_exploited": summ["actively_exploited"],
-                           "ioc_matches": len(ioc)}}
+        ioc_evaluated = n_ioc_read > 0
+        summ["ioc_matches"] = len(ioc) if ioc_evaluated else None
+        out = {"summary": summ, **capped(cves, self.THREAT_INTEL_CVES_CAP, "cves"),
+               "ioc_hits": ioc, "ioc_evaluated": ioc_evaluated,
+               "counts": {"enriched": summ["enriched"],
+                          "actively_exploited": summ["actively_exploited"],
+                          "ioc_matches": summ["ioc_matches"]},
+               **capped(unscanned, 50, "accounts_without_scan"),
+               **capped(ioc_unread, 50, "ioc_unread_accounts")}
+        if not ioc_evaluated:
+            out["ioc_reason"] = ("No account in view has a stored scan with a resource "
+                                 "graph, so indicators of compromise were not matched.")
+        return out
 
     # ── remediation WRITE-MODE (opt-in, dry-run-first, approval-gated, audited; P2 #2) ──
     def remediation_write_entitled(self, workspace_id: Optional[str]) -> bool:
@@ -5281,14 +5454,19 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
         ws = self._scoped_ws(workspace_id)
         rows = (self.state.list_admission_decisions(cluster=cluster, workspace_id=ws)
                 if self.state is not None else [])
-        summ = {"deny": 0, "warn": 0}
-        for r in rows:
-            if r["decision"] in summ:
-                summ[r["decision"]] += 1
+        # The roll-up is a COUNT over the ledger, not over the page: the list is the 500
+        # most recent decisions, and counting it reported at most 500 of any number
+        # (review 2026-11-29, CB-17). The list declares its cut beside it.
+        counts = (self.state.count_admission_decisions(cluster=cluster, workspace_id=ws)
+                  if self.state is not None else {})
+        total = max(sum(counts.values()), len(rows))
+        summ = {"deny": counts.get("deny", 0), "warn": counts.get("warn", 0)}
         spans = ws is None and len({r.get("workspace_id") for r in rows}) > 1
         clusters = sorted({(f"{r.get('workspace_id')}/{r['cluster']}" if spans else r["cluster"])
                            for r in rows if r.get("cluster")})
-        return {"decisions": rows, "summary": {"total": len(rows), **summ},
+        return {"decisions": rows, "decisions_total": total,
+                "decisions_truncated": total > len(rows),
+                "summary": {"total": total, **summ},
                 "policy": self.admission_policy, "clusters": clusters}
 
     def _edr_coverage_findings(self, account_id: str) -> List[dict]:
@@ -5412,9 +5590,16 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
         principals: List[dict] = []
         n_priv = 0
         accounts: List[dict] = []
+        # An active account with no stored scan, or a scan with no resource graph,
+        # contributes no principal. Each is named (``accounts_without_scan``,
+        # ``accounts_without_graph``), never read as an account with none over-privileged.
+        unscanned: List[str] = []
+        no_graph: List[str] = []
         for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             c = self.ciem(a["account_id"])
             if c is None:
+                (no_graph if self.results.get_latest(a["account_id"]) else unscanned).append(
+                    a["account_id"])
                 continue
             for p in c["principals"]:
                 principals.append({**p, "account": a["account_id"]})
@@ -5429,6 +5614,8 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
                 "over_privileged": sum(1 for p in principals if p["risk_score"] >= 40),
             },
             "basis": "graph",
+            **capped(unscanned, 50, "accounts_without_scan"),
+            **capped(no_graph, 50, "accounts_without_graph"),
         }
 
     # ── DSPM sharing exposure: cross-account + public sensitive-data access ──────
@@ -6216,6 +6403,23 @@ def _mask_account(a: dict) -> dict:
     ref = d.pop("external_id_ref", None)
     d["external_id_configured"] = bool(ref)
     return d
+
+
+_NODE_LINK_STATES = ("joined", "unresolved", "undetermined", "no_instance")
+
+
+def _node_link_order(row: dict) -> tuple:
+    """Joined nodes first, then by id: the order the cross-cloud view cuts its list in."""
+    state = row.get("state")
+    return (_NODE_LINK_STATES.index(state) if state in _NODE_LINK_STATES
+            else len(_NODE_LINK_STATES), str(row.get("node")))
+
+
+def _count_by(rows, key: str) -> Dict[str, int]:
+    out: Dict[str, int] = {}
+    for r in rows:
+        out[str(r.get(key))] = out.get(str(r.get(key)), 0) + 1
+    return dict(sorted(out.items()))
 
 
 def _cross_cloud_ids(res) -> set:
