@@ -455,8 +455,31 @@ def assemble(reports: Iterable[Report], now: int) -> RunnerFacts:
     return out
 
 
+def node_unread(report: Optional[Report]) -> List[str]:
+    """PURE. What a node's current report says it could NOT read, as ``"<part>: <why>"``:
+    the same four parts the runner's own ``complete`` flag is the conjunction of. Empty for
+    a report that read everything it was asked to (or for no report: ``NodeView.gap`` says
+    that)."""
+    if report is None:
+        return []
+    f = report.facts
+    out = []
+    pk, im = _d(f.get("packages")), _d(f.get("images"))
+    kubelet = _d(_d(f.get("cis")).get("kubelet"))
+    if pk.get("state") != "read":
+        out.append(f"packages: {pk.get('reason') or pk.get('state') or 'not reported'}")
+    if im.get("state") not in ("read", "off"):
+        out.append(f"images: {im.get('reason') or im.get('state') or 'not reported'}")
+    for part, key in (("kubelet config", "config_state"), ("kubelet flags", "flags_state")):
+        if kubelet.get(key) == "unreadable":
+            out.append(f"{part}: {kubelet.get('reason') or 'unreadable'}")
+    return out
+
+
 def reports_summary(facts: RunnerFacts) -> dict:
-    """What ``GET /scopes/{uid}/k8s-runner`` shows: per node, whether it is current."""
+    """What ``GET /scopes/{uid}/k8s-runner`` shows: per node, whether it is current, and
+    whether the report it sent was complete. A node whose scan read nothing still
+    ``reported``; ``complete`` and ``unread`` are what keep that from reading as covered."""
     c = facts.cluster
     return {
         "state": facts.state,
@@ -468,7 +491,9 @@ def reports_summary(facts: RunnerFacts) -> dict:
             "ai_servers": len(facts.ai.get("servers") or [])},
         "cluster_gap": facts.cluster_gap,
         "nodes": [{"node": v.name, "reported": v.report is not None, "gap": v.gap,
-                   "received_at": v.report.received_at if v.report else None}
+                   "received_at": v.report.received_at if v.report else None,
+                   "complete": v.report.complete if v.report else None,
+                   "unread": node_unread(v.report)}
                   for v in facts.nodes.values()],
         "unmatched_node_reports": list(facts.unmatched),
         "images": len({id(r) for r in facts.images.values()}),

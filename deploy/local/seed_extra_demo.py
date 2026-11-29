@@ -315,10 +315,10 @@ def _guardduty(acct: str, n: int, gtype: str, title: str, sev: float, instance: 
 
 
 def seed_api(api: Api, gcp_scopes: List[str]) -> None:
-    user = os.environ.get("OVERWATCH_SEED_USER", "admin")
+    user = (os.environ.get("MONITORCLOUD_SEED_USER") or os.environ.get("OVERWATCH_SEED_USER") or "admin")
     api.call("POST", "/auth/login", {
         "username": user,
-        "password": os.environ.get("OVERWATCH_SEED_PASSWORD", "overwatch-local-admin")}, ws=None)
+        "password": (os.environ.get("MONITORCLOUD_SEED_PASSWORD") or os.environ.get("OVERWATCH_SEED_PASSWORD") or "overwatch-local-admin")}, ws=None)
 
     accounts = [a["account_id"] for a in _rows(api.get("/accounts"), "accounts")]
     has = lambda a: a in accounts                                         # noqa: E731
@@ -538,7 +538,7 @@ def main() -> int:
     step("second workspace and its AWS accounts", lambda: seed_workspace_and_aws(svc))
     gcp = step("Google Cloud scopes", lambda: seed_gcp(svc)) or []
 
-    base = os.environ.get("OVERWATCH_URL", "http://127.0.0.1:8080")
+    base = (os.environ.get("MONITORCLOUD_URL") or os.environ.get("OVERWATCH_URL") or "http://127.0.0.1:8080")
     print(f"\neverything else (through {base}/api, as the bootstrap administrator):")
     step("the app's API", lambda: seed_api(Api(base), gcp))
 

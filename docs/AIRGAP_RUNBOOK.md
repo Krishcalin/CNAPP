@@ -91,7 +91,7 @@ compatibility). A signed and verified feed is the recommended setup.
      -e CNAPP_DB_URL=sqlite:////data/overwatch.db \
      -e CNAPP_HUB_ROLE_ARN=arn:aws:iam::<HUB_ACCT>:role/CnappHubRole \
      -e CNAPP_CFN_TEMPLATE_URL=https://<your-internal-s3-vpce>/cnapp-scanner-role.yaml \
-     -e OVERWATCH_AIRGAP=1 \
+     -e MONITORCLOUD_AIRGAP=1 \
      overwatch-hub:<version>
    ```
 
@@ -121,6 +121,6 @@ docker run --rm overwatch-hub:<version> python -m pytest tests/test_zero_telemet
 - Dependencies come from the wheelhouse (`--no-index`). The SPA comes from the prebuilt
   dist.
 
-`OVERWATCH_AIRGAP=1` is a flag for documentation and assertion only. The scan logic has no
+`MONITORCLOUD_AIRGAP=1` is a flag for documentation and assertion only. The scan logic has no
 `if AIRGAPPED` branch, and this is deliberate. Air-gap is a deployment mode of the same
 code.

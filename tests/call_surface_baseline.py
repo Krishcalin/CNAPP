@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from typing import Dict, Tuple
 
-#: 403 IAM actions, each mapped to the engine modules that can issue it.
+#: 405 IAM actions, each mapped to the engine modules that can issue it.
 CALL_SURFACE: Dict[str, Tuple[str, ...]] = {
     "access-analyzer:GetFindingV2": ("aws_live_scanner.py",),
     "access-analyzer:ListAnalyzers": ("aws_live_scanner.py",),
@@ -286,7 +286,9 @@ CALL_SURFACE: Dict[str, Tuple[str, ...]] = {
     "logs:DescribeLogGroups": ("aws_live_scanner.py",),
     "logs:DescribeMetricFilters": ("aws_live_scanner.py",),
     "macie2:DescribeBuckets": ("aws_live_scanner.py",),
+    "macie2:GetFindings": ("aws_live_scanner.py",),
     "macie2:GetMacieSession": ("aws_live_scanner.py",),
+    "macie2:ListFindings": ("aws_live_scanner.py",),
     "managedblockchain:GetMember": ("aws_live_scanner.py",),
     "managedblockchain:ListMembers": ("aws_live_scanner.py",),
     "managedblockchain:ListNetworks": ("aws_live_scanner.py",),

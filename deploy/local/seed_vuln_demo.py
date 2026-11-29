@@ -305,11 +305,11 @@ def _exploitable_or_severe(row: dict) -> bool:
 def main() -> int:
     os.environ.setdefault("CNAPP_DB_URL",
                           "postgresql://overwatch:overwatch-local-only@127.0.0.1:5432/overwatch")
-    base = os.environ.get("OVERWATCH_URL", "http://127.0.0.1:8080")
+    base = (os.environ.get("MONITORCLOUD_URL") or os.environ.get("OVERWATCH_URL") or "http://127.0.0.1:8080")
     api = Api(base)
     api.call("POST", "/auth/login", {
-        "username": os.environ.get("OVERWATCH_SEED_USER", "admin"),
-        "password": os.environ.get("OVERWATCH_SEED_PASSWORD", "overwatch-local-admin")})
+        "username": (os.environ.get("MONITORCLOUD_SEED_USER") or os.environ.get("OVERWATCH_SEED_USER") or "admin"),
+        "password": (os.environ.get("MONITORCLOUD_SEED_PASSWORD") or os.environ.get("OVERWATCH_SEED_PASSWORD") or "overwatch-local-admin")})
 
     # No signatures, no seed: a match that did not happen is not replaced by a made-up one.
     status = api.call("GET", "/org/vulndb/status") or {}

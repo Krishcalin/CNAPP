@@ -188,8 +188,10 @@ class TestSaveJsonAudit(unittest.TestCase):
             data = json.loads(open(path, encoding="utf-8").read())
         assert "effective_permissions" in data
         ep = data["effective_permissions"]
-        assert set(ep) == {"boundary_evaluated", "scp_evaluated", "rcp_evaluated",
+        assert set(ep) == {"boundary_evaluated", "scp_evaluated", "scp_status", "rcp_evaluated",
                            "rbp_evaluated", "pruned_edges", "downgraded_edges"}
+        # WHY the SCP layer was not evaluated is on the record, not only that it was not
+        assert ep["scp_evaluated"] is False and ep["scp_status"] == "organizations_unreadable"
         # No state store ran -> no lifecycle keys leak into the base report
         assert "drift" not in data and "unused_access" not in data
 

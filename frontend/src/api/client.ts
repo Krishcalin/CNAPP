@@ -15,7 +15,7 @@ import type {
   CopilotAnswer, BlastRadius, Project, ProjectDetail, ControlRow, OrgAttackPaths, MitreCoverage,
   EdrCoverage, OrgEdrCoverage, RuntimeIncident, IncidentDetail, DataInventory, OrgDataInventory, DataSharing, DataMovement, PolicyRow,
   CiemView, OrgCiemView, CodeRemediationView,
-  Application, ApplicationInput, ScorecardPack, AppFindings, CloudRisk, SbomDocument, CveDetail, PathProofs, ThreatIntelStatus, ExternalSurface, ImageAssurance, ThreatIntelView, OutsideEstate, OutsideInView, OutsideInUpload,
+  Application, ApplicationInput, ScorecardPack, AppFindings, CloudRisk, SbomDocument, CveDetail, PathProofs, OrgCoverageGate, WhatIfChange, WhatIfResult, WorkQueue, ThreatIntelStatus, ExternalSurface, ImageAssurance, ThreatIntelView, OutsideEstate, OutsideInView, OutsideInUpload,
   SensorFleet, RemediationLedger, Remediation, BreakGlass, AdmissionLedger,
   AidrView, OrgAidr, CustomFramework, CustomFrameworkCompliance,
   CorrelationRule, CorrelatedCases,
@@ -1309,6 +1309,20 @@ export const api = {
     get<AttackPath[]>(endpoint(safePath`/accounts/${id}/paths`, safePath`account_${id}_paths.json`)),
   graph: (id: string) =>
     get<GraphFull>(endpoint(safePath`/accounts/${id}/graph`, safePath`account_${id}_graph.json`)),
+  // Every open finding in one order. The order needs the hub's lifecycle store (when each
+  // finding was first seen), which the sample fixtures do not carry.
+  workQueue: (): Promise<WorkQueue> =>
+    SAMPLE ? Promise.reject(new Error('The work queue is ordered by a live hub from its record of when each finding was first seen. Sample mode has no such record, so no queue is shown.'))
+      : get<WorkQueue>(`${API_BASE}/org/workqueue`),
+  // What a proposed fix would sever, worked out by the hub on a copy of the stored graph.
+  pathWhatIf: (id: string, changes: WhatIfChange[]): Promise<WhatIfResult> =>
+    SAMPLE ? Promise.reject(new Error('A fix is tested by a live hub on its stored scan. Sample mode has no hub.'))
+      : post<WhatIfResult>(safePath`/accounts/${id}/paths/whatif`, { changes }),
+  // What the organization's headline figures rest on: a coverage verdict per account.
+  // Sample mode has no hub to judge the scans, so it says so and shows none.
+  orgCoverageGate: (): Promise<OrgCoverageGate> =>
+    SAMPLE ? Promise.reject(new Error('sample mode has no hub to judge its scans'))
+      : get<OrgCoverageGate>(`${API_BASE}/org/coverage-gate`),
   // What was read to establish each hop of each ranked path. The hub works it out from
   // the stored scan; sample mode has no hub, so it shows no proof rather than a made one.
   pathProofs: (id: string): Promise<PathProofs> =>

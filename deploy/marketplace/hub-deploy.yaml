@@ -73,7 +73,7 @@ Resources:
             -e CNAPP_DB_URL='${DbUrl}' \
             -e CNAPP_HUB_ROLE_ARN='arn:${AWS::Partition}:iam::${AWS::AccountId}:role/CnappHubRole' \
             -e CNAPP_HUB_PARTITION='${AWS::Partition}' \
-            -e OVERWATCH_AIRGAP=1 \
+            -e MONITORCLOUD_AIRGAP=1 \
             '${ImageUri}'
       Tags:
         - { Key: Name, Value: MonitorCloud-Hub }

@@ -133,6 +133,50 @@ def is_crown_jewel(bucket: dict, has_sensitive_finding: bool = False) -> Optiona
     }
 
 
+#: Macie's own category names for the sensitive data a classification finding reports
+#: (the ``category`` enum of ``sensitiveData`` in the macie2 service model).
+MACIE_DATA_CATEGORIES = ("FINANCIAL_INFORMATION", "PERSONAL_INFORMATION", "CREDENTIALS",
+                         "CUSTOM_IDENTIFIER")
+#: The most detection types (e.g. CREDIT_CARD_NUMBER) kept per bucket; the count rides beside.
+MACIE_TYPES_KEPT = 12
+
+
+def macie_data_types(findings) -> Dict[str, Dict]:
+    """What Macie's classification findings say each bucket holds.
+
+    ``findings`` are ``macie2:GetFindings`` items. Only a finding that is a
+    CLASSIFICATION, not archived, and names its bucket counts: a policy finding says
+    nothing about contents, and an archived one was dismissed by the customer. Returns
+    ``{bucket name: {categories, types, types_total, findings}}`` with the categories in
+    Macie's own order. A custom data identifier has no ``sensitiveData`` entry of its
+    own, so it is reported as CUSTOM_IDENTIFIER when the finding carries one.
+    Nothing is inferred: a bucket with no qualifying finding is absent, not "clean"."""
+    out: Dict[str, Dict] = {}
+    for f in findings or []:
+        if f.get("category") != "CLASSIFICATION" or f.get("archived"):
+            continue
+        name = ((f.get("resourcesAffected") or {}).get("s3Bucket") or {}).get("name")
+        if not name:
+            continue
+        result = (f.get("classificationDetails") or {}).get("result") or {}
+        b = out.setdefault(name, {"categories": set(), "types": set(), "findings": 0})
+        b["findings"] += 1
+        for sd in result.get("sensitiveData") or []:
+            if sd.get("category") in MACIE_DATA_CATEGORIES:
+                b["categories"].add(sd["category"])
+            for d in sd.get("detections") or []:
+                if d.get("type"):
+                    b["types"].add(str(d["type"]))
+        if ((result.get("customDataIdentifiers") or {}).get("totalCount") or 0) > 0:
+            b["categories"].add("CUSTOM_IDENTIFIER")
+    for b in out.values():
+        types = sorted(b["types"])
+        b["categories"] = [c for c in MACIE_DATA_CATEGORIES if c in b["categories"]]
+        b["types_total"] = len(types)
+        b["types"] = types[:MACIE_TYPES_KEPT]
+    return out
+
+
 # ─── CAN_READ_DATA: identity-policy → crown-jewel S3 ─────────────────────────
 def _actions_match(action_patterns, action: str) -> bool:
     return any(fnmatch(action, p) for p in action_patterns)

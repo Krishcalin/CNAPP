@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { findingBreakdown, firstSentence, resourceCounts, shortlist, trendWindow, trendWithheld } from './overview'
+import { findingBreakdown, firstSentence, resourceCounts, shortlist, trendWindow, trendWithheld, vulnCard } from './overview'
 import type { AttackPath, FindingCatalogEntry, TrendRow } from '../api/types'
 
 function entry(check_id: string, section: string, severity: string, account = '111', over: Partial<FindingCatalogEntry> = {}): FindingCatalogEntry {
@@ -123,5 +123,24 @@ describe('firstSentence', () => {
     expect(firstSentence('One. Two.')).toBe('One.')
     expect(firstSentence('no stop here')).toBe('no stop here')
     expect(firstSentence(null)).toBe('')
+  })
+})
+
+// ── adversarial review 2026-11-22, C-22 ───────────────────────────────────────
+describe('vulnCard', () => {
+  const v = (kev: boolean, on_attack_path: boolean, suppressed = false) => ({ kev, on_attack_path, suppressed })
+
+  it('a failed read is its own state with the reason, never the hidden "none"', () => {
+    expect(vulnCard({ data: null, loading: false, error: 'HTTP 503' })).toEqual({ state: 'failed', error: 'HTTP 503' })
+  })
+
+  it('is hidden only when the read succeeded and holds no CVE', () => {
+    expect(vulnCard({ data: [], loading: false, error: null })).toEqual({ state: 'none' })
+    expect(vulnCard({ data: null, loading: true, error: null })).toEqual({ state: 'loading' })
+  })
+
+  it('counts reachable and reachable-KEV CVEs, leaving suppressed ones out', () => {
+    expect(vulnCard({ data: [v(true, true), v(false, true), v(true, false), v(true, true, true)], loading: false, error: null }))
+      .toEqual({ state: 'shown', total: 4, reachable: 2, kevReachable: 1 })
   })
 })

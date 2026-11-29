@@ -56,7 +56,7 @@ def main() -> None:
         clock=lambda: 1_700_000_000)
 
     accounts = [f.split("account_")[1].split("_graph")[0]
-                for f in sorted(os.listdir(SAMPLE_DIR)) if f.endswith("_graph.json")]
+                for f in sorted(os.listdir(SAMPLE_DIR)) if f.startswith("account_") and f.endswith("_graph.json")]
     for acct in accounts:
         results.put(acct, {"account": acct, "results": [], "attack_paths": [],
                            "finding_catalog": [], "graph_full": _load_graph(acct)})

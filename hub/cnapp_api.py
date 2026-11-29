@@ -15,6 +15,7 @@ raises a clear error rather than breaking test collection of the pure backend.
 
 from dataclasses import dataclass, field
 
+from hub import cnapp_body_limit
 from hub import cnapp_onboarding
 from hub import cnapp_scm
 from hub import cnapp_visibility
@@ -206,6 +207,12 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
         headers = {k: v for k, v in response.headers.items() if k.lower() != "content-length"}
         return Response(content=body, status_code=response.status_code, headers=headers,
                         media_type="application/json")
+
+    # The body cap (review 2026-11-22, I-6). FastAPI reads and parses a JSON body before
+    # it resolves the role gate, so the cap cannot live in a dependency. Added after the
+    # middleware above, which makes it the outermost: an oversized request is refused
+    # before anything else in this app sees it.
+    app.add_middleware(cnapp_body_limit.BodyLimitMiddleware)
 
     # The effective principal dependency: the injected hook (may carry its own sub-deps)
     # or the legacy-role shim. Registered AS a dependency so FastAPI resolves it per-request.
@@ -498,6 +505,11 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
         remediation_cmd: Optional[str] = None
         compliance: Optional[dict] = None
         enabled: Optional[bool] = None
+
+    class WhatIfReq(BaseModel):
+        """Changes to try on a copy of an account's stored graph (cnapp_whatif.validate
+        checks each against what the graph holds)."""
+        changes: List[dict] = Field(default_factory=list)
 
     class CustomFrameworkReq(BaseModel):
         """A user-authored compliance framework. Each control references existing checks
@@ -858,6 +870,21 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
             raise HTTPException(status_code=404, detail="no scan results for account")
         return out
 
+    @app.post("/accounts/{account_id}/paths/whatif",
+              dependencies=[Depends(account_gate("auditor"))])
+    def path_whatif(account_id: str, body: WhatIfReq):
+        """What removing a hop or a node would sever, worked out on a copy of the stored
+        graph. A POST because it carries a body, not because it writes: nothing is
+        stored and nothing outside the hub is called."""
+        from engine import cnapp_whatif
+        try:
+            out = service.path_whatif(account_id, body.changes)
+        except cnapp_whatif.ChangeError as e:
+            raise HTTPException(status_code=422, detail=str(e))
+        if out is None:
+            raise HTTPException(status_code=404, detail="no scan results for account")
+        return out
+
     @app.get("/accounts/{account_id}/graph", dependencies=[Depends(account_gate("auditor"))])
     def graph(account_id: str):
         return service.get_graph(account_id)
@@ -929,6 +956,24 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
         """Posture by cloud for the caller's workspace: every provider with scopes, how
         many a scan covers, and the posture of the covered ones."""
         return declared(scope, service.clouds(
+            workspace_id=scope.workspace_id, visible=scope.visibility))
+
+    @app.get("/org/workqueue")
+    def org_work_queue(scope: Scope = Depends(require("auditor"))):
+        """Every open finding of the workspace in one order, each row saying why it is
+        there and who owns it. Accounts a visibility group hides contribute nothing."""
+        try:
+            return declared(scope, service.work_queue(
+                workspace_id=scope.workspace_id, visible=scope.visibility))
+        except ValueError as e:
+            raise HTTPException(status_code=501, detail=str(e))
+
+    @app.get("/org/coverage-gate")
+    def org_coverage_gate(scope: Scope = Depends(require("auditor"))):
+        """What the headline figures rest on: each account's coverage verdict, and how
+        many are qualified. Accounts a visibility group hides are neither judged nor
+        listed."""
+        return declared(scope, service.org_coverage_gate(
             workspace_id=scope.workspace_id, visible=scope.visibility))
 
     @app.get("/org/cloudrisk")
@@ -2879,13 +2924,12 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
 
         Verify it with `scripts/overwatch_evidence.py verify --in <file> --pub <key>`,
         which is stdlib-only and needs no MonitorCloud install."""
-        import os as _os
         import time as _time
-        from engine import aws_evidence_bundle
+        from engine import aws_evidence_bundle, cnapp_envname
 
         try:
             seed = aws_evidence_bundle.seed_from_text(
-                _os.environ.get("OVERWATCH_EVIDENCE_SIGNING_KEY"))
+                cnapp_envname.read("EVIDENCE_SIGNING_KEY"))
         except aws_evidence_bundle.BundleError as e:
             # A configured-but-malformed key must never degrade to an unsigned bundle:
             # the operator would believe their evidence was signed.
@@ -3855,14 +3899,28 @@ def create_hosted_app(service, *, static_dir: Optional[str] = None, current_role
             # from the deep-link feature) 404'd, and the bug was invisible because
             # "/" is served directly and in-process tests exercise the API sub-app
             # rather than this mount.
+            #
+            # A missing file under /assets is NOT a client-side route. It is a
+            # script or stylesheet the page asked for by its content-hashed name,
+            # and the screens are separate chunks now (frontend lib/lazyRoute.ts):
+            # a tab opened before a redeploy asks for chunk names that no longer
+            # exist. Answering those with index.html and a 200 hands the browser
+            # HTML where it asked for a script. It stays a 404, which the console
+            # shows as "could not be loaded" with a retry and a reload.
+            @staticmethod
+            def _is_route(path):
+                return not str(path).replace("\\", "/").lstrip("/").startswith("assets/")
+
             async def get_response(self, path, scope):
                 try:
                     resp = await super().get_response(path, scope)
                 except _StarletteHTTPException as exc:
-                    if exc.status_code == 404 and os.path.isfile(index):
+                    if (exc.status_code == 404 and self._is_route(path)
+                            and os.path.isfile(index)):
                         return _index_response()
                     raise
-                if resp.status_code == 404 and os.path.isfile(index):
+                if (resp.status_code == 404 and self._is_route(path)
+                        and os.path.isfile(index)):
                     return _index_response()
                 # `html=True` serves index.html for a directory request, so the
                 # no-store rule has to be applied by PATH as well — otherwise "/"

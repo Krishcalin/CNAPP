@@ -6,6 +6,137 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased — AccuKnox parity
 
+### Changed — settings are named `MONITORCLOUD_*`; the `OVERWATCH_*` names are still read
+
+The rename to MonitorCloud left the product's own settings under the old name. They are now
+named `MONITORCLOUD_<NAME>`, and an install that sets `OVERWATCH_<NAME>` keeps working.
+
+- **The rule** (`engine/cnapp_envname.py`): the `MONITORCLOUD_` name is read first; if it is
+  unset or empty, the `OVERWATCH_` name is read. When the new name is set, the old one is not
+  consulted.
+- **Settings covered:** `BOOTSTRAP_USER`, `BOOTSTRAP_PASSWORD`, `EVIDENCE_SIGNING_KEY`,
+  `MCP_ACK_CLIENT_EGRESS`, `MCP_SERVE_IDENTIFIERS`, `MCP_REPORT`, `MCP_AUDIT`,
+  `AMI_NAME_PATTERN`, and for the local stack `LOCAL_DEV`, `URL`, `SEED_USER`, `SEED_PASSWORD`.
+  `AIRGAP` is documented under the new name; nothing reads it.
+- **Messages and documents** name the new setting. The AMI-04 "NOT EVALUATED" row and its
+  fix guidance now say `MONITORCLOUD_AMI_NAME_PATTERN`.
+- **Not changed:** every `CNAPP_*` setting; the pipeline variable names in the CI templates
+  (`OVERWATCH_INGEST_TOKEN`, `OVERWATCH_SECRET_SALT` and the others), which are names a
+  customer chooses in their own pipeline; `OVERWATCH_RECORD_CHECKS`, a developer switch for
+  the test suite; the Postgres user, the image's user and the `overwatch-vulndb.json` file
+  name, which an existing volume depends on.
+- `docs/CIS_COMPUTE_BENCHMARK.md` still shows `OVERWATCH_AMI_NAME_PATTERN`. It is a generated
+  file with no generator in the repository, so it was not edited; the name it shows still works.
+
+### Fixed — a Google Cloud or Oracle Cloud "not stated" row is NOT EVALUATED (review K-5)
+
+A Google Cloud check answers WARN when the record does not state the fact it judges,
+for example "softDeletePolicy not stated". These rows carried no NOT EVALUATED marker,
+so the scorecard read them as verdicts: every control the check maps to was counted as
+failed, and the check was counted as evaluated.
+
+- **The marker.** Every Google Cloud WARN row now begins `NOT EVALUATED — `, followed by
+  the text it had before. This is the marker Azure's "Resource Graph did not report"
+  rows carry, and the one every reader looks for (`store.aws_state.is_not_evaluated`).
+  It is added in one place, where the row is made (`gcp_checks._result`, through
+  `cnapp_finding.not_established`), so a new check cannot leave it out.
+- **Oracle Cloud** had the same gap ("not established: ...") and takes the same line in
+  `oracle_checks._result`.
+- **No verdict moved.** A row that was WARN is still WARN, and a row that was FAIL is
+  still FAIL with its severity. A bucket that states soft delete off still fails its
+  controls, also beside a bucket that states nothing.
+
+What changes for a user:
+
+- **Compliance.** A control that only "not stated" rows name moves from failed to not
+  evaluated. A control that a real FAIL names stays failed.
+- **Posture coverage.** A check whose rows are all "not stated" is no longer counted as
+  evaluated, so `checks_evaluated` falls, `checks_not_evaluated` rises, and a grade can
+  become provisional or withheld. A check that judged one record and found another
+  silent is still evaluated.
+- **Open findings.** A check with a "not stated" row is not counted as covered, so the
+  scan does not resolve that check's open findings. This is the rule Azure and AWS rows
+  already follow.
+- **Message text.** The WARN messages gain the prefix, so their finding fingerprints
+  change once.
+- AWS, Azure and Kubernetes output is unchanged.
+
+### Changed — the vulnerability feed is read from disk, not held in memory
+
+A hub that persists its live-fetched vulnerability feed (`CNAPP_VULNDB_OUT`) used to
+parse the whole JSON file at every start, in the hub and in each worker. Measured on a
+1.54 GB feed (434,489 advisories): about 5.8 GiB of memory per process and about a
+minute before the hub answered.
+
+- **An index beside the feed** (`engine/cnapp_vulnstore.py`). The hub builds
+  `<feed>.index.sqlite` from the JSON on the first start and after each refresh. The
+  advisories and the NVD map stay on disk and are read per query. EPSS, KEV, exploits
+  and CWE names are small and stay in memory. Measured on the same feed: 83 MB after a
+  start that takes 0.3 seconds, and about 400 MB after a scan asks for the largest
+  package (the Debian kernel, 15,202 advisories). The first start builds the index in
+  about 56 seconds, with a peak of about 310 MB.
+- **The JSON file is still the file of record.** An existing feed needs no migration.
+  Deleting the index only makes the next start build it again. The index is about
+  700 MB for that feed; a `.lock` file sits beside it so that the hub and a worker
+  that start together build it once.
+- **Never an empty feed for an unreadable index.** The index is written under a
+  temporary name and renamed when it is complete. An index that is missing, cut short,
+  unfinished, of another version or built from another feed file is not used: the hub
+  builds it again, or parses the JSON whole as before. A read error after the index is
+  open is an error, never "no advisory".
+- **Results are the same.** Package matches, the CVE lookup of imported findings, the
+  CVE detail page and the persisted bytes of a refreshed feed are compared with the
+  whole-file path in `tests/test_vulnstore.py`.
+- **`GET /org/vulndb/status` carries `store`**: `{"mode": "indexed" | "memory", "detail"}`.
+  `memory` says why the index is not used.
+- **Not changed:** a hub that verifies its feed against a pinned key, or signs it
+  (`CNAPP_VULNDB_SIGN_KEY`), still holds the feed in memory, because the signature
+  covers the JSON and not the index. So does a hub whose feed volume is read-only.
+- A refresh of one feed (for example KEV) now writes the feed and builds the index
+  again: 76 to 118 seconds on that feed, at under 450 MB.
+
+### Fixed — four findings the 2026-11-22 review left open (A-4, I-6, A-8, C-18)
+
+- **A-4, hidden scopes in configuration.** A member restricted to visibility groups
+  could read the id of a hidden Azure subscription, Google Cloud project, Kubernetes
+  cluster or Oracle tenancy from a connector rule or an application's resource ids,
+  because the scrub looked only for 12-digit AWS account ids. The scrub now reads the
+  workspace's scopes from the scope store and withholds any string that names a hidden
+  one, by its scope uid or its native id, in any letter case. An id that is only part of
+  a visible scope's longer id is not withheld. If the scope store cannot be read, the
+  scrub withholds every string.
+- **I-6, request bodies are capped before authentication.** FastAPI reads and parses a
+  JSON body before it checks the caller's role, so an unauthenticated caller could make
+  the hub buffer and parse a body of any size. A new ASGI middleware
+  (`hub/cnapp_body_limit.py`) refuses a body over its route's limit with HTTP 413. A
+  request that declares the size is refused before one byte is read. A chunked body is
+  counted as it arrives and cut at the limit. The default is 1 MiB. Twenty document and
+  feed routes have a larger limit, each taken from a bound the code already holds: 64 MiB
+  for SARIF, SBOM and feed batches (what `overwatchctl` will read and post), 20 MiB for a
+  DAST or outward-view import, 4 MiB for a build attestation, 2 MiB for an SCM webhook.
+  Responses are not counted, so downloads and exports are unchanged.
+  **What changes for an operator:** a client that posts more than 1 MiB to a route that is
+  not a document or feed route now gets 413.
+- **A-8, connector names are unique per workspace (schema v59).** A connector's name was
+  unique across the hub, so "connector name already in use" told one tenant that another
+  tenant used that name. `connectors` gains `workspace_id`, the hub-wide index
+  `ix_conn_name` is dropped, and `ix_conn_ws_name` makes the name unique inside the
+  workspace. The upgrade runs on open, on SQLite and on Postgres, and can be repeated. A
+  connector bound to no workspace counts as the default workspace's. Renaming a
+  connector to a name its own workspace already uses is now a 400; it was an unhandled
+  error, and it fired on another tenant's name too.
+- **C-18, a data store of unknown encryption is no longer shown "Unencrypted".** The hub
+  sent `encrypted: false` both for a store that says it is not encrypted and for a store
+  whose record does not say. `engine/aws_dspm.compute_inventory` now serves three states:
+  `true`, `false`, or `null` with `encrypted_reason`. The inventory and the organization
+  roll-up count the `null` stores in a new `encryption_unknown` figure. They were never
+  in `unencrypted` and still are not. The console's data inventory shows such a store as
+  "Encryption not established" with the reason: on its card, in its drawer, in a tile, in
+  the state bar and behind a filter. A zero in the "Unencrypted" tile is green only when
+  every store's encryption is established. An answer from an older hub that leaves the
+  field out is read as not established, not as encrypted.
+  **What changes for an API client:** `encrypted` can be `null`. Read `null` as unknown.
+
 ### Changed — plain English in the product and its documents
 
 The text a person reads is now written in short, plain sentences with no idioms,
@@ -44,6 +175,165 @@ What changes for a user:
   example the name of a connector rule created earlier or the error of a failed job.
 - **API errors.** Some error details are worded differently. A client that matches
   on the text of an error, rather than on its status code, may need to change.
+
+### Fixed — the console findings the 2026-11-22 review left open (C-7, C-8, C-9, C-12, C-15, C-22)
+
+Each was checked against the current tree first. The follow-up review had already fixed
+parts of C-7 and C-15 (SC-1, SC-2, FD-1); what is listed here still reproduced. The
+statuses are in `docs/reviews/2026-11-22-adversarial-review.md`, section 5. Console only:
+no hub route changed.
+
+- **On an attack path, per resource (C-15).** A resource card on External Exposure and AI
+  Security was marked from the check id of its findings, with the account dropped, so in
+  the organization view another account's path marked it, and inside one account a check
+  that fired on ten resources marked all ten. A resource is now on a path only when a
+  finding on it drives a path of its own account and the resource is one of that path's
+  nodes (`lib/onpath.ts`). A finding that drives a path the resource is not part of is said
+  as that. Top Risks' path scores, the Pen Test Planner's on-path counts and the shared
+  dashboard's markers were keyed by check id alone and are keyed by account too. In the
+  organization view the shared dashboard marked no row at all; it does now.
+- **Top Risks and the shared dashboard (C-8).** Both read the summary's ten paths as the
+  whole list. They read every ranked path the hub serves; where only a capped list exists
+  the screen says "top 10 of 47". Top Risks turned a failed path or CVE read into an empty
+  list; it now shows the failure with its reason and says that rows are ranked without
+  those scores.
+- **Toxic Risks (C-7).** Tiles over a list the hub cut, or over an organization with
+  unscanned accounts, read as plain counts; each now says "at least". An empty list after a
+  failed cross-account read said "no resource in this scope"; it names the failed read. The
+  organization list now includes the other clouds' ranked paths, as Attack Paths does.
+- **Remediation (C-12).** "10 choke points" over a capped list is "top 10 of 47 choke
+  points", with the hub's own total. With no completed scan the screen says so in place of
+  "No choke points" and "Nothing to remediate". Accounts with no scan are named. In the
+  organization view "Full remediation" opened the first account's finding with that check
+  id; it opens the row's own.
+- **Registries (C-9).** A connector with no stored scan showed green "0 Critical" and
+  "0 High" tiles. With no stored scan the tiles read "not scanned". A zero is green only
+  when every registry was scanned and every image read; otherwise it is a plain number
+  beside what the counts leave out.
+- **Graph Explorer, Overview, Cloud Accounts (C-22).** A saved question that failed was
+  kept as an empty result under its chip, and an empty result drew the whole graph. A failed
+  question now shows its reason, no chip and no filter, and a question that matched nothing
+  draws nothing and says so. The account Overview hid its external-vulnerability card when
+  the read failed; it shows the failure. A scope switch dropped `?tab=`, so Cloud Accounts
+  returned to the AWS tab; the tab and the list or tree view are kept, and open panels are
+  still closed.
+
+### Changed — the console loads each screen when it is opened
+
+The console built to one 1,809 kB script (483 kB gzip) for all of its routes, so opening
+the Overview downloaded every screen. Each screen is now its own file.
+
+- **What loads first.** The shell (sign-in gate, sidebar, top bar), the sign-in screen, the
+  Overview and the not-found screen: 616 kB (192 kB gzip) in six files, of which the entry
+  script is 471 kB (141 kB gzip). The other 60 screens are fetched when first opened; the
+  largest is 58 kB. `frontend/src/App.tsx` declares each with `lazyRoute`
+  (`lib/lazyRoute.ts`).
+- **While a screen loads** the console's own loader is shown inside the shell, with the
+  screen's name.
+- **A screen that cannot be loaded** shows "The Findings screen could not be loaded." with
+  the reason, a **Try again** button (a new request) and a **Reload the console** button.
+  It used to be impossible; without this it would be a blank area under a working sidebar,
+  which reads as an empty result. A screen that throws while drawing is shown the same way,
+  as "stopped with an error", and is not called a load failure
+  (`components/ScreenBoundary.tsx`, `lib/chunkLoad.ts`).
+- **Hub: a missing file under `/assets` is a 404.** The static mount answered every missing
+  path with `index.html` and a 200, which is right for a client-side route and wrong for a
+  script. A tab opened before a redeploy asks for chunk names that no longer exist; it now
+  gets a 404 (`cnapp_api._SPAStatics`). Client-side routes still get `index.html`.
+
+### Added — the in-cluster runner, run in a real cluster
+
+The in-cluster runner (P2.4) had been proven only against a fake API server and a temporary
+host tree. It has now run in a real cluster: k3s v1.31.4+k3s1, one node, on 2026-11-29.
+
+- **The smoke run** (`deploy/cluster-runner/smoke.sh`). It starts k3s in one container
+  (pinned by digest) with API-server audit logging, and a hub from the same checkout. It
+  connects the cluster with `deploy/kubernetes/overwatch-reader.yaml`, builds the runner
+  image, and installs `deploy/helm/overwatch-cluster-runner` unchanged. It exits non-zero
+  unless all of this holds:
+  - with a wrong token, and with the hub stopped, the Job fails with exit code 2, says why,
+    and the hub holds no cluster report;
+  - with the right token the Job completes under Pod Security `restricted` with the
+    chart's NetworkPolicy in place, and the hub serves the cluster report, the node report
+    and a running image's CycloneDX SBOM;
+  - a hub scan of the cluster carries the runner's checks, and the checks nothing could be
+    read for are NOT EVALUATED, never a pass;
+  - the audit log shows the runner made exactly the five reads its ClusterRole grants, all
+    allowed, none a write, and the node scan's service account made none;
+  - the ClusterRole the API server holds carries only `get` and `list`, on exactly those
+    five reads, and the API server answers `no` when asked whether the runner's service
+    account may create or delete pods, update nodes, or create or get secrets.
+- **The workflow** (`.github/workflows/cluster-runner-smoke.yml`) runs the script on
+  `ubuntu-latest` when the runner, its chart, its image or the hub's side of the push
+  changes. It has not run on GitHub yet.
+- **A hub for the smoke run** (`deploy/cluster-runner/smoke_hub.py`). The hub issues no token
+  (D26), so the launcher maps three random tokens to the `admin`, `ingest` and `auditor`
+  roles, as an operator's identity proxy would. It refuses to start unless `MC_SMOKE_HUB=1`.
+
+What the real run found, and what changed:
+
+- **A node scan that could not deliver waited a whole interval.** With the hub down when
+  the DaemonSet's pod started, the next attempt was a day later, and the pod stayed
+  Running. It now tries again after five minutes, then ten, doubling up to the interval. A
+  run that delivered an incomplete report is not retried early.
+- **`GET /scopes/{uid}/k8s-runner` showed a node that read nothing as `reported`.** Each
+  node row now also carries `complete` and `unread`, the parts the node scan could not read
+  with the reason for each. The scan's own checks already said NOT EVALUATED.
+- **"no os-release was readable" for a file that was read.** A k3s node's `os-release`
+  holds no `ID`. The reason now says the file names no distribution.
+- **k3s and the content store.** k3s keeps containerd under a `0700 root` directory, so a
+  non-root node scan that mounts `/var/lib` is denied. The chart's README now gives the
+  values that work: mount the content store on its own.
+
+What it does not do:
+
+- It did not run on kubeadm, EKS, AKS, GKE or OpenShift, on another Kubernetes version, on
+  CRI-O or Docker, or on more than one node. The chart's default `nodeScan` paths were not
+  used.
+- Node packages and node CIS produced no verdict in k3s. The node's `os-release` names no
+  distribution, and the kubelet's files were outside the mounts the run used (`/etc`, `/lib`
+  and the content store). No AI inference server was running. The hub held no
+  vulnerability bundle, so no CVE was matched.
+- The run shows the NetworkPolicy lets the runner reach the hub and the API server. It does
+  not test that the policy blocks anything else.
+- A node scan that cannot deliver still shows as a Running pod. Its log says why, and the
+  hub reports the node as not reported.
+
+### Fixed — Kubernetes RBAC checks no longer trust a `system:` name or the bootstrap label (review 2026-11-22, K-1 and K-4)
+
+- **What was wrong.** A subject named `system:<anything>` was taken for a Kubernetes
+  component, so `system:backdoor` holding cluster-admin passed K8S-RBAC-02. A binding
+  carrying the label `kubernetes.io/bootstrapping: rbac-defaults` was taken for Kubernetes'
+  own, so a subject added to a built-in binding passed K8S-RBAC-01, the K8S-RBAC grant
+  checks and K8S-KIEM-01, and drew no path on the identity graph.
+- **The table.** `engine/k8s_rbac_defaults.json` holds every (binding, role, subject)
+  Kubernetes itself ships: 65 rows. It is built from Kubernetes' bootstrap policy test data
+  (`plugin/pkg/auth/authorizer/rbac/bootstrappolicy/testdata/` in kubernetes/kubernetes),
+  the three binding files at the `.0` release tag of each minor from 1.26 to 1.37. The
+  files are kept as fetched under `tests/k8s_bootstrap_rbac/`. The table records each
+  file's sha256 and the releases that ship each row. It is the union over those releases.
+- **The rule now.** A grant is Kubernetes' own only when the binding's kind, namespace and
+  name, its role, and the subject's kind, namespace and name equal one row
+  (`engine/k8s_rbac_defaults.py`). Neither the label nor the name is read. Any other
+  subject on a built-in binding, a built-in binding's name reused for another role, and a
+  `system:` name the table does not hold are judged like any other grant. The same rule
+  decides K8S-RBAC-01 and K8S-RBAC-02 over manifests and Terraform.
+- **What changes for a user.** A cluster can show new FAIL rows and new attack paths on
+  its next scan, and its posture score can fall:
+  - a user, group or service account added to a built-in binding;
+  - an operator-made binding to a `system:` user or group, `system:masters` included;
+  - a binding a release newer than 1.37 ships, or one behind a feature gate that is off
+    by default;
+  - a managed service's or a distribution's own component bindings to `system:` names
+    (they are not Kubernetes', so the table does not hold them).
+  The service accounts of the system namespaces are still left out (K-3, unchanged).
+- **Not changed.** The EKS checks inside the AWS scanner (`KSPM-03` still skips a
+  `system:` name) and the unused-binding check. A built-in role's rules are not compared
+  with what Kubernetes ships.
+- **Tests.** `tests/test_k8s_rbac_defaults.py` rebuilds the table from the vendored files,
+  holds each file to its sha256, and runs every covered release's real bindings through
+  the checks with no finding. `tests/_k8s_bootstrap_rbac_refresh.py` re-fetches the files
+  on a connected developer host (NETWORK.md lists the host).
 
 ### Added — outside identities through VPC Service Controls ingress, Dialogflow parameter redaction, why a hop is conditional, a guard on stale text
 

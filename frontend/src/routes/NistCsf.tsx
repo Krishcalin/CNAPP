@@ -20,6 +20,7 @@ import { PROVIDER_LABEL, scopeLabel, type Provider } from '../lib/scopes'
 import { Card, Loader, ErrorNote, Empty, StackBar, Chip } from '../components/ui'
 import { cap } from '../lib/cap'
 import { useDeepLinkPanel } from '../lib/deeplink'
+import { CoverageBanner } from '../components/CoverageGate'
 import { sevColor } from '../lib/format'
 import {
   buildCsf, CSF_FUNCTIONS, rollupStatus, type CsfStatus, type CsfSubcategory, type CsfView,
@@ -288,6 +289,8 @@ export function NistCsf() {
           MonitorCloud’s checks map to <b className="text-ink">{v.mappedSubcats} of the {v.catalogSize}</b> CSF&nbsp;2.0 subcategories. These are the ones linked to the NIST&nbsp;800-53 controls that its checks test. No control that those checks test is linked to the remaining {v.catalogSize - v.mappedSubcats}, so they are neither passed nor failed here. A subcategory is <b className="text-ink">Passing</b> only where a scan assessed its controls and none failed. A non-AWS scope has no passed-control baseline, so a subcategory with no finding there shows <b className="text-ink">Not established</b>, never a pass.
       </span>
       </Card>
+
+      <CoverageBanner what="the AWS statuses" />
 
       {/* ── summary ── */}
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] gap-3 mb-4">

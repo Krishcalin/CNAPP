@@ -208,6 +208,27 @@ def _principal_policy_cmds(node_id: str, node: Optional[dict]) -> List[Optional[
     return []
 
 
+SCP_NOT_RECORDED = ("The edge does not record whether the organization's service control "
+                    "policies could be read. A scan that cannot read them evaluates without "
+                    "that layer.")
+
+#: ``scp_layer`` values that mean the layer was wanted and could not be read.
+SCP_GAPS = frozenset({"organizations_unreadable", "parents_unreadable", "policies_unreadable"})
+
+
+def _depends_on(edge: dict, scp_statuses: Dict[str, str]) -> List[dict]:
+    """The layers this hop's verdict was reached under, as the edge records them. ``gap``
+    is true when a layer that could have removed the hop was not read."""
+    status = edge.get("scp_layer")
+    if not status:
+        return []
+    return [{"layer": "Service control policies", "status": status,
+             "gap": status in SCP_GAPS,
+             # the scanner's own sentence for the outcome; an outcome it has no sentence
+             # for keeps its token and is not explained
+             "statement": (scp_statuses or {}).get(status)}]
+
+
 def _privesc(c: _Ctx):
     # _build_identity_graph: evaluate_privesc_scoped over the principal's statements, its
     # permissions boundary and the account's SCP levels (_get_scp_context, which fails open)
@@ -219,9 +240,8 @@ def _privesc(c: _Ctx):
             ["iam.GetAccountAuthorizationDetails", "organizations.DescribeOrganization",
              "organizations.ListParents", "organizations.ListPoliciesForTarget"],
             _principal_policy_cmds(c.src, c.src_node),
-            ["The edge does not record whether the organization's service control policies "
-             "could be read. A scan that cannot read them evaluates without that layer.",
-             "Session policies applied when the role is assumed are not part of this read."])
+            ([] if c.prop("scp_layer") else [SCP_NOT_RECORDED])
+            + ["Session policies applied when the role is assumed are not part of this read."])
 
 
 def _assume(c: _Ctx):
@@ -590,6 +610,10 @@ def _strength(edge: Optional[dict]) -> Tuple[str, str]:
                             + STRENGTH_MEANING[UNVERIFIED])
     if edge.get("verified") is False:
         return UNVERIFIED, "The edge is recorded with verified=false. " + STRENGTH_MEANING[UNVERIFIED]
+    if edge.get("scp_layer") in SCP_GAPS:
+        return UNVERIFIED, (f"The edge is recorded with scp_layer={edge['scp_layer']}: the "
+                            "organization's service control policies could not be read, so "
+                            "this was evaluated without a layer that could have removed it.")
     conf = edge.get("confidence")
     if isinstance(conf, str) and "verify" in conf:
         return UNVERIFIED, f"The scanner labels this edge '{conf}'. " + STRENGTH_MEANING[UNVERIFIED]
@@ -629,13 +653,15 @@ def _rules_detail(ids: Iterable[str], catalogue: Sequence[dict]) -> List[dict]:
 
 
 def prove_hop(src: str, dst: str, kind: Optional[str], edge: Optional[dict],
-              nodes: Dict[str, dict], privesc_rules: Sequence[dict] = ()) -> dict:
+              nodes: Dict[str, dict], privesc_rules: Sequence[dict] = (),
+              scp_statuses: Optional[Dict[str, str]] = None) -> dict:
     strength, why = _strength(edge)
     out = {"from": src, "to": dst, "kind": kind or (edge or {}).get("kind") or "",
            "known": edge is not None, "strength": strength, "strength_reason": why,
            "basis": (edge or {}).get("basis"), "facts": _facts(edge),
            "claim": None, "reads": [], "verify": [], "verify_withheld": 0, "limits": [],
-           "rule_written": False, "escalation_rules": []}
+           "rule_written": False, "escalation_rules": [],
+           "depends_on": _depends_on(edge or {}, scp_statuses or {})}
     if edge is None:
         out["claim"] = ("The path lists this hop, but the stored graph holds no such edge, so "
                         "there is nothing to state about how it was established.")
@@ -689,6 +715,60 @@ def _auth_unread(c, nodes: Dict[str, dict]) -> Optional[str]:
     return None
 
 
+CROWN_NOT_RECORDED = ("The scan marked this resource as a crown jewel. The graph records the "
+                      "mark, not a classification of what the resource holds.")
+
+
+def _words(tokens) -> str:
+    return ", ".join(str(t).replace("_", " ").lower() for t in tokens)
+
+
+def _crown(node: dict) -> dict:
+    """Why the scan calls this node a crown jewel, from the basis the node records. A node
+    from before the basis was recorded says only that it is marked."""
+    basis = node.get("crown_basis")
+    out = {"basis": basis or "crown_jewel", "data_categories": [], "contents_established": False}
+    if basis == "macie":
+        score = node.get("sensitivity")
+        bits = ["Amazon Macie classifies this bucket as holding sensitive data"
+                + (f" (sensitivity score {score})." if score is not None else
+                   ", on a sensitive-data finding.")]
+        cats = list(node.get("data_categories") or [])
+        state = node.get("macie_findings")
+        if cats:
+            n = node.get("classification_findings")
+            bits.append(f"Its findings report {_words(cats)}"
+                        + (f", across {n} finding{'' if n == 1 else 's'}." if n else "."))
+            types, total = list(node.get("data_types") or []), node.get("data_types_total") or 0
+            if types:
+                more = total - len(types)
+                bits.append(f"Detected types: {_words(types)}"
+                            + (f", and {more} more." if more > 0 else "."))
+            if state == "partial":
+                bits.append("Only the first findings were read, so this list is a lower bound.")
+            out.update(data_categories=cats, contents_established=True)
+        elif state == "not_read":
+            bits.append("Which kinds of data it holds is not established: Macie's findings "
+                        "could not be read.")
+        elif state in ("read", "partial"):
+            bits.append("No unarchived classification finding names this bucket, so which "
+                        "kinds of data it holds is not established.")
+        out["statement"] = " ".join(bits)
+    elif basis == "tag":
+        out["statement"] = (f"Marked sensitive by its own tag ({node.get('crown_tag') or 'tag not recorded'}). "
+                            "A tag is the owner's statement about the resource; nothing read "
+                            "its contents.")
+    elif basis == "secret":
+        out["statement"] = ("A secret that a principal on this path can read. It is a crown "
+                            "jewel because of what a secret is, not because its value was read.")
+    elif basis == "ai-data":
+        out["statement"] = ("An AI resource that stores data of its own. Nothing classified "
+                            "what that data is.")
+    else:
+        out["statement"] = CROWN_NOT_RECORDED
+    return out
+
+
 def _terminal(node_id: str, node: Optional[dict], terminal_kind: str) -> dict:
     """What makes the end of the path worth reaching, as the graph records it."""
     kind = (node or {}).get("kind")
@@ -701,15 +781,14 @@ def _terminal(node_id: str, node: Optional[dict], terminal_kind: str) -> dict:
                              "equivalent permissions, and a path reaches it through a "
                              "privilege-escalation hop."}
     if node.get("crown_jewel"):
-        return {"node": node_id, "kind": kind, "basis": "crown_jewel",
-                "statement": "The scan marked this resource as a crown jewel. The graph "
-                             "records the mark, not a classification of what the resource holds."}
+        return {"node": node_id, "kind": kind, **_crown(node)}
     return {"node": node_id, "kind": kind, "basis": None,
             "statement": f"The path ends here as a {terminal_kind or 'terminal'}; the graph "
                          "records no crown-jewel mark on the node."}
 
 
-def prove_path(path: dict, graph: Optional[dict], privesc_rules: Sequence[dict] = ()) -> dict:
+def prove_path(path: dict, graph: Optional[dict], privesc_rules: Sequence[dict] = (),
+               scp_statuses: Optional[Dict[str, str]] = None) -> dict:
     """The proof of one stored path against one stored graph."""
     nodes = {n.get("id"): n for n in (graph or {}).get("nodes", [])}
     by_pair: Dict[Tuple[str, str], List[dict]] = {}
@@ -720,7 +799,7 @@ def prove_path(path: dict, graph: Optional[dict], privesc_rules: Sequence[dict] 
         src, dst = h[0], h[1]
         kind = h[2] if len(h) > 2 else None
         hops.append(prove_hop(src, dst, kind, _find_edge(by_pair, src, dst, kind), nodes,
-                              privesc_rules))
+                              privesc_rules, scp_statuses))
     counts = {s: sum(1 for h in hops if h["strength"] == s) for s in STRENGTH_ORDER}
     weakest = min(range(len(hops)), key=lambda i: STRENGTH_ORDER.index(hops[i]["strength"]),
                   default=None)
@@ -731,6 +810,8 @@ def prove_path(path: dict, graph: Optional[dict], privesc_rules: Sequence[dict] 
         "nodes": list(nodes_path), "hops": hops, "counts": counts,
         "hops_total": len(hops), "hops_firm": firm,
         "hops_with_rule": sum(1 for h in hops if h["rule_written"]),
+        # hops reached without a layer that could have removed them
+        "hops_with_gap": sum(1 for h in hops if any(d["gap"] for d in h["depends_on"])),
         "weakest_hop": weakest,
         "weakest_strength": hops[weakest]["strength"] if weakest is not None else None,
         "terminal_basis": _terminal(path.get("terminal") or (nodes_path[-1] if nodes_path else ""),
@@ -740,5 +821,6 @@ def prove_path(path: dict, graph: Optional[dict], privesc_rules: Sequence[dict] 
 
 
 def prove_paths(paths: Sequence[dict], graph: Optional[dict],
-                privesc_rules: Sequence[dict] = ()) -> List[dict]:
-    return [prove_path(p, graph, privesc_rules) for p in paths or []]
+                privesc_rules: Sequence[dict] = (),
+                scp_statuses: Optional[Dict[str, str]] = None) -> List[dict]:
+    return [prove_path(p, graph, privesc_rules, scp_statuses) for p in paths or []]

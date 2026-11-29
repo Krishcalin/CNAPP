@@ -219,6 +219,27 @@ def _no_ancestors(uid: str) -> Sequence[str]:
     return (uid,)
 
 
+def _no_scopes() -> Iterable[Tuple[str, str]]:
+    return ()
+
+
+def _token_spans(text: str, tokens: Iterable[str]) -> List[Tuple[int, int]]:
+    """Where each of ``tokens`` (lower-case) stands in ``text`` (lower-case) as a whole
+    id: not run on from, or into, a letter or a digit. So a subscription GUID is found
+    inside a resource path, a project id inside ``projects/<id>/...``, and ``my-app`` is
+    not found inside ``my-application``."""
+    spans = []
+    for tok in tokens:
+        start = text.find(tok)
+        while start != -1:
+            end = start + len(tok)
+            if not ((start and text[start - 1].isalnum())
+                    or (end < len(text) and text[end].isalnum())):
+                spans.append((start, end))
+            start = text.find(tok, start + 1)
+    return spans
+
+
 @dataclass(frozen=True)
 class Visibility:
     """What one restricted member of one workspace may see. ``None`` in its place
@@ -228,8 +249,18 @@ class Visibility:
     groups: Tuple[Group, ...]
     ancestors: Callable[[str], Sequence[str]] = field(default=_no_ancestors, compare=False,
                                                       repr=False, hash=False)
+    #: The workspace's non-AWS scopes as ``(scope_uid, native_id)`` pairs, read from the
+    #: scope store when a scrub first needs them. An AWS account id has one shape and is
+    #: recognised in any text. A subscription id, a project id, a cluster uid or an OCID
+    #: has no shape of its own, so the scrub must be TOLD which ones this workspace holds
+    #: and the member cannot see (adversarial review 2026-11-22, A-4).
+    scopes: Callable[[], Iterable[Tuple[str, str]]] = field(default=_no_scopes,
+                                                            compare=False, repr=False,
+                                                            hash=False)
     _memo: Dict[str, bool] = field(default_factory=dict, compare=False, repr=False,
                                    hash=False)
+    _ids: Dict[str, Tuple[str, ...]] = field(default_factory=dict, compare=False,
+                                             repr=False, hash=False)
 
     def sees(self, uid) -> bool:
         """Is ``uid`` (an AWS account id or a scope uid) inside this member's groups?
@@ -274,10 +305,53 @@ class Visibility:
                            for g in sorted(self.groups, key=lambda g: (g.name, g.group_id))],
                 "note": NOTE}
 
+    def _scope_ids(self) -> Tuple[Tuple[str, ...], Tuple[str, ...]]:
+        """``(hidden, visible)``: the uids and native ids of this workspace's non-AWS
+        scopes, lower-cased, split by whether the member sees the scope. Read once per
+        request (a Visibility lives for one)."""
+        if "hidden" not in self._ids:
+            hidden, seen = set(), set()
+            for uid, native in self.scopes():
+                into = seen if self.sees(uid) else hidden
+                into.update(str(x).lower() for x in (uid, native) if x)
+            # An id a hidden and a visible scope both carry stays hidden.
+            self._ids["visible"] = tuple(sorted(seen - hidden))
+            self._ids["hidden"] = tuple(sorted(hidden))
+        return self._ids["hidden"], self._ids["visible"]
+
+    def names_hidden_scope(self, text: str) -> bool:
+        """True when ``text`` names a non-AWS scope of this workspace the member cannot
+        see, by its scope uid or by the native id the scope record holds (an Azure
+        subscription or tenant id, a Google Cloud project, folder or organisation id, a
+        cluster uid, an OCID). Matched whole and without regard to case. A hidden id that
+        is only part of a VISIBLE scope's longer id (``my-app`` hidden, ``my-app-eu``
+        visible) is not a mention of the hidden scope.
+
+        FAIL CLOSED: when the scope store cannot be read, every string is treated as
+        naming a hidden scope, so the scrub withholds rather than discloses."""
+        if not text:
+            return False
+        try:
+            hidden, seen = self._scope_ids()
+        except Exception:                             # noqa: BLE001 - fail closed
+            return True
+        if not hidden:
+            return False
+        low = text.lower()
+        spans = _token_spans(low, hidden)
+        if not spans:
+            return False
+        cover = _token_spans(low, seen)
+        return any(not any(cs <= s and e <= ce and (cs, ce) != (s, e) for cs, ce in cover)
+                   for s, e in spans)
+
     def names_hidden_account(self, text: str) -> bool:
-        """True when ``text`` (an ARN, a warning, a rule pattern) names a 12-digit account
-        id this member cannot see."""
-        return any(not self.sees(m) for m in _ACCOUNT_ID.findall(text or ""))
+        """True when ``text`` (an ARN, a warning, a rule pattern) names an account or a
+        scope this member cannot see: a 12-digit AWS account id, or a hidden non-AWS
+        scope of the workspace (``names_hidden_scope``)."""
+        text = text or ""
+        return (any(not self.sees(m) for m in _ACCOUNT_ID.findall(text))
+                or self.names_hidden_scope(text))
 
     def scrub(self, value):
         """``value`` (JSON-shaped configuration) with every string that names a hidden
@@ -549,10 +623,12 @@ class VisibilityStore:
 
     # ── resolution ───────────────────────────────────────────────────────────
     def resolve(self, workspace_id: Optional[str], principal: str, *,
-                ancestors: Callable[[str], Sequence[str]] = _no_ancestors
+                ancestors: Callable[[str], Sequence[str]] = _no_ancestors,
+                scopes: Callable[[], Iterable[Tuple[str, str]]] = _no_scopes
                 ) -> Optional[Visibility]:
         """The member's view of ``workspace_id``: None when unrestricted. Only groups OF
-        THAT WORKSPACE count, whatever a row says."""
+        THAT WORKSPACE count, whatever a row says. ``scopes`` yields the workspace's
+        non-AWS scopes as ``(scope_uid, native_id)``, for the scrub."""
         if not workspace_id or not principal:
             return None
         r = self.restriction(workspace_id, principal)
@@ -561,4 +637,5 @@ class VisibilityStore:
         ids = set(r["group_ids"])
         groups = tuple(compile_group(g) for g in self.list_groups(workspace_id)
                        if g["group_id"] in ids and g["workspace_id"] == workspace_id)
-        return Visibility(workspace_id, principal, groups, ancestors=ancestors)
+        return Visibility(workspace_id, principal, groups, ancestors=ancestors,
+                          scopes=scopes)

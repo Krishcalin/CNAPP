@@ -8,7 +8,7 @@
  * never a zero. No scan in the window is not "0 opened"; an account whose history did not
  * load is named, not left out.
  */
-import type { AttackPath, FindingCatalogEntry, GNode, TrendRow } from '../api/types'
+import type { AttackPath, FindingCatalogEntry, GNode, IngestedVuln, TrendRow } from '../api/types'
 import { byCategory, sevCounts, SEV_ORDER } from './findingsView'
 import { nodeMeta } from './nodes'
 import { rankRows, topRisks, type TopRiskRow } from './toprisks'
@@ -124,4 +124,30 @@ export function firstSentence(s: string | null | undefined): string {
   const t = (s || '').trim()
   const m = t.match(/^.*?[.](?:\s|$)/)
   return m ? m[0].trim() : t
+}
+
+// ── the account Overview's external-vulnerability card ──────────────────────────
+/**
+ * What the card shows. It is hidden for an account with no ingested scanner output, so it
+ * adds no noise there; but a read that FAILED was hidden the same way, and a missing card
+ * reads as "no external CVE reaches anything" (adversarial review 2026-11-22, C-22). A
+ * failed read is its own state and is shown with its reason.
+ */
+export type VulnCard =
+  | { state: 'loading' }
+  | { state: 'failed'; error: string }
+  | { state: 'none' }
+  | { state: 'shown'; total: number; reachable: number; kevReachable: number }
+
+export function vulnCard(read: {
+  data: readonly Pick<IngestedVuln, 'kev' | 'on_attack_path' | 'suppressed'>[] | null
+  loading: boolean
+  error: string | null
+}): VulnCard {
+  if (read.error) return { state: 'failed', error: read.error }
+  if (read.loading || !read.data) return { state: 'loading' }
+  const rows = read.data
+  if (rows.length === 0) return { state: 'none' }
+  const live = rows.filter((v) => v.on_attack_path && !v.suppressed)
+  return { state: 'shown', total: rows.length, reachable: live.length, kevReachable: live.filter((v) => v.kev).length }
 }

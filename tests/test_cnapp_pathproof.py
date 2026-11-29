@@ -101,14 +101,63 @@ def test_an_escalation_hop_names_its_rules_and_what_each_requires():
     assert [_no_region(v["command"]) for v in h["verify"]] == [
         "aws iam list-attached-role-policies --role-name app-role",
         "aws iam list-role-policies --role-name app-role"]
-    # the SCP layer fails open in the scanner, and the proof says the edge cannot tell
-    assert any("service control policies" in lim for lim in h["limits"])
+    # the SCP layer fails open in the scanner; an edge that does not record the outcome
+    # (a scan from before it did) says the edge cannot tell
+    assert pp.SCP_NOT_RECORDED in h["limits"] and h["depends_on"] == []
 
 
 def test_a_rule_the_catalogue_does_not_hold_keeps_its_id_and_no_invented_name():
     edges = EDGES[:4] + [(ROLE, ADMIN, "CAN_PRIVESC_TO", {"rules": ["IAMPE-99"]})]
     assert _prove(edges)["hops"][4]["escalation_rules"] == [
         {"id": "IAMPE-99", "name": None, "description": None, "requires": []}]
+
+
+# ── what a verdict depended on ──────────────────────────────────────────────
+
+STATUSES = {"read": "evaluated against the SCPs", "scps_not_enabled": "no SCP applies",
+            "policies_unreadable": "an SCP could not be read"}
+
+
+def _privesc_hop(scp_layer):
+    edges = [(ROLE, ADMIN, "CAN_PRIVESC_TO", {"rules": ["IAMPE-10"], "scp_layer": scp_layer})]
+    path = {"terminal": ADMIN, "nodes": [ROLE, ADMIN], "edges": [[ROLE, ADMIN, "CAN_PRIVESC_TO"]]}
+    return pp.prove_path(path, _graph(edges), RULES, STATUSES)
+
+
+def test_an_escalation_held_against_the_scps_says_so_and_drops_the_caveat():
+    p = _privesc_hop("read")
+    h = p["hops"][0]
+    assert h["depends_on"] == [{"layer": "Service control policies", "status": "read",
+                                "gap": False, "statement": "evaluated against the SCPs"}]
+    assert h["strength"] == "established" and pp.SCP_NOT_RECORDED not in h["limits"]
+    assert p["hops_with_gap"] == 0
+
+
+def test_scps_that_do_not_apply_are_a_fact_and_not_a_gap():
+    h = _privesc_hop("scps_not_enabled")["hops"][0]
+    assert h["depends_on"][0]["gap"] is False and h["strength"] == "established"
+
+
+def test_an_escalation_evaluated_without_readable_scps_is_unverified():
+    p = _privesc_hop("policies_unreadable")
+    h = p["hops"][0]
+    assert h["depends_on"][0]["gap"] is True
+    assert h["strength"] == "unverified" and "could not be read" in h["strength_reason"]
+    assert p["hops_with_gap"] == 1 and p["hops_firm"] == 0
+
+
+def test_an_outcome_with_no_sentence_keeps_its_token_and_no_invented_meaning():
+    d = _privesc_hop("something_new")["hops"][0]["depends_on"][0]
+    assert d == {"layer": "Service control policies", "status": "something_new",
+                 "gap": False, "statement": None}
+
+
+def test_every_gap_status_is_one_the_scanner_writes_and_explains():
+    from engine import aws_live_scanner as als
+    assert pp.SCP_GAPS <= set(als.SCP_STATUSES)
+    src = open(os.path.join(ROOT, "engine", "aws_live_scanner.py"), encoding="utf-8").read()
+    written = set(re.findall(r'self\._scp_status = "(\w+)"', src))
+    assert written == set(als.SCP_STATUSES), "a status is written with no sentence, or the reverse"
 
 
 # ── strength comes from the edge, never from the kind ───────────────────────
@@ -200,9 +249,59 @@ def test_a_bucket_read_is_never_stronger_than_the_scanners_own_label():
     h = p["hops"][0]
     assert h["strength"] == "unverified" and "paths-to-verify" in h["strength_reason"]
     assert "aws s3api get-bucket-policy --bucket payroll" in [_no_region(v["command"]) for v in h["verify"]]
-    # a crown jewel is a mark the scan set, not a classification of contents
+    # a crown jewel with no recorded basis (a scan from before it was recorded) is a
+    # mark the scan set, not a classification of contents
     assert p["terminal_basis"]["basis"] == "crown_jewel"
-    assert "not a classification" in p["terminal_basis"]["statement"]
+    assert p["terminal_basis"]["statement"] == pp.CROWN_NOT_RECORDED
+    assert p["terminal_basis"]["contents_established"] is False
+
+
+def _crown_terminal(**props):
+    edges = [(ROLE, BUCKET, "CAN_READ_DATA", {"basis": "identity-policy"})]
+    path = {"terminal": BUCKET, "terminal_kind": "data", "nodes": [ROLE, BUCKET],
+            "edges": [[ROLE, BUCKET, "CAN_READ_DATA"]]}
+    return _prove(edges, path, **{BUCKET: props})["terminal_basis"]
+
+
+def test_a_macie_crown_jewel_says_what_its_findings_report():
+    t = _crown_terminal(crown_basis="macie", sensitivity=92, macie_findings="read",
+                        data_categories=["FINANCIAL_INFORMATION", "CREDENTIALS"],
+                        data_types=["CREDIT_CARD_NUMBER", "AWS_CREDENTIALS"], data_types_total=5,
+                        classification_findings=3)
+    assert t["basis"] == "macie" and t["contents_established"] is True
+    assert t["data_categories"] == ["FINANCIAL_INFORMATION", "CREDENTIALS"]
+    assert t["statement"] == (
+        "Amazon Macie classifies this bucket as holding sensitive data (sensitivity score 92). "
+        "Its findings report financial information, credentials, across 3 findings. "
+        "Detected types: credit card number, aws credentials, and 3 more.")
+
+
+def test_a_macie_score_without_readable_findings_does_not_claim_contents():
+    unread = _crown_terminal(crown_basis="macie", sensitivity=80, macie_findings="not_read")
+    assert unread["contents_established"] is False
+    assert "could not be read" in unread["statement"]
+    none = _crown_terminal(crown_basis="macie", sensitivity=80, macie_findings="read")
+    assert none["contents_established"] is False
+    assert "No unarchived classification finding names this bucket" in none["statement"]
+
+
+def test_a_partial_read_says_its_list_is_a_lower_bound():
+    t = _crown_terminal(crown_basis="macie", sensitivity=70, macie_findings="partial",
+                        data_categories=["PERSONAL_INFORMATION"], classification_findings=1)
+    assert "lower bound" in t["statement"] and "across 1 finding." in t["statement"]
+
+
+def test_a_tag_is_said_to_be_the_owners_statement_not_a_classification():
+    t = _crown_terminal(crown_basis="tag", crown_tag="DataClassification=confidential")
+    assert t["contents_established"] is False
+    assert t["statement"].startswith("Marked sensitive by its own tag (DataClassification=confidential).")
+    assert "nothing read its contents" in t["statement"]
+
+
+def test_the_other_bases_say_what_they_are_and_claim_no_contents():
+    for basis, word in (("secret", "secret"), ("ai-data", "AI resource")):
+        t = _crown_terminal(crown_basis=basis)
+        assert t["basis"] == basis and word in t["statement"] and t["contents_established"] is False
 
 
 def test_the_admin_terminal_is_said_to_be_synthetic():

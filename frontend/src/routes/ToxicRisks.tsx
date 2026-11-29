@@ -27,7 +27,7 @@ import { isAwsScope, scopeCaption } from '../lib/scopes'
 import { loadPathView, partialPathsNote, type PathView } from '../lib/pathset'
 import {
   byTier, factorCounts, filterRisks, NO_TOXIC_FILTERS, riskKey, tierCounts, TIER_ORDER, TOXIC_FACTORS,
-  toxicFiltersActive, toxicRisks, toxicTier,
+  toxicCoverage, toxicFiltersActive, toxicRisks, toxicTier,
   type TierCount, type ToxicFactorKey, type ToxicFilters, type ToxicRisk,
 } from '../lib/toxic'
 import type { AttackPath, OrgAttackPaths } from '../api/types'
@@ -44,9 +44,11 @@ const tierParts = (c: Record<TierCount, number>) =>
 
 interface Loaded { view: PathView; cross: AttackPath[]; crossError: string | null; crossTotal: number | null }
 
-function Tile({ n, label, tone }: { n: number; label: string; tone?: string }) {
+function Tile({ n, label, tone, atLeast }: { n: number; label: string; tone?: string; atLeast?: boolean }) {
   return (
     <div className="rounded-xl border border-line bg-panel px-3.5 py-2.5 min-w-[92px] max-w-[190px]">
+      {/* a count over paths the console does not hold in full is a lower bound, said on the tile */}
+      {atLeast && <div className="text-[11px] font-semibold text-ink3 leading-none mb-1">at least</div>}
       <div className="text-2xl font-extrabold tabular-nums leading-none" style={{ color: tone ?? 'var(--ink)' }}>{n.toLocaleString()}</div>
       <div className="text-[12px] font-semibold uppercase tracking-wide mt-1.5 text-ink3">{label}</div>
     </div>
@@ -207,6 +209,9 @@ export function ToxicRisks() {
       loadPathView(scope, {
         orgOverview: api.orgOverview, accountSummary: api.accountSummary,
         accountPaths: api.paths, scopePaths: api.scopePaths,
+        // every other cloud's ranked paths too, as Attack Paths reads them: without them
+        // the organization's list was the AWS estate's alone and did not say so
+        orgScopePaths: api.orgScopePaths,
       }),
       // paths that span accounts exist only in the organization view; a failure is said
       isOrg ? api.orgAttackPaths().then((x: OrgAttackPaths) => ({ paths: x.paths ?? [], error: null as string | null,
@@ -236,7 +241,7 @@ export function ToxicRisks() {
       <div className="p-6 md:p-8 max-w-[1440px] mx-auto">
         <div className="mb-4">{head}</div>
         {isOrg || isAwsScope(scope)
-          ? <Card><Empty icon={<Biohazard size={26} />}>No account has a completed scan, so no attack path has been ranked and there is nothing to combine. This does not mean there is no toxic risk.</Empty></Card>
+          ? <Card><Empty icon={<Biohazard size={26} />}>{isOrg ? 'No account or cloud scope' : 'This account'} has no completed scan, so no attack path has been ranked and there is nothing to combine. This does not mean there is no toxic risk.</Empty></Card>
           : <NotScanned uid={scope} what="toxic risks" />}
       </div>
     )
@@ -257,6 +262,11 @@ export function ToxicRisks() {
   const partial = [partialPathsNote(data.view.paths, 'These figures'), crossCut].filter(Boolean).join(' ') || null
   const unscanned = data.view.unscanned && data.view.unscanned.total > 0 ? data.view.unscanned : null
   const maxFactor = Math.max(1, ...Object.values(factors))
+  const cover = toxicCoverage({
+    pathsComplete: data.view.paths.complete, crossCut: crossCut !== null, crossError: data.crossError,
+    unscannedAccounts: unscanned?.total ?? 0, caveats: data.view.caveats.length,
+  })
+  const atLeast = cover.lowerBound
 
   const toggle = <T,>(set: Set<T>, v: T): Set<T> => { const n = new Set(set); if (n.has(v)) n.delete(v); else n.add(v); return n }
   const chip = (on: boolean, onClick: () => void, children: ReactNode, tone = 'var(--accent)', bg = 'var(--panel2)') => (
@@ -282,7 +292,7 @@ export function ToxicRisks() {
         The resources that have several risk properties at once: publicly exposed, exploitable, reaching sensitive data, reaching admin, on a confirmed path. One property alone matters little. Fix first the resources that have several.
       </p>
       <p className="text-ink3 text-xs mt-1 mb-4">
-        {scopeCaption(scope)} · {all.length} resource{all.length === 1 ? '' : 's'} with two or more properties
+        {scopeCaption(scope)} · {atLeast ? 'at least ' : ''}{all.length} resource{all.length === 1 ? '' : 's'} with two or more properties
         {isOrg && accounts.length > 0 && ` · ${accounts.length} account${accounts.length === 1 ? '' : 's'}`}
       </p>
 
@@ -297,9 +307,7 @@ export function ToxicRisks() {
 
       {all.length === 0 ? (
         <Card><Empty icon={<Biohazard size={26} />}>
-          {partial ? 'No resource on the listed attack paths has two or more risk properties. The hub listed only its top-ranked paths, so this is not the whole scope.'
-            : unscanned ? 'No resource on the scanned accounts’ attack paths has two or more risk properties. Accounts with no scan are not covered.'
-            : 'No resource in this scope has two or more risk properties on its attack paths.'}
+          {cover.emptyText}
         </Empty></Card>
       ) : (
         <>
@@ -308,11 +316,11 @@ export function ToxicRisks() {
             <Card className="p-4">
               <div className="text-xs font-bold uppercase tracking-wide text-ink3 mb-3">Toxic posture</div>
               <div className="flex flex-wrap gap-2 mb-3">
-                <Tile n={all.length} label="Resources" />
-                <Tile n={result.counts.five} label="All five" tone={result.counts.five ? 'var(--crit)' : 'var(--ink3)'} />
-                <Tile n={result.counts.fourPlus} label="Four or more" tone={result.counts.fourPlus ? 'var(--crit)' : 'var(--ink3)'} />
-                <Tile n={result.counts.exposedToData} label="Exposed to data" tone={result.counts.exposedToData ? 'var(--high)' : 'var(--ink3)'} />
-                <Tile n={result.counts.kev} label="Exploited CVE" tone={result.counts.kev ? 'var(--crit)' : 'var(--ink3)'} />
+                <Tile atLeast={atLeast} n={all.length} label="Resources" />
+                <Tile atLeast={atLeast} n={result.counts.five} label="All five" tone={result.counts.five ? 'var(--crit)' : 'var(--ink3)'} />
+                <Tile atLeast={atLeast} n={result.counts.fourPlus} label="Four or more" tone={result.counts.fourPlus ? 'var(--crit)' : 'var(--ink3)'} />
+                <Tile atLeast={atLeast} n={result.counts.exposedToData} label="Exposed to data" tone={result.counts.exposedToData ? 'var(--high)' : 'var(--ink3)'} />
+                <Tile atLeast={atLeast} n={result.counts.kev} label="Exploited CVE" tone={result.counts.kev ? 'var(--crit)' : 'var(--ink3)'} />
               </div>
               <StackBar parts={tierParts(tiers)} height={10} />
               <div className="mt-2 flex flex-wrap gap-x-3.5 gap-y-1 text-[12px] text-ink3">

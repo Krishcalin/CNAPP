@@ -11,13 +11,21 @@ POST <hub.url>/api/scopes/<hub.scopeUid>/k8s-runner      (an ingest-tier token)
 ```
 
 The hub never calls the runner, and the runner accepts no connection (its NetworkPolicy has
-no ingress rule). To see what the hub holds: `GET /api/scopes/<uid>/k8s-runner`. To see the
+no ingress rule). To see what the hub holds: `GET /api/scopes/<uid>/k8s-runner` (per node: whether it reported,
+whether that report was `complete`, and what it could not read). To see the
 running-image SBOMs: `GET /api/scopes/<uid>/k8s-runner/images[?digest=sha256:...]` (CycloneDX).
 
-**Nothing in this chart has run in a real cluster yet.** It renders with `helm lint
---strict` and `helm template`. The runner is tested against a temporary host tree, a
-fake API server and loopback TLS/HTTP servers (`tests/test_cluster_runner.py`). Validate it
-in a non-production cluster first.
+**This chart has run in one real cluster: k3s v1.31.4+k3s1, one node, on 2026-11-29**
+([`deploy/cluster-runner/smoke.sh`](../../cluster-runner/smoke.sh)). There the cluster
+runner was admitted under Pod Security `restricted`, made exactly the five API reads its
+role grants (read from the API server's audit log; the role held only `get` and `list`),
+delivered to a hub and failed its Job when the token was wrong or the hub was down. The
+node scan read containerd's content store. Node packages and node CIS produced no verdict
+there: the node's `os-release` names no distribution, and the kubelet's files were outside
+the mounts that run used. It has not run on kubeadm, EKS, AKS, GKE or
+OpenShift, on another Kubernetes version, or with the default `nodeScan` paths. The rest is
+tested against a temporary host tree, a fake API server and loopback TLS/HTTP servers
+(`tests/test_cluster_runner.py`). Validate it in a non-production cluster first.
 
 ## Two parts, two privilege levels
 
@@ -57,7 +65,9 @@ covers nothing else. The cluster runner stays in a `restricted` namespace. The t
 
 The mounts are **typed** (`Directory`, `File`). If a path is missing on a node, that node's
 pod stops. The container runtime does not create the path on the host. The hub then reports
-that node as "has not reported". The defaults are kubeadm's:
+that node as "has not reported". A node scan that could not deliver (the hub was down, or
+refused the token) tries again after five minutes, then ten, doubling up to its interval;
+its pod stays Running meanwhile, and the reason is in its log. The defaults are kubeadm's:
 
 * directories `/etc`, `/lib`, `/usr/lib`, `/var/lib`, read as user 65532. That is **what an
   unprivileged local user of the node can read** there: `/etc/os-release`, the package
@@ -72,8 +82,26 @@ that node as "has not reported". The defaults are kubeadm's:
 * single files `/var/lib/kubelet/config.yaml` and `/var/lib/kubelet/kubeadm-flags.env`. They
   are under the directory that an unprivileged user cannot enter. On another distribution,
   set `nodeScan.hostFiles` to where yours keeps them (EKS: `/etc/kubernetes/kubelet/config.json`
-  is under `/etc` already; GKE: add `/home/kubernetes` to `hostDirs`; k3s: the content store
-  path below).
+  is under `/etc` already; GKE: add `/home/kubernetes` to `hostDirs`).
+
+**k3s** (run on v1.31.4+k3s1). k3s keeps containerd under
+`/var/lib/rancher/k3s/agent`, which is `0700 root`, so a non-root pod that mounts `/var/lib`
+cannot walk down to the content store: the read is reported as `permission denied`. Mount
+the content store **on its own** and leave `/var/lib` out, and set `hostFiles` to `[]`
+(k3s has no kubeadm files):
+
+```yaml
+nodeScan:
+  hostDirs:
+    - /etc
+    - /lib
+    - /var/lib/rancher/k3s/agent/containerd/io.containerd.content.v1.content
+  hostFiles: []
+  contentStore: /var/lib/rancher/k3s/agent/containerd/io.containerd.content.v1.content
+```
+
+The blobs in the store are world-readable, so the images are then read. The kubelet's
+kubeconfig and client CA stay under the `0700` directory and are reported as not visible.
 
 Control-plane nodes are not scanned. The DaemonSet carries no toleration by default, because
 on those nodes `/etc/kubernetes` holds the cluster CA key and `admin.conf`. If you add a

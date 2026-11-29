@@ -416,6 +416,18 @@ class SqliteBackend(Backend):
                     self.raw.execute(aws_state_dialect.outstanding_job_dedup_sql(table, key))
                     self.raw.execute(
                         aws_state_dialect.outstanding_job_index_sql(table, key, index))
+        # v59 (review 2026-11-22, A-8): a connector's name is unique inside its workspace.
+        # The column first (ADD COLUMN cannot be reached by CREATE TABLE IF NOT EXISTS),
+        # then the index swap, in one transaction so no open ever sees a connectors table
+        # with no name index. Both keyed on the stored schema, and both BEFORE the type
+        # rebuild below, whose copy names the column.
+        if aws_state_dialect.sqlite_needs_connector_workspace_column(self.raw):
+            self.raw.execute("ALTER TABLE connectors ADD COLUMN workspace_id TEXT")
+            self.raw.commit()
+        if aws_state_dialect.sqlite_needs_connector_name_upgrade(self.raw):
+            with self._txn_cm(self.raw):
+                for stmt in aws_state_dialect.CONNECTOR_NAME_UPGRADE:
+                    self.raw.execute(stmt)
         # Widen the connectors type CHECK to aws_state.CONNECTOR_TYPES (ServiceDesk
         # Plus first, then the AccuKnox-parity types). Same stored-schema test as the
         # role upgrade, and for the same reason.
@@ -564,6 +576,17 @@ def _seed_default_workspace(be: Backend) -> None:
                 "INSERT INTO connector_workspace(connector_id, workspace_id, created_at) "
                 "SELECT connector_id, 'ws-default', 0 FROM connectors WHERE 1=1 "
                 "ON CONFLICT (connector_id) DO NOTHING")
+    except (KeyboardInterrupt, SystemExit):
+        raise
+    except Exception:
+        pass
+    try:
+        # v59 (review 2026-11-22, A-8): connectors.workspace_id follows the binding the
+        # statement above just made for an unbound connector. The name index already
+        # counted that connector as ws-default's, so this cannot collide. Its own
+        # statement, so it can never roll back the seeding above.
+        from store import aws_state_dialect
+        be.execute(aws_state_dialect.CONNECTOR_NAME_UPGRADE[0])
     except (KeyboardInterrupt, SystemExit):
         raise
     except Exception:

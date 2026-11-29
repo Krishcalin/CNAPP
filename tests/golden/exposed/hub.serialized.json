@@ -12962,6 +12962,7 @@
    "NHI-01": "the IAM credential report could not be read",
    "NHI-02": "the IAM credential report could not be read"
   },
+  "region_scope": "single",
   "scanned_regions": [
    "us-east-1"
   ],
@@ -15028,6 +15029,7 @@
     "rules": [
      "IAMPE-19"
     ],
+    "scp_layer": "scps_not_enabled",
     "source": "arn:aws:iam::123456789012:user/alice",
     "target": "capability:admin:123456789012"
    },
@@ -15037,6 +15039,7 @@
     "rules": [
      "IAMPE-03"
     ],
+    "scp_layer": "scps_not_enabled",
     "source": "arn:aws:iam::123456789012:role/app-role",
     "target": "capability:admin:123456789012"
    },

@@ -197,7 +197,8 @@ def _result(status: str, cid: str, resource: str, message: str) -> OracleResult:
         return OracleResult(status, cid, d.section, resource, message, d.severity,
                             dict(d.compliance), d.remediation)
     if status == "WARN":
-        return OracleResult(status, cid, d.section, resource, message, "LOW",
+        return OracleResult(status, cid, d.section, resource,
+                            cnapp_finding.not_established(message), "LOW",
                             dict(d.compliance))
     return OracleResult(status, cid, d.section, resource, message, "",
                         dict(d.compliance) if status == "PASS" else {})

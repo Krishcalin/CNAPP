@@ -86,12 +86,17 @@ def test_a_controller_granted_create_pods_by_kubernetes_is_not_a_finding():
 
 def test_a_component_installed_into_kube_system_is_not_a_finding():
     """A CNI or operator installed by Helm runs as a kube-system service account under a
-    binding Kubernetes did not create; it is a component, not an operator grant."""
+    binding Kubernetes did not create; it is a component, not an operator grant.
+
+    The binding used to name the user ``system:kube-scheduler`` as well. A ``system:`` user
+    on a binding Kubernetes does not ship is no longer a component (adversarial review
+    2026-11-22, K-4; tests/test_k8s_rbac_defaults.py), so it is not planted here. What
+    this test pins is the service account, and that is unchanged (K-3)."""
     objects = F.merge(F.builtins(), {
         "clusterroles": [F.cluster_role("cni", F.rule([""], ["pods"], ["create"]),
                                         F.rule([""], ["secrets"], ["get"]))],
-        "clusterrolebindings": [F.crb("cni", "cni", F.svc_account("cni-agent", "kube-system"),
-                                      F.user("system:kube-scheduler"))]})
+        "clusterrolebindings": [F.crb("cni", "cni",
+                                      F.svc_account("cni-agent", "kube-system"))]})
     sc, _ = _scan(objects)
     for cid in ("K8S-RBAC-03", "K8S-RBAC-05"):
         assert _rows(sc, cid, "FAIL") == [], cid

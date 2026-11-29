@@ -16,11 +16,12 @@ import { Card, Loader, ErrorNote, Empty, Chip } from '../components/ui'
 import { FindingDetail } from '../components/FindingDetail'
 import { sevColor, sevBg } from '../lib/format'
 import { shortLabel } from '../lib/nodes'
-import { useDeepLinkPanel } from '../lib/deeplink'
-import { topRisks, type CategoryResult, type TopRiskRow } from '../lib/toprisks'
-import type {
-  FindingCatalogEntry, AttackPath, IngestedVuln, OrgOverview, AccountSummary,
-} from '../api/types'
+import { linkFor, pathLinks, useDeepLinkPanel, type PathLink } from '../lib/deeplink'
+import { scoreCaveats, topRisks, type CategoryResult, type TopRiskRow } from '../lib/toprisks'
+import { ofTotal } from '../lib/cap'
+import { loadPaths, type Ranked } from '../lib/pathset'
+import type { PathsState } from '../lib/findingCard'
+import type { FindingCatalogEntry, AttackPath, IngestedVuln } from '../api/types'
 
 // ── the score badge ─────────────────────────────────────────────────────────
 // Three states, and the third is the point: no number, because there is no number.
@@ -94,7 +95,7 @@ function CategoryCard({ r, onOpenRow }: { r: CategoryResult; onOpenRow: (key: st
         <Icon size={15} className="text-accent shrink-0" />
         <h2 className="text-[14px] font-bold text-ink truncate">Top 10 {r.cat.title}</h2>
         <span className="font-mono text-[11px] text-ink3 tabular-nums">
-          {r.total > r.rows.length ? `${r.rows.length}/${r.total}` : r.total}
+          {ofTotal(r.rows.length, r.total)}
         </span>
         {r.cat.seeAll && (
           <Link to={r.cat.seeAll}
@@ -129,34 +130,39 @@ export function TopRisks() {
   const [showRule, setShowRule] = useState(false)
   const [openId, setOpenId] = useDeepLinkPanel('detail')
 
-  const { data, loading, error } = useFetch<{
-    catalog: FindingCatalogEntry[]; paths: AttackPath[]; vulns: IngestedVuln[]
-  }>(async () => {
-    const [catalog, paths, vulns] = await Promise.all([
-      isOrg ? api.orgFindings() : api.findings(scope),
-      (isOrg
-        ? api.orgOverview().then((o: OrgOverview) => o.top_attack_paths)
-        : api.accountSummary(scope).then((s: AccountSummary) => s.attack_paths)
-      ).catch(() => [] as AttackPath[]),
-      (isOrg ? api.orgVulns() : api.listVulns(scope)).catch(() => [] as IngestedVuln[]),
-    ])
-    return { catalog, paths: paths ?? [], vulns: vulns ?? [] }
-  }, [scope])
+  // Three reads, each with its own outcome. The paths and the CVEs used to be read with
+  // `.catch(() => [])`: a failed read became an empty list, every row lost its score, and
+  // nothing said so. And the paths were the summary's top ten, read as the whole list
+  // (adversarial review 2026-11-22, C-8). The full list is read wherever the hub serves
+  // one (lib/pathset), and what the scores could not cover is said above the grid.
+  const cat = useFetch<FindingCatalogEntry[]>(() => (isOrg ? api.orgFindings() : api.findings(scope)), [scope])
+  const paths = useFetch<Ranked<AttackPath>>(
+    () => loadPaths(scope, {
+      orgOverview: api.orgOverview, accountSummary: api.accountSummary,
+      accountPaths: api.paths, scopePaths: api.scopePaths,
+    }), [scope])
+  const vulns = useFetch<IngestedVuln[]>(() => (isOrg ? api.orgVulns() : api.listVulns(scope)), [scope])
+  const { loading, error } = cat
+
+  const data = useMemo(() => (cat.data
+    ? { catalog: cat.data, paths: paths.data?.items ?? [], vulns: vulns.data ?? [] } : null),
+  [cat.data, paths.data, vulns.data])
 
   const results = useMemo(
     () => (data ? topRisks(data.catalog, data.paths, data.vulns) : []), [data])
 
   const keyOf = (e: FindingCatalogEntry) => `${e.account ?? ''}::${e.check_id}`
   const open = openId && data ? (data.catalog.find((e) => keyOf(e) === openId) ?? null) : null
-  const onPathIds = useMemo(() => {
-    const s = new Set<string>()
-    for (const p of data?.paths ?? []) for (const d of p.driving_findings ?? []) s.add(d.split(':')[0])
-    return s
-  }, [data])
+  // keyed by account, so another account's path never marks this account's finding (C-15)
+  const links = useMemo<Record<string, PathLink>>(() => pathLinks(data?.paths ?? []), [data])
 
   if (loading) return <Loader />
   if (error) return <ErrorNote msg={error} />
   if (!data) return null
+
+  const caveats = scoreCaveats({ pathsError: paths.error, paths: paths.data, vulnsError: vulns.error })
+  const pathsState: PathsState = paths.loading ? 'loading' : paths.error ? 'error' : 'ok'
+  const scoresLoading = paths.loading || vulns.loading
 
   const totalShown = results.reduce((n, r) => n + r.rows.length, 0)
 
@@ -222,6 +228,15 @@ export function TopRisks() {
         </Card>
       )}
 
+      {(caveats.length > 0 || scoresLoading) && (
+        <Card className="p-3 mb-4 text-sm flex flex-col gap-1">
+          {scoresLoading && <div className="text-ink3">Loading the attack paths and CVEs the scores come from. Until then rows are ranked by severity band.</div>}
+          {caveats.map((c) => (
+            <div key={c}><span className="font-semibold" style={{ color: 'var(--high)' }}>Scores are incomplete.</span> <span className="text-ink2">{c}</span></div>
+          ))}
+        </Card>
+      )}
+
       {data.catalog.length === 0 ? (
         <Card><Empty icon={<ScanLine size={26} />}>No findings in this scope yet — run a scan.</Empty></Card>
       ) : (
@@ -231,7 +246,8 @@ export function TopRisks() {
       )}
 
       {open && (
-        <FindingDetail e={open} onPath={onPathIds.has(open.check_id)} onClose={() => setOpenId(null)} />
+        <FindingDetail e={open} onPath={linkFor(links, open) !== null} pathLink={linkFor(links, open)}
+          pathsState={pathsState} pathsComplete={paths.data?.complete ?? true} onClose={() => setOpenId(null)} />
       )}
     </div>
   )

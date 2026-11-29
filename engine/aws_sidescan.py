@@ -1189,6 +1189,11 @@ class OSVFeed:
 
     @classmethod
     def from_records(cls, records: List[dict]) -> "OSVFeed":
+        # Records held in the hub's on-disk index (engine/cnapp_vulnstore) answer their own
+        # feed: the same records in the same order, read per query instead of all at once.
+        stored = getattr(records, "osv_feed", None)
+        if callable(stored):
+            return stored()
         feed = cls()
         for rec in records or []:
             if rec.get("withdrawn"):

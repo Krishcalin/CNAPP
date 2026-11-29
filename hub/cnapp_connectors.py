@@ -2970,7 +2970,7 @@ def resolve_stale(open_rows: Sequence[LedgerRow], present_dedup_keys: set,
 # ═══════════════════════════════════════════════════════════════════════════════
 CONNECTOR_COLS = ["connector_id", "type", "name", "enabled", "config_json", "secret_ref",
                   "created_by", "last_test_at", "last_test_status", "last_test_detail",
-                  "created_at", "updated_at"]
+                  "created_at", "updated_at", "workspace_id"]
 
 RULE_COLS = ["connector_id", "name", "enabled", "priority", "min_severity", "check_glob",
              "section", "account_glob", "on_attack_path", "status_filter",
@@ -3012,10 +3012,17 @@ class ConnectorStore:
     # ── connectors ────────────────────────────────────────────────────────────
     def upsert_connector(self, connector_id: str, *, now_epoch: int, type: str = None,
                          name: str = None, config: dict = None, secret_ref: str = None,
-                         enabled: bool = None, created_by: str = None) -> None:
+                         enabled: bool = None, created_by: str = None,
+                         workspace_id: str = None) -> None:
         """Insert or partial-update. On conflict ONLY supplied fields update (plus
         updated_at); secret_ref is rewritten ONLY when explicitly supplied (rotate).
-        created_at/created_by/last_test_* are preserved by omission."""
+        created_at/created_by/last_test_* are preserved by omission.
+
+        ``workspace_id`` is written on INSERT only (schema v59): the workspace whose
+        connector names this one must not repeat. It is never updated here, because a
+        connector never changes workspace. ``WorkspaceStore.bind_connector`` sets it for
+        a caller that inserts first and binds after. None counts as the default
+        workspace, where the hub binds every unbound connector."""
         provided: Dict[str, object] = {}
         if type is not None:
             if type not in _CONNECTOR_TYPES:
@@ -3041,6 +3048,7 @@ class ConnectorStore:
             "created_by": provided.get("created_by"),
             "last_test_at": None, "last_test_status": None, "last_test_detail": None,
             "created_at": int(now_epoch), "updated_at": int(now_epoch),
+            "workspace_id": workspace_id,
         }
         update_cols = list(provided.keys()) + ["updated_at"]
         self._be.upsert("connectors", CONNECTOR_COLS, ["connector_id"], update_cols,

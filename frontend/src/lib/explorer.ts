@@ -98,7 +98,7 @@ export interface LayoutOpts {
   kinds?: Set<string> | null       // keep only these node kinds (null/empty = all)
   focus?: string | null            // pivot node id; dims everything outside its neighbourhood
   focusOnly?: boolean              // when focused, DROP non-neighbourhood nodes entirely
-  idset?: Set<string> | null       // keep only these node ids (e.g. a WQL result set); null = all
+  idset?: Set<string> | null       // keep only these node ids (a WQL result set); null = all, empty = none
 }
 
 /**
@@ -112,7 +112,9 @@ export function layout(graph: GraphFull, opts: LayoutOpts = {}): Layout {
   const allNodes = graph.nodes ?? []
   const allEdges = graph.edges ?? []
   const kinds = opts.kinds && opts.kinds.size ? opts.kinds : null
-  const idset = opts.idset && opts.idset.size ? opts.idset : null
+  // An EMPTY id set keeps nothing: the question matched no node. It used to mean "all",
+  // which drew the whole graph under the question's name (adversarial review 2026-11-22, C-22).
+  const idset = opts.idset ?? null
 
   // 1) node filter (kind AND idset)
   let kept = allNodes.filter((n) => {
@@ -216,4 +218,49 @@ export function kindsPresent(graph: GraphFull): { kind: string; count: number }[
       const [rb, kb] = bandRank(b.kind)
       return ra - rb || cmp(ka, kb)
     })
+}
+
+// ── a saved question's outcome ────────────────────────────────────────────────
+/**
+ * What running a saved question came to. A question that FAILED has no result: it must not
+ * filter the graph and must not sit over it as an active chip. It used to be stored as an
+ * empty result, which the layout read as "no filter", so the whole graph was drawn under
+ * the question's name (adversarial review 2026-11-22, C-22).
+ */
+export type QuestionRun =
+  | { state: 'ok'; label: string; ids: Set<string>; matched: number }
+  | { state: 'failed'; label: string; error: string }
+
+/** The run a hub answer makes. `count` is the hub's own count of matches, which can exceed
+ *  the rows it returned (the query's limit). */
+export function questionOk(label: string, r: { count?: number; nodes: { id: string }[] }): QuestionRun {
+  const ids = new Set(r.nodes.map((n) => n.id))
+  return { state: 'ok', label, ids, matched: Math.max(r.count ?? 0, ids.size) }
+}
+
+export function questionFailed(label: string, e: unknown): QuestionRun {
+  return { state: 'failed', label, error: String((e as { message?: unknown } | null)?.message ?? e) }
+}
+
+/** The id filter a run applies: its result, or none at all when it failed. */
+export function questionFilter(run: QuestionRun | null): Set<string> | null {
+  return run && run.state === 'ok' ? run.ids : null
+}
+
+/** The chip over the canvas: only a question that ran. */
+export function questionChip(run: QuestionRun | null): string | null {
+  return run && run.state === 'ok' ? run.label : null
+}
+
+/** What to say beside the graph about the question, or null when there is nothing to add. */
+export function questionNote(run: QuestionRun | null): { tone: 'error' | 'info'; text: string } | null {
+  if (!run) return null
+  if (run.state === 'failed') {
+    return { tone: 'error', text: `The saved question "${run.label}" did not run: ${run.error}. The graph is not filtered by it.` }
+  }
+  if (run.ids.size === 0) return { tone: 'info', text: `No node in this graph matches "${run.label}".` }
+  if (run.matched > run.ids.size) {
+    return { tone: 'info', text: `"${run.label}" matched ${run.matched} nodes; the hub returned ${run.ids.size} of them, and only those are drawn.` }
+  }
+  return null
 }

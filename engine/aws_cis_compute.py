@@ -1316,7 +1316,7 @@ _COMPUTE_CHECKS = _cd.register(
        impact="Images cannot be sorted by name, so old builds are never removed.",
        steps=(
            "Decide the convention and record it. Then set it on the scan so that this check "
-           "is evaluated: OVERWATCH_AMI_NAME_PATTERN or the ami_name_pattern option.",
+           "is evaluated: MONITORCLOUD_AMI_NAME_PATTERN or the ami_name_pattern option.",
            "Copy the image under a name that follows the convention: aws ec2 copy-image "
            "--source-image-id <AMI_ID> --source-region <REGION> --name <CONFORMING_NAME>",
            "Change launch templates and Auto Scaling groups to use the new image id. Then "

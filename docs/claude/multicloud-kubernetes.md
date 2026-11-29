@@ -33,6 +33,31 @@ Moved out of `CLAUDE.md`. `CLAUDE.md` holds the rules every task needs. The EKS 
   - Adding a node kind means changing `cnapp_kinds`, `frontend/src/lib/nodes.ts`, `explorer.ts` and
     `tests/test_console_node_parity.KNOWN_KINDS` together.
 
+## Which RBAC grants are Kubernetes' own (2026-11-29)
+
+`engine/k8s_rbac_defaults.py` answers it from a table, `engine/k8s_rbac_defaults.json`.
+- **The rule.** A subject is Kubernetes' own only when the binding's kind, namespace and
+  name, the role it refers to, and the subject's kind, namespace and name equal one row.
+  The `kubernetes.io/bootstrapping: rbac-defaults` label on a binding and a `system:` name
+  exempt nothing. `operator_grants` removes the shipped grants; the `K8S-RBAC` checks,
+  `k8s_kiem.reach_admin` and the IaC RBAC checks judge what is left.
+- **Still exempt on the subject alone:** the service accounts of the system namespaces
+  (`k8s_core.is_system_account`). That is K-3, the owner's decision.
+- **The source.** Kubernetes' bootstrap policy test data
+  (`plugin/pkg/auth/authorizer/rbac/bootstrappolicy/testdata/` in kubernetes/kubernetes),
+  the three binding files at the `.0` tag of each minor from 1.26 to 1.37. They are kept as
+  fetched in `tests/k8s_bootstrap_rbac/<tag>/`. The table records each file's sha256 and
+  each row's releases, and is the union over those releases.
+- **To add a release:** add its tag to `TAGS` in `tests/_k8s_bootstrap_rbac_refresh.py`
+  and run it on a connected host. Never edit the table by hand, and never add a row from
+  memory. `tests/test_k8s_rbac_defaults.py` rebuilds the table from the files.
+- **What it does not cover.** A release newer than the table, a patch release that
+  changed the policy, a feature gate that is off by default, and a distribution's own
+  component bindings are not in the table, so their grants are reported. A built-in
+  ROLE's rules are not compared with what Kubernetes ships.
+- **Not moved onto the table:** the EKS path (`KSPM-03` in `aws_live_scanner.py`) and
+  `k8s_unused` still read `k8s_core.is_system_subject`, which trusts a `system:` name.
+
 ## Running images and their CVEs (2026-11-28)
 
 - **What a cluster runs.** The cluster inventory stores `running_images`. These are the
@@ -64,6 +89,26 @@ Whether the edge holds:
 - **Unread Services or pods** mean nothing is drawn.
 
 `k8s_kiem.analyze` starts an exposed pod's path at the internet node instead of at the pod.
+
+## The in-cluster runner in a real cluster (2026-11-29)
+
+- **The smoke run:** `deploy/cluster-runner/smoke.sh` (workflow `cluster-runner-smoke`). It
+  runs the runner in k3s v1.31.4+k3s1 against a hub from the checkout
+  (`deploy/cluster-runner/smoke_hub.py`, which refuses to start without `MC_SMOKE_HUB=1`).
+  It needs Docker and the network, so no pytest test runs it.
+  `tests/test_cluster_runner_smoke.py` holds what it found.
+- **What it proves on each run:** the chart is admitted under Pod Security `restricted`;
+  the audit log shows exactly `cnapp_cluster_runner.READS` and `GETS`, and the ClusterRole
+  in the cluster holds only `get` and `list` on them (rule 1); a wrong token and an
+  unreachable hub fail the Job (exit 2) and leave no cluster report; the hub serves what
+  was pushed, and a scan carries the runner's checks.
+- **k3s only.** Never write that the runner ran on another distribution or version until
+  the script has run there. On k3s the node scan must mount the content store on its own
+  (the chart's README, "k3s").
+- **`GET /scopes/{uid}/k8s-runner`:** each node row carries `complete` and `unread`
+  (`k8s_runner.node_unread`). A node that reported but read nothing is not shown as covered.
+- **The node scan's loop:** an undelivered run is retried after `RETRY_FIRST` seconds,
+  doubling up to the interval (`cnapp_cluster_runner.loop_delay`).
 
 ## From the Phase 2 remainder
 

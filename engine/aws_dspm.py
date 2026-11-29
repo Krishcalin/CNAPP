@@ -101,6 +101,11 @@ def _seg(nid: str) -> str:
     return nid.rsplit("/", 1)[-1].rsplit(":", 1)[-1]
 
 
+#: Why a store's ``encrypted`` is None: the scan's record of it holds no encryption fact.
+ENCRYPTION_NOT_STATED = ("The scan's record of this store does not state whether it is "
+                         "encrypted at rest.")
+
+
 def compute_inventory(graph, account: Optional[str] = None) -> dict:
     """The crown-jewel data inventory over the STORED graph: each sensitive datastore with its
     normalized classification, encryption/public state, reader-role count, and attack-path
@@ -129,15 +134,43 @@ def compute_inventory(graph, account: Optional[str] = None) -> dict:
         # a Secrets Manager secret is always KMS-encrypted; an ABSENT encrypted prop is UNKNOWN,
         # not a known-unencrypted risk — only an explicit encrypted==False counts as at-risk (so we
         # never inflate the unencrypted tally / exposure_rank for stores that don't report it).
+        #
+        # THREE STATES ARE SERVED (adversarial review 2026-11-22, C-18). This used to send
+        # ``False`` for "the record does not say", and the console drew the store
+        # "Unencrypted". ``encrypted`` is now True, False, or None with
+        # ``encrypted_reason`` (the value-with-its-reason form the hub uses for a withheld
+        # grade). None is neither a pass nor a failure.
         enc = props.get("encrypted")
-        encrypted = bool(enc) or bool(props.get("secret"))
         known_unencrypted = (enc is False) and not props.get("secret")
+        if enc or props.get("secret"):
+            encrypted: Optional[bool] = True
+        elif known_unencrypted:
+            encrypted = False
+        else:
+            encrypted = None
         stores.append({
             "node_id": nid, "kind": nd.get("kind", "Unknown"),
             "label": props.get("name") or _seg(nid),
             "data_types": c["data_types"], "sensitivity_tier": c["sensitivity_tier"],
             "classifier": c["classifier"],
             "public": bool(props.get("public")), "encrypted": encrypted,
+            "encrypted_reason": ENCRYPTION_NOT_STATED if encrypted is None else None,
+            # Whether the scan RECORDED each of the two. ``encrypted`` and ``public`` are
+            # booleans, so an absent property reads as False: "not encrypted" for a store
+            # nobody asked, and "not public" for one nobody checked. A reader needs the
+            # difference, and the console was telling users a store "reports that it is not
+            # encrypted" on no record at all.
+            "encryption_known": encrypted is not None,
+            "public_known": "public" in props,
+            # why the scan calls it a crown jewel, and what Macie's findings report it
+            # holds, where the scan recorded them (None on a scan from before it did)
+            "crown_basis": props.get("crown_basis"),
+            "crown_tag": props.get("crown_tag"),
+            "sensitivity_score": (props.get("sensitivity")
+                                  if isinstance(props.get("sensitivity"), (int, float))
+                                  and not isinstance(props.get("sensitivity"), bool) else None),
+            "data_categories": list(props.get("data_categories") or []),
+            "macie_findings": props.get("macie_findings"),
             "reachable_from_internet": is_exposed,
             "reader_count": readers.get(nid, 0),
             "_unencrypted": known_unencrypted,
@@ -164,6 +197,8 @@ def compute_inventory(graph, account: Optional[str] = None) -> dict:
         "total": len(stores),
         "exposed": sum(1 for s in stores if s["reachable_from_internet"] or s["public"]),
         "unencrypted": unencrypted,
+        # not in "unencrypted", and not encrypted: a zero above is clean only when this is zero
+        "encryption_unknown": sum(1 for s in stores if s["encrypted"] is None),
         "by_type": by_type, "by_tier": by_tier,
         "stores": stores,
         "classification_gaps": gaps,

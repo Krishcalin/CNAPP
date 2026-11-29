@@ -38,6 +38,103 @@ export interface OrgScopePaths {
   critical_attack_paths: number
 }
 
+// ── the work queue (GET /org/workqueue) ──────────────────────────────────────
+// Every open finding in one order, decided by the hub (engine/cnapp_workqueue). `path`
+// null with a `path_why` is "not established", never "not on a path".
+export interface WorkItem {
+  rank: number
+  /** path | exploited | sla | severity: the step of the order that placed the row */
+  tier: string
+  why: string[]
+  account: string
+  finding_key: string
+  check_id: string
+  section: string | null
+  resource: string | null
+  severity: string
+  first_seen_epoch: number
+  path: { score: number; severity: string | null; terminal: string | null; terminal_kind: string | null; kev: boolean; paths: number } | null
+  path_why: string | null
+  exploited: number
+  sla: { state: string; due_epoch: number | null; remaining_seconds: number | null; pct_elapsed: number | null; reason: string }
+  owner: { app_id: string | null; name: string | null; owner: string | null; basis: string }
+}
+export interface WorkQueue {
+  summary: {
+    total: number; on_path: number; path_not_established: number; exploited: number
+    breached: number; approaching: number; paused: number; unowned: number
+    by_severity: Record<string, number>; not_established: number; accounts_without_paths: string[]
+  }
+  order: string[]
+  sla_days: Record<string, number>
+  ownership_established: boolean
+  items: WorkItem[]
+  items_total: number
+  items_truncated: boolean
+}
+
+// ── testing a fix (POST /accounts/{id}/paths/whatif) ─────────────────────────
+// A change applied to a copy of the stored graph, and what the scan's own path search
+// then finds (engine/cnapp_whatif). `surfaced` are routes the bounded search had hidden.
+export type WhatIfChange =
+  | { op: 'remove_edge'; source: string; target: string; kind: string }
+  | { op: 'remove_node'; node: string }
+export interface WhatIfPath {
+  entry: string
+  terminal: string
+  terminal_kind: string | null
+  nodes: string[]
+  score: number | null
+  severity: string | null
+}
+export interface WhatIfResult {
+  account: string
+  changes: (WhatIfChange & { description: string })[]
+  baseline: { stored_paths: number; recomputed_paths: number; matches_stored: boolean; note: string | null }
+  after: { paths: number }
+  severed: WhatIfPath[]
+  surviving: WhatIfPath[]
+  surfaced: WhatIfPath[]
+  terminals: {
+    terminal: string; terminal_kind: string | null; paths_before: number; paths_after: number
+    reachable_before: boolean; reachable_after: boolean
+  }[]
+  verdict: string
+  caveats: string[]
+}
+
+// ── what the figures rest on (GET /org/coverage-gate) ─────────────────────────────
+// One verdict per account from the scan's own coverage record and the risk model's own
+// qualification of the grade (engine/cnapp_coverage_gate). `qualified` is true only for
+// a scan that withheld nothing.
+export interface CoverageVerdict {
+  /** not_scanned | no_record | withheld | provisional | partial | complete */
+  state: string
+  qualified: boolean
+  headline: string
+  checks: { evaluated: number | null; not_evaluated: number; coverage_pct: number | null; worst_case_score: number | null } | null
+  regions: { examined: string[]; unexamined: string[]; scope: string | null; established: boolean; statement: string } | null
+  grade: { letter: string | null; provisional: boolean; withheld: boolean } | null
+  caveat: string | null
+  reasons: { shown: { reason: string; checks: number }[]; total: number; truncated: boolean } | null
+  missing_actions: number
+}
+export interface CoverageRollup {
+  total: number
+  scanned: number
+  qualified: number
+  caveated: number
+  counts: Record<string, number>
+  headline: string
+}
+export interface OrgCoverageGate {
+  summary: CoverageRollup
+  states: { id: string; meaning: string }[]
+  accounts: (CoverageVerdict & { account: string; alias: string })[]
+  accounts_total: number
+  accounts_truncated: boolean
+}
+
 // ── the proof of a path (GET /accounts/{id}/paths/proof) ─────────────────────
 // Per hop: what the scan read to believe it, how firmly, and how to re-read it
 // (engine/cnapp_pathproof). `known: false` is a hop the stored graph does not hold.
@@ -59,6 +156,9 @@ export interface HopProof {
   limits: string[]
   rule_written: boolean
   escalation_rules: { id: string; name: string | null; description: string | null; requires: string[][] }[]
+  /** the layers the verdict was reached under, as the edge records them; `gap` is a
+   *  layer that could have removed the hop and was not read. Empty on an older scan. */
+  depends_on?: { layer: string; status: string; gap: boolean; statement: string | null }[]
 }
 export interface PathProof {
   entry: string
@@ -69,9 +169,15 @@ export interface PathProof {
   hops_total: number
   hops_firm: number
   hops_with_rule: number
+  hops_with_gap?: number
   weakest_hop: number | null
   weakest_strength: string | null
-  terminal_basis: { node: string; kind: string | null; basis: string | null; statement: string }
+  /** `contents_established` is true only when something read what the resource holds
+   *  (Macie classification findings); a tag or a score alone leaves it false. */
+  terminal_basis: {
+    node: string; kind: string | null; basis: string | null; statement: string
+    data_categories?: string[]; contents_established?: boolean
+  }
   graph_held: boolean
 }
 export interface PathProofs {
@@ -1363,10 +1469,26 @@ export interface DataStore {
   sensitivity_tier: string  // restricted | confidential | internal | ''
   classifier: string        // macie-auto | tag | secret | unclassified | content-sample
   public: boolean
-  encrypted: boolean
+  // true | false | null. null: the scan's record does not state it, and encrypted_reason says so.
+  // Never read null as "unencrypted" (review 2026-11-22, C-18).
+  encrypted: boolean | null
+  encrypted_reason?: string | null
   reachable_from_internet: boolean
   reader_count: number
   exposure_rank: number
+  /** false when the scan recorded nothing about encryption: `encrypted` is then not a
+   *  finding. Absent on a hub from before the field existed. */
+  encryption_known?: boolean
+  /** false when the scan recorded nothing about public access */
+  public_known?: boolean
+  /** why the scan calls it sensitive: macie | tag | secret | ai-data; null on an older scan */
+  crown_basis?: string | null
+  crown_tag?: string | null
+  sensitivity_score?: number | null
+  /** what Macie's classification findings report it holds */
+  data_categories?: string[]
+  /** read | partial | not_read: whether those findings could be read */
+  macie_findings?: string | null
   // deep-content DSPM overlay (opt-in sampler): present only on content-sampled stores
   content_confirmed?: boolean
   content?: DataContentClassification
@@ -1389,6 +1511,7 @@ export interface DataInventory {
   total: number
   exposed: number
   unencrypted: number
+  encryption_unknown?: number  // stores whose encryption is not established (encrypted: null)
   by_type: Record<string, number>
   by_tier: Record<string, number>
   stores: DataStore[]
@@ -1396,9 +1519,9 @@ export interface DataInventory {
   content_sampled?: number  // how many stores carry a deep-content overlay (opt-in)
 }
 export interface OrgDataInventory {
-  overall: { total: number; exposed: number; unencrypted: number }
+  overall: { total: number; exposed: number; unencrypted: number; encryption_unknown?: number }
   by_type: Record<string, number>
-  accounts: { account: string; total: number; exposed: number; unencrypted: number; gap_count: number }[]
+  accounts: { account: string; total: number; exposed: number; unencrypted: number; encryption_unknown?: number; gap_count: number }[]
 }
 
 // CIEM — effective-permissions + right-sizing. One schema, two bases: 'statements'

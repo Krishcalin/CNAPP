@@ -712,11 +712,43 @@ it refuses to do, under "Unreleased — AccuKnox parity" in `CHANGELOG.md`.*
 |---|---|---|---|
 | P0 | P0.1, P0.2, P0.3 (OIDC), P0.4, P0.5, P0.6, P0.7, P0.8, P0.9 (with the engine and global services partition-aware), P0.10, P0.11 | — | — |
 | P1 | P1.1, P1.2, P1.3, P1.4, P1.5 and P1.6 (through each workspace's own app or token; D29), P1.7, P1.8 (key-signed attestations; keyless held on D30), P1.9 (SARIF for all five; API pull for SonarQube and Snyk), P1.10 | — | — |
-| P2 | P2.1 (with the live snapshot opener and the Amazon Linux 2 rpmdb), P2.2 (CIS Amazon Linux 2 from the snapshot), P2.4 (the in-cluster runner; not yet run in a real cluster) | — | P2.3, P2.5 |
+| P2 | P2.1 (with the live snapshot opener and the Amazon Linux 2 rpmdb), P2.2 (CIS Amazon Linux 2 from the snapshot), P2.4 (the in-cluster runner; run in one real cluster on 2026-11-29: see below) | — | P2.3, P2.5 |
 | P5 | P5.1, P5.3 (with MART-04 on the new reader and the runner's `model-scan` engine), P5.7 (with P2.4) | — | — |
 | P6 | P6.1, P6.2 | — | — |
 | P7 | P7.1 (Azure Activity Log, Entra and Google Cloud Audit Logs rule packs, each as wide as the CloudTrail pack), P7.4 | — | — |
 | P10 | P10.2, P10.4 (on P0.8's chart) | — | P10.3, P10.5 |
+
+**P2.4 in a real cluster (2026-11-29).** `deploy/cluster-runner/smoke.sh` ran the runner in
+k3s v1.31.4+k3s1 (one node, containerd 1.7.23, the `rancher/k3s` image pinned by digest in the
+script, inside Docker), against a hub started from the same checkout. Nothing else was run:
+no kubeadm, EKS, AKS, GKE or OpenShift cluster, no other Kubernetes version, no CRI-O or
+Docker runtime, and no cluster of more than one node.
+
+- **Exercised:** the chart installed unchanged (values only) with the image by digest; the
+  cluster runner admitted under Pod Security `restricted` with the chart's NetworkPolicy
+  in place; its five API reads, which the API server's audit log shows are exactly its
+  ClusterRole, all allowed, none a write, and none by the node scan's service account; the
+  ClusterRole as the API server holds it (`get` and `list` only), and the API server's
+  `no` to the runner's service account creating or deleting pods, updating nodes, or
+  creating or getting secrets; a
+  complete run stored by the hub and read back on `GET /scopes/{uid}/k8s-runner`; TLS
+  probing of the cluster's own Services; the node scan's read of containerd's content store
+  into running-image inventories, served as CycloneDX; a hub scan of the cluster carrying
+  the runner's checks; a wrong token (HTTP 403) and an unreachable hub, each a failed Job
+  with exit code 2 and no cluster report in the hub.
+- **Not exercised:** node packages and node CIS produced no verdict. The node's
+  `os-release` names no distribution, and the kubelet's files were outside the mounts the
+  run used (`/etc`, `/lib` and the content store), so every one of those checks was NOT
+  EVALUATED with its reason. Whether the NetworkPolicy blocks other traffic was not
+  tested: the run shows only that it lets the runner reach the hub and the API server. The
+  chart's default `nodeScan.hostDirs`,
+  `nodeScan.hostFiles` and `nodeScan.contentStore` (kubeadm's) were not used. No AI
+  inference server was running, so discovery found none and probed none. CVE matching did
+  not run (the hub held no vulnerability bundle). The hub's token check was the smoke
+  launcher's, standing in for the operator's identity proxy (D26).
+- **Run it again:** `deploy/cluster-runner/smoke.sh`, and the `cluster-runner-smoke`
+  workflow when the runner changes. The workflow has not run on GitHub yet: the script has
+  run on a Windows host with Docker Desktop only.
 
 Follow-ups merged beside the slices: the scanner engine builds every ARN in the scan's
 partition; a workflow ticket is a row of the connector's delivery ledger, so a finding is

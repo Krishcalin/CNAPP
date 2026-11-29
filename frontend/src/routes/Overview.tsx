@@ -12,6 +12,7 @@ import { CloudRiskScore } from '../components/CloudRiskScore'
 import { CodeSecretsPanel, CompliancePanel, CoverageStrip as SourcesStrip, CustomizePanels, DastPanel, RunningVulnerablePanel, RuntimePanel, TrendsPanel } from '../components/DashboardPanels'
 import { AiOverviewPanel } from '../components/AiPanels'
 import { arrange, type ArrangedPanel } from '../lib/dashboard'
+import { CoverageBanner } from '../components/CoverageGate'
 import { SEVERITIES, sevColor, scoreColor, gradeColor } from '../lib/format'
 import { serverCapNote } from '../lib/cap'
 import type { OrgOverview as TOrg, AccountSummary, AttackPath, IngestedVuln, ScopeRow, Clouds, CloudRollup } from '../api/types'
@@ -20,22 +21,36 @@ import { NotScanned } from '../components/NotScanned'
 import { accountPosture, orgPosture, scoreToGrade, accountRowPosture, gradeDistribution, type PostureView } from '../lib/posture'
 import { frameworkRate } from '../lib/crosswalk'
 import { rankedCount, serverCapped } from '../lib/pathset'
+import { vulnCard } from '../lib/overview'
 
 /** External-CVE reachability roll-up — renders only when the account has ingested
  *  scanner output, so it never adds noise to accounts with no external scans. */
 function VulnRollup({ id }: { id: string }) {
-  const { data } = useFetch<IngestedVuln[]>(() => api.listVulns(id).catch(() => []), [id])
-  const rows = data ?? []
-  if (rows.length === 0) return null
-  const reachable = rows.filter((v) => v.on_attack_path && !v.suppressed).length
-  const kevReach = rows.filter((v) => v.kev && v.on_attack_path && !v.suppressed).length
+  // The read's failure used to be turned into an empty list, and an empty list hides the
+  // card: a hub that could not serve the CVEs looked like an account with none (C-22).
+  const card = vulnCard(useFetch<IngestedVuln[]>(() => api.listVulns(id), [id]))
+  if (card.state === 'loading' || card.state === 'none') return null
+  if (card.state === 'failed') {
+    return (
+      <Card className="p-4 flex items-center gap-4">
+        <span className="h-10 w-10 rounded-xl grid place-items-center shrink-0" style={{ background: 'var(--panel2)', color: 'var(--ink3)' }}><ShieldAlert size={20} /></span>
+        <div className="flex-1 min-w-0">
+          <div className="text-sm font-bold text-ink">External vulnerabilities · not loaded</div>
+          <div className="text-xs mt-0.5" style={{ color: 'var(--crit)' }}>
+            The uploaded CVEs for this account could not be read ({card.error}), so their reachability is not known. This is not a count of zero.
+          </div>
+        </div>
+      </Card>
+    )
+  }
+  const { total, reachable, kevReachable: kevReach } = card
   return (
     <Link to="/vulnerabilities" className="group block">
       <Card className="p-4 flex items-center gap-4 hover:border-accent/40 transition-colors">
         <span className="h-10 w-10 rounded-xl grid place-items-center shrink-0" style={{ background: 'var(--panel2)', color: 'var(--crit)' }}><ShieldAlert size={20} /></span>
         <div className="flex-1 min-w-0">
           <div className="text-sm font-bold text-ink">External vulnerabilities · ranked by reachability</div>
-          <div className="text-xs text-ink3 mt-0.5">{rows.length} CVE{rows.length === 1 ? '' : 's'} from SARIF/CycloneDX/SPDX uploads</div>
+          <div className="text-xs text-ink3 mt-0.5">{total} CVE{total === 1 ? '' : 's'} from SARIF/CycloneDX/SPDX uploads</div>
         </div>
         <div className="flex items-center gap-5">
           <div className="text-center"><div className="text-2xl font-extrabold tabular-nums" style={{ color: 'var(--high)' }}>{reachable}</div><div className="text-[11px] text-ink3 flex items-center gap-1"><Waypoints size={10} /> reachable</div></div>
@@ -292,6 +307,8 @@ function OrgView() {
       {panels.filter((p) => !p.hidden).map((p) => {
         const sections: Record<string, ReactNode> = {
           'cloud-risk': (<>
+      {/* what the figures below were computed over */}
+      <CoverageBanner what="these figures" />
       <CloudRiskScore />
           </>),
           insights: (<>

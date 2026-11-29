@@ -46,14 +46,14 @@ def _local_principal() -> Principal:
 
 def create_app():
     """Factory for `uvicorn deploy.local.local_server:create_app --factory`."""
-    if os.environ.get("OVERWATCH_LOCAL_DEV") != "1":
+    if (os.environ.get("MONITORCLOUD_LOCAL_DEV") or os.environ.get("OVERWATCH_LOCAL_DEV")) != "1":
         # A second, explicit gate. Copying this file onto a server is not enough to
         # arm it — the operator has to have set the variable too, and the variable
         # is named so that seeing it in a production manifest is itself the alarm.
         raise RuntimeError(
             "deploy/local/local_server.py is a DEVELOPMENT launcher with "
             "unauthenticated superadmin access. It refuses to start unless "
-            "OVERWATCH_LOCAL_DEV=1 is set. Production uses "
+            "MONITORCLOUD_LOCAL_DEV=1 is set. Production uses "
             "hub.cnapp_server:create_app_from_env with a real IdP-backed "
             "current_principal.")
     return cnapp_server.create_app_from_env(current_principal=_local_principal)

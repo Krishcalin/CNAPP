@@ -82,3 +82,74 @@ export function intervalLabel(h: number | undefined): string {
   const hit = INTERVALS.find(([v]) => v === (h ?? 0))
   return hit ? hit[1] : `Every ${h} hours`
 }
+
+// ── the summary tiles ─────────────────────────────────────────────────────────
+/** A severity figure for the summary, or the reason there is none. */
+export interface SeverityTile {
+  /** null: no registry has a stored scan, so there is no count, not a count of zero */
+  value: number | null
+  /** 'ok' only when the zero is established: every registry scanned, every image read */
+  tone: 'crit' | 'high' | 'ok' | 'plain' | 'muted'
+  /** why there is no figure, or why the figure is a lower bound; '' when it is whole */
+  why: string
+}
+
+export interface RegistrySummary {
+  registries: number
+  /** registries with a stored scan */
+  scanned: number
+  /** the names of the registries with none */
+  unscanned: string[]
+  images: number
+  okImages: number
+  /** images the latest scans listed and could not read */
+  unreadImages: number
+  critical: SeverityTile
+  high: SeverityTile
+  /** what the figures leave out, in words; null when they cover every registry and image */
+  note: string | null
+}
+
+/**
+ * The Registries summary. The tiles summed `last_scan?.critical ?? 0`, so a connector no
+ * scan had reached contributed a zero and the tile turned green: "0 critical" for a
+ * registry nobody had looked at (adversarial review 2026-11-22, C-9). A zero is green only
+ * when it is established; with a registry unscanned or an image unread it is a plain
+ * number beside the reason, and with nothing scanned there is no number at all.
+ */
+export function registrySummary(rows: readonly RegistryConnectorRow[]): RegistrySummary {
+  const scannedRows = rows.filter((r) => r.last_scan)
+  const unscanned = rows.filter((r) => !r.last_scan).map((r) => r.name)
+  const sum = (f: (ls: NonNullable<RegistryConnectorRow['last_scan']>) => number) =>
+    scannedRows.reduce((n, r) => n + (f(r.last_scan!) || 0), 0)
+  const images = sum((ls) => ls.images)
+  const okImages = sum((ls) => ls.ok)
+  const unreadImages = Math.max(0, images - okImages)
+  // a scan that failed, or that could not enumerate part of the registry, read less than
+  // the registry holds whatever its image counts say
+  const failed = scannedRows.filter((r) => {
+    const ls = r.last_scan!
+    return ls.status === 'failed' || ls.status === 'incomplete' || (ls.gaps ?? 0) > 0
+  }).length
+
+  const gaps: string[] = []
+  if (unscanned.length) {
+    gaps.push(`${unscanned.length} of ${rows.length} registr${rows.length === 1 ? 'y has' : 'ies have'} no stored scan (${unscanned.join(', ')})`)
+  }
+  if (failed) gaps.push(`${failed} registr${failed === 1 ? 'y’s' : 'ies’'} latest scan failed or was incomplete`)
+  if (unreadImages) gaps.push(`${unreadImages} image${unreadImages === 1 ? '' : 's'} could not be scanned`)
+  const whole = gaps.length === 0
+  const note = scannedRows.length === 0
+    ? (rows.length ? 'No registry has a stored scan yet, so there are no vulnerability counts. This is not a count of zero.' : null)
+    : whole ? null : `The counts are lower bounds: ${gaps.join('; ')}.`
+
+  const tile = (n: number, hot: 'crit' | 'high'): SeverityTile => {
+    if (scannedRows.length === 0) return { value: null, tone: 'muted', why: 'not scanned' }
+    if (n > 0) return { value: n, tone: hot, why: whole ? '' : 'at least' }
+    return whole ? { value: 0, tone: 'ok', why: '' } : { value: 0, tone: 'plain', why: 'in what was scanned' }
+  }
+  return {
+    registries: rows.length, scanned: scannedRows.length, unscanned, images, okImages, unreadImages,
+    critical: tile(sum((ls) => ls.critical), 'crit'), high: tile(sum((ls) => ls.high), 'high'), note,
+  }
+}

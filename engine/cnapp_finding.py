@@ -52,6 +52,28 @@ def v1_row(result: Any) -> Dict[str, Any]:
             "remediation_cmd": getattr(result, "remediation_cmd", "")}
 
 
+#: The words every reader of a row looks for to tell "this was not evaluated" from a
+#: verdict (``store.aws_state.is_not_evaluated``, matched in any letter case). The store
+#: owns the reading; this is the one place a provider's rows are given the words.
+NOT_EVALUATED_PREFIX = "NOT EVALUATED — "
+
+
+def not_established(message: str) -> str:
+    """The message of a WARN row whose record does not state the fact, marked NOT
+    EVALUATED the way Azure's ``_unstated`` rows are.
+
+    For Google Cloud and Oracle Cloud a WARN never means "slightly failing": it means the
+    record, or a read behind it, did not state what the check judges. Without the marker
+    the scorecard read such a row as a verdict: its controls counted as FAILED and its
+    check as evaluated, so a scope whose records were silent looked both worse (failed
+    controls nobody found failing) and better covered (no gap) than it was (review K-5).
+    A message that already says so is returned as it is."""
+    text = str(message)
+    if "not evaluated" in text.lower():
+        return text
+    return NOT_EVALUATED_PREFIX + text
+
+
 #: How many resources a catalog entry carries evidence for. The same bound as the
 #: entry's ``affected`` list, so the two cannot disagree about what is shown.
 EVIDENCE_CAP = 25

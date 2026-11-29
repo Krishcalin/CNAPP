@@ -10,6 +10,7 @@ import { PathGraph } from '../components/PathGraph'
 import { AttackPathCanvas } from '../components/AttackPathCanvas'
 import { BlastRadius } from '../components/BlastRadius'
 import { PathProof } from '../components/PathProof'
+import { PathWhatIf } from '../components/PathWhatIf'
 import { HopConditions } from '../components/HopConditions'
 import { sevColor } from '../lib/format'
 import { shortLabel } from '../lib/nodes'
@@ -160,6 +161,9 @@ function PathDetail({ p, chokes, account, scopeUid, onClose, onFocusNode, onExpa
           {/* what was read to believe each hop, and how to re-read it (AWS); why a hop is
               conditional, from the stored graph edges (every other cloud) */}
           {account ? <PathProof path={p} account={account} /> : <HopConditions path={p} scope={scopeUid} />}
+
+          {/* what removing a hop or a choke point would sever, on a copy of the graph */}
+          <PathWhatIf path={p} chokes={chokes} account={account} />
 
           {p.driving_findings?.length > 0 && (
             <div>

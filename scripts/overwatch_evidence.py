@@ -44,6 +44,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine import aws_ed25519          # noqa: E402  (vendored, pure-stdlib)
 from engine import aws_evidence_bundle as eb   # noqa: E402
+from engine import cnapp_envname            # noqa: E402
 
 GREEN, RED, YELLOW, DIM, RESET = "\033[32m", "\033[31m", "\033[33m", "\033[2m", "\033[0m"
 if os.environ.get("NO_COLOR") or not sys.stdout.isatty():
@@ -51,7 +52,7 @@ if os.environ.get("NO_COLOR") or not sys.stdout.isatty():
 
 #: Env var an operator can use instead of --key, so a CI job never puts the seed in argv
 #: (where it would land in the process table and in shell history).
-KEY_ENV = "OVERWATCH_EVIDENCE_SIGNING_KEY"
+KEY_ENV = cnapp_envname.current("EVIDENCE_SIGNING_KEY")
 
 
 def _read_seed(path: str | None) -> bytes:
@@ -59,7 +60,7 @@ def _read_seed(path: str | None) -> bytes:
     if path:
         with open(path, "r", encoding="utf-8") as f:
             return eb.seed_from_text(f.read())
-    env = os.environ.get(KEY_ENV)
+    env = cnapp_envname.read("EVIDENCE_SIGNING_KEY")
     if env:
         return eb.seed_from_text(env)
     raise SystemExit(

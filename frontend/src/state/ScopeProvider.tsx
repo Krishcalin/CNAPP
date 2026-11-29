@@ -1,6 +1,6 @@
 import { useCallback, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
-import { PANEL_PARAMS } from '../lib/deeplink'
+import { paramsForScope } from '../lib/deeplink'
 import { resolveScopeParam } from '../lib/scopes'
 import { ScopeCtx } from './scope'
 
@@ -12,18 +12,9 @@ export function ScopeProvider({ children }: { children: ReactNode }) {
 
   const setScope = useCallback(
     (s: string) => {
-      setParams(
-        (prev) => {
-          const p = new URLSearchParams(prev)
-          if (!s || s === 'org') p.delete('scope')
-          else p.set('scope', s)
-          // switching scope invalidates any open panel — its id belongs to the old
-          // account, so drop every panel param rather than resolve it to nothing.
-          for (const k of PANEL_PARAMS) p.delete(k)
-          return p
-        },
-        { replace: false },
-      )
+      // switching scope invalidates any open panel — its id belongs to the old account —
+      // but not the tab or the list/tree view the user is on (deeplink.paramsForScope).
+      setParams((prev) => paramsForScope(prev, s), { replace: false })
     },
     [setParams],
   )

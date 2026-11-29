@@ -1,9 +1,31 @@
 {
-  "total": 0,
+  "total": 1,
   "exposed": 0,
   "unencrypted": 0,
-  "by_type": {},
-  "by_tier": {},
-  "stores": [],
+  "encryption_unknown": 1,
+  "by_type": {
+    "AI": 1
+  },
+  "by_tier": {
+    "confidential": 1
+  },
+  "stores": [
+    {
+      "node_id": "arn:aws:sagemaker:us-east-1:234567890123:domain/d-studio-prod",
+      "kind": "SageMakerDomain",
+      "label": "studio-prod",
+      "data_types": [
+        "AI"
+      ],
+      "sensitivity_tier": "confidential",
+      "classifier": "tag",
+      "public": false,
+      "encrypted": null,
+      "encrypted_reason": "The scan's record of this store does not state whether it is encrypted at rest.",
+      "reachable_from_internet": false,
+      "reader_count": 0,
+      "exposure_rank": 0
+    }
+  ],
   "classification_gaps": []
 }

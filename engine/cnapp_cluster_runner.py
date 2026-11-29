@@ -118,6 +118,10 @@ HTTP_DEADLINE = 15.0
 #: Linux node, so a typed hostPath (Directory) never makes the runtime create one. /lib is
 #: there for the kubelet unit on distributions that keep it in /lib/systemd/system.
 DEFAULT_HOST_DIRS = ("/etc", "/lib", "/usr/lib", "/var/lib")
+#: The node scan's first retry after a run it could not deliver, in seconds; each further
+#: failure doubles it, up to the interval. Without it a hub that was down for a minute when
+#: the DaemonSet started left the node unreported for a whole interval (a day by default).
+RETRY_FIRST = 300
 
 
 class PostRefused(Exception):
@@ -832,6 +836,11 @@ def node_packages(fs: HostFS) -> Tuple[Optional[dict], dict]:
         if reason:
             reasons.append(reason)
     osr = aws_sidescan.parse_os_release(data) if data else None
+    if osr is None and data:
+        # Read, but it names no distribution (k3s's own node image ships PRETTY_NAME alone):
+        # say that, not "not readable", which sends the operator after a permission.
+        return None, {"state": "unread", "reason": f"{p} names no distribution (it has no ID), "
+                                                   f"so the package manager is unknown"}
     if osr is None:
         return None, {"state": "unread", "reason": "no os-release was readable"
                       + (f" ({'; '.join(reasons)})" if reasons else "")}
@@ -1240,6 +1249,17 @@ def parser() -> argparse.ArgumentParser:
     return ap
 
 
+def loop_delay(interval: int, failed: int) -> float:
+    """Seconds the node scan sleeps before its next run. After a delivered run, the
+    interval. After ``failed`` runs in a row that the hub did not take (unreachable,
+    refused, or the run itself raised), ``RETRY_FIRST`` doubling per failure, never longer
+    than the interval."""
+    full = float(max(300, int(interval)))
+    if failed <= 0:
+        return full
+    return min(full, float(RETRY_FIRST) * (2 ** min(failed - 1, 16)))
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parser().parse_args(argv)
     token = read_token(args.token_file)
@@ -1267,16 +1287,24 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         _log("node mode needs --node-name and --host-ip (the chart sets them from the "
              "downward API)")
         return EXIT_INCOMPLETE
+    failed = 0
     while True:
+        delivered = False
         try:
             code = run_node(args, hub=hub)
+            delivered = not hub.failures
         except Exception as e:                        # noqa: BLE001
             _log(scrub(f"the node run failed: {type(e).__name__}: {e}", token))
             code = EXIT_INCOMPLETE
         if not args.loop:
             return code
         hub.failures = []
-        time.sleep(max(300, args.interval) * random.uniform(0.9, 1.1))
+        failed = 0 if delivered else failed + 1
+        delay = loop_delay(args.interval, failed)
+        if failed:
+            _log(f"not delivered {failed} time(s) in a row; trying again in about "
+                 f"{int(delay)} seconds")
+        time.sleep(delay * random.uniform(0.9, 1.1))
 
 
 if __name__ == "__main__":

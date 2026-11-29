@@ -10,9 +10,10 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, it, expect } from 'vitest'
 import {
-  RISK_CATEGORIES, topRisks, rankRows, pathScores, cvssByNode, categoryOf,
+  RISK_CATEGORIES, topRisks, rankRows, pathScores, cvssByNode, categoryOf, scoreCaveats, scoreFor,
   type TopRiskRow,
 } from './toprisks'
+import { fullList, serverCapped } from './pathset'
 import type { AttackPath, FindingCatalogEntry, IngestedVuln } from '../api/types'
 
 const SAMPLE = join(process.cwd(), 'public', 'sample')
@@ -272,5 +273,62 @@ describe('over real-scan fixtures', () => {
     const catalog: FindingCatalogEntry[] = read(`account_${ACCTS[0]}_findings.json`)
     const placed = catalog.filter((e) => RISK_CATEGORIES.some((c) => categoryOf(e.check_id, c)))
     expect(placed.length / catalog.length).toBeGreaterThan(0.5)
+  })
+})
+
+// ── adversarial review 2026-11-22, C-8 and C-15 ───────────────────────────────
+describe('path scores are per account', () => {
+  const P = (account: string | undefined, score: number): AttackPath => ({
+    entry: 'internet', terminal: 't', terminal_kind: 'data', nodes: [], edges: [],
+    score, severity: 'CRITICAL', conditioned: false, vuln_pivot: false, kev: false,
+    active_threat: false, direct_public_crown: false, hard_floor_applied: false,
+    factors: {}, driving_findings: ['ATTACK-01'], rationale: '', account,
+  })
+
+  it('C-15: in the organization view another account’s path gives this account’s row no score', () => {
+    const out = topRisks(
+      [F({ check_id: 'ATTACK-01', account: '111' }), F({ check_id: 'ATTACK-01', account: '222' })],
+      [P('111', 91)], [])
+    const rows = out.find((r) => r.cat.slug === 'attack-paths')!.rows
+    expect(rows.map((r) => [r.account, r.score, r.basis])).toEqual([['111', 91, 'path'], ['222', null, null]])
+  })
+
+  it('each account’s row takes its own account’s score', () => {
+    const m = pathScores([P('111', 40), P('222', 91)])
+    expect(scoreFor(m, { account: '111', check_id: 'ATTACK-01' })).toBe(40)
+    expect(scoreFor(m, { account: '222', check_id: 'ATTACK-01' })).toBe(91)
+    expect(scoreFor(m, { account: '333', check_id: 'ATTACK-01' })).toBeUndefined()
+  })
+
+  it('a single account’s own list names no account and still scores its findings', () => {
+    const m = pathScores([P(undefined, 77)])
+    expect(scoreFor(m, { check_id: 'ATTACK-01' })).toBe(77)
+    expect(scoreFor(m, { account: '111', check_id: 'ATTACK-01' })).toBe(77)
+  })
+})
+
+describe('scoreCaveats', () => {
+  const none = { pathsError: null, paths: fullList<AttackPath>([]), vulnsError: null }
+
+  it('says nothing when every path is held and both reads succeeded', () => {
+    expect(scoreCaveats(none)).toEqual([])
+  })
+
+  it('C-8: a failed path read is said with its reason, not swallowed into "no path score"', () => {
+    const got = scoreCaveats({ ...none, pathsError: 'HTTP 503', paths: null })
+    expect(got).toHaveLength(1)
+    expect(got[0]).toMatch(/^Attack-path scores are unavailable: the attack paths did not load \(HTTP 503\)/)
+  })
+
+  it('C-8: the organization’s capped list is "top 10 of 47", with the hub’s own total', () => {
+    const got = scoreCaveats({ ...none, paths: serverCapped(new Array<AttackPath>(10).fill({} as AttackPath), 47) })
+    expect(got[0]).toMatch(/^Attack-path scores cover the top 10 of 47 ranked paths only\./)
+    expect(got[0]).toMatch(/shows no path score/)
+  })
+
+  it('a failed CVE read is said too, beside the path caveat', () => {
+    const got = scoreCaveats({ pathsError: 'timeout', paths: null, vulnsError: 'HTTP 500' })
+    expect(got).toHaveLength(2)
+    expect(got[1]).toMatch(/^CVSS scores are unavailable: the vulnerabilities did not load \(HTTP 500\)/)
   })
 })

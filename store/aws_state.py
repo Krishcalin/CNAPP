@@ -91,7 +91,13 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 # (REGISTRY_ADMIN_DDL), likewise.
 # v58 (D39, request counts from the runtime AI control): aidr_traffic (AIDR_TRAFFIC_DDL),
 # likewise.
-SCHEMA_VERSION = 58
+# v59 (adversarial review 2026-11-22, A-8): a connector's name is unique inside its
+# workspace, not across the hub. connectors gains workspace_id (the workspace it was bound
+# to, which never changes), the hub-wide ix_conn_name is dropped and ix_conn_ws_name takes
+# its place. Applied on any open that finds the column or the index missing
+# (aws_state_dialect.CONNECTOR_NAME_UPGRADE), whatever the version stamp says. The index
+# is NOT in _DDL: _DDL runs before the column is added to an existing table.
+SCHEMA_VERSION = 59
 KEY_VERSION = 1
 
 #: Every connector type the hub can route findings to, and the ONE place the list lives.
@@ -711,8 +717,11 @@ CREATE TABLE IF NOT EXISTS connectors(
   secret_ref TEXT,
   created_by TEXT,
   last_test_at INTEGER, last_test_status TEXT, last_test_detail TEXT,
-  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
-CREATE UNIQUE INDEX IF NOT EXISTS ix_conn_name ON connectors(name);
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+  workspace_id TEXT);
+-- v59: the name is unique per workspace. Its index (ix_conn_ws_name) is created by
+-- aws_state_dialect.CONNECTOR_NAME_UPGRADE on every open, after workspace_id is added
+-- to a table that predates it. The hub-wide ix_conn_name is dropped there.
 
 CREATE TABLE IF NOT EXISTS connector_rules(
   id INTEGER PRIMARY KEY AUTOINCREMENT,

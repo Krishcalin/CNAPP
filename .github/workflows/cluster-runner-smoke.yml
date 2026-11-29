@@ -1,0 +1,70 @@
+# The in-cluster runner, run in a real cluster.
+#
+# WHY THIS EXISTS
+# ---------------
+# tests/test_cluster_runner.py proves the runner against a temporary host tree, a fake API
+# server and loopback peers. That left everything a real cluster decides unproven: whether
+# the chart is admitted under Pod Security "restricted", whether the ClusterRole as shipped
+# is what the API server needs to see (and nothing more), whether the NetworkPolicy lets the
+# runner reach the hub and the API server, and whether what it posts is what the hub stores
+# and a scan reads. deploy/cluster-runner/smoke.sh runs all of it in k3s (one container,
+# pinned by digest in the script) against a hub started from this checkout, and reads the
+# API server's audit log for what the runner actually asked for.
+#
+# The suite (suite.yml) never reaches a cluster or the network; this job is the only place
+# the runner meets one. It runs when the runner, its chart, its image or the hub's side of
+# the push changes, and on demand.
+name: cluster-runner-smoke
+
+on:
+  workflow_dispatch: {}
+  push:
+    paths:
+      # A path filter naming a file that no longer exists does not error -- the job simply
+      # never runs again. tests/test_cluster_runner_smoke.py holds every entry to a real
+      # path, and the engine entries to deploy/cluster-runner/modules.txt.
+      - "engine/cnapp_cluster_runner.py"
+      - "engine/aws_kube.py"
+      - "engine/aws_layer_fetch.py"
+      - "engine/aws_sidescan.py"
+      - "engine/aws_sidescan_bdb.py"
+      - "engine/aws_sidescan_malware.py"
+      - "engine/cnapp_collect.py"
+      - "engine/cnapp_ref.py"
+      - "engine/k8s_adapters.py"
+      - "engine/k8s_core.py"
+      - "engine/k8s_node_cis.py"
+      - "engine/k8s_probe.py"
+      - "engine/k8s_runner.py"
+      - "engine/k8s_source.py"
+      - "engine/k8s_runner_checks.py"
+      - "hub/cnapp_k8s_runner.py"
+      - "deploy/cluster-runner/**"
+      - "deploy/helm/overwatch-cluster-runner/**"
+      - "deploy/kubernetes/overwatch-reader.yaml"
+      - "deploy/scan-runner/engines.lock"
+      - "tests/test_cluster_runner_smoke.py"
+      - ".github/workflows/cluster-runner-smoke.yml"
+
+concurrency:
+  group: cluster-runner-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+# Read-only token: the job checks out, builds two local images and runs them. It pushes
+# nothing and publishes nothing.
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: k3s smoke run
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+
+      - name: Run the in-cluster runner in k3s against a hub from this checkout
+        # docker, curl and helm are on the runner image. The script pulls the pinned k3s
+        # image, the pinned Python base images and the one pinned wheel; it publishes no
+        # host port and removes everything it made, pass or fail.
+        run: bash deploy/cluster-runner/smoke.sh

@@ -10,7 +10,7 @@ The roadmap proposed shipping with a warning inside the tool descriptions. Those
 by the MODEL, not by the engineer editing a config file, which makes them a disclaimer
 rather than a boundary. D6 was ruled the other way: the boundary is ENFORCED.
 
-    1. FAIL-CLOSED START. Without OVERWATCH_MCP_ACK_CLIENT_EGRESS=1 the server refuses to
+    1. FAIL-CLOSED START. Without MONITORCLOUD_MCP_ACK_CLIENT_EGRESS=1 the server refuses to
        run and explains why on stderr. This does not make anyone safer by itself — it
        makes the egress a decision somebody made rather than a default nobody noticed.
 
@@ -62,6 +62,8 @@ import sys
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
+from engine import cnapp_envname
+
 VERSION = "1.0.0"
 SERVER_NAME = "overwatch"
 
@@ -70,10 +72,10 @@ SERVER_NAME = "overwatch"
 PROTOCOL_VERSION = "2025-06-18"
 SUPPORTED_PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")
 
-ACK_ENV = "OVERWATCH_MCP_ACK_CLIENT_EGRESS"
-IDENTIFIERS_ENV = "OVERWATCH_MCP_SERVE_IDENTIFIERS"
-REPORT_ENV = "OVERWATCH_MCP_REPORT"
-AUDIT_ENV = "OVERWATCH_MCP_AUDIT"
+ACK_ENV = cnapp_envname.current("MCP_ACK_CLIENT_EGRESS")
+IDENTIFIERS_ENV = cnapp_envname.current("MCP_SERVE_IDENTIFIERS")
+REPORT_ENV = cnapp_envname.current("MCP_REPORT")
+AUDIT_ENV = cnapp_envname.current("MCP_AUDIT")
 
 DEFAULT_AUDIT = os.path.join("evidence", "mcp_audit.jsonl")
 
@@ -211,8 +213,8 @@ def gate(env: Optional[Dict[str, str]] = None) -> Tuple[bool, bool]:
     Split out as a pure function so the refusal is testable without spawning a process —
     the gate is the whole point of the slice, and a gate nobody tests is a comment."""
     e = os.environ if env is None else env
-    return (e.get(ACK_ENV, "").strip() == "1",
-            e.get(IDENTIFIERS_ENV, "").strip() == "1")
+    return ((cnapp_envname.read("MCP_ACK_CLIENT_EGRESS", "", e) or "").strip() == "1",
+            (cnapp_envname.read("MCP_SERVE_IDENTIFIERS", "", e) or "").strip() == "1")
 
 
 # ── tools ───────────────────────────────────────────────────────────────────
@@ -635,9 +637,9 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="overwatch-mcp",
         description="Local read-only MCP server over a finished MonitorCloud scan report.")
-    p.add_argument("--report", default=os.environ.get(REPORT_ENV),
+    p.add_argument("--report", default=cnapp_envname.read("MCP_REPORT"),
                    help="Path to a scan JSON report (or set %s)." % REPORT_ENV)
-    p.add_argument("--audit", default=os.environ.get(AUDIT_ENV, DEFAULT_AUDIT),
+    p.add_argument("--audit", default=cnapp_envname.read("MCP_AUDIT", DEFAULT_AUDIT),
                    help="JSONL audit log of every tool call.")
     return p
 

@@ -9,6 +9,9 @@ import { SeverityChip } from '../components/paths'
 import { FindingDetail } from '../components/FindingDetail'
 import { useDeepLinkPanel } from '../lib/deeplink'
 import { ownerFor, slaFor, iacFor, ticketFor, type Sla } from '../lib/remediationloop'
+import { remediationCoverage } from '../lib/remediationCoverage'
+import { loadPathView, type PathView } from '../lib/pathset'
+import { findOpen, findingKey } from '../lib/findingsView'
 import type { ChokePoint, FindingCatalogEntry, Remediation as Remed } from '../api/types'
 
 // ── the remediation-loop furniture: owner, SLA, IaC fix, filable ticket ───────
@@ -236,15 +239,22 @@ function ChokeCard({ c, dataTour }: { c: ChokePoint; dataTour?: string }) {
   )
 }
 
-interface RemData { chokes: ChokePoint[]; findings: FindingCatalogEntry[] }
+interface RemData { view: PathView; findings: FindingCatalogEntry[] }
 
 export function Remediation() {
   const { scope } = useScope()
   const isOrg = scope === 'org'
+  // The choke points with the hub's own total and whether anything was scanned
+  // (lib/pathset): the summary's ten were shown as the count, and an unscanned
+  // organization read "nothing to remediate" (adversarial review 2026-11-22, C-12).
   const { data, loading, error } = useFetch<RemData>(
-    () => isOrg
-      ? Promise.all([api.orgOverview(), api.orgFindings()]).then(([o, f]) => ({ chokes: o.top_choke_points, findings: f }))
-      : Promise.all([api.accountSummary(scope), api.findings(scope)]).then(([s, f]) => ({ chokes: s.choke_points, findings: f })),
+    () => Promise.all([
+      loadPathView(scope, {
+        orgOverview: api.orgOverview, accountSummary: api.accountSummary,
+        accountPaths: api.paths, scopePaths: api.scopePaths,
+      }),
+      isOrg ? api.orgFindings() : api.findings(scope),
+    ]).then(([view, findings]) => ({ view, findings })),
     [scope])
   // shares the ?detail codec with Findings — a finding stays open across both screens.
   const [openId, setOpenId] = useDeepLinkPanel('detail')
@@ -252,9 +262,16 @@ export function Remediation() {
   if (loading) return <Loader />
   if (error) return <ErrorNote msg={error} />
   if (!data) return null
-  const { chokes, findings } = data
-  const open = openId ? (findings.find((e) => e.check_id === openId) ?? null) : null
+  const { view, findings } = data
+  const chokes = view.chokes.items
+  // by account in the organization view: the same check exists once per account, and the
+  // first match opened another account's finding
+  const open = findOpen(findings, openId)
   const fixable = findings.filter((f) => f.remediation_cmd)
+  const cover = remediationCoverage({
+    scanned: view.scanned, chokes: view.chokes, paths: view.paths, findings: findings.length,
+    unscanned: view.unscanned, caveats: view.caveats,
+  })
   const totalCut = chokes[0] ? chokes[0].paths_severed : 0
   const totalPaths = chokes[0] ? chokes[0].total_paths : 0
 
@@ -262,8 +279,14 @@ export function Remediation() {
     <div className="p-6 md:p-8 max-w-[1440px] mx-auto">
       <div className="mb-5">
         <h1 className="text-2xl font-extrabold tracking-tight text-ink flex items-center gap-2"><Wrench size={22} className="text-accent" /> Remediation</h1>
-        <p className="text-ink2 text-sm mt-1">{isOrg ? 'Organization' : `Account ${scope}`} · {chokes.length} choke point{chokes.length === 1 ? '' : 's'} · {fixable.length} fixable findings</p>
+        <p className="text-ink2 text-sm mt-1">{isOrg ? 'Organization' : `Account ${scope}`} · {cover.chokeCount} · {fixable.length} fixable finding{fixable.length === 1 ? '' : 's'}</p>
       </div>
+
+      {cover.notes.length > 0 && (
+        <Card className="p-3 mb-4 text-sm flex flex-col gap-1">
+          {cover.notes.map((n) => <div key={n} className="text-ink2">{n}</div>)}
+        </Card>
+      )}
 
       {chokes.length > 0 && (
         <div data-tour="remediation-hero" className="rounded-2xl px-5 py-4 mb-5" style={{ background: 'var(--accentdim)' }}>
@@ -274,7 +297,7 @@ export function Remediation() {
 
       <h2 className="text-sm font-bold text-ink mb-3 flex items-center gap-1.5"><Scissors size={15} /> Fixes that cut the most paths (choke points)</h2>
       {chokes.length === 0 ? (
-        <Card><Empty icon={<Scissors size={24} />}>No choke points. There are no critical attack paths to cut.</Empty></Card>
+        <Card><Empty icon={<Scissors size={24} />}>{cover.chokesEmpty}</Empty></Card>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 mb-8">
           {chokes.map((c, i) => <ChokeCard key={i} c={c} dataTour={i === 0 ? 'choke-card-0' : undefined} />)}
@@ -283,7 +306,7 @@ export function Remediation() {
 
       <h2 className="text-sm font-bold text-ink mb-3 flex items-center gap-1.5"><Wrench size={15} /> Fixes by finding{fixable.length > 0 && <span className="font-normal text-ink3">· {fixable.length.toLocaleString()}</span>}</h2>
       {fixable.length === 0 ? (
-        <Card><Empty>Nothing to remediate in this scope.</Empty></Card>
+        <Card><Empty>{cover.fixesEmpty}</Empty></Card>
       ) : (
         <div className="flex flex-col gap-2">
           {fixable.map((e, i) => (
@@ -300,7 +323,7 @@ export function Remediation() {
                 <OwnerChip e={e} />
                 <SlaChip sla={slaFor(e.severity)} />
                 {e.account && <span className="font-mono text-[12px] text-ink3 hidden lg:block">{e.account}</span>}
-                <button onClick={() => setOpenId(e.check_id)} className="text-xs font-semibold text-accent shrink-0 ml-auto">Full remediation →</button>
+                <button onClick={() => setOpenId(findingKey(e, isOrg))} className="text-xs font-semibold text-accent shrink-0 ml-auto">Full remediation →</button>
               </div>
               <span className="text-xs text-ink3 block mb-2 truncate">{firstSentence(e.risk)}</span>
               <CopyField text={e.remediation_cmd} dataTour={i === 0 ? 'copy-fix' : undefined} />

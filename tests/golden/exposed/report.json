@@ -14866,6 +14866,7 @@
   "effective_permissions": {
     "boundary_evaluated": false,
     "scp_evaluated": false,
+    "scp_status": "scps_not_enabled",
     "rcp_evaluated": false,
     "rbp_evaluated": false,
     "pruned_edges": [],

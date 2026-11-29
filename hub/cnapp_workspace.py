@@ -348,13 +348,22 @@ class WorkspaceStore:
         """Bind a connector to a workspace (connector_id PK => exactly one workspace). A
         re-bind to a DIFFERENT workspace is refused — a connector must never be silently
         moved across tenants (the isolation invariant); re-binding to the SAME workspace is
-        an idempotent no-op. Callers wrap this in the same txn as upsert_connector."""
+        an idempotent no-op. Callers wrap this in the same txn as upsert_connector.
+
+        The binding is also written to ``connectors.workspace_id`` (schema v59), which is
+        what makes a connector's name unique inside its workspace and not across the hub.
+        So a bind into a workspace that already holds that name raises the store's
+        unique violation, and the caller's transaction rolls the connector back."""
         existing = self.workspace_of_connector(connector_id)
+        if existing is not None and existing != workspace_id:
+            # Never name the other workspace: the caller is, by definition, not in it.
+            raise ValueError(
+                f"connector {connector_id} is already bound to another workspace")
+        self._be.execute(
+            "UPDATE connectors SET workspace_id=? WHERE connector_id=? AND "
+            "(workspace_id IS NULL OR workspace_id <> ?)",
+            (workspace_id, connector_id, workspace_id))
         if existing is not None:
-            if existing != workspace_id:
-                # Never name the other workspace: the caller is, by definition, not in it.
-                raise ValueError(
-                    f"connector {connector_id} is already bound to another workspace")
             return
         self._be.execute(
             "INSERT INTO connector_workspace(connector_id, workspace_id, created_at) "

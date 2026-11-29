@@ -223,3 +223,41 @@ export function byTier(risks: ToxicRisk[]): { tier: TierCount; items: ToxicRisk[
   return TIER_ORDER.map((tier) => ({ tier, items: risks.filter((r) => tierOf(r.factorCount) === tier) }))
     .filter((s) => s.items.length > 0)
 }
+
+// ── how much of the scope the list covers ───────────────────────────────────────
+export interface ToxicCoverage {
+  /** true when a resource or a property may be missing, so every count is a lower bound */
+  lowerBound: boolean
+  /** what an EMPTY list means here: never "nothing toxic" over paths the screen did not hold */
+  emptyText: string
+}
+
+/**
+ * Whether the screen's counts are the scope's, and what an empty list may say.
+ *
+ * The counts are fused from the paths the console holds. They are the scope's own only when
+ * it holds every ranked path, the cross-account read succeeded and was not cut, every
+ * active account has a scan, and no scan said its ranking was cut. Otherwise they are lower
+ * bounds and are labelled so on each tile; the note above the tiles alone left "7" reading
+ * as the count (adversarial review 2026-11-22, C-7). An empty list after a FAILED
+ * cross-account read used to read "no resource in this scope…".
+ */
+export function toxicCoverage(c: {
+  pathsComplete: boolean
+  crossCut: boolean
+  crossError: string | null
+  unscannedAccounts: number
+  caveats: number
+}): ToxicCoverage {
+  const lowerBound = !c.pathsComplete || c.crossCut || !!c.crossError || c.unscannedAccounts > 0 || c.caveats > 0
+  const emptyText = c.crossError
+    ? 'No resource on the attack paths that loaded has two or more risk properties. The cross-account paths did not load, so this is not the whole organization.'
+    : !c.pathsComplete || c.crossCut
+      ? 'No resource on the listed attack paths has two or more risk properties. The hub listed only its top-ranked paths, so this is not the whole scope.'
+      : c.unscannedAccounts > 0
+        ? 'No resource on the scanned accounts’ attack paths has two or more risk properties. Accounts with no scan are not covered.'
+        : c.caveats > 0
+          ? 'No resource on the ranked attack paths has two or more risk properties. The scan did not rank every path, so this is not the whole scope.'
+          : 'No resource in this scope has two or more risk properties on its attack paths.'
+  return { lowerBound, emptyText }
+}

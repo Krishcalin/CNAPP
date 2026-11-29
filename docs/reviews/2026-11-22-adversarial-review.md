@@ -11,7 +11,11 @@ not hold, the finding is left **open** and says so.
 Status: **fixed** (in the commit that adds this file, with a regression test), **partly
 fixed**, or **open** (not changed; the reason is given).
 
-54 findings: 35 fixed, 4 partly fixed, 15 open.
+54 findings: 46 fixed, 3 partly fixed, 5 open. (On 2026-11-29 the console findings C-7, C-8, C-9,
+C-12, C-15, C-18 and C-22, the hub findings A-4, A-8 and I-6, the Google Cloud finding K-5 and the
+Kubernetes finding K-1 were closed, and K-4 was fixed everywhere except the two places its row
+names; each row below says what was already fixed by then and what that pass changed. Still
+open, each for an owner's decision: A-3, A-6, K-3, K-7, K-8.)
 
 ## 1. Backend changes since the last review (`5faf3a5..f8c7154`)
 
@@ -28,11 +32,11 @@ fixed**, or **open** (not changed; the reason is given).
 | A-1 | HIGH | A non-AWS scope's findings were previewed against, and delivered through, `ws-default`'s connectors, signed with its secret. `_account_ws` resolved the workspace through the accounts table, where a scope uid has no row. | fixed |
 | A-2 | HIGH | Every workspace's authored controls were applied to, and returned with, a non-AWS scope's findings (and an unbound AWS account's): another tenant's control text disclosed, and any tenant able to plant a CRITICAL-labelled row in everybody else's findings. | fixed |
 | A-3 | MEDIUM | Workspace status `suspended` / `archived` is stored and enforced nowhere. | **open**: enforcing it is a behaviour the product has never had (which routes refuse, what the scheduler does); it needs a decision, not a patch |
-| A-4 | MEDIUM | The visibility scrub recognises only 12-digit AWS ids, so a restricted member reads hidden Azure/GCP/Kubernetes scope ids from connector rules and application ARNs. | **open**: needs the scrub to know each workspace's hidden scopes and their native ids |
+| A-4 | MEDIUM | The visibility scrub recognises only 12-digit AWS ids, so a restricted member reads hidden Azure/GCP/Kubernetes scope ids from connector rules and application ARNs. | fixed (2026-11-29): the scrub reads the workspace's scopes from the scope store and withholds a string naming a hidden one by scope uid or native id (`Visibility.names_hidden_scope`); it withholds everything when the store cannot be read. A connection's `trust_binding` values (a tenant id beside a subscription) are not scope records and are not matched. |
 | A-5 | MEDIUM | A platform administrator with no workspace selected writes into `ws-default`; a report schedule could join one tenant's connector to another's account. | partly fixed: a schedule's connector and account must belong to the schedule's workspace. Connectors and accounts created with no workspace selected still bind to `ws-default`. |
 | A-6 | MEDIUM | Onboarding binds an account id or scope uid to the first caller, with no proof of control and no release route. | **open**: design (bind on validation, expiry, a release route) |
 | A-7 | LOW | A visibility restriction was accepted for a principal who is not a member, and then restricted nobody. | fixed |
-| A-8 | LOW | Connector names are unique hub-wide, so a tenant can test for another tenant's connector name. | **open**: needs a schema migration |
+| A-8 | LOW | Connector names are unique hub-wide, so a tenant can test for another tenant's connector name. | fixed (2026-11-29, schema v59): the name is unique inside the workspace (`connectors.workspace_id`, `ix_conn_ws_name`); the hub-wide `ix_conn_name` is dropped on both engines. No code looks a connector up by name. A rename onto a taken name is a 400 (it was an unhandled error). |
 
 ## 3. Untrusted input and outbound requests
 
@@ -43,7 +47,7 @@ fixed**, or **open** (not changed; the reason is given).
 | I-3 | MEDIUM-HIGH | An image layer of empty tar headers exhausted memory: `getmembers()` ran before the entry cap. | fixed |
 | I-4 | MEDIUM | A quadratic regex over SARIF message text (20 s at 320 KB, GIL held). | fixed |
 | I-5 | MEDIUM | A tenant-chosen endpoint's response was read without a bound (*read only*). | partly fixed: 1 MiB default. There is still no total deadline for a slow stream. |
-| I-6 | MEDIUM | Request bodies are read and parsed before authentication, with no size cap. | **open**: belongs in an ASGI middleware with per-route limits |
+| I-6 | MEDIUM | Request bodies are read and parsed before authentication, with no size cap. | fixed (2026-11-29): `hub/cnapp_body_limit.py`, an ASGI middleware outside every dependency. 413 before the body is read when `Content-Length` is over the route's limit, and at the limit for a chunked body. 1 MiB by default; twenty document and feed routes carry a larger limit taken from a bound the code already holds. |
 | I-7 | MEDIUM | `must_change_password` was enforced only by the console. | fixed |
 | I-8 | LOW | Sign-in took twice as long for an unknown user as for a known one. | fixed |
 | I-9 | LOW | A deeply nested SARIF document raised `RecursionError`, answered as 503. | fixed: 400 |
@@ -52,11 +56,11 @@ fixed**, or **open** (not changed; the reason is given).
 
 | Id | Sev | Finding | Status |
 |---|---|---|---|
-| K-1 | HIGH | K8S-RBAC-01/02 and K8S-KIEM-01 trusted a binding as Kubernetes' own on its bootstrap label alone, so a user added to the built-in `cluster-admin` binding passed. | partly fixed: K8S-RBAC-02 now judges every subject. K8S-RBAC-01 and K8S-KIEM-01 are open: exempting only the subjects Kubernetes ships needs a table of them that the repository does not hold. |
+| K-1 | HIGH | K8S-RBAC-01/02 and K8S-KIEM-01 trusted a binding as Kubernetes' own on its bootstrap label alone, so a user added to the built-in `cluster-admin` binding passed. | fixed (2026-11-29): the repository now holds that table, built from Kubernetes' own bootstrap policy at the release tags 1.26 to 1.37 (`engine/k8s_rbac_defaults.json`, sources in `tests/k8s_bootstrap_rbac/`). K8S-RBAC-01, K8S-RBAC-02, the K8S-RBAC grant checks and K8S-KIEM-01 exempt only the exact subject Kubernetes ships on the exact binding and role; the label is not read. `tests/test_k8s_rbac_defaults.py`. Not covered: a built-in role whose rules were changed. |
 | K-2 | HIGH | Any namespace named `kube-*` was skipped by every pod, PSA and NetworkPolicy check. | fixed: only `kube-system`, `kube-public`, `kube-node-lease` |
 | K-3 | HIGH | An operator-made binding that lets a `kube-system` ServiceAccount read Secrets passes K8S-RBAC-03. | **open**: `test_a_component_installed_into_kube_system_is_not_a_finding` pins this as a deliberate decision |
-| K-4 | HIGH | Any subject named `system:<anything>` is treated as a component, so `system:backdoor` holding cluster-admin passes K8S-RBAC-02. | **open**: needs an allowlist of real component names, a fact the repository does not hold |
-| K-5 | MEDIUM | Google Cloud "not stated" WARN rows carry no NOT EVALUATED marker, so their controls count as failed and their checks as evaluated. | **open**: changes every Google Cloud scorecard and the generated scope samples; to be done deliberately |
+| K-4 | HIGH | Any subject named `system:<anything>` is treated as a component, so `system:backdoor` holding cluster-admin passes K8S-RBAC-02. | partly fixed (2026-11-29): fixed for the generic Kubernetes checks, the identity graph and the IaC checks: no `system:` name is a component. A user or group is exempt only as a row of the table of what Kubernetes ships (see K-1). The EKS path's `KSPM-03` in the AWS scanner and the unused-binding check still skip a `system:` name: **open** there. |
+| K-5 | MEDIUM | Google Cloud "not stated" WARN rows carry no NOT EVALUATED marker, so their controls count as failed and their checks as evaluated. | fixed: every Google Cloud WARN row is marked `NOT EVALUATED` where the row is made (`gcp_checks._result`, through `cnapp_finding.not_established`), the marker Azure's rows carry and `aws_state.is_not_evaluated` reads. No row changed between WARN and FAIL. Oracle Cloud had the same gap and takes the same line. Google Cloud scorecards change: controls that only such rows name move from failed to not evaluated, and checks with only such rows leave the evaluated count. |
 | K-6 | MEDIUM | AZ-AGW-02 raised (`min()` of nothing) on a gateway whose listeners name a profile the record does not list, aborting the scope's evaluation. | fixed |
 | K-7 | MEDIUM | GCP-VM-02 cites CIS-GCP 4.2 for any service account with the cloud-platform scope; 4.2 concerns the default account. | **open**: narrowing the check loses coverage; the citation is the owner's call |
 | K-8 | MEDIUM | GCP-IAM-02 fails on a Google-managed service agent holding Editor. | **open**: rests on a provider default not verifiable from the repository |
@@ -75,22 +79,22 @@ fixed**, or **open** (not changed; the reason is given).
 | C-4 | HIGH | "Offboard" made no request: it hid the row in the browser while the hub kept scanning. | fixed: it says the hub has no such route |
 | C-5 | HIGH | A failed scan-cadence change left the new cadence on screen. | fixed |
 | C-6 | MEDIUM | Failed re-validate and re-scan were invisible; re-scan stamped "just now" before any scan ran. | fixed |
-| C-7 | MEDIUM | Toxic Risks counts over the capped top ten, drops a failed cross-account read, and says "nothing toxic" for an unscanned organization. | **open** |
-| C-8 | MEDIUM | On-path markers read from the capped top-ten list. | partly fixed: External Exposure and AI Security now read the full list. Top Risks and the shared dashboard still read the capped one, and Top Risks swallows a failed read. |
-| C-9 | MEDIUM | Registries showed "not scanned" and "clean" on the same image. | fixed. The green zero tiles for a connector with no scan are open. |
+| C-7 | MEDIUM | Toxic Risks counts over the capped top ten, drops a failed cross-account read, and says "nothing toxic" for an unscanned organization. | fixed. The follow-up review (SC-1, SC-2) had fixed the unscanned organization, the dropped cross-account read and the cut cross-account list. Still true on 2026-11-29 and fixed then: the tiles printed lower bounds as plain counts (each now says "at least"), an empty list after a failed cross-account read said "no resource in this scope", and the organization list left out the other clouds' paths (`toxic.toxicCoverage`). |
+| C-8 | MEDIUM | On-path markers read from the capped top-ten list. | fixed: External Exposure and AI Security read the full list. On 2026-11-29 Top Risks and the shared dashboard (`CategoryDashboard`) were moved to it too (`pathset.loadPaths`); a cut list reads "top 10 of 47", and Top Risks shows a failed path or CVE read with its reason instead of ranking without it (`toprisks.scoreCaveats`). |
+| C-9 | MEDIUM | Registries showed "not scanned" and "clean" on the same image. | fixed. The green zero tiles for a connector with no scan were fixed on 2026-11-29: with no stored scan a tile reads "not scanned", and a zero is green only when every registry was scanned and every image read (`registries.registrySummary`). |
 | C-10 | MEDIUM | A failed SBOM diff read "only one snapshot". | fixed |
 | C-11 | MEDIUM | "Open pull request" printed "requested" when the request failed. | fixed |
-| C-12 | MEDIUM | Remediation presents capped choke points as the count, and "Nothing to remediate" when nothing was scanned. | **open** |
+| C-12 | MEDIUM | Remediation presents capped choke points as the count, and "Nothing to remediate" when nothing was scanned. | fixed (2026-11-29): the header reads "top 10 of 47 choke points" with the hub's own total, an unscanned scope says no scan has completed in place of both lists, and accounts with no scan are named (`remediationCoverage`). |
 | C-13 | HIGH | A single feed's failed signature update showed "updated" in green. | fixed |
 | C-14 | HIGH | A compliance framework with nothing assessed read "this framework passes". | fixed |
-| C-15 | MEDIUM | On-path is keyed by check id alone, so in the organization view another account's path marks this account's resource. | **open**: needs path links keyed by account and matched against the path's nodes |
+| C-15 | MEDIUM | On-path is keyed by check id alone, so in the organization view another account's path marks this account's resource. | fixed. The follow-up review (FD-1) had keyed a finding's path link by account. Still true on 2026-11-29 and fixed then, in the console alone (a path already carries its account and its nodes): a resource card was marked from the check id with the account dropped; it is now on a path only when a finding on it drives a path of its own account and it is one of that path's nodes (`lib/onpath`). Top Risks' path scores, the Pen Test Planner's on-path counts and the shared dashboard's markers were keyed by check id alone and are keyed by account too. |
 | C-16 | MEDIUM | A driver written `CHECK:detail` was never matched on the asset and machine pages. | fixed |
 | C-17 | MEDIUM | Application findings: the by-check panel and filter counts were over the cut list while the banner said otherwise. | fixed: labelled as of the listed rows |
-| C-18 | MEDIUM | A data store whose encryption is unknown is shown "Unencrypted" (the hub sends `false` for unknown). | **open**: needs the hub to send a third state |
+| C-18 | MEDIUM | A data store whose encryption is unknown is shown "Unencrypted" (the hub sends `false` for unknown). | fixed (2026-11-29): the hub serves `encrypted` as `true`, `false` or `null` with `encrypted_reason`, and counts the `null` stores in `encryption_unknown`, never in `unencrypted`. The data inventory shows such a store as "Encryption not established" with the reason, on the card, in the drawer, in a tile and in a filter. |
 | C-19 | MEDIUM | The compliance framework page's "Affected resources" omitted resources the entries count but do not list. | fixed |
 | C-20 | MEDIUM | Links dropped `?scope=` and opened the organization's, or another account's, item. | fixed for the Compliance cards, the custom framework page and the dashboard drawer |
 | C-21 | LOW | "first seen never", "resolved never", and dashes standing in for a figure. | fixed |
-| C-22 | LOW | A failed saved question in Graph Explorer shows the whole graph under the question's chip; Overview hides its vulnerability card when the read fails; the Cloud Accounts tab is dropped on a scope switch. | **open** |
+| C-22 | LOW | A failed saved question in Graph Explorer shows the whole graph under the question's chip; Overview hides its vulnerability card when the read fails; the Cloud Accounts tab is dropped on a scope switch. | fixed (2026-11-29), all three. A failed question shows its reason, no chip and no filter; a question that matched nothing draws nothing (an empty result used to mean "all"). The vulnerability card shows a failed read as failed. A scope switch keeps `tab` and `view` and still closes every panel (`deeplink.paramsForScope`). |
 
 ## What was checked and found sound
 

@@ -3,7 +3,8 @@ import {
   byCheck, evidenceOn, exposedResources, filterResources, filtersActive, findingKey,
   onAttackPath, worstCounts, NO_FILTERS,
 } from './exposure'
-import type { FindingCatalogEntry } from '../api/types'
+import type { AttackPath, FindingCatalogEntry } from '../api/types'
+import { pathIndex } from './onpath'
 
 function entry(over: Partial<FindingCatalogEntry> = {}): FindingCatalogEntry {
   return {
@@ -75,7 +76,12 @@ describe('byCheck', () => {
 
 describe('filterResources', () => {
   const all = exposedResources(ROWS).resources
-  const paths = new Set(['ATTACK-01'])
+  // account 1's path, through i-1, driven by ATTACK-01
+  const paths = pathIndex([{
+    entry: 'internet', terminal: 'role/admin', terminal_kind: 'admin',
+    nodes: ['internet', 'arn:aws:ec2:us-east-1:111111111111:instance/i-1', 'role/admin'], edges: [],
+    score: 90, severity: 'CRITICAL', driving_findings: ['ATTACK-01'], account: '111111111111',
+  } as unknown as AttackPath])
   const names = (f: Partial<typeof NO_FILTERS>) =>
     filterResources(all, { ...NO_FILTERS, ...f }, paths).map((r) => `${r.account.slice(0, 1)}/${r.name}`)
 
@@ -97,8 +103,14 @@ describe('filterResources', () => {
     expect(filtersActive({ ...NO_FILTERS, onPath: true })).toBe(true)
   })
 
-  it('a resource is on a path when one of its findings is', () => {
+  it('a resource is on a path when its own account has a path through it that its finding drives', () => {
     expect(all.map((r) => onAttackPath(r, paths))).toEqual([true, false, false])
+  })
+
+  it('C-15: the same check and the same name in another account are not marked', () => {
+    // account 2 has an ATTACK-01 finding on its own i-1; the only path is account 1's
+    const other = exposedResources([entry({ check_id: 'ATTACK-01', account: '222222222222' })]).resources
+    expect(other.map((r) => onAttackPath(r, paths))).toEqual([false])
   })
 })
 

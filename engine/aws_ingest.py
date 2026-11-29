@@ -1402,6 +1402,11 @@ def build_cve_index(records: List[dict]) -> Dict[str, dict]:
     unioned with ``{alias: rec}`` so a finding keyed by any CVE/GHSA alias resolves
     to the authoritative record. First writer wins (stable). No change to OSVFeed
     (which is (eco,name)/purl-indexed, not CVE-indexed)."""
+    # Records held in the hub's on-disk index (engine/cnapp_vulnstore) answer this table
+    # themselves, with the same first-writer-wins rule, instead of a pass over every record.
+    stored = getattr(records, "cve_index", None)
+    if callable(stored):
+        return stored()
     idx: Dict[str, dict] = {}
     for rec in records or []:
         if not isinstance(rec, dict):

@@ -625,6 +625,22 @@ console says so.
   (`engine/cnapp_estate` coverage), capped pairs, and when it was computed. With no path
   and a search that did not finish, or did not say, a note says the list may not be whole.
 
+### Screens loaded on demand (2026-11-29)
+
+`frontend/src/App.tsx` imports only the shell, `Login`, `Overview` and `Placeholder`
+statically. Every other screen is declared on one line with
+`lazyRoute('<name shown on failure>', () => import('./routes/<File>'), '<export>')`
+(`lib/lazyRoute.ts`) and is its own content-hashed chunk under `dist/assets/`. Add a new
+screen the same way; `lib/chunkLoad.test.ts` reads those lines and fails on a static screen
+import, a dynamic import outside `lazyRoute`, or an export the file does not have.
+`lazyRoute` puts the console's `Loader` around the screen while it is fetched and
+`components/ScreenBoundary.tsx` around that: a failed fetch, or a screen that throws while
+drawing, shows its reason and a retry, never a blank area. The boundary is per screen
+instance, so it stays up when only a route parameter changes; the user retries or leaves.
+The hub answers a missing file under `/assets` with a 404, not with `index.html`
+(`cnapp_api._SPAStatics`, `tests/test_spa_build_mode.py`), so a chunk name from before a
+redeploy fails as a load error.
+
 ### Guards against a check that cannot work
 
 `tests/test_aws_api_names.py` holds two guards.
@@ -751,6 +767,66 @@ nothing is rescanned, and the scan payload, the goldens and `aws_correlate` are 
   AI execution-role hop is the one entry left in `NO_RULE`, because each AI service reads its
   role by a different call.
 
+### Review 2026-11-22: the body cap, connector names, unknown encryption (2026-11-29)
+
+- **Every request body is capped (I-6).** `hub/cnapp_body_limit.BodyLimitMiddleware` is the
+  outermost middleware of `create_app`. It answers 413 before a body is read when
+  `Content-Length` is over the route's limit, and at the limit for a chunked body. The
+  default is 1 MiB. A route that takes a document or a feed batch is named in
+  `ROUTE_LIMITS` with a bound the code already holds. **A new route that takes more than
+  1 MiB needs an entry there**, and `tests/test_review_2026_11_22_open.py` fails an entry
+  that names no real route.
+- **A connector's name is unique inside its workspace (A-8, schema v59).**
+  `connectors.workspace_id` copies the binding in `connector_workspace`, and
+  `ix_conn_ws_name` is the unique index. The index is not in the base DDL: it is created
+  by `aws_state_dialect.CONNECTOR_NAME_UPGRADE` on every open, on both engines, after the
+  column is added. No code looks a connector up by name.
+- **A store's encryption has three states (C-18).** `aws_dspm.compute_inventory` serves
+  `encrypted` as `true`, `false`, or `null` with `encrypted_reason`, and counts the
+  `null` stores in `encryption_unknown`. The console reads anything that is not exactly
+  `true` or `false` as "Encryption not established" (`lib/dataStores.encryptionOf`) and
+  shows the reason.
+
+### What the figures rest on, and what to do first (the five AWS slices)
+
+Five slices that share one aim: every claim the console makes says what it was computed
+over. Each is computed at read time from what a scan already stored, except where noted.
+
+- **Coverage gate.** `engine/cnapp_coverage_gate.py` gives each account one verdict from its
+  stored coverage manifest and the risk model's own qualification of the grade:
+  `not_scanned`, `no_record`, `withheld`, `provisional`, `partial`, `complete`. It holds no
+  threshold of its own (a test greps for one). `GET /org/coverage-gate` serves the verdicts and
+  a roll-up; `components/CoverageGate.tsx` draws a banner beside the headline figures
+  (Overview, Compliance, NIST CSF, Work Queue) and the Coverage screen's organization
+  view. An empty `unscanned_regions` is "not recorded", never "none", unless the record
+  carries `region_scope`.
+- **What a scan records about its own evidence** (changes scan output; goldens regenerated).
+  `CoverageManifest.region_scope` is `single` or `all`. `_get_scp_context` names its outcome
+  in `_scp_status` (`SCP_STATUSES`): written to `effective_permissions.scp_status` and to
+  `scp_layer` on every `CAN_PRIVESC_TO` edge and every in-account `CAN_ASSUME` edge. The
+  path proof reads it as `depends_on`, and an escalation evaluated without readable SCPs
+  is `unverified`, not `established`. To add an exit to the SCP read, add its status to
+  `SCP_STATUSES` (a test compares the two).
+- **Test a fix.** `engine/cnapp_whatif.py` applies `remove_edge` / `remove_node` changes to
+  a COPY of the stored graph and runs the scan's own search (`aws_correlate.enumerate_paths`,
+  called as `_check_correlate` calls it). `POST /accounts/{id}/paths/whatif`; a POST because
+  it carries a body, it stores nothing. It refuses a change the graph does not hold (422),
+  reports routes the bounded search had hidden as `surfaced`, answers "cut off" from an
+  unbounded reachability walk, and checks that the unchanged graph reproduces the stored
+  paths. The golden estate is the test that it does.
+- **Work queue.** `engine/cnapp_workqueue.py` orders every open FAIL lexicographically:
+  drives a ranked path (by score), a known-exploited vulnerability on the same resource,
+  the SLA clock, severity, age. No blended score (a test greps for a weight).
+  `GET /org/workqueue`, screen at `/work-queue`. An account with no stored graph has
+  `path: null` and a reason. An open WARN is counted in `not_established`, not ranked.
+- **Why a crown jewel is one.** Every `crown_jewel=True` node records `crown_basis`
+  (`macie`, `tag` with `crown_tag`, `secret`, `ai-data`; a test reads the scanner source).
+  A Macie bucket also carries what its unarchived classification findings report
+  (`data_categories`, `data_types`) and `macie_findings` (`read`, `partial`, `not_read`).
+  This needs `macie2:ListFindings` and `macie2:GetFindings`, granted in both role
+  templates. No `findingCriteria` is sent: its field names are not in the service model.
+  A sensitive-data finding now qualifies a bucket whose score is still the default, which
+  `aws_deepplane.is_crown_jewel` always allowed and no caller used.
 
 ## Why a hop is conditional (2026-11-29)
 

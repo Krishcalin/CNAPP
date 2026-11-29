@@ -930,7 +930,17 @@ class PlatformService(AspmService):
         store = getattr(self.workspaces, "visibility", None)
         if store is None:
             return None
-        return store.resolve(workspace_id, subject or "", ancestors=self._scope_ancestors)
+        return store.resolve(workspace_id, subject or "", ancestors=self._scope_ancestors,
+                             scopes=lambda: self._scope_native_ids(workspace_id))
+
+    def _scope_native_ids(self, workspace_id: str) -> List[tuple]:
+        """Every non-AWS scope of the workspace as ``(scope_uid, native_id)``, read from
+        the scope store: what the visibility scrub needs to recognise a hidden
+        subscription, project, cluster or tenancy named inside configuration."""
+        if self.scopes is None:
+            return []
+        return [(s["scope_uid"], s.get("native_id") or "")
+                for s in self.scopes.list_scopes(workspace_id)]
 
     def _scope_ancestors(self, uid: str) -> List[str]:
         if self.scopes is None or cnapp_ref.provider_of_scope(uid) == "aws":
@@ -2640,7 +2650,40 @@ class PlatformService(AspmService):
         return {"account": account_id, "graph_held": graph is not None,
                 "strengths": [{"id": sid, "meaning": cnapp_pathproof.STRENGTH_MEANING[sid]}
                               for sid in cnapp_pathproof.STRENGTH_ORDER],
-                "paths": cnapp_pathproof.prove_paths(p.get("attack_paths", []), graph, rules)}
+                "paths": cnapp_pathproof.prove_paths(p.get("attack_paths", []), graph, rules,
+                                                     als.SCP_STATUSES)}
+
+    def path_whatif(self, account_id: str, changes: List[dict]) -> Optional[dict]:
+        """What a proposed fix would sever: ``changes`` applied to a COPY of the account's
+        stored graph, the scan's own path search run on it, and the result compared with
+        the search run on the unchanged graph (``engine/cnapp_whatif``).
+
+        Nothing is rescanned, nothing is stored and nothing in the customer's cloud is
+        touched: it is a question asked of the last scan. The search is ``aws_correlate``'s,
+        called exactly as ``_check_correlate`` calls it, so a simulation ranks what the scan
+        ranked; the result says so itself when that does not reproduce the stored paths.
+        None (a 404) when the account has no scan. Raises ``cnapp_whatif.ChangeError`` for
+        a change the stored graph cannot take, which the API answers 422."""
+        from engine import (aws_correlate, aws_deepplane, aws_graph, cnapp_whatif,
+                            aws_live_scanner as als)
+        p = self.results.get_latest(account_id)
+        if not p:
+            return None
+        admin = f"capability:admin:{account_id}"
+
+        def evaluate(graph: dict) -> List[dict]:
+            g = aws_graph.SecurityGraph.from_dict(graph)
+            if g.node("internet") is None:
+                return []
+            threatened = {e["dst"] for e in g.edges("THREAT_ON")}
+            return [x.to_dict() for x in aws_correlate.enumerate_paths(
+                g, {"internet"}, admin, aws_correlate.crown_nodes(g),
+                als.AWSLiveScanner._edge_unconditioned, aws_deepplane.is_exploitable,
+                lambda nid: nid in threatened)]
+
+        return {"account": account_id,
+                **cnapp_whatif.simulate(p.get("graph_full"), p.get("attack_paths", []), changes,
+                                        evaluate=evaluate, path_kinds=aws_correlate.E_PATH)}
 
     def get_graph(self, account_id: str) -> Optional[dict]:
         p = self.results.get_latest(account_id)
@@ -3920,6 +3963,115 @@ class PlatformService(AspmService):
     #: The most vulnerability rows read per account (``list_ingested_vulns``'s own limit).
     CLOUD_RISK_VULN_ROWS = 2000
 
+    #: The most rows ``work_queue`` returns; its summary counts every row.
+    WORK_QUEUE_ROWS = 200
+
+    def work_queue(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
+        """Every open finding of the workspace in one order: what to fix first.
+
+        The order is ``engine/cnapp_workqueue``'s and is lexicographic over facts the hub
+        already holds (drives a ranked path, a known-exploited vulnerability on the same
+        resource, the SLA clock, severity, age); no new score is computed. Each row says
+        why it sits where it does and who owns it.
+
+        What goes in: findings the lifecycle store holds as open with a FAIL. An open WARN
+        is a check that could not establish its answer; it is counted in
+        ``not_established`` and is not work to be ranked. An account with no stored graph
+        has no path list, so its rows carry ``path: null`` with the reason and are ranked
+        without the first tier, never as "not on a path". Ownership needs the application
+        registry; without one every row says ownership is not established.
+        Raises ``ValueError`` without a lifecycle store (the API answers 501)."""
+        from engine import aws_ownership, aws_sla, cnapp_workqueue
+        if self.state is None:
+            raise ValueError("the work queue needs the lifecycle store, which records when "
+                             "each finding was first seen")
+        now = self.clock()
+        apps = (self.applications.applications(self._scoped_ws(workspace_id))
+                if self.applications is not None else None)
+        items: List[dict] = []
+        not_established = 0
+        accounts_without_paths: List[str] = []
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
+            acct = a["account_id"]
+            rows = self.state.open_findings(acct)
+            if not rows:
+                continue
+            p = self.results.get_latest(acct)
+            # a list only when a scan with a graph is stored: [] then means "ranked, none"
+            paths = (list(p.get("attack_paths") or [])
+                     if p is not None and p.get("graph") is not None else None)
+            index = cnapp_workqueue.path_index(paths)
+            if index is None:
+                accounts_without_paths.append(acct)
+            exploited: Dict[str, int] = {}
+            for v in self.state.list_ingested_vulns(acct):
+                if v.get("kev") and not v.get("suppressed"):
+                    exploited[v.get("node_id")] = exploited.get(v.get("node_id"), 0) + 1
+            windows: Dict[str, list] = {}
+            for w in self.state.list_waivers(acct, scan_epoch=now):
+                if w.get("state") == "active" and w.get("finding_key"):
+                    windows.setdefault(w["finding_key"], []).append(
+                        (w.get("created_epoch") or 0, w.get("expires_epoch")))
+            for f in rows:
+                if f.get("result_status") != "FAIL":
+                    not_established += 1
+                    continue
+                st = aws_sla.evaluate(f, now, exception_windows=windows.get(f["finding_key"], ()))
+                if apps is None:
+                    owner = {"app_id": None, "name": None, "owner": None,
+                             "basis": "no application registry is configured on this hub"}
+                else:
+                    att = aws_ownership.attribute(f.get("resource") or "", None, acct, apps)
+                    app = next((x for x in apps if x.app_id == att.app_id), None)
+                    owner = {"app_id": att.app_id, "name": app.name if app else None,
+                             "owner": (app.owner or None) if app else None, "basis": att.basis}
+                items.append({
+                    "account": acct, "finding_key": f["finding_key"], "check_id": f["check_id"],
+                    "section": f.get("section"), "resource": f.get("resource"),
+                    "severity": f.get("severity"), "first_seen_epoch": f.get("first_seen_epoch"),
+                    "path": (index or {}).get(f["check_id"]) if index is not None else None,
+                    "path_why": (None if index is not None else
+                                 "this account's scan stored no graph, so no path was ranked"),
+                    "exploited": exploited.get(f.get("resource"), 0),
+                    "sla": {"state": st.state, "due_epoch": st.due_epoch,
+                            "remaining_seconds": st.remaining_seconds,
+                            "pct_elapsed": st.pct_elapsed, "reason": st.reason},
+                    "owner": owner,
+                })
+        ranked = cnapp_workqueue.rank(items, now)
+        return {"summary": {**cnapp_workqueue.summarize(ranked),
+                            "not_established": not_established,
+                            "accounts_without_paths": sorted(accounts_without_paths)},
+                "order": list(cnapp_workqueue.ORDER_EXPLAINED),
+                "sla_days": dict(aws_sla.DEFAULT_SLA_DAYS),
+                "ownership_established": apps is not None,
+                **capped(ranked, self.WORK_QUEUE_ROWS, "items")}
+
+    #: The most accounts ``org_coverage_gate`` lists; the roll-up counts all of them.
+    COVERAGE_ROWS = 200
+
+    def org_coverage_gate(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
+        """What the workspace's headline figures rest on: one coverage verdict per active
+        account, and how many of those verdicts are qualified.
+
+        Every figure the console quotes (a posture score, a grade, a compliance rate, a
+        path count) is computed over the accounts' latest scans, and reads the same
+        whether a scan examined everything or withheld a tenth of its checks. The scan
+        already stores what it withheld and the risk model already stores whether the
+        grade survived; ``engine/cnapp_coverage_gate`` folds the two into a verdict. An
+        account with no scan is listed as ``not_scanned``: it is in no figure, and a list
+        that left it out would read as an estate fully accounted for. Least assured
+        first, so a capped list keeps the rows that most need reading."""
+        from engine import cnapp_coverage_gate as gate
+        rows = []
+        for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
+            v = gate.verdict(self.results.get_latest(a["account_id"]))
+            rows.append({"account": a["account_id"], "alias": a.get("alias") or "", **v})
+        rows.sort(key=lambda r: (gate.STATES.index(r["state"]), r["account"]))
+        return {"summary": gate.rollup(rows),
+                "states": [{"id": sid, "meaning": gate.STATE_MEANING[sid]} for sid in gate.STATES],
+                **capped(rows, self.COVERAGE_ROWS, "accounts")}
+
     def cloud_risk(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """The CloudRisk Score: ``aws_riskscore``'s composite (docs/RISK_MODEL.md) for the
         workspace's AWS estate, and for each account in it.
@@ -4680,6 +4832,10 @@ class PlatformService(AspmService):
         only = {feed} if feed else None
         before = self._held_kev()
         status = self._vulndb_refresher.refresh(triggered_by=triggered_by, only=only)
+        # The tables built over the feed held before the refresh are keyed on that feed.
+        # They are rebuilt at the next read; dropped here so they do not keep it in memory.
+        self._osv_feed_cache = None
+        self._osv_by_cve_cache = None
         # attack surface feature 9: a CVE that just joined KEV, on something a stored
         # scan already proved internet-reachable, is news now, not at the next scan
         try:
@@ -6159,6 +6315,12 @@ class PlatformService(AspmService):
         once per signature database (keyed on the records list, like ``_osv_feed``)."""
         records = bundle["records"]
         cache = getattr(self, "_osv_by_cve_cache", None)
+        stored = getattr(records, "alias_index", None)
+        if callable(stored) and (cache is None or cache[0] is not records):
+            # Records held in the on-disk index (engine/cnapp_vulnstore) answer this table
+            # themselves: the same records in the same order, read per CVE.
+            cache = (records, stored())
+            self._osv_by_cve_cache = cache
         if cache is None or cache[0] is not records:
             idx: Dict[str, List[dict]] = {}
             for rec in records:
@@ -7672,7 +7834,7 @@ class PlatformService(AspmService):
 
     def org_data_inventory(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """Org-wide sensitive-data roll-up, each account tagged."""
-        tot = exposed = unenc = 0
+        tot = exposed = unenc = unknown = 0
         by_type: dict = {}
         accounts: List[dict] = []
         for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
@@ -7680,12 +7842,17 @@ class PlatformService(AspmService):
             if inv is None:
                 continue
             tot += inv["total"]; exposed += inv["exposed"]; unenc += inv["unencrypted"]
+            # stores whose record does not state encryption (review 2026-11-22, C-18):
+            # counted beside "unencrypted", never inside it and never as encrypted
+            unknown += inv.get("encryption_unknown", 0)
             for t, c in inv["by_type"].items():
                 by_type[t] = by_type.get(t, 0) + c
             accounts.append({"account": a["account_id"], "total": inv["total"],
                              "exposed": inv["exposed"], "unencrypted": inv["unencrypted"],
+                             "encryption_unknown": inv.get("encryption_unknown", 0),
                              "gap_count": len(inv["classification_gaps"])})
-        return {"overall": {"total": tot, "exposed": exposed, "unencrypted": unenc},
+        return {"overall": {"total": tot, "exposed": exposed, "unencrypted": unenc,
+                            "encryption_unknown": unknown},
                 "by_type": by_type, "accounts": accounts}
 
     # ── CIEM: effective permissions + right-sizing (read-time over the stored graph) ──
@@ -8167,8 +8334,12 @@ class PlatformService(AspmService):
         ref = cc.store_secret(cid, secret, secret_writer=self.secret_writer) if secret else None
         try:
             with store._be.transaction():
-                store.upsert_connector(cid, now_epoch=now, type=type, name=name, config=config or {},
-                                       secret_ref=ref, enabled=False, created_by=created_by)
+                store.upsert_connector(
+                    cid, now_epoch=now, type=type, name=name, config=config or {},
+                    secret_ref=ref, enabled=False, created_by=created_by,
+                    # v59: the name is checked against this workspace's connectors only
+                    workspace_id=((workspace_id or DEFAULT_WORKSPACE)
+                                  if self.workspaces is not None else None))
                 if self.workspaces is not None:
                     self.workspaces.bind_connector(cid, workspace_id or DEFAULT_WORKSPACE, now)
                 if seed_baseline:
@@ -8182,10 +8353,10 @@ class PlatformService(AspmService):
                             cid, now_epoch=now,
                             spec=cc.baseline_rule_spec(rule, created_by="baseline"))
         except Exception as e:
-            # connectors.name is GLOBALLY unique (a pre-tenancy constraint). A collision — even
-            # against another tenant's name — must surface as a clean 400 "name already in use",
-            # NEVER an opaque 500 and never disclosing WHICH tenant holds it. (Per-workspace name
-            # uniqueness is a follow-up: it needs a migration that drops the global ix_conn_name.)
+            # A connector's name is unique inside its workspace (schema v59, review
+            # 2026-11-22 A-8). It was unique across the hub, so this answer told one
+            # tenant that another held the name. A collision is now always with one of
+            # the caller's own connectors: a clean 400, never an opaque 500.
             if cc._is_unique_violation(e):
                 raise ValueError("connector name already in use")
             raise
@@ -8218,7 +8389,18 @@ class PlatformService(AspmService):
             cc.validate_config(existing.type, config)
             if existing.type in cc.INBOUND_TYPES:
                 self._check_scanner_bindings(config, self._connector_ws(connector_id))
-        store.upsert_connector(connector_id, now_epoch=self.clock(), name=name, config=config)
+        try:
+            # In a transaction, so a refused rename is rolled back and the connection is
+            # left clean for the next write.
+            with store._be.transaction():
+                store.upsert_connector(connector_id, now_epoch=self.clock(), name=name,
+                                       config=config)
+        except Exception as e:
+            # A rename onto a name the same workspace already uses. Before v59 this was
+            # an unhandled error, and it fired on another tenant's name too.
+            if name is not None and cc._is_unique_violation(e):
+                raise ValueError("connector name already in use") from None
+            raise
         return cc.ConnectorStore._mask_connector(store.get_connector(connector_id))
 
     # ── P1.9: inbound code-scanner connectors (SonarQube, Snyk) ─────────────────

@@ -71,6 +71,7 @@ from engine import aws_apisec
 from engine import aws_easm
 from engine import cnapp_api_inventory
 from engine import cnapp_ai_inventory
+from engine import cnapp_envname
 from engine import aws_deepplane
 from engine import aws_correlate
 from engine import aws_kube
@@ -2072,6 +2073,24 @@ IAM_PRIVESC_RULES = [
      "desc": "Can execute commands on instances that carry privileged roles"},
 ]
 
+#: The outcomes of the SCP read (``_get_scp_context``), as written on an edge's
+#: ``scp_layer`` and on ``effective_permissions.scp_status``. Only ``read`` means an
+#: escalation was held against the organization's service control policies. Two of the
+#: others are facts about the account (SCPs do not apply to it); three are gaps in the scan.
+SCP_STATUSES = {
+    "read": "evaluated against the organization's service control policies",
+    "scps_not_enabled": "the organization does not have all features enabled, so no "
+                        "service control policy applies",
+    "management_account": "this is the organization's management account, which service "
+                          "control policies do not restrict",
+    "organizations_unreadable": "AWS Organizations is not in use or could not be read, so "
+                                "service control policies were not evaluated",
+    "parents_unreadable": "the account's place in the organization could not be read, so "
+                          "service control policies were not evaluated",
+    "policies_unreadable": "a service control policy could not be read, so the whole layer "
+                           "was left out rather than guessed",
+}
+
 # Sentinel rule applied first: principal already holds full admin (*)
 IAM_PRIVESC_FULL_ADMIN = {
     "id": "IAMPE-19", "name": "Full administrative access",
@@ -3270,8 +3289,8 @@ class AWSLiveScanner:
         # AMI-04 (CIS-Compute 2.1.1). A naming convention is an organisational fact that
         # nothing in an AMI reveals, so the check reports NOT EVALUATED until this is set
         # rather than guessing a pattern and failing correct estates.
-        self.ami_name_pattern: Optional[str] = os.environ.get(
-            "OVERWATCH_AMI_NAME_PATTERN") or None
+        self.ami_name_pattern: Optional[str] = cnapp_envname.read(
+            "AMI_NAME_PATTERN") or None
         self._session  = session          # boto3.Session for assumed-role scans; None = ambient creds
         self.all_regions_scan = all_regions
         self.graph: Optional[SecurityGraph] = None
@@ -3311,6 +3330,10 @@ class AWSLiveScanner:
         self._org_id_fetched = False
         self._boundary_evaluated = False            # a boundary doc was resolved
         self._scp_evaluated = False                 # SCP layer was evaluated
+        # WHY the SCP layer was or was not evaluated (SCP_STATUSES). scp_evaluated says
+        # only that it was not; an edge needs to say whether that is because SCPs do
+        # not apply to this account or because they could not be read.
+        self._scp_status: Optional[str] = None
         self._pruned_edges: List[Dict] = []         # edges dropped by the ceiling
         self._downgraded_edges: List[Dict] = []     # edges downgraded to conditioned
         self._state_report: Optional[Dict] = None   # lifecycle/drift/trend/mttr (if --state)
@@ -3471,6 +3494,9 @@ class AWSLiveScanner:
         # as the scan goes rather than reconstructed afterwards, because the only
         # moment we know a check was denied is when it is denied.
         self._coverage = aws_perm_ledger.CoverageManifest()
+        # Which kind of scan this is, on the record: a one-region scan must not read
+        # as a whole-account one because nobody listed the regions it skipped.
+        self._coverage.region_scope = "all" if self.all_regions_scan else "single"
         # D3 — cryptographic material for the CBOM, collected from reads the
         # scanner already performs. Populated only as those sections run, so a
         # --sections subset produces a CBOM scoped to what was actually looked at.
@@ -6923,7 +6949,7 @@ class AWSLiveScanner:
         if not self.ami_name_pattern:
             self._add("INFO", "AMI-04", "AMI", "ami",
                       "AMI naming convention NOT EVALUATED. To check it, set ami_name_pattern (or "
-                      "OVERWATCH_AMI_NAME_PATTERN) to the organisation's naming convention")
+                      "MONITORCLOUD_AMI_NAME_PATTERN) to the organisation's naming convention")
         else:
             offenders = 0
             for img in images:
@@ -17574,18 +17600,22 @@ class AWSLiveScanner:
         try:
             org = self._client("organizations")
         except Exception:
+            self._scp_status = "organizations_unreadable"
             return None
         try:
             info = org.describe_organization().get("Organization", {})
             master = info.get("MasterAccountId")
             if info.get("FeatureSet") != "ALL":
                 self._log("SCP layer not evaluated (org FeatureSet != ALL)")
+                self._scp_status = "scps_not_enabled"
                 return None
             if master and self.account and master == self.account:
                 self._log("SCP layer not evaluated (management account is exempt)")
+                self._scp_status = "management_account"
                 return None
         except Exception:
             self._log("SCP layer not evaluated (Organizations not in use or access denied)")
+            self._scp_status = "organizations_unreadable"
             return None
 
         # Walk parents from the account up to the root.
@@ -17607,6 +17637,7 @@ class AWSLiveScanner:
                     break
                 child = pid
         except Exception:
+            self._scp_status = "parents_unreadable"
             return None
 
         # Resolve each node's SCPs (root first for evidence ordering). An empty
@@ -17631,13 +17662,16 @@ class AWSLiveScanner:
                 if not level_docs:
                     # No readable SCP at this node -> cannot trust the ceiling.
                     self._log("SCP layer not evaluated (a node's policies were unreadable)")
+                    self._scp_status = "policies_unreadable"
                     return None
                 levels.append(level_docs)
         except Exception:
+            self._scp_status = "policies_unreadable"
             return None
 
         self._scp_context = levels
         self._scp_evaluated = True
+        self._scp_status = "read"
         return levels
 
     @staticmethod
@@ -18325,8 +18359,10 @@ class AWSLiveScanner:
                 unconditioned = [f for f in findings if not f.get("conditioned")]
                 rules = sorted({f["id"] for f in findings})
                 conditioned = not unconditioned
+                # scp_layer: the outcome of the SCP read this verdict was reached under,
+                # so a reader can tell "survived the SCPs" from "the SCPs were not read"
                 g.add_edge(arn, admin, "CAN_PRIVESC_TO",
-                           rules=rules, conditioned=conditioned)
+                           rules=rules, conditioned=conditioned, scp_layer=self._scp_status)
                 if conditioned:
                     self._downgraded_edges.append(
                         {"principal": arn, "edge": "CAN_PRIVESC_TO", "rules": rules})
@@ -18375,8 +18411,10 @@ class AWSLiveScanner:
                         continue
                     edge_cond = cond or verdict == aws_effperm.CONDITIONED
                     g.add_node(src_arn, node_kind, account=acct, external=external or None)
+                    # only an enumerated in-account source was held against the SCPs
                     g.add_edge(src_arn, role_arn, "CAN_ASSUME",
-                               has_condition=edge_cond, external=external or None)
+                               has_condition=edge_cond, external=external or None,
+                               scp_layer=(self._scp_status if verdict is not None else None))
                     if verdict == aws_effperm.CONDITIONED and not cond:
                         self._downgraded_edges.append(
                             {"principal": src_arn, "edge": "CAN_ASSUME", "target": role_arn})
@@ -20782,19 +20820,39 @@ class AWSLiveScanner:
             self._add("INFO", "DATA-01", "DATA", "macie",
                       f"NOT EVALUATED — Macie describe_buckets failed: {e}")
             return crown
+        held, findings_state = self._macie_data_types(mac)
         for b in buckets:
-            cj = aws_deepplane.is_crown_jewel(b)
+            name = b.get("bucketName", "")
+            what = held.get(name)
+            # A confirmed, unarchived sensitive-data finding qualifies a bucket whose
+            # score is still the not-yet-analyzed default (is_crown_jewel's own rule).
+            cj = aws_deepplane.is_crown_jewel(b, has_sensitive_finding=bool(what))
             if not cj:
                 continue
-            name = b.get("bucketName", "")
             arn = (f"arn:{self.partition}:s3:::" + name).lower()
             crown.add(arn)
+            # crown_basis says WHY this is a crown jewel, and macie_findings whether the
+            # findings that name its contents were read: a path that ends here can then
+            # say what it reaches, or that what it reaches is not established.
             g.add_node(arn, "S3Bucket", name=name, DataStore=True, crown_jewel=True,
                        sensitivity=cj["sensitivity"], public=cj["public"],
-                       encrypted=cj["encrypted"])
-            self._add("FAIL", "DATA-01", "DATA", name,
-                      f"Most sensitive S3 bucket (Macie sensitivity {cj['sensitivity']}) "
-                      f"holds sensitive data | {name}")
+                       encrypted=cj["encrypted"], crown_basis="macie",
+                       macie_findings=findings_state,
+                       data_categories=(what["categories"] if what else None),
+                       data_types=(what["types"] if what else None),
+                       data_types_total=(what["types_total"] if what else None),
+                       classification_findings=(what["findings"] if what else None))
+            if what and what["categories"]:
+                says = ", ".join(c.replace("_", " ").lower() for c in what["categories"])
+                basis = (f"Macie sensitivity {cj['sensitivity']}" if cj["sensitivity"] is not None
+                         else "a Macie sensitive-data finding")
+                self._add("FAIL", "DATA-01", "DATA", name,
+                          f"Most sensitive S3 bucket ({basis}) holds sensitive data: Macie "
+                          f"reports {says} | {name}")
+            else:
+                self._add("FAIL", "DATA-01", "DATA", name,
+                          f"Most sensitive S3 bucket (Macie sensitivity {cj['sensitivity']}) "
+                          f"holds sensitive data | {name}")
             if cj["public"] or cj["shared"]:
                 self._add("FAIL", "DATA-02", "DATA", name,
                           f"Bucket {name} holds the most sensitive data and is "
@@ -20806,6 +20864,47 @@ class AWSLiveScanner:
             self._add("INFO", "DATA-01", "DATA", "all",
                       "Macie is enabled. No bucket was identified as holding the most sensitive data")
         return crown
+
+    #: The most Macie findings read for data types (GetFindings takes 50 ids a call).
+    _MACIE_FINDING_CAP = 500
+
+    def _macie_data_types(self, mac):
+        """What Macie's classification findings say each bucket holds, and whether that
+        could be read: ``(by bucket name, state)`` with state ``read``, ``partial`` (the
+        cap was reached, so the categories are a lower bound) or ``not_read``.
+
+        Read-only (``ListFindings`` + ``GetFindings``). No filter is sent: the field names
+        a ``findingCriteria`` takes are not in the service model, so every finding is
+        listed and the classification, unarchived ones are picked from the answer, whose
+        fields are. A denied or failed read leaves the crown jewels standing on the
+        sensitivity score alone and says the data types were not established."""
+        ids: List[str] = []
+        state = "read"
+        page: Dict = {}                     # an account with no finding yields no page
+        try:
+            for page in mac.get_paginator("list_findings").paginate():
+                ids += page.get("findingIds", [])
+                if len(ids) >= self._MACIE_FINDING_CAP:
+                    break
+            if len(ids) > self._MACIE_FINDING_CAP or (
+                    len(ids) == self._MACIE_FINDING_CAP and page.get("nextToken")):
+                state = "partial"
+            ids = ids[:self._MACIE_FINDING_CAP]
+            found: List[Dict] = []
+            for i in range(0, len(ids), 50):
+                found += mac.get_findings(findingIds=ids[i:i + 50]).get("findings", [])
+        except Exception as e:
+            self._add("INFO", "DATA-01", "DATA", "macie-findings",
+                      f"NOT EVALUATED — Macie findings could not be read "
+                      f"(macie2:ListFindings / macie2:GetFindings): {e}. Crown jewels rest "
+                      f"on the sensitivity score alone, and which kinds of data each holds "
+                      f"is not established.")
+            return {}, "not_read"
+        if state == "partial":
+            self._add("INFO", "DATA-01", "DATA", "macie-findings",
+                      f"Only the first {self._MACIE_FINDING_CAP} Macie findings were read, "
+                      f"so the data types reported per bucket are a lower bound.")
+        return aws_deepplane.macie_data_types(found), state
 
     def _collect_access_analyzer(self, g):
         try:
@@ -21193,7 +21292,7 @@ class AWSLiveScanner:
         if aws_aispm.is_ai_crown(res):
             # a data-bearing AI asset (Studio home-EFS) is itself a crown terminal
             g.add_node(node_id, kind, DataStore=True, crown_jewel=True,
-                       sensitivity="ai-data")
+                       sensitivity="ai-data", crown_basis="ai-data")
         return node_id
 
     # ── AI-SPM: fuse AI execution-role blast radius onto the graph (post-clobber) ──
@@ -22469,9 +22568,12 @@ class AWSLiveScanner:
         sub-resource, not the bare domain ARN (the node id stays the bare ARN)."""
         if not arn:
             return
-        g.add_node(arn, kind, name=name, DataStore=True, crown_jewel=True,
-                   sensitivity=cj["sensitivity"], public=public, encrypted=encrypted)
         mk, mv = cj["matched"]
+        # the tag that marked it, on the node: a tag is the owner's statement about the
+        # store, and a reader should be able to tell it from a classification of contents
+        g.add_node(arn, kind, name=name, DataStore=True, crown_jewel=True,
+                   sensitivity=cj["sensitivity"], public=public, encrypted=encrypted,
+                   crown_basis="tag", crown_tag=f"{mk}={mv}")
         self._add("FAIL", "DSPM-01", "DATA", name,
                   f"{kind} marked as most sensitive (tag {mk}={mv}) holds sensitive data"
                   f"{'' if encrypted else '. It is UNENCRYPTED'} | {name}")
@@ -22907,7 +23009,8 @@ class AWSLiveScanner:
                             and not r["conditioned"]))
         if not readers:
             return
-        g.add_node(arn, "Secret", name=label, DataStore=True, crown_jewel=True, secret=True)
+        g.add_node(arn, "Secret", name=label, DataStore=True, crown_jewel=True, secret=True,
+                   crown_basis="secret")
         for p, cond, downgraded in readers:
             g.add_edge(p["arn"], arn, "CAN_READ_DATA", basis="identity-policy",
                        confidence="paths-to-verify", conditioned=cond)
@@ -23924,6 +24027,7 @@ class AWSLiveScanner:
             "effective_permissions": {
                 "boundary_evaluated": self._boundary_evaluated,
                 "scp_evaluated": self._scp_evaluated,
+                "scp_status": self._scp_status,
                 "rcp_evaluated": self._rcp_evaluated,
                 "rbp_evaluated": self._rbp_evaluated,
                 "pruned_edges": self._pruned_edges,

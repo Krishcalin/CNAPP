@@ -16,7 +16,10 @@ import { Card, Loader, ErrorNote, Empty, Chip } from '../components/ui'
 import { capNote } from '../lib/cap'
 import { BlastRadius } from '../components/BlastRadius'
 import { nodeMeta, shortLabel, prettyRel, nodeKindOf } from '../lib/nodes'
-import { layout, kindsPresent, type LayoutNode } from '../lib/explorer'
+import {
+  layout, kindsPresent, questionChip, questionFailed, questionFilter, questionNote, questionOk,
+  type LayoutNode, type QuestionRun,
+} from '../lib/explorer'
 import { composeQuery } from '../lib/querybuilder'
 import type { GraphFull, GNode } from '../api/types'
 import { isAwsScope, scopeLabel } from '../lib/scopes'
@@ -227,8 +230,13 @@ function ExplorerInner() {
 
   // filter + focus state (focus/selection live in the URL so a view is shareable)
   const [kindFilter, setKindFilter] = useState<Set<string>>(new Set())
-  const [wqlIds, setWqlIds] = useState<Set<string> | null>(null)
-  const [wqlLabel, setWqlLabel] = useState<string | null>(null)
+  // The saved question last run, with the account it ran against: a result is applied
+  // only to the graph it was asked of. A failed run filters nothing and is said (lib/explorer).
+  const [asked, setAsked] = useState<{ account: string; run: QuestionRun } | null>(null)
+  const question = asked && asked.account === account ? asked.run : null
+  const wqlIds = useMemo(() => questionFilter(question), [question])
+  const wqlLabel = questionChip(question)
+  const wqlNote = questionNote(question)
   const [focusOnly, setFocusOnly] = useState(false)
   const [blastFor, setBlastFor] = useState<string | null>(null)
 
@@ -238,7 +246,7 @@ function ExplorerInner() {
     setParams((prev) => { const p = new URLSearchParams(prev); if (v) p.set(k, v); else p.delete(k); return p }, { replace: false })
 
   // reset transient state when the account changes
-  useEffect(() => { setKindFilter(new Set()); setWqlIds(null); setWqlLabel(null); setFocusOnly(false) }, [account])
+  useEffect(() => { setKindFilter(new Set()); setAsked(null); setFocusOnly(false) }, [account])
 
   const graph = graphQ.data?.graph ?? null
   const kinds = useMemo(() => (graph ? kindsPresent(graph) : []), [graph])
@@ -289,16 +297,19 @@ function ExplorerInner() {
 
   const runQuick = async (label: string, predKey: string) => {
     if (!account || !aws) return
-    if (wqlLabel === label) { setWqlIds(null); setWqlLabel(null); return }
+    if (wqlLabel === label) { setAsked(null); return }
     try {
       const r = await api.graphQuery(account, composeQuery('', [predKey], 'and'))
-      setWqlIds(new Set(r.nodes.map((n) => n.id)))
-      setWqlLabel(label)
-    } catch { setWqlIds(new Set()); setWqlLabel(label) }
+      setAsked({ account, run: questionOk(label, r) })
+    } catch (e) {
+      // A failed question used to be kept as an empty result under its own chip, and the
+      // empty result drew the whole graph (adversarial review 2026-11-22, C-22).
+      setAsked({ account, run: questionFailed(label, e) })
+    }
   }
 
   const clearAll = () => {
-    setKindFilter(new Set()); setWqlIds(null); setWqlLabel(null); setFocusOnly(false)
+    setKindFilter(new Set()); setAsked(null); setFocusOnly(false)
     setParams((prev) => { const p = new URLSearchParams(prev); p.delete('node'); p.delete('focus'); return p })
   }
 
@@ -315,7 +326,7 @@ function ExplorerInner() {
     { label: 'Public', key: 'public' },
     { label: 'Unencrypted', key: 'unencrypted' },
   ]
-  const filtered = kindFilter.size > 0 || wqlIds !== null || !!focus
+  const filtered = kindFilter.size > 0 || question !== null || !!focus
 
   return (
     <div className="p-6 md:p-8 max-w-[1680px] mx-auto">
@@ -422,6 +433,9 @@ function ExplorerInner() {
                 </button>
               )}
             </div>
+            {wqlNote && (wqlNote.tone === 'error'
+              ? <ErrorNote title="Saved question failed." msg={wqlNote.text} />
+              : <div role="status" className="text-xs text-ink2 rounded-lg border border-line bg-panel px-3 py-2">{wqlNote.text}</div>)}
             <div className="rounded-xl border border-line overflow-hidden" style={{ height: 'calc(100vh - 240px)', minHeight: 440 }}>
               <ReactFlowProvider>
                 <Canvas

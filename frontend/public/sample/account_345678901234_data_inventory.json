@@ -2,6 +2,7 @@
   "total": 0,
   "exposed": 0,
   "unencrypted": 0,
+  "encryption_unknown": 0,
   "by_type": {},
   "by_tier": {},
   "stores": [],
