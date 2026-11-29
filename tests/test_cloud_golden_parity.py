@@ -1,4 +1,4 @@
-"""Golden outputs for Azure, Google Cloud, Kubernetes and Oracle Cloud: the AWS harness
+"""Golden outputs for Azure, Google Cloud, Kubernetes, Oracle and Alibaba Cloud: the AWS harness
 (tests/test_aws_golden_parity.py) for every other cloud.
 
 Each cloud's exposed fake estate (the one its own tests are written against) is scanned
@@ -67,7 +67,18 @@ def _oracle():
     return C.evaluate(I.collect(F.FakeIdentity(), F.SCOPE, clock=lambda: F.COLLECTED_AT))
 
 
-ESTATES = {"azure": _azure, "gcp": _gcp, "kubernetes": _kubernetes, "oracle": _oracle}
+def _alibaba():
+    import _fake_alibaba as F
+    from engine import ali_checks as C, ali_inventory as I
+    return C.evaluate(I.collect(F.FakeRam(), F.SCOPE, clock=lambda: F.COLLECTED_AT))
+
+
+ESTATES = {"azure": _azure, "gcp": _gcp, "kubernetes": _kubernetes, "oracle": _oracle,
+           "alibaba": _alibaba}
+
+#: Clouds whose scan builds no graph yet, each with why. Their goldens must hold NO graph,
+#: so the day one arrives this entry has to go and the graph is pinned like the others.
+GRAPHLESS = {"alibaba": "first slice: RAM users and two checks, no access graph yet"}
 
 
 def render(name: str) -> str:
@@ -111,6 +122,10 @@ def test_every_golden_holds_findings_and_a_graph():
         with open(_golden_path(name), encoding="utf-8") as f:
             data = json.load(f)
         assert data.get("results"), f"{name}: no results"
+        if name in GRAPHLESS:
+            assert GRAPHLESS[name] and data.get("graph") is None,                 f"{name} has a graph now: drop it from GRAPHLESS"
+            assert data.get("finding_catalog"), f"{name}: no findings"
+            continue
         assert (data.get("graph") or {}).get("nodes"), f"{name}: no graph"
 
 

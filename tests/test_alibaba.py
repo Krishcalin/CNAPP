@@ -489,6 +489,14 @@ def test_the_sdk_is_imported_by_the_client_factory_only():
             if n.endswith(".py") and any(sdk(m) for m in _imports(os.path.join(ROOT, layer, n))):
                 importers.append(f"{layer}/{n}")
     assert importers == ["providers/ali_client.py"]
+    # The factory imports the two service SDKs and the request core, and nothing else of
+    # Alibaba's: not alibabacloud_credentials (where the default credential chain lives),
+    # and not the SDK's own HTTP stack (darabonba, Tea), which D15's map does not list.
+    mine = _imports(os.path.join(ROOT, "providers", "ali_client.py"))
+    assert {m for m in mine if sdk(m)} == {"alibabacloud_ram20150501",
+                                           "alibabacloud_sts20150401",
+                                           "alibabacloud_tea_openapi"}
+    assert not mine & {"darabonba", "Tea"}
     # the plugin reaches the client only inside open_session, so importing the plugin and
     # scanning a fake never imports the SDK
     with open(os.path.join(ROOT, "providers", "ali_plugin.py"), encoding="utf-8") as f:

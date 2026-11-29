@@ -77,7 +77,7 @@ def _static_texts():
         with open(f, encoding="utf-8") as fh:
             src = fh.read()
         yield from _texts_of(rel, src)
-    for prov in ("aws", "azure", "gcp", "kubernetes", "oracle"):
+    for prov in ("aws", "azure", "gcp", "kubernetes", "oracle", "alibaba"):
         defs = D.for_provider(prov)
         for d in (defs.values() if isinstance(defs, dict) else defs):
             for txt in (d.risk, d.impact, *d.steps):

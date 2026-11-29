@@ -142,7 +142,8 @@ ENVIRONMENTS: Dict[str, Tuple[Environment, ...]] = {
                     note="STS is called on the region a connection names (never a "
                          "mainland China region), to assume the scanner role; RAM "
                          "answers on one central host. sts.aliyuncs.com is where the SDK "
-                         "sends the regions its own endpoint map lists, and Resource "
+                         "sends the regions its own endpoint map lists; the hub names "
+                         "the regional host itself and does not call it. Resource "
                          "Center is not read yet.", **_ALIBABA),
         Environment("alibaba", "china", "china", same_hosts_as="international",
                     note="The same API domain as the international site. The China "

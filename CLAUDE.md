@@ -50,9 +50,9 @@ The plan of record for multi-cloud work is `docs/MULTICLOUD_ROADMAP.md`.
 18. The primary branch is `main`.
 19. **A check that cannot run fails the build.** AWS calls and the tests' fake AWS responses
     use botocore's own names, and every scanner method that emits a finding is reached by a
-    scan (`tests/test_aws_api_names.py`). Every declared Azure, Google Cloud, Kubernetes and
-    Oracle check is dispatched or emitted by a named module, and every function in those
-    modules is called by production code (`tests/test_provider_check_wiring.py`).
+    scan (`tests/test_aws_api_names.py`). Every declared Azure, Google Cloud, Kubernetes,
+    Oracle and Alibaba check is dispatched or emitted by a named module, and every function
+    in those modules is called by production code (`tests/test_provider_check_wiring.py`).
 
 ## Commands
 
@@ -61,7 +61,7 @@ python -m pytest tests/ -q -p no:randomly        # no cloud credentials needed
 python -m pytest tests/ -q -p no:randomly -n auto   # the same, in parallel (pytest-xdist)
 python tests/test_suite_ratchet.py --update      # after ADDING test functions
 python tests/test_aws_golden_parity.py --update  # after an INTENDED AWS output change only
-python tests/test_cloud_golden_parity.py --update # after an INTENDED Azure/GCP/K8s/Oracle output change only
+python tests/test_cloud_golden_parity.py --update # after an INTENDED Azure/GCP/K8s/Oracle/Alibaba output change only
 python scripts/gen_scope_samples.py              # console samples for non-AWS scopes
 python scripts/gen_network_endpoints.py --update # after changing engine/cnapp_endpoints.py
 npm ci && npm test && npm run lint && npm run build   # console, inside node:22-alpine
@@ -89,4 +89,5 @@ npm ci && npm test && npm run lint && npm run build   # console, inside node:22-
 | Kubernetes (connector, checks, KIEM, adapters, running-image CVEs on paths) | `docs/claude/multicloud-kubernetes.md` |
 | The cross-cloud stitcher and its console screen | `docs/claude/multicloud-crosscloud.md` |
 | Oracle Cloud (first slice: Identity reads, two checks, the API-key client) | `docs/claude/multicloud-oracle.md` |
+| Alibaba Cloud (first slice: RAM user reads, two checks, the assumed-role client, `ali_*` modules) | `docs/claude/multicloud-alibaba.md` |
 | What the test suite covers | `docs/claude/tests.md` |

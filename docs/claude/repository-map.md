@@ -179,5 +179,6 @@ AWS-Security-Scanner/
 - Both scanners are read-only -- `aws_live_scanner.py` uses only `describe`/`get`/`list` boto3 calls
 - `aws_offline_scanner.py` is pure static analysis -- no AWS connectivity
 - Non-AWS cloud SDKs live only in their provider's `providers/<prefix>*.py` modules (D15); no ambient credential chains
+- Alibaba Cloud's modules are named `ali_*`: `providers/ali_plugin.py`, `providers/ali_client.py` (the SDK), `engine/ali_inventory.py` (the RAM reads) and `engine/ali_checks.py` (`ALI-IAM-01`, `ALI-IAM-02`); onboarding is `deploy/alibaba/README.md`
 - AWS output changes only deliberately: the golden parity harness pins it byte-for-byte
 - The primary branch is `main`
