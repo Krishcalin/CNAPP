@@ -3308,6 +3308,24 @@ class StateStore:
             rows.append(d)
         return rows
 
+    def count_admission_decisions(self, *, cluster: Optional[str] = None,
+                                  workspace_id: Optional[str] = None) -> Dict[str, int]:
+        """How many decisions ``list_admission_decisions`` would return with no limit, by
+        decision: ``{"deny": n, "warn": n, ...}``. The list is cut at its limit; a roll-up
+        counted over the list would be a count of the page, not of the ledger."""
+        sql = ["SELECT decision, COUNT(*) AS n FROM admission_decisions"]
+        where: List[str] = []
+        params: List = []
+        if cluster:
+            where.append("cluster=?"); params.append(cluster)
+        if workspace_id:                       # the same isolation as the list
+            where.append("workspace_id=?"); params.append(workspace_id)
+        if where:
+            sql.append("WHERE " + " AND ".join(where))
+        sql.append("GROUP BY decision")
+        return {str(dict(r)["decision"]): int(dict(r)["n"])
+                for r in self._be.query_all(" ".join(sql), tuple(params))}
+
     # ── deep-content DSPM classifications (opt-in, v23) ──────────────────────────
     _DSPM_CONTENT_COLS = ["account", "resource", "workspace_id", "node_id", "sampled",
                           "confidence", "data_types_json", "hits_json",

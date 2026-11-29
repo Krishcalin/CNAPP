@@ -140,7 +140,9 @@ DEFAULT_SPEC = ScanSpec()
 #: The version of what ``PlatformService.estate`` computes. Bumped when a view reads more
 #: than it did, so a materialised estate from the older view is recomputed, not served.
 #: 5: contract v2, the cross-cloud view joins EKS-built nodes to a connected cluster's.
-ESTATE_VIEW = 5
+#: 6: the cross-cloud view names the connected scopes with no stored scan
+#:    (``scopes_without_scan``) and is not complete while there are any.
+ESTATE_VIEW = 6
 #: The workspace of something no workspace owns. Not a valid workspace id (it holds a
 #: space), so it selects nothing; used where None would mean "every workspace".
 _NO_WORKSPACE = "no workspace"
@@ -3082,6 +3084,15 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
                 self._aws_by_tenant({a: graphs[a] for a in aws if a in graphs})),
             "computed_at": now, "fingerprint": fp,
         }
+        # The cross-cloud view joins the scopes that have a stored graph. A connected
+        # account or scope with none was never joined, so the view names it and is not
+        # complete: "every connected scope was joined" has to be true of the connected
+        # ones, not only the scanned ones (review 2026-11-29, CB-5).
+        xc = payload["cross_cloud"]
+        without = sorted(k for k in keys if k not in graphs)
+        xc.update(capped(without, 50, "scopes_without_scan"))
+        if without and isinstance(xc.get("coverage"), dict):
+            xc["coverage"] = {**xc["coverage"], "complete": False}
         self.estate_store.put(key, fp, now, payload)
         return payload
 
@@ -5150,14 +5161,19 @@ class PlatformService(AspmService, ConnectorsService, ReportsService, DetectionS
         ws = self._scoped_ws(workspace_id)
         rows = (self.state.list_admission_decisions(cluster=cluster, workspace_id=ws)
                 if self.state is not None else [])
-        summ = {"deny": 0, "warn": 0}
-        for r in rows:
-            if r["decision"] in summ:
-                summ[r["decision"]] += 1
+        # The roll-up is a COUNT over the ledger, not over the page: the list is the 500
+        # most recent decisions, and counting it reported at most 500 of any number
+        # (review 2026-11-29, CB-17). The list declares its cut beside it.
+        counts = (self.state.count_admission_decisions(cluster=cluster, workspace_id=ws)
+                  if self.state is not None else {})
+        total = max(sum(counts.values()), len(rows))
+        summ = {"deny": counts.get("deny", 0), "warn": counts.get("warn", 0)}
         spans = ws is None and len({r.get("workspace_id") for r in rows}) > 1
         clusters = sorted({(f"{r.get('workspace_id')}/{r['cluster']}" if spans else r["cluster"])
                            for r in rows if r.get("cluster")})
-        return {"decisions": rows, "summary": {"total": len(rows), **summ},
+        return {"decisions": rows, "decisions_total": total,
+                "decisions_truncated": total > len(rows),
+                "summary": {"total": total, **summ},
                 "policy": self.admission_policy, "clusters": clusters}
 
     def _edr_coverage_findings(self, account_id: str) -> List[dict]:

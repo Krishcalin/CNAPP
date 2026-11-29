@@ -486,6 +486,13 @@ export interface AdmissionDecision {
 }
 export interface AdmissionLedger {
   decisions: AdmissionDecision[]
+  // the hub lists the most recent decisions (500) and declares the cut: the total is a
+  // count over the ledger, and so is `summary`. Absent on an older hub.
+  decisions_total?: number
+  decisions_truncated?: boolean
+  // set for a member restricted to visibility groups: why no decision is shown. The
+  // empty list beside it is then "not shown", never "none recorded".
+  withheld?: string
   summary: { total: number; deny: number; warn: number }
   policy: { mode: string; allowed_registries: string[]; require_resource_limits: boolean; warn_latest_tag: boolean; warn_automount_sa: boolean }
   clusters: string[]
