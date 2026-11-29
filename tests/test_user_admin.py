@@ -510,6 +510,16 @@ def test_au9_a_workspace_admin_still_sees_their_own_people_in_full(hub):
     assert {r["username"] for r in full} >= {"anna", "pat", "victor", ROOT_USER}
 
 
+def test_au9_an_admins_own_row_is_never_withheld_from_them(hub):
+    """anna is also a plain auditor of ws-b, which she does not administer. Her own row
+    in ws-a's listing is still hers to read."""
+    app, store, workspaces, anna, root = _tenants(hub)
+    _grant(workspaces, "ws-b", "anna", role="auditor", by=ROOT_USER)
+    rows = {r["username"]: r for r in
+            anna.get("/api/auth/users", params={"workspace_id": "ws-a"}).json()}
+    assert "withheld" not in rows["anna"] and rows["anna"]["status"] == "active"
+
+
 def test_au9_create_gives_a_workspace_admin_one_refusal_for_every_taken_name(hub):
     """Three replies sorted any name into "no account", "an account with no role" and
     "an account with a role elsewhere". Now there are two: created, or not available."""

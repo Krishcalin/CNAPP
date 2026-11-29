@@ -214,14 +214,16 @@ def add_auth_routes(api, store, workspaces, *, password_login_allowed=None,
     ``sso_policy`` returns that policy as a dict (``SsoService.get_policy``); its
     ``break_glass`` names are the accounts only a platform superadmin may manage. None
     means the hub has no single sign-on and so no such accounts."""
-    def _break_glass(username: str) -> bool:
-        """Whether ``username`` is on the break-glass list, required or not: the list is
-        kept while the requirement is off, and the accounts on it are the ones that will
-        hold a password when it is turned back on."""
+    def _break_glass_names() -> set:
+        """The break-glass list, required or not: it is kept while the requirement is
+        off, and the accounts on it are the ones that will hold a password when it is
+        turned back on."""
         if sso_policy is None:
-            return False
-        names = (sso_policy() or {}).get("break_glass") or []
-        return (username or "").strip().lower() in {str(n).lower() for n in names}
+            return set()
+        return {str(n).lower() for n in (sso_policy() or {}).get("break_glass") or []}
+
+    def _break_glass(username: str) -> bool:
+        return (username or "").strip().lower() in _break_glass_names()
 
     def _principal(cookie: Optional[str]) -> Principal:
         username = store.resolve_session(
@@ -345,6 +347,7 @@ def add_auth_routes(api, store, workspaces, *, password_login_allowed=None,
         roles = {}
         for member in workspaces.list_members(workspace_id):
             roles[str(member.get("principal", "")).lower()] = member.get("role")
+        break_glass = set() if principal.is_superadmin else _break_glass_names()
         out = []
         for user in store.list_users():
             uname = str(user.get("username", "")).lower()
@@ -362,8 +365,9 @@ def add_auth_routes(api, store, workspaces, *, password_login_allowed=None,
             # uses, so what an admin can read about an account and what they can do to
             # it do not drift apart. The reason travels with the row: a console that
             # drew the missing fields as blanks would be showing "never signed in".
-            if not principal.is_superadmin and (
-                    workspaces.is_platform_admin(uname) or _break_glass(uname) or any(
+            # The caller's own row is always theirs to read.
+            if not principal.is_superadmin and uname != principal.subject and (
+                    workspaces.is_platform_admin(uname) or uname in break_glass or any(
                         not _administers(principal, ws)
                         for ws in workspaces.principal_memberships(uname))):
                 out.append({"username": user.get("username"), "role": roles.get(uname),
