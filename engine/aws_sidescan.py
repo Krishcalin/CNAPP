@@ -111,6 +111,19 @@ def _norm_tar_path(name: str) -> Optional[str]:
     return "/".join(parts)
 
 
+# Where the OS inventory is read from (parse_os_release's two paths and every path
+# collect_inventory opens). A layer member at one of these that the overlay could not keep
+# is not "no packages": merge_layers names it in ``stats["skipped_package_db"]``.
+OS_INVENTORY_PATHS = (
+    "/etc/os-release", "/usr/lib/os-release",
+    "/var/lib/dpkg/status", "/lib/apk/db/installed",
+    "/var/lib/rpm/rpmdb.sqlite", "/usr/lib/sysimage/rpm/rpmdb.sqlite",
+    "/var/lib/rpm/Packages.manifest", "/var/lib/rpm/.manifest", "/var/lib/rpm/Packages",
+)
+_SKIP = "\x00skip"          # merged-map marker: a member the overlay saw and could not keep
+_SKIP_EXAMPLES = 5
+
+
 def merge_layers(layers: List[bytes], *, max_file_bytes: int = 10_000_000,
                  max_total_bytes: int = 1_000_000_000, max_entries: int = 500_000,
                  notes: Optional[List[str]] = None,
@@ -123,7 +136,17 @@ def merge_layers(layers: List[bytes], *, max_file_bytes: int = 10_000_000,
     ``stats`` (optional, mutated): records ``dropped_layers`` (whole layers that failed
     to open — a corrupt blob) and ``truncated`` (the entry cap was hit) so a caller that
     needs a COMPLETE rootfs (the registry side-scan) can fail-closed rather than scan a
-    partial filesystem. Callers that tolerate a partial rootfs simply omit ``stats``."""
+    partial filesystem. Callers that tolerate a partial rootfs simply omit ``stats``.
+
+    A member the overlay saw but could not keep is never dropped without a word. It is
+    counted in ``stats`` by reason -- ``skipped_oversize`` (over ``max_file_bytes``),
+    ``skipped_total_cap`` (past ``max_total_bytes``), ``unresolved_links`` (a hard link
+    whose source is in no layer so far, or a directory symlink chain on the way to a
+    package database that does not end), ``skipped_unreadable`` (the member raised) -- and
+    each reason is one entry in ``notes``. A skipped member hides the lower layers' file
+    at the same path, as the real one would have. ``stats["skipped_package_db"]`` lists
+    the :data:`OS_INVENTORY_PATHS` among them: an image whose package database was skipped
+    has an UNREAD inventory, not an empty one."""
     def _drop(key):
         if stats is not None:
             stats[key] = stats.get(key, 0) + 1 if key == "dropped_layers" else True
@@ -197,20 +220,40 @@ def merge_layers(layers: List[bytes], *, max_file_bytes: int = 10_000_000,
                     src = _norm_tar_path(m.linkname)
                     if src in layer_files:
                         files_this[rel] = layer_files[src]
+                        continue
+                    # The source may be a file of a lower layer; anything else (absent,
+                    # later in this layer, itself skipped) is an unresolved link.
+                    low = merged.get("/" + src) if src is not None else None
+                    if src in files_this:
+                        low = files_this[src]
+                    if isinstance(low, bytes) or (isinstance(low, tuple) and low[0] == _SKIP):
+                        files_this[rel] = low
+                    else:
+                        files_this[rel] = (_SKIP, "unresolved_links")
                     continue
                 if m.isfile():
-                    if (m.size or 0) > max_file_bytes or total > max_total_bytes:
+                    if (m.size or 0) > max_file_bytes:
+                        files_this[rel] = (_SKIP, "skipped_oversize")
+                        continue
+                    if total > max_total_bytes:
+                        files_this[rel] = (_SKIP, "skipped_total_cap")
                         continue
                     f = tf.extractfile(m)
                     if f is None:
+                        files_this[rel] = (_SKIP, "skipped_unreadable")
                         continue
                     data = f.read(max_file_bytes + 1)
                     if len(data) > max_file_bytes:
+                        files_this[rel] = (_SKIP, "skipped_oversize")
                         continue
                     files_this[rel] = data
                     layer_files[rel] = data
                     total += len(data)
             except Exception:
+                # A member that raises part-way (a damaged header field, a short read).
+                bad = _norm_tar_path(getattr(m, "name", "") or "")
+                if bad:
+                    files_this[bad] = (_SKIP, "skipped_unreadable")
                 continue
         # whiteouts hit LOWER layers only: delete from `merged` BEFORE folding this layer
         for d in opaque:
@@ -247,6 +290,7 @@ def merge_layers(layers: List[bytes], *, max_file_bytes: int = 10_000_000,
     # regardless of tar member order): bake real-file bytes into the link path; drop
     # unresolved / cyclic. A symlink whited-out or overwritten by a real file in an
     # upper layer never reaches here (it participated in per-layer overlay above).
+    dirlinks: Dict[str, str] = {}                # symlinks that did not end at a file
     for linkpath, val in list(merged.items()):
         if not (isinstance(val, tuple) and val[0] == "\x00sym"):
             continue
@@ -257,17 +301,74 @@ def merge_layers(layers: List[bytes], *, max_file_bytes: int = 10_000_000,
             seen.add(cur)
             nxt = _resolve_target(cur, cur_val[1])
             tv = merged.get(nxt)
-            if isinstance(tv, bytes):
-                baked = tv
+            if isinstance(tv, bytes) or (isinstance(tv, tuple) and tv[0] == _SKIP):
+                baked = tv                       # a link to a skipped file is skipped too
                 break
             if isinstance(tv, tuple) and tv[0] == "\x00sym":
                 cur, cur_val = nxt, tv
                 continue
             break                                # dead end
-        if isinstance(baked, bytes):
+        if baked is not None:
             merged[linkpath] = baked
         else:
+            dirlinks[linkpath] = val[1]
             del merged[linkpath]
+
+    # A package database reached through a directory symlink (/var/lib/rpm ->
+    # ../../usr/lib/sysimage/rpm, a merged-/usr /lib -> usr/lib) is stored in the tar under
+    # its real directory only, so the path the parsers open is absent from the map. Follow
+    # the directory links for those paths; a chain that does not end is an unresolved link.
+    def _through_dirlinks(path: str):
+        cur = path
+        for _ in range(8):
+            v = merged.get(cur)
+            if v is not None:
+                return v
+            parts = [s for s in cur.split("/") if s]
+            for i in range(1, len(parts)):
+                anc = "/" + "/".join(parts[:i])
+                if anc in dirlinks:
+                    base = _resolve_target(anc, dirlinks[anc]).rstrip("/")
+                    cur = base + "/" + "/".join(parts[i:])
+                    break
+            else:
+                return None                      # no link on the way: the file is absent
+        return (_SKIP, "unresolved_links")
+
+    if dirlinks:
+        for want in OS_INVENTORY_PATHS:
+            if want not in merged:
+                got = _through_dirlinks(want)
+                if got is not None:
+                    merged[want] = got
+
+    # What is still a skip marker was skipped in the image's FINAL filesystem (an upper
+    # layer's real file or whiteout at the same path has already replaced the rest).
+    counts: Dict[str, int] = {}
+    examples: Dict[str, List[str]] = {}
+    lost_db: List[str] = []
+    for path in [k for k, v in merged.items() if isinstance(v, tuple) and v[0] == _SKIP]:
+        reason = merged.pop(path)[1]
+        counts[reason] = counts.get(reason, 0) + 1
+        if len(examples.setdefault(reason, [])) < _SKIP_EXAMPLES:
+            examples[reason].append(path)
+        if path in OS_INVENTORY_PATHS:
+            lost_db.append(path)
+    why = {"skipped_oversize": f"larger than the {max_file_bytes}-byte per-file cap",
+           "skipped_total_cap": f"past the {max_total_bytes}-byte cap on the whole image",
+           "unresolved_links": "a link whose target is in no layer",
+           "skipped_unreadable": "not readable in the layer"}
+    for reason in sorted(counts):
+        if stats is not None:
+            stats[reason] = stats.get(reason, 0) + counts[reason]
+        if notes is not None:
+            shown = ", ".join(sorted(examples[reason]))
+            more = counts[reason] - len(examples[reason])
+            notes.append(f"{counts[reason]} image file(s) not read ({why.get(reason, reason)}): "
+                         f"{shown}{f' and {more} more' if more > 0 else ''} — their content "
+                         "was not scanned")
+    if lost_db and stats is not None:
+        stats["skipped_package_db"] = sorted(lost_db)
     return merged
 
 
@@ -2268,6 +2369,7 @@ def sidescan_filesystem(ext: FilesystemExtractor, feed: Optional[OSVFeed],
 
     # OS package inventory (best-effort; may be empty for a scratch/app-only image)
     packages: List[Package] = []
+    inventory_failed = False                 # an Unsupported database has its own note
     if osr is None:
         # Windows host? Probe the registry SOFTWARE hive so a Windows host is NOT silently
         # reported as "os-release skipped" (a misleading false-clean). The regf walker is
@@ -2293,6 +2395,7 @@ def sidescan_filesystem(ext: FilesystemExtractor, feed: Optional[OSVFeed],
             packages = collect_inventory(ext, osr, notes)
         except Unsupported as e:
             notes.append(f"package DB not decodable ({e}) — OS inventory skipped for this host")
+            inventory_failed = True
     elif osr.id == "amzn":
         # Amazon Linux advisories are ALAS, NOT published to OSV, so there is no feed to
         # match against. Inventory the host anyway, but say so explicitly — otherwise an
@@ -2303,11 +2406,22 @@ def sidescan_filesystem(ext: FilesystemExtractor, feed: Optional[OSVFeed],
             packages = collect_inventory(ext, osr, notes)
         except Unsupported as e:
             notes.append(f"package DB not decodable ({e}) — OS inventory skipped for this host")
+            inventory_failed = True
     else:
         try:
             packages = collect_inventory(ext, osr, notes)
         except Unsupported as e:
             notes.append(f"package DB not decodable ({e}) — OS inventory skipped for this host")
+            inventory_failed = True
+
+    if osr is not None and osr.pkgmgr and not packages and not inventory_failed:
+        # A known distribution with no package read: the database is not where the parsers
+        # look (a distroless layout, a path behind a link), was not readable, or is empty.
+        # None of those is a host with nothing installed.
+        notes.append(f"'{osr.id}' is a {osr.pkgmgr} distribution, but no {osr.pkgmgr} package "
+                     "database was read (absent from where the parsers look, unreadable, or "
+                     "listing nothing installed) — the OS package inventory is EMPTY and no "
+                     "OS CVE was matched; this is not a clean result")
 
     # language app-dependency inventory (independent of OS detection = CWPP-06)
     packages = packages + collect_app_packages(ext, notes=notes)
