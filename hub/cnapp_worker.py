@@ -790,15 +790,30 @@ def run_scope_job(svc, job: dict) -> dict:
                    **_scope_fields(svc, scope_uid)}
         if not store.heartbeat_scan(job_id, svc.clock()):   # reaped mid-scan: write nothing (R-30)
             return store.get_scan(job_id)
+        prev_payload = svc.results.get_latest(scope_uid)    # for the drift digest
         svc.results.put(scope_uid, payload)
         _request_estate(svc, scope_uid)
         _surface_history(svc, scope_uid, job_id)
         # The lifecycle store (trend, new and resolved findings), as after an AWS scan. A
         # failure here never fails a scan that is already stored.
+        scope_drift = None
+        scan_epoch = int(svc.clock())
         if callable(getattr(svc, "record_scope_lifecycle", None)):
             try:
-                svc.record_scope_lifecycle(scope_uid, payload, scan_id=job_id,
-                                           scan_epoch=int(svc.clock()))
+                scope_drift = svc.record_scope_lifecycle(scope_uid, payload, scan_id=job_id,
+                                                         scan_epoch=scan_epoch)
+            except (KeyboardInterrupt, SystemExit):
+                raise
+            except Exception:                         # noqa: BLE001
+                scope_drift = None
+        # One drift digest per scan through the opted-in connectors, as after an AWS scan
+        # (the digest is built from the shared lifecycle store). A notify error never
+        # fails a scan that is already stored.
+        if (scope_drift is not None and getattr(svc, "connectors", None) is not None
+                and callable(getattr(svc, "notify_digest", None))):
+            try:
+                svc.notify_digest(scope_uid, scope_drift, scan_id=job_id,
+                                  scan_epoch=scan_epoch, prev_payload=prev_payload)
             except (KeyboardInterrupt, SystemExit):
                 raise
             except Exception:                         # noqa: BLE001

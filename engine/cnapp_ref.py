@@ -50,7 +50,11 @@ _NODE_PREFIXES = (
     ("ocid1.", "oracle"),
 )
 _GCP_NAME = re.compile(r"^//[a-z0-9\-]+\.googleapis\.com/")
-_OW_PSEUDO = re.compile(r"^ow:([a-z]+):")
+_OW_PSEUDO = re.compile(r"^ow:([a-z][a-z0-9]*):")
+#: Short names a pseudo-id may use for a provider: the scope-uid prefix (``k8s`` mints
+#: ``ow:k8s:cluster-admin:<uid>``, engine/k8s_source.py). Without this the digit in
+#: ``k8s`` kept the id off the pseudo-id rule and the AWS default took it.
+_OW_ALIAS = {"k8s": "kubernetes"}
 
 
 def provider_of(node_id: str) -> str:
@@ -61,9 +65,10 @@ def provider_of(node_id: str) -> str:
         return SHARED
     m = _OW_PSEUDO.match(node_id)
     if m:
-        if m.group(1) not in PROVIDERS:
+        name = _OW_ALIAS.get(m.group(1), m.group(1))
+        if name not in PROVIDERS:
             raise ValueError(f"ow: pseudo-id names an unknown provider: {node_id!r}")
-        return m.group(1)
+        return name
     lowered = node_id.lower()
     for prefix, provider in _NODE_PREFIXES:
         if lowered.startswith(prefix):

@@ -400,12 +400,12 @@ CHECKS = _cd.register(
                "catalogued in a registry whose existence suggests components are reviewed."),
        steps=(
            "Read why the record is held: aws bedrock-agentcore-control "
-           "get-registry-record --registry-identifier <REG> --record-id <ID>",
+           "get-registry-record --registry-id <REG> --record-id <ID>",
            "Advance it if the review only stopped without a decision: aws bedrock-agentcore-control "
-           "submit-registry-record-for-approval --registry-identifier <REG> --record-id "
+           "submit-registry-record-for-approval --registry-id <REG> --record-id "
            "<ID>",
            "Withdraw it if it should not be catalogued: aws bedrock-agentcore-control "
-           "delete-registry-record --registry-identifier <REG> --record-id <ID>",
+           "delete-registry-record --registry-id <REG> --record-id <ID>",
            "Ask about any REJECTED record left in place. "
            "Somebody looked at that component and refused it.",
            "Check separately whether any agent actually consumes it. The registry "

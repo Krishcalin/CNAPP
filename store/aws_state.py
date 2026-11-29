@@ -89,7 +89,9 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 # v56 (imported DAST results): dast_reports (DAST_REPORTS_DDL), likewise.
 # v57 (registries managed in the console): registry_connections and registry_scans
 # (REGISTRY_ADMIN_DDL), likewise.
-SCHEMA_VERSION = 57
+# v58 (D39, request counts from the runtime AI control): aidr_traffic (AIDR_TRAFFIC_DDL),
+# likewise.
+SCHEMA_VERSION = 58
 KEY_VERSION = 1
 
 #: Every connector type the hub can route findings to, and the ONE place the list lives.
@@ -1498,6 +1500,21 @@ CREATE TABLE IF NOT EXISTS registry_scans(
   result_json TEXT NOT NULL);
 """
 _DDL += REGISTRY_ADMIN_DDL
+#: v58 (D39): how many requests a runtime AI control checked, blocked and flagged, per
+#: account, target and time window, as the control reported them. Counts only.
+AIDR_TRAFFIC_DDL = """
+CREATE TABLE IF NOT EXISTS aidr_traffic(
+  account TEXT NOT NULL,
+  target TEXT NOT NULL DEFAULT '',
+  window_start_epoch INTEGER NOT NULL,
+  window_end_epoch INTEGER NOT NULL,
+  requests INTEGER NOT NULL,
+  blocked INTEGER NOT NULL DEFAULT 0,
+  flagged INTEGER NOT NULL DEFAULT 0,
+  received_at INTEGER NOT NULL,
+  PRIMARY KEY(account, target, window_start_epoch, window_end_epoch));
+"""
+_DDL += AIDR_TRAFFIC_DDL
 #: v39 (AccuKnox parity P0.4, hub/cnapp_visibility.py): visibility groups inside a
 #: workspace. Groups control what a member SEES; their role still controls what they DO.
 #: Kept as its own script, like SSO_DDL, so ``cnapp_backend.migrate`` creates it on any
@@ -3321,6 +3338,31 @@ class StateStore:
              int(fields.get("reached_model") or 0), int(fields.get("control_held") or 0),
              int(fields.get("count") or 1), fields.get("first_seen"), fields.get("last_seen"),
              first, int(epoch)))
+
+    def upsert_aidr_traffic(self, account: str, rows, received_at: int) -> int:
+        """Record a runtime AI control's request counts (D39). A re-push of one (target,
+        window) replaces it rather than adding to it."""
+        n = 0
+        with self._be.transaction():
+            for r in rows or ():
+                self._be.execute(
+                    "DELETE FROM aidr_traffic WHERE account=? AND target=? AND "
+                    "window_start_epoch=? AND window_end_epoch=?",
+                    (account, r["target"], r["window_start_epoch"], r["window_end_epoch"]))
+                self._be.execute(
+                    "INSERT INTO aidr_traffic(account, target, window_start_epoch, "
+                    "window_end_epoch, requests, blocked, flagged, received_at) "
+                    "VALUES(?,?,?,?,?,?,?,?)",
+                    (account, r["target"], r["window_start_epoch"], r["window_end_epoch"],
+                     int(r["requests"]), int(r["blocked"]), int(r["flagged"]),
+                     int(received_at)))
+                n += 1
+        return n
+
+    def list_aidr_traffic(self, account: str, *, since: int = 0) -> List[Dict]:
+        return [dict(r) for r in self._be.query_all(
+            "SELECT * FROM aidr_traffic WHERE account=? AND window_end_epoch>=? "
+            "ORDER BY window_start_epoch, target", (account, int(since)))]
 
     def list_aidr_decisions(self, account: str, *, limit: int = 100000) -> List[Dict]:
         """AI-runtime-detection verdicts for an account, newest first."""

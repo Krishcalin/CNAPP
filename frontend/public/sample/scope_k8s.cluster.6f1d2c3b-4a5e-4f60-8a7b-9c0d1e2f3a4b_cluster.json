@@ -85,6 +85,21 @@
     "events_total": 2,
     "events_truncated": false
   },
+  "image_coverage": {
+    "read": true,
+    "images": 0,
+    "images_total": 0,
+    "images_truncated": false,
+    "by_runner": 0,
+    "by_registry": 0,
+    "by_both": 0,
+    "unknown": 0,
+    "no_digest": 0,
+    "runner_state": "unread",
+    "unknown_images": [],
+    "unknown_images_total": 0,
+    "unknown_images_truncated": false
+  },
   "hygiene": [
     {
       "check_id": "K8S-WL-01",

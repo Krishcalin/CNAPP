@@ -39,6 +39,7 @@ from engine import cnapp_ref as R
     ("k8s:sa:arn:aws:eks:us-east-1:123456789012:cluster/prod:prod:app", "kubernetes"),
     ("capability:k8s-admin:arn:aws:eks:us-east-1:123456789012:cluster/prod", "kubernetes"),
     ("ow:gcp:project/123:admin", "gcp"),
+    ("ow:k8s:cluster-admin:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b", "kubernetes"),
 ])
 def test_provider_of(node_id, provider):
     assert R.provider_of(node_id) == provider
@@ -55,11 +56,29 @@ def test_provider_of_is_total_over_every_golden_graph_id():
     them is claimed by another provider."""
     seen = 0
     for estate in sorted(os.listdir(os.path.join(HERE, "golden"))):
+        if estate == "clouds":                     # the other clouds: the test below
+            continue
         g = json.load(open(os.path.join(HERE, "golden", estate, "graph.json"), encoding="utf-8"))
         for n in g["nodes"]:
             assert R.provider_of(n["id"]) in ("aws", R.SHARED), n["id"]
             seen += 1
     assert seen > 5, "the golden graphs are nearly empty — the ratchet would be vacuous"
+
+
+def test_provider_of_puts_every_cloud_golden_node_in_its_own_cloud():
+    """The same ratchet over the other clouds' goldens (tests/golden/clouds): a node is
+    its own cloud's or shared, never the AWS default. This found ``ow:k8s:`` classified
+    as AWS."""
+    folder = os.path.join(HERE, "golden", "clouds")
+    names = sorted(f for f in os.listdir(folder) if f.endswith(".serialized.json"))
+    assert len(names) >= 4, names
+    for f in names:
+        cloud = f.split(".")[0]
+        with open(os.path.join(folder, f), encoding="utf-8") as fh:
+            nodes = json.load(fh)["graph_full"]["nodes"]
+        assert len(nodes) > 5, f"{f}: the graph is nearly empty"
+        for n in nodes:
+            assert R.provider_of(n["id"]) in (cloud, R.SHARED), (f, n["id"])
 
 
 # ── F3: scope uids ────────────────────────────────────────────────────────────

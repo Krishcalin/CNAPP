@@ -38,8 +38,8 @@
       "unauthenticated": 0
     },
     "not_recorded": {
-      "aws": "Bedrock agents with their model, knowledge-base links and action groups, knowledge bases, the AgentCore estate and gateway targets are stored by scans from this version on (the AI inventory); an account scanned before that has none until its next scan. The creator of each resource is not stored. SageMaker endpoints are not read, so deployed and not-deployed models are not told apart.",
-      "azure": "Only AI resources that have a managed identity are in the graph (engine/azure_graph). Model deployments are checked (AZ-AI-06) but not stored as assets. AI Foundry agents are not read.",
+      "aws": "Bedrock agents with their model, knowledge-base links and action groups, knowledge bases, the AgentCore estate and gateway targets are stored by scans from this version on (the AI inventory); an account scanned before that has none until its next scan. SageMaker models carry the endpoints that serve them, so deployed and not-deployed models are told apart. The creator of each resource is not stored.",
+      "azure": "Every Azure OpenAI / AI Foundry account, Azure ML workspace and AI Search service the inventory read is an asset; one without a managed identity is on no path. Model deployments are checked (AZ-AI-06) but not stored as assets. AI Foundry agents are not read.",
       "kubernetes": "Inference servers come from the in-cluster runner. A cluster with no runner report is counted as unread, not as having none."
     },
     "assets": [
@@ -252,6 +252,14 @@
     "agentcore": {},
     "unread": [],
     "federated_targets": 0,
+    "sagemaker_deployment": {
+      "deployed": 0,
+      "not_deployed": 0,
+      "not_established": 0
+    },
+    "sagemaker_models": [],
+    "sagemaker_models_total": 0,
+    "sagemaker_models_truncated": false,
     "agents": [],
     "agents_total": 0,
     "agents_truncated": false,

@@ -57,12 +57,13 @@ NOT_RECORDED = {
     "aws": ("Bedrock agents with their model, knowledge-base links and action groups, "
             "knowledge bases, the AgentCore estate and gateway targets are stored by scans "
             "from this version on (the AI inventory); an account scanned before that has "
-            "none until its next scan. The creator of each resource is not stored. SageMaker "
-            "endpoints are not read, so deployed and not-deployed models are not told "
-            "apart."),
-    "azure": ("Only AI resources that have a managed identity are in the graph "
-              "(engine/azure_graph). Model deployments are checked (AZ-AI-06) but not stored "
-              "as assets. AI Foundry agents are not read."),
+            "none until its next scan. SageMaker models carry the endpoints that serve them, "
+            "so deployed and not-deployed models are told apart. The creator of each "
+            "resource is not stored."),
+    "azure": ("Every Azure OpenAI / AI Foundry account, Azure ML workspace and AI Search "
+              "service the inventory read is an asset; one without a managed identity is on "
+              "no path. Model deployments are checked (AZ-AI-06) but not stored as assets. AI "
+              "Foundry agents are not read."),
     "gcp": ("Vertex AI endpoints and Workbench instances are stored. Models that are not "
             "deployed, datasets and indexes appear only in GCP-AI findings. Agents are not "
             "read."),
@@ -153,7 +154,7 @@ def ai_inventory(per_scope: Iterable[Tuple[str, str, dict]], *, top: int = 50) -
     connected to agents; the AgentCore estate; and every region whose list read did not
     answer. An account scanned before the inventory existed is counted apart, never as
     having no AI."""
-    agents, kb_links, tools, targets, unread = [], [], [], [], []
+    agents, kb_links, tools, targets, unread, models = [], [], [], [], [], []
     by_model: Dict[str, int] = {}
     agentcore: Dict[str, int] = {}
     with_inv, without = 0, []
@@ -196,12 +197,21 @@ def ai_inventory(per_scope: Iterable[Tuple[str, str, dict]], *, top: int = 50) -
                               "state": g.get("state")})
         for t in inv.get("gateway_targets") or ():
             targets.append({"scope_uid": uid, **t})
+        for m in inv.get("sagemaker_models") or ():
+            models.append({"scope_uid": uid, **m})
     return {"scopes_with_inventory": with_inv, "scopes_without_inventory": len(without),
             "scopes_without_why": ("scanned before the AI inventory was stored: the next "
                                    "scan stores it") if without else None,
             "by_model": dict(sorted(by_model.items(), key=lambda kv: -kv[1])),
             "knowledge_bases_total": kb_total, "agentcore": agentcore, "unread": unread,
             "federated_targets": sum(1 for t in targets if t.get("federated")),
+            # deployed: an endpoint serves it; not deployed: every endpoint was read and
+            # none does; not established: an endpoint's detail could not be read
+            "sagemaker_deployment": {
+                "deployed": sum(1 for m in models if m.get("deployed") is True),
+                "not_deployed": sum(1 for m in models if m.get("deployed") is False),
+                "not_established": sum(1 for m in models if m.get("deployed") is None)},
+            **_top(models, top, "sagemaker_models"),
             **_top(agents, top, "agents"), **_top(kb_links, top, "knowledge_base_links"),
             **_top(tools, top, "agent_tools"), **_top(targets, top, "gateway_targets")}
 
@@ -255,7 +265,7 @@ def ai_findings(per_scope: Iterable[Tuple[str, str, dict]], *, top: int = 10) ->
 WINDOWS = (7, 30, 60)
 REQUESTS_NOT_RECORDED = ("The runtime control reports detections, not every request it "
                          "checked, so the number of requests and of safe requests is not "
-                         "recorded.")
+                         "recorded. A control that sends request counts (D39) fills it.")
 
 
 def _when(iso, fallback) -> Tuple[Optional[int], str]:
@@ -277,7 +287,26 @@ def _day(epoch: int) -> str:
     return datetime.fromtimestamp(epoch, tz=timezone.utc).strftime("%Y-%m-%d")
 
 
-def runtime_rollup(rows: Iterable[dict], *, days: int, now: int, top: int = 5) -> dict:
+def _traffic(traffic: Iterable[dict], since: int) -> dict:
+    """The control's own request counts (D39) for windows that END in the period; a window
+    that began before the period is counted whole, and the response says so. With no
+    count sent, every figure is None with its reason, never 0."""
+    rows = [t for t in traffic or () if int(t.get("window_end_epoch") or 0) >= since]
+    if not rows:
+        return {"requests": None, "requests_blocked": None, "requests_flagged": None,
+                "requests_why": REQUESTS_NOT_RECORDED, "traffic_windows": 0,
+                "traffic_note": None}
+    straddle = sum(1 for t in rows if int(t.get("window_start_epoch") or 0) < since)
+    return {"requests": sum(int(t.get("requests") or 0) for t in rows),
+            "requests_blocked": sum(int(t.get("blocked") or 0) for t in rows),
+            "requests_flagged": sum(int(t.get("flagged") or 0) for t in rows),
+            "requests_why": None, "traffic_windows": len(rows),
+            "traffic_note": (f"{straddle} reported window(s) began before the period and are "
+                             f"counted whole" if straddle else None)}
+
+
+def runtime_rollup(rows: Iterable[dict], *, days: int, now: int, top: int = 5,
+                   traffic: Iterable[dict] = ()) -> dict:
     """Roll-ups of the verdict ledger over the last ``days``: rules, targets and principals
     by detections, severity, and a daily trend. A row is in the window when it was last seen
     in it; it is placed on the day it was first seen (the window's first day when earlier).
@@ -365,7 +394,7 @@ def runtime_rollup(rows: Iterable[dict], *, days: int, now: int, top: int = 5) -
             "requests_in_detections_why": (None if requests_known and n else
                                            "a detector did not count the requests in some "
                                            "detections" if n else "no detection in the window"),
-            "requests": None, "requests_why": REQUESTS_NOT_RECORDED,
+            **_traffic(traffic, since),
             "dated_by": basis, "undated": undated,
             "trend": [trend[d] for d in sorted(trend)],
             **_top(rank(rule_rows), top, "top_rules"),

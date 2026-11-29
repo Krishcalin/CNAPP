@@ -73,6 +73,12 @@ export interface AiInventory {
   gateway_targets: { scope_uid: string; gateway: string | null; name: string | null; kind: string | null; federated: boolean; host: string | null; plaintext: boolean }[]
   gateway_targets_total: number
   gateway_targets_truncated: boolean
+  // SageMaker models: served by an endpoint, not served (every endpoint read), or not
+  // established (an endpoint's detail could not be read)
+  sagemaker_deployment?: { deployed: number; not_deployed: number; not_established: number }
+  sagemaker_models?: { scope_uid: string; name: string | null; region: string | null; deployed: boolean | null; in_service: boolean; endpoints: { endpoint: string; status: string | null }[]; deployed_why: string | null }[]
+  sagemaker_models_total?: number
+  sagemaker_models_truncated?: boolean
 }
 
 /** An agent's linked count, or "not read" with the reason (never a 0 the scan did not see). */
@@ -100,8 +106,13 @@ export interface AiRuntime {
   principals_seen: number
   requests_in_detections: number | null
   requests_in_detections_why: string | null
-  requests: null
-  requests_why: string
+  // D39: the control's own request counts; null with the reason when it sends none
+  requests: number | null
+  requests_blocked?: number | null
+  requests_flagged?: number | null
+  requests_why: string | null
+  traffic_windows?: number
+  traffic_note?: string | null
   dated_by: { detector: number; hub: number }
   undated: number
   trend: { day: string; detections: number; blocked: number; reached_model: number }[]

@@ -26,6 +26,10 @@ TEMPLATES
                             running workload, ranked by provenance tier; attestations and
                             the trust root; repositories and their scan coverage; the
                             remediation SLA, MTTR and the code KRAs (P1.8 / P1.10)
+    dashboard-summary       the organization dashboard on paper, every cloud: what each
+                            data source covers, compliance by framework, the last seven
+                            days' trend per cloud, AI security and the running images
+                            with known vulnerabilities and their fixes (org scope only)
 
 THE RULES EVERY TEMPLATE KEEPS (the product's, not this module's)
 
@@ -78,8 +82,11 @@ TEMPLATES: Dict[str, str] = {
     "compliance-mapping": "Compliance mapping",
     "pipeline-security": "Pipeline security",
     "aspm": "Application security (ASPM)",
+    "dashboard-summary": "Dashboard summary",
 }
 FORMATS: Dict[str, str] = {"docx": cnapp_docx.MEDIA_TYPE, "pdf": cnapp_pdf.MEDIA_TYPE}
+#: Templates that describe the organization as a whole and have no account form.
+ORG_ONLY = frozenset({"dashboard-summary"})
 
 #: The grade floor, as the engine states it. A report never invents its own.
 COVERAGE_FLOOR_PCT = int(round(aws_riskscore.POSTURE_COVERAGE_FLOOR * 100))
@@ -1293,12 +1300,147 @@ def _aspm(inputs: Mapping) -> List:
     return blocks
 
 
+# ── dashboard summary ────────────────────────────────────────────────────────
+_SOURCE_LABELS = {"code-scanners": "Code scanners", "imports": "SARIF / SBOM imports",
+                  "repositories": "Connected repositories", "dast": "DAST imports",
+                  "runtime": "Runtime detections", "runners": "In-cluster runners",
+                  "registries": "Container registries", "ai-runtime": "Runtime AI control"}
+ROWS_DASHBOARD = 30
+
+
+def _source_state(s: Mapping) -> str:
+    if s.get("why"):
+        return not_available(str(s["why"]))
+    if not s.get("connected"):
+        return "not connected"
+    src = str(s.get("source") or "")
+    if src.startswith("cloud:"):
+        return "%s of %s scanned" % (s.get("covered", s.get("scanned", 0)),
+                                     _plural(int(s.get("count") or 0), "scope"))
+    if src == "registries":
+        return "%s of %s scanned" % (s.get("scanned", 0), s.get("count", 0))
+    return "%s connected" % s.get("count")
+
+
+def _dashboard(inputs: Mapping) -> List:
+    out: List = []
+    why = _unavailable(inputs, "coverage")
+    cov = inputs.get("coverage") or {}
+    out += [Heading("What this report covers", 1)]
+    if why:
+        out.append(Paragraph(not_available(why), tone="withheld"))
+    else:
+        out.append(_table(("Source", "State"), [
+            (_SOURCE_LABELS.get(s.get("source"), str(s.get("source") or "").replace(
+                "cloud:", "Cloud: ")), _source_state(s)) for s in cov.get("sources") or ()],
+            (2, 3)))
+
+    out.append(Heading("Compliance by framework", 1))
+    fws = list((inputs.get("compliance_frameworks") or {}).get("frameworks") or ())
+    if not fws:
+        out.append(Paragraph(not_established("no scanned scope carries a framework scorecard"),
+                             tone="withheld"))
+    else:
+        shown, note = _capped(fws, ROWS_DASHBOARD, "frameworks", "worst failure rate first")
+        out.append(_table(("Framework", "Edition", "Failed", "Passed", "Not evaluated",
+                           "Failure rate"),
+                          [(f.get("name"), f.get("version") or "not stated", f.get("failed"),
+                            f.get("passed"), f.get("not_evaluated"),
+                            _pct(f["rate"]) if f.get("rate") is not None else
+                            not_established("no control was evaluated")) for f in shown]))
+        out += note
+
+    out.append(Heading("Trend, last seven days", 1))
+    tr = inputs.get("trends") or {}
+    by: Dict[str, Dict[str, int]] = {}
+    for a in tr.get("accounts") or ():
+        r = by.setdefault(str(a.get("provider")), {"scopes": 0, "scanned": 0, "new": 0,
+                                                   "resolved": 0, "open": 0})
+        r["scopes"] += 1
+        w = a.get("window")
+        if w:
+            r["scanned"] += 1
+            if not a.get("nested"):
+                for k in ("new", "resolved", "open"):
+                    r[k] += int(w.get(k) or 0)
+    if not by:
+        out.append(Paragraph(not_established("no scope is connected"), tone="withheld"))
+    else:
+        out.append(_table(("Cloud", "Scanned in the period", "New", "Resolved", "Open now"),
+                          [(p, "%d of %d" % (r["scanned"], r["scopes"]), r["new"],
+                            r["resolved"], r["open"]) for p, r in sorted(by.items())]))
+        out.append(Paragraph("A scope with no scan in the period adds nothing to the counts: "
+                             "it is a scope this period says nothing about, not one with no "
+                             "change.", tone="note"))
+
+    out.append(Heading("AI security", 1))
+    ai = inputs.get("ai_posture") or {}
+    assets = (ai.get("assets") or {}).get("by_provider") or {}
+    if assets:
+        out.append(_table(("Cloud", "AI assets"),
+                          [(p, v.get("total")) for p, v in sorted(assets.items())]))
+    else:
+        out.append(Paragraph(not_established("no scanned scope holds an AI asset record"),
+                             tone="withheld"))
+    sev = (ai.get("findings") or {}).get("by_severity") or {}
+    if sev:
+        out.append(Paragraph("AI findings: " + ", ".join(
+            "%s %s" % (k.lower(), sev.get(k, 0)) for k in ("CRITICAL", "HIGH", "MEDIUM", "LOW",
+                                                          "INFO")) + "."))
+    rt = inputs.get("ai_runtime") or {}
+    if rt:
+        req = (_num(rt["requests"]) if rt.get("requests") is not None
+               else not_available(str(rt.get("requests_why") or "not sent")))
+        out.append(_table(("Runtime AI control, last 30 days", "Value"), [
+            ("Detections", rt.get("detections")), ("Blocked", rt.get("blocked")),
+            ("Reached the model", rt.get("reached_model")), ("Requests checked", req)], (2, 3)))
+
+    out.append(Heading("Running images with known vulnerabilities", 1))
+    why = _unavailable(inputs, "running_images")
+    ri = inputs.get("running_images") or {}
+    if why:
+        out.append(Paragraph(not_available(why), tone="withheld"))
+    elif not ri.get("registries_scanned"):
+        out.append(Paragraph(not_established("no registry holds a stored scan"),
+                             tone="withheld"))
+    elif not ri.get("images"):
+        out.append(Paragraph("No image a scanned cluster runs carries a known vulnerability, "
+                             "among the registries scanned."))
+    else:
+        rows = list(ri.get("images") or ())
+        shown, note = _capped(rows, ROWS_DASHBOARD, "images",
+                              "known exploited first, then on an attack path")
+
+        def fix(r):
+            f = (r.get("fixes") or [None])[0]
+            if r.get("fixes") is None:
+                return not_available("fixes were not kept for this scan")
+            if not f:
+                return "not stated"
+            return ("%s %s -> %s" % (f.get("package"), f.get("installed"),
+                                     " or ".join(f.get("fixed_versions") or ()))
+                    if f.get("fixed_versions") else
+                    "%s %s: no advisory names a fix" % (f.get("package"), f.get("installed")))
+        out.append(_table(("Image", "Registry", "Known exploited", "Critical", "High",
+                           "Pods", "First fix"),
+                          [("%s:%s" % (r.get("repository"), r.get("tag")), r.get("registry"),
+                            r.get("kev"), r.get("critical"), r.get("high"), r.get("pods"),
+                            fix(r)) for r in shown]))
+        out += note
+    if ri.get("running_unknown"):
+        out.append(Paragraph("%s not counted: %s." % (
+            _plural(int(ri["running_unknown"]), "registry image"), ri.get("why_unknown")),
+            tone="note"))
+    return out
+
+
 _BUILDERS: Dict[str, Callable[[Mapping], List]] = {
     "posture": _posture,
     "vulnerability-summary": _vulnerability,
     "compliance-mapping": _compliance,
     "pipeline-security": _pipeline,
     "aspm": _aspm,
+    "dashboard-summary": _dashboard,
 }
 
 

@@ -24,8 +24,9 @@ The plan of record for multi-cloud work is `docs/MULTICLOUD_ROADMAP.md`.
    memory. Cite no CIS number the mapping does not hold. FedRAMP High is not claimed.
 4. **AWS is provider zero.** Do not port `aws_live_scanner.py`. Build neutral `engine/cnapp_*`
    modules beside it, and move AWS onto one only behind a differential test.
-5. **`tests/test_aws_golden_parity.py` must stay green.** Run `--update` only for an intended AWS
-   output change, and say why in the commit. Never regenerate to make a refactor pass.
+5. **`tests/test_aws_golden_parity.py` must stay green**, and so must
+   `tests/test_cloud_golden_parity.py` for the other clouds. Run `--update` only for an
+   intended output change, and say why in the commit. Never regenerate to make a refactor pass.
 6. **`engine/aws_correlate.py` is byte-frozen.**
 7. **Cloud SDKs are confined (D15).** A provider's SDK is imported only by
    `providers/<prefix>*.py`. No ambient credential chains. The `kubernetes` client is refused.
@@ -57,8 +58,10 @@ The plan of record for multi-cloud work is `docs/MULTICLOUD_ROADMAP.md`.
 
 ```bash
 python -m pytest tests/ -q -p no:randomly        # no cloud credentials needed
+python -m pytest tests/ -q -p no:randomly -n auto   # the same, in parallel (pytest-xdist)
 python tests/test_suite_ratchet.py --update      # after ADDING test functions
 python tests/test_aws_golden_parity.py --update  # after an INTENDED AWS output change only
+python tests/test_cloud_golden_parity.py --update # after an INTENDED Azure/GCP/K8s/Oracle output change only
 python scripts/gen_scope_samples.py              # console samples for non-AWS scopes
 python scripts/gen_network_endpoints.py --update # after changing engine/cnapp_endpoints.py
 npm ci && npm test && npm run lint && npm run build   # console, inside node:22-alpine

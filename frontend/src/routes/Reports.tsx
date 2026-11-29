@@ -5,7 +5,7 @@ import { useFetch } from '../lib/useFetch'
 import { api, DATA_MODE } from '../api/client'
 import { Card, Loader, ErrorNote } from '../components/ui'
 import { crossAccountFindings, exposureReport, buildExecHtml } from '../lib/reports'
-import { REPORT_TEMPLATES, REPORT_FORMATS, reportAvailability, type ReportFormat, type ReportTemplate } from '../lib/reportFiles'
+import { REPORT_TEMPLATES, REPORT_FORMATS, reportAvailability, templateScopeReason, type ReportFormat, type ReportTemplate } from '../lib/reportFiles'
 import { toCsv } from '../lib/csv'
 import { ReportSchedules } from '../components/ReportSchedules'
 import type { OrgOverview, AccountSummary, FindingCatalogEntry, AccountCompliance, GraphFull } from '../api/types'
@@ -238,8 +238,8 @@ export function Reports() {
                     <button
                       key={f}
                       onClick={() => fetchReport(t.id, f)}
-                      disabled={!files.enabled || st === 'working'}
-                      title={files.reason ?? `Download the ${t.label.toLowerCase()} report as ${f.toUpperCase()}`}
+                      disabled={!files.enabled || st === 'working' || !!templateScopeReason(t.id, scope)}
+                      title={files.reason ?? templateScopeReason(t.id, scope) ?? `Download the ${t.label.toLowerCase()} report as ${f.toUpperCase()}`}
                       className="flex items-center gap-1.5 rounded-lg border border-line bg-panel px-3 py-1.5 text-xs font-semibold text-ink hover:border-accent/40 disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       <Download size={13} className="text-accent" />

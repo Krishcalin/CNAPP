@@ -117,6 +117,7 @@ AWS-Security-Scanner/
 │   ├── aws_cdr.py                  # CDR-lite — normalize GuardDuty/ASFF/CloudTrail detections → THREAT_ON → reachability-ranked incidents, pure
 │   ├── aws_forensics.py            # Cloud-forensics timeline — read-only CloudTrail events correlated w/ graph/findings/detections, pure
 │   ├── cnapp_dast.py               # Imported DAST — a ZAP Traditional JSON report parsed into findings (no query string, param, attack or evidence kept), pure
+│   ├── k8s_exposure.py             # Pods the internet reaches through a LoadBalancer Service or an Ingress (D35's reads), drawn as internet -EXPOSED_TO-> pod; host-name-only exposure is conditioned (D34), pure
 │   ├── k8s_image_vulns.py          # A pod's running-image CVEs on the KIEM graph (KubePod-RUNS_IMAGE->KubeImage-HAS_VULN), from the runner's reads and the hub's registry scans, pure
 │   ├── cnapp_ai_inventory.py       # The AI assets a scan read, kept as the payload's ai_inventory — agents (model, guardrail, KB links, action groups), knowledge bases, AgentCore, gateway targets; listed/unread per region, pure
 │   └── compliance_crosswalk.py     # Compliance breadth — NIST 800-53 → 30+ framework crosswalk loader (accuracy-gated), pure

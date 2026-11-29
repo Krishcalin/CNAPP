@@ -551,6 +551,11 @@ Findings can be emitted in machine formats and used to gate pipelines:
     and failed states WARN.
   - **Grants:** `bedrock-agentcore:ListRegistries` and `ListRegistryRecords`, in both role
     templates.
+- **SageMaker in the AI inventory** (`_sm_inventory`). It reads `ListModels`,
+  `ListEndpoints`, `DescribeEndpoint` and `DescribeEndpointConfig`, and emits no check row.
+  A model is `deployed` when an endpoint's production variant names it, `False` only when
+  every endpoint was read, and `None` (not established) otherwise. The two endpoint reads
+  are granted in both role templates.
 - **AgentCore listings.** A list read that failed for a reason other than a refusal is
   NOT EVALUATED (AGC-00 WARN), never "No AgentCore resources in this region".
 - **Persistent state** (`--state cnapp.db`): SQLite finding lifecycle across scans.

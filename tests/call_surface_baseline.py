@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from typing import Dict, Tuple
 
-#: 401 IAM actions, each mapped to the engine modules that can issue it.
+#: 403 IAM actions, each mapped to the engine modules that can issue it.
 CALL_SURFACE: Dict[str, Tuple[str, ...]] = {
     "access-analyzer:GetFindingV2": ("aws_live_scanner.py",),
     "access-analyzer:ListAnalyzers": ("aws_live_scanner.py",),
@@ -361,6 +361,7 @@ CALL_SURFACE: Dict[str, Tuple[str, ...]] = {
     "s3vectors:GetVectorBucketPolicy": ("aws_live_scanner.py",),
     "s3vectors:ListVectorBuckets": ("aws_live_scanner.py",),
     "sagemaker:DescribeDomain": ("aws_live_scanner.py",),
+    "sagemaker:DescribeEndpoint": ("aws_live_scanner.py",),
     "sagemaker:DescribeEndpointConfig": ("aws_live_scanner.py",),
     "sagemaker:DescribeFeatureGroup": ("aws_live_scanner.py",),
     "sagemaker:DescribeInferenceExperiment": ("aws_live_scanner.py",),
@@ -368,6 +369,7 @@ CALL_SURFACE: Dict[str, Tuple[str, ...]] = {
     "sagemaker:DescribeNotebookInstance": ("aws_live_scanner.py",),
     "sagemaker:ListDomains": ("aws_live_scanner.py",),
     "sagemaker:ListEndpointConfigs": ("aws_live_scanner.py",),
+    "sagemaker:ListEndpoints": ("aws_live_scanner.py",),
     "sagemaker:ListFeatureGroups": ("aws_live_scanner.py",),
     "sagemaker:ListInferenceExperiments": ("aws_live_scanner.py",),
     "sagemaker:ListModels": ("aws_live_scanner.py",),

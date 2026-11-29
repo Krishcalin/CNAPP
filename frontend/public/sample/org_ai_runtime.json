@@ -22,7 +22,11 @@
   "requests_in_detections": null,
   "requests_in_detections_why": "no detection in the window",
   "requests": null,
-  "requests_why": "The runtime control reports detections, not every request it checked, so the number of requests and of safe requests is not recorded.",
+  "requests_blocked": null,
+  "requests_flagged": null,
+  "requests_why": "The runtime control reports detections, not every request it checked, so the number of requests and of safe requests is not recorded. A control that sends request counts (D39) fills it.",
+  "traffic_windows": 0,
+  "traffic_note": null,
   "dated_by": {
     "detector": 0,
     "hub": 0

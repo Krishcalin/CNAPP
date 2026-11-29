@@ -2,6 +2,7 @@
   "reports": [],
   "findings": 0,
   "by_severity": {
+    "CRITICAL": 0,
     "HIGH": 0,
     "MEDIUM": 0,
     "LOW": 0,

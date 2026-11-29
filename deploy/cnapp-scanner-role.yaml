@@ -588,6 +588,8 @@ Resources:
                   - monitoring:GetMetricStatistics
                   - sagemaker:DescribeDomain
                   - sagemaker:DescribeEndpointConfig
+                  - sagemaker:ListEndpoints
+                  - sagemaker:DescribeEndpoint
                   - sagemaker:DescribeFeatureGroup
                   - sagemaker:DescribeInferenceExperiment
                   - sagemaker:DescribeModel

@@ -1630,13 +1630,14 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
         return service.scope_dast(scope_uid)
 
     @app.post("/scopes/{scope_uid}/dast")
-    def import_scope_dast(scope_uid: str, body: Optional[dict] = None,
+    def import_scope_dast(scope_uid: str, body: Union[dict, list, None] = Body(None),
                           scope: Scope = Depends(scope_gate("admin"))):
-        # a ZAP Traditional JSON report the operator's own scanner wrote (D38, D20: never
-        # a probe from here). The body is optional on the wire so a bodiless probe is a 400.
+        # a report the operator's own scanner wrote (D38, D20: never a probe from here):
+        # ZAP's Traditional JSON (an object) or Nuclei's JSON export (a list). The body is
+        # optional on the wire so a bodiless probe is a 400.
         if body is None:
-            raise HTTPException(status_code=400, detail="a ZAP Traditional JSON report is "
-                                                        "required")
+            raise HTTPException(status_code=400, detail="a ZAP Traditional JSON report or a "
+                                                        "Nuclei JSON export is required")
         try:
             return service.import_dast(scope_uid, body, imported_by=scope.principal.subject,
                                        workspace_id=scope.workspace_id,
@@ -1868,6 +1869,16 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
     @app.get("/scopes/{scope_uid}/trend", dependencies=[Depends(scope_gate("auditor"))])
     def scope_trend(scope_uid: str):
         return _scope_list(scope_uid, lambda: service.get_trend(scope_uid))
+
+    # time to fix and the latest scan's drift, for any cloud's scope (the lifecycle store
+    # holds every cloud since record_scope_lifecycle)
+    @app.get("/scopes/{scope_uid}/mttr", dependencies=[Depends(scope_gate("auditor"))])
+    def scope_mttr(scope_uid: str):
+        return service.get_mttr(scope_uid)
+
+    @app.get("/scopes/{scope_uid}/drift", dependencies=[Depends(scope_gate("auditor"))])
+    def scope_drift(scope_uid: str):
+        return service.get_drift(scope_uid)
 
     @app.get("/scopes/{scope_uid}/vex", dependencies=[Depends(scope_gate("auditor"))])
     def scope_vex(scope_uid: str):
@@ -2906,6 +2917,10 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
     def account_report(account_id: str, template: str, fmt: str,
                        scope: Scope = Depends(account_gate("auditor"))):
         from engine import cnapp_report
+        if template in cnapp_report.ORG_ONLY:
+            raise HTTPException(status_code=400, detail=(
+                "the %s report is organization-wide: request it at /org/reports"
+                % template))
         try:
             out = service.build_report(template, fmt, account_id=account_id)
         except cnapp_report.ReportError as e:

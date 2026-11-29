@@ -1263,14 +1263,15 @@ def build(snap: Snapshot, directory: Optional[Dir.DirectorySnapshot] = None,
     # AI resources and their managed identities (the AI blast radius, AZ-AI-13/14). No
     # EXPOSED_TO edge is drawn to them: no ingress is claimed, so they start no internet
     # path and change none of the ranked paths; their identities' edges are drawn like a
-    # VM's, so the capability edges below include what an AI identity can reach.
+    # VM's, so the capability edges below include what an AI identity can reach. Every AI
+    # resource the inventory read is a node (an AI asset), with ``managed_identity`` saying
+    # whether it has one; one without an identity has no edge, so it is on no path.
     for family, kind in AI_KINDS.items():
         for rec in inv.get(family, []):
             pids = _identities(rec)
-            if not pids:
-                continue
             aid = _low(rec.id)
-            g.add_node(aid, kind, name=rec.name, ai_kind=rec.kind or None)
+            g.add_node(aid, kind, name=rec.name, ai_kind=rec.kind or None,
+                       managed_identity=bool(pids))
             for pid in pids:
                 ident = f"ow:azure:principal:{pid}"
                 g.add_node(ident, "AzureManagedIdentity", principal_id=pid)

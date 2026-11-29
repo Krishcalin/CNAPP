@@ -40,6 +40,23 @@ export interface ConnectionEvent {
   detail: string | null
 }
 
+export type ImageCoverage =
+  | { read: false; why: string }
+  | { read: true; images: number; images_total: number; images_truncated: boolean
+      by_runner: number; by_registry: number; by_both: number; unknown: number; no_digest: number
+      runner_state: string; unknown_images: string[]; unknown_images_total: number
+      unknown_images_truncated: boolean }
+
+/** One line saying how many running images had their CVEs read, and by what. */
+export function imageCoverageLine(c: ImageCoverage | undefined): string {
+  if (!c) return 'Scanned before image coverage was kept: scan the cluster again.'
+  if (!c.read) return c.why
+  const read = c.by_runner + c.by_registry + c.by_both
+  const parts = [`${c.by_runner + c.by_both} by the in-cluster runner`, `${c.by_registry + c.by_both} by a registry scan`]
+  const tail = c.no_digest ? `; ${c.no_digest} running container${c.no_digest === 1 ? ' reports' : 's report'} no digest and cannot be matched` : ''
+  return `CVEs read for ${read} of ${c.images} running image${c.images === 1 ? '' : 's'} (${parts.join(', ')}); ${c.unknown} unknown${tail}.`
+}
+
 export interface ClusterDetail {
   scope_uid: string
   provider: string
@@ -59,6 +76,8 @@ export interface ClusterDetail {
   }
   inventory?: { counts: Record<string, number | null>; gaps: Record<string, string>; namespaces: Omit<NamespaceRow, 'scope_uid' | 'cluster'>[]; namespaces_total: number; namespaces_truncated: boolean; workloads: Omit<WorkloadRow, 'scope_uid' | 'cluster'>[]; workloads_total: number; workloads_truncated: boolean } | null
   inventory_why?: string | null
+  // whether the CVEs of each image the pods run were read (runner, registry, both, none)
+  image_coverage?: ImageCoverage
 }
 
 /** "3 failing", "0 failing", or the reason the scan does not say. */

@@ -2171,9 +2171,7 @@ _SVC_CHECKS = _cd.register(
               "read whether an instance has IPv6 networking enabled, which is a separate "
               "address family with a separate firewall rule list"),),
        remediation=(
-           "Turn IPv6 off where nothing uses it: aws lightsail disable-add-on "
-           "--resource-name <NAME> --add-on-request addOnType=... is not the correct command. "
-           "Use aws "
+           "Turn IPv6 off where nothing uses it: aws "
            "lightsail set-ip-address-type --resource-name <NAME> --resource-type Instance "
            "--ip-address-type ipv4, then check the firewall again with aws lightsail "
            "get-instance-port-states --instance-name <NAME>"),

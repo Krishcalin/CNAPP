@@ -8,7 +8,7 @@ import { useFetch } from '../lib/useFetch'
 import { relTime, sevColor } from '../lib/format'
 import { ofTotal } from '../lib/cap'
 import { SEVS, WINDOWS, figure, nodesLine } from '../lib/clusters'
-import { asOfBanner, eventText, eventTone, frameworkLine, tileText, type ClusterDetail as Detail } from '../lib/clusterDetail'
+import { asOfBanner, eventText, eventTone, frameworkLine, imageCoverageLine, tileText, type ClusterDetail as Detail } from '../lib/clusterDetail'
 
 /**
  * One cluster: its Overview (freshness, counts, nodes, labels and the workload hygiene
@@ -145,8 +145,16 @@ function Failing({ f }: { f: Record<string, number> }) {
 function Workloads({ d }: { d: Detail }) {
   const inv = d.inventory
   if (!inv) return <Empty>{d.inventory_why ?? 'No scan has reached this cluster yet.'}</Empty>
+  const cov = d.image_coverage
   return (
     <div className="flex flex-col gap-2">
+      <Card className="p-3 text-xs">
+        <div className="font-semibold text-ink2 mb-1">Running images</div>
+        <p className="text-ink2">{imageCoverageLine(cov)}</p>
+        {cov && cov.read && cov.unknown > 0 && (
+          <p className="text-ink3 mt-1">An unknown image adds nothing to an attack path, so a path is never shown as clean because of it. Unknown: {cov.unknown_images.join(', ')}{cov.unknown_images_truncated ? ` (${ofTotal(cov.unknown_images.length, cov.unknown_images_total)} shown)` : ''}.</p>
+        )}
+      </Card>
       {inv.gaps.pods && <p className="text-xs" style={{ color: 'var(--med)' }}>The pods were not read: {inv.gaps.pods}</p>}
       {inv.workloads_truncated && <p className="text-xs text-ink3">The scan kept {ofTotal(inv.workloads.length, inv.workloads_total)}.</p>}
       <Card className="overflow-x-auto">

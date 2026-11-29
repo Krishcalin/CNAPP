@@ -24,7 +24,11 @@ from urllib.parse import urlsplit
 
 #: ZAP's risk words, as ``riskdesc`` writes them, to MonitorCloud's severities.
 RISKS = {"high": "HIGH", "medium": "MEDIUM", "low": "LOW", "informational": "INFO"}
-SEVERITY_ORDER = ("HIGH", "MEDIUM", "LOW", "INFO")
+#: Nuclei's severities (pkg/model/types/severity: info, low, medium, high, critical, and
+#: unknown, which is kept as unrated) to MonitorCloud's.
+NUCLEI_SEVERITIES = {"critical": "CRITICAL", "high": "HIGH", "medium": "MEDIUM",
+                     "low": "LOW", "info": "INFO"}
+SEVERITY_ORDER = ("CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO")
 #: The most findings one report keeps; past it the import says it was cut.
 MAX_FINDINGS = 5000
 
@@ -93,6 +97,54 @@ def parse_zap_traditional(doc) -> dict:
             "version": str(doc.get("@version") or ""), "findings": findings,
             "findings_total": total, "findings_truncated": total > len(findings),
             "unrated": sum(1 for f in findings if f["severity"] is None)}
+
+
+def parse_nuclei(doc) -> dict:
+    """Findings from a Nuclei JSON export (``-json-export``: a list of result objects).
+
+    The field names are Nuclei's own (``pkg/output/output.go`` ``ResultEvent``):
+    ``template-id``, ``info`` (``name``, ``severity``), ``type``, ``host``, ``url``,
+    ``matched-at`` and ``timestamp``. Kept: the template id and name, the severity, the
+    type, the host, and the endpoint's scheme, host and path. Dropped, as the report is
+    read: ``request``, ``response``, ``curl-command``, ``extracted-results``, ``meta``,
+    ``interaction`` and the encoded template (they can carry what the scan found), and every
+    query string. Nuclei states no HTTP method in a result, so the method is not stated."""
+    if not isinstance(doc, list):
+        raise DastError("not a Nuclei JSON export: it is not a list of results "
+                        "(export it with -json-export)")
+    findings: List[dict] = []
+    total = 0
+    for r in doc:
+        if not isinstance(r, dict) or not r.get("template-id"):
+            continue
+        total += 1
+        info = r.get("info") if isinstance(r.get("info"), dict) else {}
+        word = str(info.get("severity") or "").strip().lower()
+        if len(findings) < MAX_FINDINGS:
+            findings.append({
+                "site": str(r.get("host") or ""),
+                "alert": str(info.get("name") or r.get("template-id")),
+                "plugin_id": str(r.get("template-id")),
+                "severity": NUCLEI_SEVERITIES.get(word), "risk": word, "confidence": "",
+                "cwe": None, "type": str(r.get("type") or "") or None,
+                "endpoint": _endpoint(r.get("url") or r.get("matched-at")),
+                "method": None})
+    if not total:
+        raise DastError("not a Nuclei JSON export: no result carries a template-id")
+    return {"tool": "Nuclei", "generated": "", "version": "", "findings": findings,
+            "findings_total": total, "findings_truncated": total > len(findings),
+            "unrated": sum(1 for f in findings if f["severity"] is None)}
+
+
+def parse_report(doc) -> dict:
+    """A ZAP Traditional JSON report (an object with ``site``) or a Nuclei JSON export (a
+    list of results); DastError for anything else."""
+    if isinstance(doc, list):
+        return parse_nuclei(doc)
+    if isinstance(doc, dict) and "site" in doc:
+        return parse_zap_traditional(doc)
+    raise DastError("not a report this hub reads: a ZAP Traditional JSON report (an object "
+                    "with 'site') or a Nuclei JSON export (a list of results)")
 
 
 def summarize(reports: Iterable[Tuple[str, dict]], top: int = 10) -> dict:

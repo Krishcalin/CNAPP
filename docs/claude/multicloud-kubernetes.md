@@ -49,6 +49,22 @@ Moved out of `CLAUDE.md`. `CLAUDE.md` holds the rules every task needs. The EKS 
     checks), and the hub's registry scans (`ScanRequest.image_vulns`).
   - **What an unknown image does:** an image neither source covers adds nothing.
 
+## Internet-exposed pods (2026-11-29)
+
+`engine/k8s_exposure.py` (pure) draws `internet -EXPOSED_TO-> KubePod` for the pods already on
+the KIEM graph that the internet reaches:
+- **Through a Service:** a LoadBalancer Service whose `status.loadBalancer.ingress` holds an
+  address exposes the pods its `spec.selector` matches.
+- **Through an Ingress:** an Ingress with an address exposes the pods of the Services its
+  rules and default backend name.
+
+Whether the edge holds:
+- **A global IP** is an unconditioned exposure.
+- **A host name only** is conditioned. MonitorCloud does not resolve names (D34).
+- **Unread Services or pods** mean nothing is drawn.
+
+`k8s_kiem.analyze` starts an exposed pod's path at the internet node instead of at the pod.
+
 ## From the Phase 2 remainder
 
 - **Kubernetes adapters:** `engine/k8s_adapters.py`. A distribution-only read goes in
