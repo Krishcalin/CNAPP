@@ -39,9 +39,22 @@ def access_policy() -> dict:
                    project="", location="global")
 
 
-def perimeter(name: str, projects: Iterable[str], services: Iterable[str], *, enforced: bool = True) -> dict:
+def ingress_rule(*, identity="ANY_IDENTITY", level="*", service="*", method="*", resources=("*",),
+                 title="open-ingress") -> dict:
+    """One ingress policy (accesscontextmanager v1 IngressPolicy)."""
+    op = {"serviceName": service}
+    if service != "*":
+        op["methodSelectors"] = [{"method": method}]
+    return {"title": title, "ingressFrom": {"identityType": identity, "sources": [{"accessLevel": level}]},
+            "ingressTo": {"operations": [op], "resources": list(resources)}}
+
+
+def perimeter(name: str, projects: Iterable[str], services: Iterable[str], *, enforced: bool = True,
+              ingress: Iterable[dict] = ()) -> dict:
     cfg = {"resources": [f"projects/{p}" for p in projects], "restrictedServices": list(services),
            "vpcAccessibleServices": {"enableRestriction": True, "allowedServices": ["RESTRICTED-SERVICES"]}}
+    if ingress:
+        cfg["ingressPolicies"] = list(ingress)
     data = {"name": name, "title": name.rsplit("/", 1)[-1], "perimeterType": "PERIMETER_TYPE_REGULAR",
             "etag": "e2"}
     if enforced:

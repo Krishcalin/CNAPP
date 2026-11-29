@@ -97,6 +97,10 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
                      _perm("vnics", "read each VNIC's public IP, subnet and network "
                                     "security groups"),
                      _perm("subnets", "read each subnet's security lists"),
+                     _perm("route_tables", "read each subnet's route to an internet gateway; "
+                                           "without it the exposure is conditioned"),
+                     _perm("internet_gateways", "read whether that internet gateway is "
+                                                "enabled"),
                      _perm("security_lists", "read the ingress rules that decide exposure"),
                      _perm("dynamic_groups", "read each dynamic group's matching rule"),
                      _perm("policies", "read the policy statements that grant "
@@ -372,6 +376,39 @@ def build(snap: Snapshot) -> Build:
 
     # compute, and the network in front of it
     subnets = {str(s["id"]): s for s in _items(snap, "subnets") if s.get("id")}
+    route_tables = {str(r["id"]): r for r in _items(snap, "route_tables") if r.get("id")}
+    gateways = {str(i["id"]): i for i in _items(snap, "internet_gateways") if i.get("id")}
+    routes_read = all(n in snap.rows and n not in snap.gaps
+                      for n in ("route_tables", "internet_gateways"))
+
+    def internet_route(subnet: Mapping) -> Tuple[Optional[bool], str]:
+        """Whether the subnet routes the internet to an enabled internet gateway: True for a
+        0.0.0.0/0 or ::/0 rule to one; False when its route table was read and has none;
+        None, with why, when that is not established."""
+        if not routes_read:
+            return None, ("the subnet's route table is not read, so a route to an internet "
+                          "gateway is not established")
+        rt = route_tables.get(str(subnet.get("route_table_id") or ""))
+        if rt is None:
+            return None, "the subnet's route table was not read"
+        narrower = ""
+        for rule in rt.get("route_rules") or ():
+            target = str((rule or {}).get("network_entity_id") or "")
+            if not target.startswith("ocid1.internetgateway."):
+                continue
+            gw = gateways.get(target)
+            if gw is None:
+                return None, f"internet gateway {target} was not read"
+            if gw.get("is_enabled") is not True:
+                continue
+            dest = str((rule or {}).get("destination") or (rule or {}).get("cidr_block") or "")
+            if dest in ("0.0.0.0/0", "::/0"):
+                return True, ""
+            narrower = narrower or dest
+        if narrower:
+            return None, (f"the subnet's route table sends only {narrower} to an internet "
+                          f"gateway")
+        return False, ""
     sls = {str(s["id"]): s for s in _items(snap, "security_lists") if s.get("id")}
     instances = {str(i["id"]): i for i in _items(snap, "instances")
                  if i.get("id") and _live(i)}
@@ -417,10 +454,12 @@ def build(snap: Snapshot) -> Build:
                 open_rules += [f"{lbl} via {sl.get('display_name') or sid}"
                                for lbl in _internet_rules(sl)]
         if open_rules:
-            g.add_edge(INTERNET, vid, "EXPOSED_TO", conditioned=True,
+            routed, why = internet_route(subnet)
+            if routed is False:
+                continue                  # no route to an internet gateway: not reachable
+            g.add_edge(INTERNET, vid, "EXPOSED_TO", conditioned=routed is not True,
                        ports=sorted(set(open_rules)), public_ip=str(v.get("public_ip")),
-                       condition="the subnet's route table is not read, so a route to an "
-                                 "internet gateway is not established")
+                       **({"condition": why} if routed is not True else {}))
         elif missing:
             b.maybe[iid] = (f"{len(missing)} of the subnet's security lists were not read, "
                             f"so whether they admit the internet is not established")
@@ -484,15 +523,17 @@ def path_rows(snap: Snapshot, b: Build) -> List[Tuple[str, str, str]]:
         unknown = sorted(d for (i, d) in b.membership_unknown if i == iid and d in admin_dgs)
         if exposed and routes:
             for dg, grant in routes:
-                cond = [exposed["condition"]]
+                # a route to an enabled internet gateway, when read, leaves no condition
+                cond = [exposed["condition"]] if exposed.get("condition") else []
                 if grant.get("conditioned"):
                     cond.append("the policy statement has a where clause")
                 rows.append(("FAIL", iid,
                              f"reachable from the internet ({', '.join(exposed['ports'])}, "
                              f"public IP {exposed['public_ip']}) and in dynamic group "
                              f"{_name(g, dg)}, which may {grant.get('grant')} (policy "
-                             f"{grant.get('policy')}; a hop on the path carries a condition: "
-                             f"{'; '.join(cond)}) | {who}"))
+                             f"{grant.get('policy')}"
+                             f"{'; a hop on the path carries a condition: ' + '; '.join(cond) if cond else ''}"
+                             f") | {who}"))
         elif exposed and unknown:
             rows.append(("WARN", iid,
                          f"NOT EVALUATED — reachable from the internet, and whether it is in "

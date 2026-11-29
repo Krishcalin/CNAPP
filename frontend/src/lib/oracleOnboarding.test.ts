@@ -40,10 +40,10 @@ describe('oraclePolicySnippet', () => {
       'inspect security-lists', 'inspect buckets', 'read buckets', 'inspect cloud-guard-config',
       'read public-ips', 'inspect private-ips', 'inspect dns-zones', 'read dns-zones',
       'read dns-records', 'inspect policies', 'inspect dynamic-groups', 'inspect groups',
-      'read instances', 'inspect instances', 'inspect subnets', 'inspect vnic-attachments',
-      'inspect vnics']) {
+      'read instances', 'inspect instances', 'inspect subnets', 'inspect route-tables',
+      'inspect internet-gateways', 'inspect vnic-attachments', 'inspect vnics']) {
       expect(s).toContain(`Allow group monitorcloud-readers to ${g} in tenancy`)
     }
-    expect(s.split('\n')).toHaveLength(21)
+    expect(s.split('\n')).toHaveLength(23)
   })
 })

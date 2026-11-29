@@ -98,3 +98,34 @@ def test_the_reads_are_declared_reads():
     q = Dir.QUERIES["role_eligibility"]
     assert q.permission == "RoleManagement.Read.Directory"
     assert q.path == "/roleManagement/directory/roleEligibilityScheduleInstances"
+
+
+# ── below the root scope: the members of the groups that hold a role ──────────────
+def _group_scan(member_source):
+    from engine.cnapp_provider import ScanRequest
+    from providers import azure_plugin
+    ra = F.role_assignment("grp-ops", F.OWNER)
+    ra["properties"]["principalType"] = "Group"
+    rg = {"ai_account": [F.ai_account("agent", identity=F.system_identity("pid-ai"))],
+          "role_assignments": [ra]}
+    session = azure_plugin.AzureSession("public", F.SCOPE, F.FakeResourceGraph(rg),
+                                        member_source=member_source, tenant_id=F.TENANT,
+                                        arm_source=F.FakeArm({}))
+    return azure_plugin.PROVIDER.scan(session, ScanRequest(scope_uid=F.SCOPE))
+
+
+def test_a_group_role_below_the_root_is_followed_to_its_members():
+    members = F.FakeGraph({"group_members": {"group:grp-ops": [
+        {"id": "pid-ai", "@odata.type": "#microsoft.graph.servicePrincipal"}]}})
+    sc = _group_scan(members)
+    assert ("AZ-AI-13", "FAIL") in {(r.check_id, r.status) for r in sc.results}
+    # no member source: the group is not followed, and the PASS says so
+    sc = _group_scan(None)
+    (row,) = [r for r in sc.results if r.check_id == "AZ-AI-13"]
+    assert row.status == "PASS" and "were not followed" in row.message
+
+
+def test_only_the_members_are_read_below_the_root():
+    src = F.FakeGraph({"group_members": {"group:g1": []}})
+    snap = Dir.collect_group_members(src, F.TENANT, ["G1"])
+    assert set(snap.rows) == {Dir.GROUP_MEMBERS}

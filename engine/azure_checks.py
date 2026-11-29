@@ -601,7 +601,8 @@ def _result(status, cid, resource, message) -> AzureResult:
 
 
 def evaluate(snap: Snapshot, *, environment: str = "public",
-             directory: Optional[DirectorySnapshot] = None) -> AzureScan:
+             directory: Optional[DirectorySnapshot] = None,
+             memberships: Optional[DirectorySnapshot] = None) -> AzureScan:
     """Every resource check over ``snap``, and every Entra check over ``directory`` when
     there is one. A check whose read has a gap is NOT EVALUATED, and the coverage ledger
     names the refused permission where there is one."""
@@ -628,7 +629,7 @@ def evaluate(snap: Snapshot, *, environment: str = "public",
         for rec in records:
             status, message = check(rec)
             results.append(_result(status, cid, rec.id, f"{message} | {rec.name}"))
-    paths = azure_graph.analyze(snap, directory)
+    paths = azure_graph.analyze(snap, directory, memberships)
     # What the ranked attack paths could not cover travels with the scan, as GCP's does.
     for note in paths.caveats:
         if note not in snap.caveats:

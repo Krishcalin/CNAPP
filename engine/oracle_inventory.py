@@ -40,6 +40,9 @@ Services policy references give it:
   instances``), with each instance's ``compartment_id`` and ``defined_tags``;
 * ``subnets``: ListSubnets (SUBNET_READ: ``inspect subnets``), with each subnet's
   ``security_list_ids`` and ``prohibit_internet_ingress``;
+* ``route_tables``: ListRouteTables (ROUTE_TABLE_READ: ``inspect route-tables``) and
+  ``internet_gateways``: ListInternetGateways (INTERNET_GATEWAY_READ: ``inspect
+  internet-gateways``), so a subnet's route to an enabled internet gateway is established;
 * ``vnic_attachments``: ListVnicAttachments (``inspect vnic-attachments``, "also need
   ``inspect instances``"), then ``vnics``: GetVnic for each attached VNIC (VNIC_READ:
   ``inspect vnics``), with its ``public_ip``, ``subnet_id`` and ``nsg_ids``.
@@ -154,6 +157,9 @@ READS: Dict[str, Read] = {r.name: r for r in (
          "group memberships", also=("inspect users",)),
     Read("instances", "ListInstances", "read instances", "compute instances"),
     Read("subnets", "ListSubnets", "inspect subnets", "subnets"),
+    Read("route_tables", "ListRouteTables", "inspect route-tables", "route tables"),
+    Read("internet_gateways", "ListInternetGateways", "inspect internet-gateways",
+         "internet gateways"),
     Read("vnic_attachments", "ListVnicAttachments", "inspect vnic-attachments",
          "VNIC attachments", also=("inspect instances",)),
     Read("vnics", "GetVnic", "inspect vnics", "VNICs"),
@@ -203,6 +209,10 @@ class IdentitySource(Protocol):
     def list_instances(self, region: str, compartment: str) -> List[dict]: ...
 
     def list_subnets(self, region: str, compartment: str) -> List[dict]: ...
+
+    def list_route_tables(self, region: str, compartment: str) -> List[dict]: ...
+
+    def list_internet_gateways(self, region: str, compartment: str) -> List[dict]: ...
 
     def list_vnic_attachments(self, region: str, compartment: str) -> List[dict]: ...
 
@@ -311,7 +321,8 @@ def _regional(source: IdentitySource, snap: Snapshot) -> None:
                       if str(r.get("status") or "").upper() == "READY" and r.get("region_name")})
     compartments = [snap.tenancy]
     if "compartments" in snap.gaps:
-        for name in ("security_lists", "buckets", "instances", "subnets", "vnic_attachments"):
+        for name in ("security_lists", "buckets", "instances", "subnets", "route_tables",
+                     "internet_gateways", "vnic_attachments"):
             snap.partial[name] = ("the compartments were not listed, so only the root "
                                   "compartment was read")
     else:
@@ -355,13 +366,16 @@ def _regional(source: IdentitySource, snap: Snapshot) -> None:
 #: The reads that run per region; none runs when the regions are not known.
 _REGIONAL = ("security_lists", "buckets", "bucket_details", "cloud_guard",
              "availability_domains", "public_ips_regional", "public_ips_ad", "dns_zones",
-             "dns_records", "instances", "subnets", "vnic_attachments", "vnics")
+             "dns_records", "instances", "subnets", "route_tables", "internet_gateways",
+             "vnic_attachments", "vnics")
 
 
 def _compute(source: IdentitySource, snap: Snapshot, pairs: List[Tuple[str, str]]) -> None:
     """The instances, their subnets, and the VNICs that attach one to the other."""
     for name, call in (("instances", source.list_instances),
                        ("subnets", source.list_subnets),
+                       ("route_tables", source.list_route_tables),
+                       ("internet_gateways", source.list_internet_gateways),
                        ("vnic_attachments", source.list_vnic_attachments)):
         _per_target(snap, name, [
             (f"{r}/{c}", (lambda r=r, c=c, call=call: list(call(r, c)))) for r, c in pairs])

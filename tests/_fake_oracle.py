@@ -70,10 +70,20 @@ def access() -> Dict[str, object]:
         "subnets": {(REGION, PROD): [
             {"id": PUBLIC_SUBNET, "display_name": "public", "compartment_id": PROD,
              "security_list_ids": ["ocid1.securitylist.oc1..open-ssh"],
+             "route_table_id": "ocid1.routetable.oc1..public",
              "prohibit_internet_ingress": False, "lifecycle_state": "AVAILABLE"},
             {"id": PRIVATE_SUBNET, "display_name": "private", "compartment_id": PROD,
              "security_list_ids": ["ocid1.securitylist.oc1..narrow"],
              "prohibit_internet_ingress": True, "lifecycle_state": "AVAILABLE"}]},
+        # the public subnet routes 0.0.0.0/0 to an enabled internet gateway
+        "route_tables": {(REGION, PROD): [
+            {"id": "ocid1.routetable.oc1..public", "display_name": "public-rt",
+             "compartment_id": PROD, "lifecycle_state": "AVAILABLE",
+             "route_rules": [{"destination": "0.0.0.0/0", "destination_type": "CIDR_BLOCK",
+                              "network_entity_id": "ocid1.internetgateway.oc1..igw"}]}]},
+        "internet_gateways": {(REGION, PROD): [
+            {"id": "ocid1.internetgateway.oc1..igw", "display_name": "igw", "is_enabled": True,
+             "compartment_id": PROD, "lifecycle_state": "AVAILABLE"}]},
         "vnic_attachments": {(REGION, PROD): [
             {"id": "ocid1.vnicattachment.oc1..w", "instance_id": WEB,
              "vnic_id": "ocid1.vnic.oc1..web", "lifecycle_state": "ATTACHED"},
@@ -283,6 +293,14 @@ class FakeIdentity:
     def list_subnets(self, region: str, compartment: str) -> List[dict]:
         self._gate("subnets")
         return list((self.data.get("subnets") or {}).get((region, compartment), []))
+
+    def list_route_tables(self, region: str, compartment: str) -> List[dict]:
+        self._gate("route_tables")
+        return list((self.data.get("route_tables") or {}).get((region, compartment), []))
+
+    def list_internet_gateways(self, region: str, compartment: str) -> List[dict]:
+        self._gate("internet_gateways")
+        return list((self.data.get("internet_gateways") or {}).get((region, compartment), []))
 
     def list_vnic_attachments(self, region: str, compartment: str) -> List[dict]:
         self._gate("vnic_attachments")

@@ -175,3 +175,17 @@ Moved out of `CLAUDE.md`. `CLAUDE.md` holds the rules every task needs.
   authentication context) on an eligible edge.
 - **Eligible group roles.** `_expand_groups` follows eligible group assignments too, and the
   plugin passes their group ids to the directory read.
+
+
+## Deny on every edge, more data roles, members below the root (2026-11-29)
+
+- **Deny on every edge.** `_capability_edges` decides each capability edge through the
+  role-assignment and deny-assignment layers, the way `_privesc_edges` does.
+  `_deny_outcome(..., actions, target=, data=)` requires every action that grants the
+  capability to be denied, at a scope that covers the target resource.
+- **Data roles.** `file_read`, `queue_read` and `table_read` join `blob_read` and
+  `kv_secret_read`. The built-in GUIDs were derived from Microsoft's role definitions by
+  matching each data action.
+- **Members below the root.** `AzureSession.member_source` (a Graph source below the root
+  scope) and `azure_directory.collect_group_members` read only the members of the groups
+  that hold a role. `analyze(..., memberships=)` uses them only in `_expand_groups`.
