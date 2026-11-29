@@ -149,6 +149,16 @@ def test_a_grant_nothing_inherits_or_a_strong_sign_in_is_not_this_path():
     def strong(data):
         data["memberships"][F.PLATFORM_OPS] = [F.member(F.PLATFORM_OPS, "bob")]
     assert {r[0] for r in _rows(_scan(strong), "OCI-PATH-02")} == {"PASS"}
+
+    # a statement that still names a deleted compartment grants nothing, and is resolved
+    def deleted(data):
+        data["compartments"] += [
+            {"id": "ocid1.compartment.oc1..old", "name": "old", "compartment_id": F.TENANCY,
+             "lifecycle_state": "DELETED"},
+            {"id": "ocid1.compartment.oc1..oldkid", "name": "kid",
+             "compartment_id": "ocid1.compartment.oc1..old", "lifecycle_state": "DELETED"}]
+        _delegated("Allow group PlatformOps to manage all-resources in compartment old")(data)
+    assert {r[0] for r in _rows(_scan(deleted), "OCI-PATH-02")} == {"PASS"}
     # read is not manage; a family is not all-resources
     weaker = _delegated("Allow group PlatformOps to use all-resources in compartment prod",
                         "Allow group PlatformOps to manage instance-family in compartment prod")

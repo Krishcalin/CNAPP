@@ -1,6 +1,7 @@
 """Oracle Cloud (OCI) access graph and attack paths (docs/MULTICLOUD_ROADMAP.md §6.3, path
 #1: a security list open to the internet, an instance in a dynamic group, a policy that
-lets the group administer the tenancy).
+lets the group administer the tenancy; path #2: a parent compartment's grant flowing
+down; path #5: a weakly signed-in user who may change group membership).
 
 THE GRAPH, from ``engine/oracle_inventory``'s reads::
 
@@ -403,32 +404,40 @@ def guard_admits(condition: str, group: Mapping) -> Optional[bool]:
 # ── the compartment tree ────────────────────────────────────────────────────────────
 @dataclass
 class Tree:
-    """The tenancy's ACTIVE compartments: each one's name and what is directly under it."""
+    """The tenancy's compartments: each one's name and what is directly under it. A
+    DELETED compartment (the SDK's ``lifecycle_state``) keeps its name, so a statement
+    that still names it resolves, and is ``gone``: nothing is in it or under it."""
     tenancy: str
     name: Dict[str, str] = field(default_factory=dict)
     children: Dict[str, List[str]] = field(default_factory=dict)
+    gone: Set[str] = field(default_factory=set)
 
     def below(self, compartment: str) -> List[str]:
-        """Every compartment under ``compartment``, at any depth."""
-        out, todo, seen = [], list(self.children.get(compartment, ())), {compartment}
+        """Every compartment under ``compartment`` that still exists, at any depth."""
+        out, todo, seen = [], [compartment], set()
         while todo:
             c = todo.pop(0)
-            if c in seen:
+            if c in seen or c in self.gone:
                 continue
             seen.add(c)
             out.append(c)
             todo += self.children.get(c, ())
-        return out
+        return out[1:]
 
     def child(self, parent: str, part: str) -> Optional[str]:
         """The compartment directly under ``parent`` that ``part`` (a name or an OCID)
-        names; None when none or more than one does."""
+        names, one that still exists before a deleted one; None when none or more than
+        one does."""
         kids = self.children.get(parent, ())
         if _OCID.match(part):
             return part if part in kids else None
-        hits = ([c for c in kids if self.name.get(c) == part]
-                or [c for c in kids if self.name.get(c, "").lower() == part.lower()])
-        return hits[0] if len(hits) == 1 else None
+        for pool in ([c for c in kids if c not in self.gone],
+                     [c for c in kids if c in self.gone]):
+            hits = ([c for c in pool if self.name.get(c) == part]
+                    or [c for c in pool if self.name.get(c, "").lower() == part.lower()])
+            if hits:
+                return hits[0] if len(hits) == 1 else None
+        return None
 
     def label(self, compartment: str) -> str:
         return self.name.get(compartment) or compartment
@@ -437,9 +446,11 @@ class Tree:
 def compartment_tree(snap: Snapshot) -> Tree:
     tree = Tree(snap.tenancy)
     for c in snap.rows.get("compartments", []):
-        if not c.get("id") or str(c.get("lifecycle_state") or "").upper() != "ACTIVE":
+        if not c.get("id"):
             continue
         cid = str(c["id"])
+        if str(c.get("lifecycle_state") or "").upper() == "DELETED":
+            tree.gone.add(cid)
         tree.name[cid] = str(c.get("name") or cid)
         tree.children.setdefault(str(c.get("compartment_id") or ""), []).append(cid)
     return tree
@@ -997,7 +1008,7 @@ def subtree_rows(snap: Snapshot, b: Build) -> List[Row]:
              for c in sorted(b.policy_gaps)]
     rows += _member_gap_rows(b, lambda e: e["dst"] in b.subtrees)
     if not rows:
-        if not any(tree.children.get(c) for c in tree.name):
+        if not any(tree.below(c) for c in tree.name):
             return [("INFO", snap.tenancy, "No compartment in scope has a compartment "
                                            "under it")]
         rows.append(("PASS", snap.tenancy,
