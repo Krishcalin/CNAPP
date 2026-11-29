@@ -203,6 +203,7 @@ def test_classify_and_diff_takes_the_accounts_lock_first():
     lock, which was defined and never taken, is the transaction's first statement."""
     from types import SimpleNamespace as NS
     fc = FakeConn()
+    fc.stub("SELECT COUNT(*) FROM findings", ["n"], [(1,)])
     st = S.StateStore(_pg(fc))
     rows = [NS(check_id="S3-001", resource="b", status="FAIL", severity="HIGH",
                message="m", section="S3")]
@@ -473,5 +474,6 @@ def test_the_guard_compares_the_definition_as_postgres_returns_it():
     # every connector type is in the guard and in the constraint
     conn = D.postgres_check_upgrade("connectors", "connectors_type_check", "type",
                                     S.CONNECTOR_TYPES)
+    guard, added = conn.split("ADD CONSTRAINT")
     for t in S.CONNECTOR_TYPES:
-        assert conn.count("'%s'" % t) == 1 and conn.count("''%s''::text" % t) == 1
+        assert guard.count("''%s''::text" % t) == 1 and added.count("'%s'" % t) == 1
