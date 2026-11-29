@@ -342,7 +342,8 @@ Moved out of `CLAUDE.md`. `CLAUDE.md` holds the rules every task needs.
   - **GCP-AI-24:** a secret-named `spec.deploymentSpec.env` variable with a literal value
     (`gcp_checks_serverless.secret_env_names`, names only). `secretEnv` is the fix.
   - **GCP-AI-25:** a CX agent with Cloud Logging or interaction logging on and no
-    `securitySettings`. Per-parameter redaction is not read.
+    `securitySettings`. The message also counts the redacted intent and form parameters
+    (see "Dialogflow parameter redaction" below).
   - gcloud has no command group for Agent Engine or Dialogflow CX, so each fix names the gcloud
     step that exists (`kms keys create`, `secrets create`, `logging buckets update`) and the
     API field.
@@ -380,3 +381,30 @@ Moved out of `CLAUDE.md`. `CLAUDE.md` holds the rules every task needs.
   - **conditioned:** the same from an access level, to some methods, or through roles.
   - **closed:** no such rule. There is no internet edge, and GCP-PATH-04 is a PASS that says
     why.
+
+
+## Outside identities through ingress, and Dialogflow parameter redaction (2026-11-29)
+
+- **Outside identities.** `gcp_graph`'s `ingress_verdict(perim, project, service, member)`
+  decides a rule for one IAM v1 member: ANY_IDENTITY, the member in `identities`,
+  ANY_SERVICE_ACCOUNT for `serviceAccount:` and ANY_USER_ACCOUNT for `user:`. A `group:` in
+  `identities` gives "cond", because its members are not read. `read_edge` uses it when the
+  identity's home project is outside the store's perimeter:
+  - "open" makes the read unconditioned;
+  - "cond" and "closed" leave it conditioned. "Closed" adds "a perimeter bridge is not
+    read".
+
+  The edge carries `perimeter` and `ingress` (the why). A conditioned public edge carries
+  `ingress` too.
+- **Dialogflow parameter redaction.** `gcp_reads` declares `dialogflow_intents`,
+  `dialogflow_entity_types`, `dialogflow_flows` and `dialogflow_pages` (Dialogflow CX v3
+  list methods, `dialogflow.<kind>.list`, all in `roles/dialogflow.reader`):
+  - `collect_dialogflow` reads only global agents that log (`gcp_checks_ai.cx_logging_on`);
+  - it keeps only names and redact flags (`_slim`);
+  - `gcp_checks_ai.bind` gives GCP-AI-25 the snapshot's reads.
+
+  A parameter is redacted when its own `redact` is true, or when its developer entity type
+  has `redact` true. Google: "the parameter content is subject to redaction if either
+  parameter level redaction or entity type level redaction is enabled". A system entity
+  type (`projects/-/...`) has no flag of its own. The vendored discovery document holds the
+  four list responses (`tests/_gcp_discovery.EXTRA_DOCUMENTS`).

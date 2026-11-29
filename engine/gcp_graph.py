@@ -1860,17 +1860,21 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
     perimetered: Dict[str, str] = {}
     stores_by_project: Dict[Tuple[str, str], List[str]] = {}
     store_perimeter: Dict[str, str] = {}
+    #: store -> its asset type (the service a perimeter restricts, for the ingress rules)
+    store_asset: Dict[str, str] = {}
 
     # VPC Service Controls: the ENFORCED perimeters by project and the services each
     # restricts. A store inside a perimeter that restricts its service is reached from outside
-    # the perimeter only through an ingress rule, which is not read: the public setting and
-    # the outside identity's read are then CONDITIONED, never dropped and never clean.
+    # the perimeter only through an ingress rule (``ingress_verdict``): a public setting is
+    # open, conditioned or refused by them; an outside identity's read is unconditioned
+    # only when a rule admits it from anywhere, and otherwise conditioned, never dropped.
     perims = GOV.perimeters_by_project(inv.get("service_perimeters", []))
     ingress = GOV.perimeter_ingress(inv.get("service_perimeters", []))
     ingress_note: Dict[str, str] = {}
     perimeter_closed: Dict[str, Tuple[str, str]] = {}
 
-    def ingress_verdict(perim: str, project: str, service: str) -> Tuple[str, str]:
+    def ingress_verdict(perim: str, project: str, service: str,
+                        member: Optional[str] = None) -> Tuple[str, str]:
         """Whether the perimeter's ingress rules admit an unauthenticated request from the
         internet to ``service`` in ``project`` (Google's ingress rules reference):
         identityType ANY_IDENTITY ("including unauthenticated requests"; ANY_USER_ACCOUNT and
@@ -1879,13 +1883,29 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
         service ("*" for all services) with method "*". ``open`` when one rule does all of
         that; ``cond`` when one admits it only from an access level, to some methods, or
         through roles; ``closed`` when none does."""
+        # ``member`` (an IAM v1 member, the form ingress identities use): the rule must
+        # admit THAT identity: ANY_IDENTITY, ANY_SERVICE_ACCOUNT for a service account,
+        # ANY_USER_ACCOUNT for a user, or the member named in ``identities``. A group named
+        # there admits its members, whose membership is not read: conditioned.
         held = {f"projects/{project}"} | set(snap.ancestors.get(project, []))
-        best, why = "closed", "no ingress rule admits unauthenticated requests from outside"
+        who = member or "unauthenticated requests"
+        best, why = "closed", (f"no ingress rule admits {who} from outside" if member else
+                               "no ingress rule admits unauthenticated requests from outside")
         for pol in ingress.get(perim, []):
             frm = pol.get("ingressFrom") if isinstance(pol.get("ingressFrom"), Mapping) else {}
             to = pol.get("ingressTo") if isinstance(pol.get("ingressTo"), Mapping) else {}
-            if str(frm.get("identityType") or "") != "ANY_IDENTITY":
-                continue
+            kind = str(frm.get("identityType") or "")
+            named = {str(i) for i in frm.get("identities") or ()}
+            via_group = False
+            if member is None:
+                if kind != "ANY_IDENTITY":
+                    continue
+            elif not (kind == "ANY_IDENTITY" or member in named
+                      or (kind == "ANY_SERVICE_ACCOUNT" and member.startswith("serviceAccount:"))
+                      or (kind == "ANY_USER_ACCOUNT" and member.startswith("user:"))):
+                if not any(i.startswith("group:") for i in named):
+                    continue
+                via_group = True
             levels = [str(s.get("accessLevel")) for s in frm.get("sources") or ()
                       if isinstance(s, Mapping) and s.get("accessLevel")]
             if not levels:
@@ -1903,12 +1923,16 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
             whole = any(str(o.get("serviceName")) == "*" or any(
                 str((m or {}).get("method") or "") == "*" for m in o.get("methodSelectors") or ())
                 for o in ops)
+            if via_group:
+                best, why = "cond", (f"{title} admits a group whose members are not read, "
+                                     f"so whether it admits {who} is not established")
+                continue
             if "*" in levels and whole:
-                return "open", f"{title} admits unauthenticated requests from any network origin"
+                return "open", f"{title} admits {who} from any network origin"
             best = "cond"
-            why = (f"{title} admits unauthenticated requests only from access level "
+            why = (f"{title} admits {who} only from access level "
                    f"{next(lv for lv in levels if lv != '*')}" if "*" not in levels
-                   else f"{title} admits unauthenticated requests to some methods only")
+                   else f"{title} admits {who} to some methods only")
         return best, why
 
     def perimeter_for(project: str, asset_type: str) -> str:
@@ -1934,7 +1958,7 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
             perimetered[nid] = perim
             ingress_note[nid] = why
         g.add_edge(INTERNET, nid, "EXPOSED_TO", conditioned=bool(perim or pap_unsettled), via=how,
-                   **({"perimeter": perim} if perim else {}),
+                   **({"perimeter": perim, "ingress": ingress_note[nid]} if perim else {}),
                    **({"public_access_prevention": pap_unsettled} if pap_unsettled else {}))
 
     # ── stores ──
@@ -1957,6 +1981,7 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
             crowns.add(nid)
         stores_by_project.setdefault((b.project, K_BUCKET), []).append(nid)
         store_perimeter[nid] = perimeter_for(b.project, b.asset_type)
+        store_asset[nid] = b.asset_type
         how = bucket_public(b, bucket_iam.get(b.name), customs)
         if isinstance(how, Undecided):
             role_unknown[nid] = str(how)        # not public, not private: not established
@@ -1979,6 +2004,7 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
             crowns.add(nid)
         stores_by_project.setdefault((d.project, K_DATASET), []).append(nid)
         store_perimeter[nid] = perimeter_for(d.project, d.asset_type)
+        store_asset[nid] = d.asset_type
         how = dataset_public(d)
         if how:
             public_stores[nid] = how
@@ -1991,6 +2017,7 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
             crowns.add(nid)
         stores_by_project.setdefault((s.project, K_SQL), []).append(nid)
         store_perimeter[nid] = perimeter_for(s.project, s.asset_type)
+        store_asset[nid] = s.asset_type
         wide = sql_public(s)
         if wide:
             public_sql[nid] = wide
@@ -2003,6 +2030,7 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
             crowns.add(nid)
         stores_by_project.setdefault((s.project, K_SECRET), []).append(nid)
         store_perimeter[nid] = perimeter_for(s.project, s.asset_type)
+        store_asset[nid] = s.asset_type
 
     # ── identities and their edges ──
     def caps_of(member: str, project: str, *, resource: Optional[str] = None
@@ -2060,15 +2088,31 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
 
     def read_edge(ident: str, store: str, conditioned: bool, cap: str,
                   deny_by: Optional[Tuple[str, Optional[str]]] = None) -> None:
-        """CAN_READ_DATA, conditioned as well when the store sits inside an enforced
-        perimeter that restricts its service and the identity's home project is outside
-        it: the read then needs an ingress rule, which is not read."""
+        """CAN_READ_DATA. When the store sits inside an enforced perimeter that restricts
+        its service and the identity's home project is outside it, the read needs an
+        ingress rule: one that admits the identity from any origin to the service makes it
+        unconditioned; otherwise it stays conditioned, with why. It is never dropped here:
+        a perimeter bridge, which is not read, may still connect the two projects."""
         perim = store_perimeter.get(store, "")
         home = str(((g.node(ident) or {}).get("props") or {}).get("project") or "")
         outside = bool(perim) and perim not in perims.get(home, {})
+        why = ""
+        if outside:
+            member = deny_by[0] if deny_by else None
+            project = str(((g.node(store) or {}).get("props") or {}).get("project") or "")
+            service = GOV.STORE_SERVICES.get(store_asset.get(store, ""), "")
+            # the public (allUsers, allAuthenticatedUsers) is admitted by ANY_IDENTITY only,
+            # judged as unauthenticated requests; any narrower rule leaves it conditioned
+            verdict, why = (ingress_verdict(perim, project, service) if member == PUBLIC
+                            else ingress_verdict(perim, project, service, member) if member
+                            else ("cond", "the identity's member is not known here"))
+            if verdict == "open":
+                outside = False
+            elif verdict == "closed":
+                why += "; a perimeter bridge is not read"
         add_cap_edge(ident, store, "CAN_READ_DATA", conditioned or outside, capability=cap,
                      deny_by=deny_by,
-                     **({"perimeter": perim} if outside else {}))
+                     **({"perimeter": perim, "ingress": why} if outside else {}))
 
     def identity_edges(ident: str, member: str, project: str, label: str) -> None:
         """Every edge out of an identity (``member``, drawn as ``ident``) for one project."""
@@ -2882,8 +2926,9 @@ def analyze(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
                 continue
             if store in b.perimetered:
                 # Inside an enforced perimeter that restricts the service, a public binding
-                # admits nothing from outside unless an ingress rule does, and the ingress
-                # rules are not read: not the finding, and not a clean either.
+                # admits nothing from outside unless an ingress rule does; an ingress rule
+                # that admits it only in part (``ingress_verdict``) leaves it conditioned:
+                # not the finding, and not a clean either.
                 sub.append(("WARN", "GCP-PATH-04", store,
                             f"NOT EVALUATED — {_named(g, store)} is public ({how}) but inside VPC "
                             f"Service Controls perimeter {b.perimetered[store]}, which restricts its "

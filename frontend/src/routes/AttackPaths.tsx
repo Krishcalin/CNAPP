@@ -10,6 +10,7 @@ import { PathGraph } from '../components/PathGraph'
 import { AttackPathCanvas } from '../components/AttackPathCanvas'
 import { BlastRadius } from '../components/BlastRadius'
 import { PathProof } from '../components/PathProof'
+import { HopConditions } from '../components/HopConditions'
 import { sevColor } from '../lib/format'
 import { shortLabel } from '../lib/nodes'
 import { useDeepLinkPanel, pathId, matchPath } from '../lib/deeplink'
@@ -95,7 +96,7 @@ function FactorBar({ label, hint, value }: { label: string; hint: string; value:
 }
 
 // ── detail slide-over ─────────────────────────────────────────────────────────
-function PathDetail({ p, chokes, account, onClose, onFocusNode, onExpand }: { p: AttackPath; chokes: ChokePoint[]; account: string | null; onClose: () => void; onFocusNode?: (nodeId: string) => void; onExpand?: () => void }) {
+function PathDetail({ p, chokes, account, scopeUid, onClose, onFocusNode, onExpand }: { p: AttackPath; chokes: ChokePoint[]; account: string | null; scopeUid: string | null; onClose: () => void; onFocusNode?: (nodeId: string) => void; onExpand?: () => void }) {
   const onPath = chokes.filter((c) => p.nodes.includes(c.node_id))
   return (
     <div className="fixed inset-0 z-40">
@@ -156,8 +157,9 @@ function PathDetail({ p, chokes, account, onClose, onFocusNode, onExpand }: { p:
             <p className="text-sm text-ink2 mt-4 leading-relaxed">{p.rationale}</p>
           </Card>
 
-          {/* what was read to believe each hop, and how to re-read it */}
-          <PathProof path={p} account={account} />
+          {/* what was read to believe each hop, and how to re-read it (AWS); why a hop is
+              conditional, from the stored graph edges (every other cloud) */}
+          {account ? <PathProof path={p} account={account} /> : <HopConditions path={p} scope={scopeUid} />}
 
           {p.driving_findings?.length > 0 && (
             <div>
@@ -426,6 +428,8 @@ export function AttackPaths() {
           // the AWS account whose stored scan holds this path: the path's own in the
           // organization view, the selected scope otherwise; none for another cloud
           account={open.account && isAwsScope(open.account) ? open.account : isAwsScope(scope) ? scope : null}
+          // any other cloud's scope: the path's own on the every-cloud list, else the selected one
+          scopeUid={open.scope_uid ?? (!isOrg && !isAwsScope(scope) ? scope : null)}
           onClose={() => setOpenId(null)}
           onExpand={() => setCanvas(open)}
           onFocusNode={

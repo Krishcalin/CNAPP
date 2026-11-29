@@ -750,3 +750,19 @@ nothing is rescanned, and the scan payload, the goldens and `aws_correlate` are 
 - **Not done:** the AI execution-role hop, any other cloud, and paths that span accounts. The
   AI execution-role hop is the one entry left in `NO_RULE`, because each AI service reads its
   role by a different call.
+
+
+## Why a hop is conditional (2026-11-29)
+
+The path panel of a non-AWS path shows `components/HopConditions.tsx` in place of the
+AWS-only proof. It loads the scope's graph and calls `lib/hopReasons.hopConditions`. That
+function matches each hop to its stored edge (by source, target and kind, as `pathmodel`
+does) and words the fields that edge stores:
+- `eligible_roles`, `eligible` and `activation` (Azure PIM);
+- `unreadable` (the deny layers that were not read);
+- `perimeter` and `ingress` (VPC Service Controls), and `public_access_prevention`;
+- `condition` (Oracle routes, Kubernetes);
+- `reason` (GKE) and `scopes_ceiling`.
+
+It lists only the hops that are conditional or have an unread layer. A conditional hop with
+no stored reason, or a hop that is not in the graph, says so.

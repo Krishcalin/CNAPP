@@ -45,6 +45,34 @@ What changes for a user:
 - **API errors.** Some error details are worded differently. A client that matches
   on the text of an error, rather than on its status code, may need to change.
 
+### Added — outside identities through VPC Service Controls ingress, Dialogflow parameter redaction, why a hop is conditional, a guard on stale text
+
+- **Outside identities and a perimeter.** An identity whose home project is outside the
+  perimeter around a store is decided by the perimeter's ingress rules for THAT identity:
+  ANY_IDENTITY, ANY_SERVICE_ACCOUNT for a service account, ANY_USER_ACCOUNT for a user, or
+  the member named in `identities`. A rule that admits it from any origin to the service
+  makes the read unconditioned. A rule that admits it only from an access level, to some
+  methods, or through a group (whose members are not read) leaves it conditioned. With no
+  rule, it stays conditioned and says a perimeter bridge is not read. It is never dropped.
+- **Dialogflow CX parameter redaction (GCP-AI-25).** For a global agent that logs
+  conversations, the scan lists its intents (`INTENT_VIEW_PARTIAL`, so training phrases are
+  not read), entity types, flows and pages, and keeps only names and redact flags. The
+  check says how many intent and form parameters are redacted, by the parameter or by its
+  entity type, and names the ones that are not. The verdict still rests on the security
+  settings. A new grant: `roles/dialogflow.reader` (`enable_dialogflow_read`), and the host
+  `dialogflow.googleapis.com`. An agent outside `global` is served from a regional host
+  the scan does not reach, and the check says so.
+- **Why a hop is conditional (console).** On Attack Paths, the panel of a non-AWS path
+  lists each conditional hop with the reasons the scan stored on its edge: an eligible role
+  and what activating it takes, a deny layer that was not read, the perimeter and its
+  ingress verdict, an Oracle route, a GKE workload to compromise first, a scopes ceiling.
+  A conditional hop with no stored reason says so.
+- **Stale text guard.** `tests/test_stale_claims.py` fails when a docstring, a comment or a
+  check's text says a declared read is "not read", and lists every remaining "not ... yet"
+  claim with why it is still true. The stale texts it found are fixed: AZ-AI-14's risk
+  text, the Azure owner comment, the Oracle route docstring, and the organization-policy
+  docstring.
+
 ### Added — deny on every Azure capability, role-precise Google deny, more Azure data roles, Oracle routes, VPC Service Controls ingress, Azure group members below the root
 
 - **Azure deny assignments on every edge.** A deny now drops or conditions a capability

@@ -412,9 +412,9 @@ DEFS: Dict[str, D.CheckDef] = {d.id: d for d in (
              "every blob) or grant itself a classified access-policy key vault's secrets. "
              "The identity's token is available to whatever the resource runs. So an "
              "injected instruction or a poisoned job can read and exfiltrate the data with "
-             "no further compromise. Data-plane role assignments (Storage Blob Data Reader "
-             "and similar roles) are not modelled yet, so a PASS covers the control-plane "
-             "routes only.",
+             "no further compromise. Data-plane roles are followed too (the Storage Blob, "
+             "File, Queue and Table data readers and contributors, and the Key Vault roles "
+             "that read secrets of an RBAC-mode vault), so a PASS covers both planes.",
         impact="One injected instruction is enough for the AI workload to reach classified "
                "data.",
         steps=("Disable shared-key access on the storage account and put the vault on Azure "
@@ -2062,9 +2062,10 @@ def _takeover_rows(g, directory, reach_u, reach_a, kind_of, tenant, maybe_reach)
     owners = {(r.get("object_type"), _low(r.get("object_id"))): r
               for r in directory.rows.get(Dir.OWNERS, [])}
     admins = _tenant_admins(directory)
-    # Group members are not read, so where a group holds Global or Privileged Role
-    # Administrator an owner who is not one directly may still be one through the group:
-    # that owner is a question, not a route.
+    # The members of the groups that hold Global or Privileged Role Administrator are read
+    # with the directory (``_tenant_admins`` counts them). Where a group's members could
+    # not be read, an owner who is not an administrator directly may still be one through
+    # it: that owner is a question, not a route (``_admin_groups``).
     admin_groups = _admin_groups(directory)
     held: Dict[str, set] = {}
     for e in Dir.escalating_grants(directory):

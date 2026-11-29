@@ -12859,7 +12859,7 @@
    ],
    "impact": "One injected instruction is enough for the AI workload to reach classified data.",
    "remediation_cmd": "az storage account update --name <ACCOUNT> --resource-group <RG> --allow-shared-key-access false",
-   "risk": "An AI resource runs as a managed identity that can read the whole of a store tagged as holding classified data, through the control plane. It can list a classified storage account's keys (shared-key access is on, so the keys read every blob) or grant itself a classified access-policy key vault's secrets. The identity's token is available to whatever the resource runs. So an injected instruction or a poisoned job can read and exfiltrate the data with no further compromise. Data-plane role assignments (Storage Blob Data Reader and similar roles) are not modelled yet, so a PASS covers the control-plane routes only.",
+   "risk": "An AI resource runs as a managed identity that can read the whole of a store tagged as holding classified data, through the control plane. It can list a classified storage account's keys (shared-key access is on, so the keys read every blob) or grant itself a classified access-policy key vault's secrets. The identity's token is available to whatever the resource runs. So an injected instruction or a poisoned job can read and exfiltrate the data with no further compromise. Data-plane roles are followed too (the Storage Blob, File, Queue and Table data readers and contributors, and the Key Vault roles that read secrets of an RBAC-mode vault), so a PASS covers both planes.",
    "section": "AZ-AI",
    "severity": "HIGH",
    "status": "FAIL",

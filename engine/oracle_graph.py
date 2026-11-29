@@ -9,8 +9,10 @@ THE GRAPH, from ``engine/oracle_inventory``'s reads::
     OracleUser -HAS_ROLE-> OracleGroup -CAN_PRIVESC_TO-> AdminCapability
 
 * **Exposure.** A VNIC with a ``public_ip`` whose subnet's security lists hold an ingress
-  rule from 0.0.0.0/0 or ::/0. The subnet's route table is not read, so a route to an
-  internet gateway is not established: the hop is marked ``conditioned`` and says so. A
+  rule from 0.0.0.0/0 or ::/0, and a subnet route to an enabled internet gateway
+  (``internet_route``): a 0.0.0.0/0 or ::/0 route makes the hop unconditioned, no route
+  leaves the VNIC unexposed, and unread or narrower routes make it ``conditioned`` with
+  why. A
   subnet that ``prohibit_internet_ingress`` is never exposed. A VNIC whose security lists
   admit nothing from the internet but which has network security groups is UNDETERMINED:
   their rules need ``use network-security-groups`` (D36, open), so it is reported as not
