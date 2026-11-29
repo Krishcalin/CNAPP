@@ -293,8 +293,10 @@ def is_cross_tenancy(text: str) -> bool:
     return bool(_CROSS_TENANCY.match(" ".join(str(text or "").split())))
 
 
-def is_admin_grant(s: Statement) -> bool:
-    return s.verb == "manage" and s.resource in ADMIN_RESOURCES and s.location[0] == "tenancy"
+def administers(s: Statement) -> bool:
+    """Does the statement grant administration of wherever it names: everything, or the
+    power to write its policies?"""
+    return s.verb == "manage" and s.resource in ADMIN_RESOURCES
 
 
 # ── dynamic group matching rules ────────────────────────────────────────────────────
@@ -604,29 +606,29 @@ def _grant_edges(snap: Snapshot, b: Build, users: Mapping, groups: Mapping,
                     continue
                 if st.location[0] == "tenancy" and not root:
                     continue             # only a root policy can grant "in tenancy"
-                administers = st.verb == "manage" and st.resource in ADMIN_RESOURCES
-                updates = (() if administers or st.verb not in ("use", "manage")
+                admin_grant = administers(st)
+                updates = (() if admin_grant or st.verb not in ("use", "manage")
                            else MEMBERSHIP_RESOURCES if st.resource == "all-resources"
                            else (st.resource,) if st.resource in MEMBERSHIP_RESOURCES else ())
-                if not administers and not updates:
+                if not admin_grant and not updates:
                     continue
                 where = resolve_location(st, attached, tree)
                 if where is None:
-                    if administers:
+                    if admin_grant:
                         b.unresolved.append(st.text)
                     elif root:
                         b.unresolved_membership.append(st.text)
                     continue
                 if where == snap.tenancy:
                     for h in holders_of(st):
-                        if administers:
+                        if admin_grant:
                             grant(h, b.admin, st.conditioned,
                                   grant=f"{st.verb} {st.resource} in tenancy", policy=pname,
                                   statement=st.text)
                         for res in updates:
                             member.setdefault(h, {}).setdefault(res, []).append((st, pname))
                     continue
-                if not administers:
+                if not admin_grant:
                     continue             # users and groups reside in the tenancy
                 under = tree.below(where)
                 if not under:
@@ -817,15 +819,6 @@ def build(snap: Snapshot, weak: Optional[Mapping[str, Weakness]] = None) -> Buil
 
 
 # ── the check and the ranked paths ──────────────────────────────────────────────────
-@dataclass
-class Analysis:
-    graph: SecurityGraph
-    paths: List[C.AttackPath]
-    chokes: List[C.ChokePoint]
-    rows: List[Tuple[str, str, str]]           # (status, resource, message) for OCI-PATH-01
-    caveats: List[str] = field(default_factory=list)
-
-
 def _in_edges(g: SecurityGraph, node: str, kinds) -> List[dict]:
     """The edges of ``kinds`` that end at ``node`` (SecurityGraph indexes only the
     outgoing side)."""
@@ -856,23 +849,30 @@ def _name(g: SecurityGraph, nid: str) -> str:
     return str(((g.node(nid) or {}).get("props") or {}).get("name") or nid)
 
 
-def path_rows(snap: Snapshot, b: Build) -> List[Tuple[str, str, str]]:
-    g, admin = b.graph, b.admin
-    instances = [n["id"] for n in g.nodes("OracleInstance")]
-    rows: List[Tuple[str, str, str]] = []
-    admin_dgs = {e["src"] for e in _in_edges(g, admin, {"CAN_PRIVESC_TO"})
-                 if (g.node(e["src"]) or {}).get("kind") == "OracleDynamicGroup"}
-    for iid in sorted(instances):
+Row = Tuple[str, str, str]                     # (status, resource, message)
+
+
+def _instance_rows(b: Build, terminal: str, can: str, skip=frozenset()) -> List[Row]:
+    """One row per instance that reaches ``terminal`` through a dynamic group, or might:
+    FAIL when the internet reaches it, NOT EVALUATED when its exposure or its membership
+    is not established. ``can`` says what the terminal is."""
+    g = b.graph
+    rows: List[Row] = []
+    holders = {e["src"] for e in _in_edges(g, terminal, {"CAN_PRIVESC_TO"})
+               if (g.node(e["src"]) or {}).get("kind") == "OracleDynamicGroup"}
+    for iid in sorted(n["id"] for n in g.nodes("OracleInstance")):
+        if iid in skip:
+            continue
         who = _name(g, iid)
         exposed = _exposure(g, iid)
-        routes = _routes(g, iid, admin)
-        unknown = sorted(d for (i, d) in b.membership_unknown if i == iid and d in admin_dgs)
+        routes = _routes(g, iid, terminal)
+        unknown = sorted(d for (i, d) in b.membership_unknown if i == iid and d in holders)
         if exposed and routes:
             for dg, grant in routes:
                 # a route to an enabled internet gateway, when read, leaves no condition
                 cond = [exposed["condition"]] if exposed.get("condition") else []
                 if grant.get("conditioned"):
-                    cond.append("the policy statement has a where clause")
+                    cond.append(_WHERE)
                 rows.append(("FAIL", iid,
                              f"reachable from the internet ({', '.join(exposed['ports'])}, "
                              f"public IP {exposed['public_ip']}) and in dynamic group "
@@ -883,45 +883,232 @@ def path_rows(snap: Snapshot, b: Build) -> List[Tuple[str, str, str]]:
         elif exposed and unknown:
             rows.append(("WARN", iid,
                          f"NOT EVALUATED — reachable from the internet, and whether it is in "
-                         f"dynamic group {_name(g, unknown[0])}, which can administer the "
-                         f"tenancy, is not established: its matching rule "
+                         f"dynamic group {_name(g, unknown[0])}, which can {can}, is not "
+                         f"established: its matching rule "
                          f"{b.membership_unknown[(iid, unknown[0])]!r} uses a clause this "
                          f"scan cannot decide | {who}"))
         elif iid in b.maybe and (routes or unknown):
-            rows.append(("WARN", iid, f"NOT EVALUATED — it can administer the tenancy through "
+            rows.append(("WARN", iid, f"NOT EVALUATED — it can {can} through "
                                       f"its dynamic group, and whether the internet reaches "
                                       f"it is not established: {b.maybe[iid]} | {who}"))
+    return rows
+
+
+def _unread(statements: List[str], which: str) -> str:
+    return (f"NOT EVALUATED — {len(statements)} statement(s) of {which} are not in a form "
+            f"this scan reads, so a grant they make is not established (first: "
+            f"{statements[0][:160]!r})")
+
+
+_ROOT_UNREAD = ("NOT EVALUATED — the root compartment's policies were not read, so the "
+                "grants they make are not established")
+
+
+def path_rows(snap: Snapshot, b: Build) -> List[Row]:
+    """OCI-PATH-01: an internet-reachable instance whose dynamic group administers the
+    tenancy."""
+    rows = _instance_rows(b, b.admin, "administer the tenancy")
     if b.unparsed:
-        rows.append(("WARN", snap.tenancy,
-                     f"NOT EVALUATED — {len(b.unparsed)} statement(s) of the root "
-                     f"compartment's policies are not in a form this scan reads, so a grant "
-                     f"they make is not established (first: {b.unparsed[0][:160]!r})"))
+        rows.append(("WARN", snap.tenancy, _unread(b.unparsed, "the root compartment's "
+                                                               "policies")))
+    if snap.tenancy in b.policy_gaps:
+        rows.append(("WARN", snap.tenancy, _ROOT_UNREAD))
     if not rows:
-        if not instances:
+        if not b.graph.nodes("OracleInstance"):
             return [("INFO", snap.tenancy, "No compute instances in scope")]
         rows.append(("PASS", snap.tenancy, "No internet-reachable instance is in a dynamic "
                                            "group that can administer the tenancy"))
     return rows
 
 
-def analyze(snap: Snapshot) -> Analysis:
-    """The graph, OCI-PATH-01's rows, and the ranked paths. With a path input missing the
-    rows are left to the caller (NOT EVALUATED) and nothing is ranked, with a caveat."""
-    b = build(snap)
+def _tenancy_admins(b: Build) -> Set[str]:
+    """Who a statement lets administer the tenancy with no condition."""
+    return {e["src"] for e in _in_edges(b.graph, b.admin, {"CAN_PRIVESC_TO"}) if _uncond(e)}
+
+
+def _user_holders(g: SecurityGraph, uid: str) -> List[str]:
+    """What a statement may name to reach the user: the user, and each group they are in."""
+    return [uid] + sorted(e["dst"] for e in g.out_edges(uid, {"HAS_ROLE"}))
+
+
+def _held(g: SecurityGraph, uid: str, holder: str, props: Mapping) -> str:
+    lead = "may" if holder == uid else f"in group {_name(g, holder)}, which may"
+    return f"{lead} {props.get('grant')} (policy {props.get('policy')})"
+
+
+def _weak_rows(b: Build, uid: str, found: List[str]) -> List[Row]:
+    """``found`` is what the user holds. It FAILs when their sign-in is weak, is NOT
+    EVALUATED when that is not established, and is no row when it is not weak."""
+    w = b.weak.get(uid) or Weakness()
+    who = _name(b.graph, uid)
+    if w.reasons:
+        return [("FAIL", uid, f"{'; '.join(w.reasons)}; {f} | {who}") for f in found]
+    if w.unknown:
+        return [("WARN", uid, f"NOT EVALUATED — whether the user's sign-in is weak is not "
+                              f"established ({'; '.join(w.unknown)}); {f} | {who}")
+                for f in found]
+    return []
+
+
+def _member_gap_rows(b: Build, wanted) -> List[Row]:
+    """A group whose members were not read, when it holds what ``wanted`` picks."""
     g = b.graph
-    gaps = [r for r in PATH_INPUTS if r in snap.gaps]
-    if gaps:
-        why = ", ".join(READS[r].noun for r in gaps)
-        return Analysis(g, [], [], [], caveats=[
-            f"the attack paths are not ranked: the {why} were not read"])
-    admins = {b.admin} if _in_edges(g, b.admin, {"CAN_PRIVESC_TO"}) else set()
+    return [("WARN", gid, f"NOT EVALUATED — the members of group {_name(g, gid)}, which "
+                          f"may {e['props'].get('grant')}, were not read | {_name(g, gid)}")
+            for gid in sorted(set(b.member_gaps))
+            for e in g.out_edges(gid, {"CAN_PRIVESC_TO"}) if wanted(e)]
+
+
+def subtree_rows(snap: Snapshot, b: Build) -> List[Row]:
+    """OCI-PATH-02: an internet-reachable instance, or a user whose sign-in is weak,
+    administers a compartment that has compartments under it. Whoever already administers
+    the tenancy is not this finding."""
+    g, tree = b.graph, b.tree
+    admins = _tenancy_admins(b)
+    rows: List[Row] = []
+    skip = frozenset(n["id"] for n in g.nodes("OracleInstance")
+                     if any(dg in admins for dg, _p in _routes(g, n["id"], b.admin)))
+    for node in sorted(b.subtrees):
+        rows += _instance_rows(b, node, _name(g, node), skip)
+    for uid in sorted(n["id"] for n in g.nodes("OracleUser")):
+        holders = _user_holders(g, uid)
+        if admins & set(holders):
+            continue
+        found = []
+        for h in holders:
+            for e in g.out_edges(h, {"CAN_PRIVESC_TO"}):
+                if e["dst"] in b.subtrees:
+                    cond = (f"; a hop on the path carries a condition: {_WHERE}"
+                            if e["props"].get("conditioned") else "")
+                    found.append(_held(g, uid, h, e["props"])[:-1] + cond + ")")
+        rows += _weak_rows(b, uid, found)
+    unread = b.unparsed + b.unparsed_below
+    if unread:
+        rows.append(("WARN", snap.tenancy, _unread(unread, "the policies")))
+    if b.unresolved:
+        rows.append(("WARN", snap.tenancy,
+                     f"NOT EVALUATED — {len(b.unresolved)} manage statement(s) name a "
+                     f"compartment that is not among the compartments this scan listed, so "
+                     f"what inherits the grant is not established (first: "
+                     f"{b.unresolved[0][:160]!r})"))
+    rows += [("WARN", c, f"NOT EVALUATED — the policies attached to compartment "
+                         f"{tree.label(c) if c != snap.tenancy else 'root'} were not read, "
+                         f"so the grants they make are not established")
+             for c in sorted(b.policy_gaps)]
+    rows += _member_gap_rows(b, lambda e: e["dst"] in b.subtrees)
+    if not rows:
+        if not any(tree.children.get(c) for c in tree.name):
+            return [("INFO", snap.tenancy, "No compartment in scope has a compartment "
+                                           "under it")]
+        rows.append(("PASS", snap.tenancy,
+                     "No internet-reachable instance and no user with a weak sign-in "
+                     "administers a compartment that has compartments under it"))
+    return rows
+
+
+def self_add_rows(snap: Snapshot, b: Build) -> List[Row]:
+    """OCI-PATH-03: a user whose sign-in is weak may change the members of a group that
+    administers the tenancy, and so can add themself to it."""
+    g = b.graph
+    admins = _tenancy_admins(b)
+    users = sorted(n["id"] for n in g.nodes("OracleUser"))
+    rows: List[Row] = []
+    for uid in users:
+        holders = _user_holders(g, uid)
+        if admins & set(holders):
+            continue
+        found = []
+        for h in holders:
+            for e in g.out_edges(h, {"CAN_PRIVESC_TO"}):
+                target = e["dst"]
+                if not e["props"].get("adds_member") or target in holders:
+                    continue
+                top = next((a["props"] for a in g.out_edges(target, {"CAN_PRIVESC_TO"})
+                            if a["dst"] == b.admin), None)
+                if top is None:
+                    continue
+                cond = sum(1 for p in (e["props"], top) if p.get("conditioned"))
+                found.append(
+                    f"{_held(g, uid, h, e['props'])} and so can add the user to group "
+                    f"{_name(g, target)}, which may {top.get('grant')} (policy "
+                    f"{top.get('policy')})"
+                    + (f"; {cond} hop(s) on the path carry a condition: {_WHERE}"
+                       if cond else ""))
+        rows += _weak_rows(b, uid, found)
+    if b.unparsed:
+        rows.append(("WARN", snap.tenancy, _unread(b.unparsed, "the root compartment's "
+                                                               "policies")))
+    if b.unresolved_membership:
+        rows.append(("WARN", snap.tenancy,
+                     f"NOT EVALUATED — {len(b.unresolved_membership)} statement(s) on "
+                     f"groups or users name a compartment that is not among the "
+                     f"compartments this scan listed, so whether they hold in the tenancy "
+                     f"is not established (first: {b.unresolved_membership[0][:160]!r})"))
+    if snap.tenancy in b.policy_gaps:
+        rows.append(("WARN", snap.tenancy, _ROOT_UNREAD))
+    rows += [("WARN", h, f"NOT EVALUATED — it may change the members of group "
+                         f"{_name(g, target)}, and no policy this scan read lets that group "
+                         f"administer the tenancy, though Oracle documents a built-in "
+                         f"policy for a group of that name: the route is not established "
+                         f"| {_name(g, h)}")
+             for h, target in sorted(set(b.unconfirmed))]
+    rows += _member_gap_rows(b, lambda e: bool(e["props"].get("adds_member")))
+    if not rows:
+        if not users:
+            return [("INFO", snap.tenancy, "No IAM users in scope")]
+        rows.append(("PASS", snap.tenancy, "No user with a weak sign-in can add themself "
+                                           "to a group that administers the tenancy"))
+    return rows
+
+
+#: check -> its rows over a built graph.
+ROWS = {"OCI-PATH-01": path_rows, "OCI-PATH-02": subtree_rows, "OCI-PATH-03": self_add_rows}
+
+
+@dataclass
+class Analysis:
+    graph: SecurityGraph
+    paths: List[C.AttackPath]
+    chokes: List[C.ChokePoint]
+    #: check id -> its rows; a check whose inputs have a gap has none (the caller reports
+    #: it NOT EVALUATED)
+    rows: Dict[str, List[Row]]
+    caveats: List[str] = field(default_factory=list)
+
+
+def analyze(snap: Snapshot, weak: Optional[Mapping[str, Weakness]] = None) -> Analysis:
+    """The graph, each path check's rows, and the ranked paths. A check with an input
+    missing has no rows here (the caller reports it NOT EVALUATED) and its paths are not
+    ranked, with a caveat. ``weak`` is what is established about each user's sign-in."""
+    b = build(snap, weak)
+    g = b.graph
+    missing = {cid: [r for r in reads if r in snap.gaps] for cid, reads in INPUTS.items()}
+    rows = {cid: ROWS[cid](snap, b) for cid in INPUTS if not missing[cid]}
+    caveats = [f"the {cid} attack paths are not ranked: the "
+               f"{', '.join(READS[r].noun for r in gaps)} were not read"
+               for cid, gaps in sorted(missing.items()) if gaps]
+    # the entries and the terminals of the checks that were decided, and no others
+    sources: Set[str] = set()
+    admins: Set[str] = set()
+    if "OCI-PATH-01" in rows:
+        sources.add(INTERNET)
+        admins.add(b.admin)
+    if "OCI-PATH-02" in rows:
+        sources.add(INTERNET)
+        admins |= set(b.subtrees)
+    if "OCI-PATH-03" in rows:
+        admins.add(b.admin)
     kind_of = lambda n: (g.node(n) or {}).get("kind")               # noqa: E731
+    # a user enters where a check found their sign-in weak
+    sources |= {res for cid in ("OCI-PATH-02", "OCI-PATH-03") for st, res, _m in rows.get(cid, ())
+                if st == "FAIL" and kind_of(res) == "OracleUser"}
+    admins = {a for a in admins if _in_edges(g, a, {"CAN_PRIVESC_TO"})}
     searches = [cnapp_estate.enumerate_estate(
-        g, {INTERNET}, admins, set(), _uncond, aws_deepplane.is_exploitable,
-        lambda n: False, vocab=VOCAB)] if admins else []
+        g, sources, admins, set(), _uncond, aws_deepplane.is_exploitable,
+        lambda n: False, vocab=VOCAB)] if admins and sources else []
     paths = cnapp_estate.total_order(p for s in searches for p in s.paths)[:C.TOP_N]
     chokes = C.choke_points(paths, kind_of, vocab=VOCAB)
     caveat = cnapp_estate.ranked_caveat(
-        searches, len(paths), "the OCI-PATH-01 rows are decided by reachability and are "
+        searches, len(paths), "the OCI-PATH rows are decided by reachability and are "
                               "not affected")
-    return Analysis(g, paths, chokes, path_rows(snap, b), [caveat] if caveat else [])
+    return Analysis(g, paths, chokes, rows, caveats + ([caveat] if caveat else []))

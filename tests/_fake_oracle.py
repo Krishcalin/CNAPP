@@ -42,6 +42,21 @@ WEB_DG = "ocid1.dynamicgroup.oc1..web"
 ADMINS = "ocid1.group.oc1..admins"
 PUBLIC_SUBNET = "ocid1.subnet.oc1..public"
 PRIVATE_SUBNET = "ocid1.subnet.oc1..private"
+#: a compartment under prod, which inherits what a policy grants in prod
+PAYMENTS = "ocid1.compartment.oc1..payments"
+PLATFORM_OPS = "ocid1.group.oc1..platformops"
+GROUP_ADMINS = "ocid1.group.oc1..groupadmins"
+HELP_DESK = "ocid1.group.oc1..helpdesk"
+
+
+def group(gid: str, name: str) -> dict:
+    return {"id": gid, "name": name, "compartment_id": TENANCY, "lifecycle_state": "ACTIVE"}
+
+
+def member(gid: str, user_name: str) -> dict:
+    return {"id": f"ocid1.groupmembership.oc1..{gid.rsplit('.', 1)[-1]}-{user_name}",
+            "group_id": gid, "user_id": f"ocid1.user.oc1..{user_name}",
+            "lifecycle_state": "ACTIVE"}
 
 
 def instance(name: str, *, tags=None, state: str = "RUNNING") -> dict:
@@ -62,7 +77,13 @@ def policy(name: str, compartment: str, *statements) -> dict:
 def access() -> Dict[str, object]:
     """The access graph's reads: a web instance the internet reaches through an open
     security list, in a dynamic group a root policy lets manage the tenancy; a database
-    instance with no public IP in the same group; an Administrators group with bob in it."""
+    instance with no public IP in the same group; an Administrators group with bob in it.
+
+    PlatformOps (alice, who has no MFA) may manage all-resources in prod, which payments
+    inherits (OCI-PATH-02). GroupAdmins (svc-ci, whose API key is old) may use groups and
+    use users in the tenancy with no guard, so svc-ci can join Administrators
+    (OCI-PATH-03). HelpDesk (alice again) holds the same two with Oracle's documented
+    guard, so it cannot."""
     return {
         "instances": {(REGION, PROD): [instance("web", tags={"Ops": {"Role": "web"}}),
                                        instance("db", tags={"Ops": {"Role": "db"}}),
@@ -101,16 +122,29 @@ def access() -> Dict[str, object]:
         "groups": [{"id": ADMINS, "name": "Administrators", "compartment_id": TENANCY,
                     "lifecycle_state": "ACTIVE"},
                    {"id": "ocid1.group.oc1..readers", "name": "Readers",
-                    "compartment_id": TENANCY, "lifecycle_state": "ACTIVE"}],
+                    "compartment_id": TENANCY, "lifecycle_state": "ACTIVE"},
+                   group(PLATFORM_OPS, "PlatformOps"), group(GROUP_ADMINS, "GroupAdmins"),
+                   group(HELP_DESK, "HelpDesk")],
         "memberships": {ADMINS: [{"id": "ocid1.groupmembership.oc1..m1", "group_id": ADMINS,
                                   "user_id": "ocid1.user.oc1..bob",
-                                  "lifecycle_state": "ACTIVE"}]},
+                                  "lifecycle_state": "ACTIVE"}],
+                        PLATFORM_OPS: [member(PLATFORM_OPS, "alice")],
+                        GROUP_ADMINS: [member(GROUP_ADMINS, "svc-ci")],
+                        HELP_DESK: [member(HELP_DESK, "alice")]},
         "policies": {
             TENANCY: [policy("root", TENANCY,
                              "Allow group Administrators to manage all-resources in tenancy",
                              "allow dynamic-group web to manage all-resources in tenancy",
                              "Allow group Readers to read all-resources in tenancy",
-                             "Endorse group Readers to read objects in tenancy Partner")],
+                             "Endorse group Readers to read objects in tenancy Partner"),
+                      policy("delegated", TENANCY,
+                             "Allow group PlatformOps to manage all-resources in compartment prod",
+                             "Allow group GroupAdmins to use users in tenancy",
+                             "Allow group GroupAdmins to use groups in tenancy",
+                             "Allow group HelpDesk to use users in tenancy where "
+                             "target.group.name != 'Administrators'",
+                             "Allow group HelpDesk to use groups in tenancy where "
+                             "target.group.name != 'Administrators'")],
             PROD: [policy("prod", PROD,
                           "Allow dynamic-group functions to manage all-resources in "
                           "compartment prod")]},
@@ -175,7 +209,9 @@ def estate() -> Dict[str, object]:
             {"domain": "old.acme.example.com", "rtype": "A", "rdata": "129.146.99.99"},
             {"domain": "acme.example.com", "rtype": "NS", "rdata": "ns1.p68.dns.oraclecloud.net."}]},
         "compartments": [{"id": "ocid1.compartment.oc1..prod", "name": "prod",
-                          "compartment_id": TENANCY, "lifecycle_state": "ACTIVE"}],
+                          "compartment_id": TENANCY, "lifecycle_state": "ACTIVE"},
+                         {"id": PAYMENTS, "name": "payments", "compartment_id": PROD,
+                          "lifecycle_state": "ACTIVE"}],
         "users": [user("alice", console=True, mfa=False),          # FAIL
                   user("bob", console=True, mfa=True),             # PASS
                   user("svc-ci", console=False, mfa=False),        # PASS: no console
