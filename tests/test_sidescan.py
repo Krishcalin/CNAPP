@@ -621,3 +621,23 @@ def test_sidescan_states_an_unreadable_sqlite_rpmdb_instead_of_raising():
     assert res.packages == []
     assert any("package DB not decodable" in n and "rpmdb.sqlite not readable" in n
                for n in res.notes)
+
+
+# ── SS-4: the poetry.lock reader is one pass over the lines ──────────────────
+def test_parse_poetry_lock_reads_a_file_that_is_mostly_blank_lines():
+    """The reader used to search each block with a multi-line pattern, quadratic in a run of
+    blank lines: this input took minutes. No timing is asserted; it has to parse."""
+    lock = ('[[package]]\nname = "Requests"\n' + "\n" * 300_000 + 'version = "2.19.0"\n\n'
+            '[[package]]\nname = "localdep"\nversion = "0.1"\n' + "   \n" * 100_000 +
+            '[package.source]\ntype = "directory"\nurl = "../localdep"\n\n'
+            '[[package]]\r\nname = "zope.interface"\r\nversion = "5.0"\r\n'
+            '[package.dependencies]\nname = "not-the-name"\n\n[metadata]\nlock-version = "2.0"\n')
+    pkgs = ss.parse_poetry_lock(lock.encode())
+    assert [(p.name, p.version) for p in pkgs] == [("requests", "2.19.0"),
+                                                   ("zope-interface", "5.0")]
+
+
+def test_parse_poetry_lock_ignores_fields_outside_a_package_block():
+    assert ss.parse_poetry_lock(b'name = "x"\nversion = "1"\n') == []
+    assert ss.parse_poetry_lock(b' [[package]]\nname = "x"\nversion = "1"\n') == []
+    assert ss.parse_poetry_lock(b'[[package]]\nname = "x"\n') == []

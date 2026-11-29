@@ -1779,18 +1779,41 @@ def parse_poetry_lock(data) -> List[Package]:
     text = _asdict_text(data)
     out: List[Package] = []
     seen = set()
-    for blk in re.split(r"(?m)^\[\[package\]\]\s*$", text)[1:]:
-        nm = re.search(r'(?m)^\s*name\s*=\s*"([^"]+)"', blk)
-        ver = re.search(r'(?m)^\s*version\s*=\s*"([^"]+)"', blk)
-        if not nm or not ver:
-            continue
-        if re.search(r'(?m)^\s*type\s*=\s*"(git|directory|file|url)"', blk):
-            continue                          # non-PyPI source
-        name, v = _pep503(nm.group(1)), ver.group(1)
+
+    def _close(blk: Optional[dict]) -> None:
+        if not blk or "name" not in blk or "version" not in blk or blk.get("skip"):
+            return
+        name, v = _pep503(blk["name"]), blk["version"]
         if (name, v) not in seen:
             seen.add((name, v))
             out.append(_lang_pkg("pypi", name, v))
+
+    # One pass, one anchored match per line. The earlier reader searched each block three
+    # times with a multi-line pattern whose leading whitespace could span lines, which is
+    # quadratic in a run of blank lines (review finding SS-4).
+    blk: Optional[dict] = None
+    for line in text.split("\n"):
+        body = line.strip()
+        if body == "[[package]]" and line.startswith("[[package]]"):
+            _close(blk)
+            blk = {}
+            continue
+        if blk is None or not body:
+            continue
+        m = _POETRY_FIELD.match(body)
+        if not m:
+            continue
+        key, val = m.group(1), m.group(2)
+        if key == "type":
+            if val in ("git", "directory", "file", "url"):
+                blk["skip"] = True            # non-PyPI source
+        else:
+            blk.setdefault(key, val)          # the first one in the block, as before
+    _close(blk)
     return out
+
+
+_POETRY_FIELD = re.compile(r'(name|version|type)\s*=\s*"([^"]+)"')
 
 
 def _toml_packages(text: str):
