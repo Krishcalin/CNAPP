@@ -14,7 +14,7 @@ import { useFetch } from '../lib/useFetch'
 import { Card, CopyField } from './ui'
 import { shortLabel } from '../lib/nodes'
 import {
-  factText, findProof, proofHeadline, requiresText, strengthTone, verifyNote, STRENGTH_LABEL,
+  factText, findProof, hopReasons, proofHeadline, requiresText, strengthTone, verifyNote, STRENGTH_LABEL,
 } from '../lib/pathProof'
 import type { AttackPath, HopProof, PathProofs } from '../api/types'
 
@@ -37,8 +37,9 @@ const Label = ({ children }: { children: React.ReactNode }) => (
   <div className="text-[12px] font-bold uppercase tracking-wide text-ink3 mb-1.5">{children}</div>
 )
 
-function Hop({ h, n }: { h: HopProof; n: number }) {
+function Hop({ h, n, withReasons = false }: { h: HopProof; n: number; withReasons?: boolean }) {
   const note = verifyNote(h)
+  const reasons = withReasons ? hopReasons(h) : []
   const border = TONE[strengthTone(h.strength)].color
   return (
     <div className="rounded-xl border border-line bg-panel p-4 flex flex-col gap-3" style={{ borderLeftWidth: 3, borderLeftColor: h.known ? border : 'var(--line2)', borderLeftStyle: h.known ? 'solid' : 'dashed' }}>
@@ -116,6 +117,15 @@ function Hop({ h, n }: { h: HopProof; n: number }) {
         </div>
       )}
 
+      {reasons.length > 0 && (
+        <div>
+          <Label>{h.strength === 'conditioned' ? 'Why it is conditional' : 'What the scan could not read here'}</Label>
+          <ul className="flex flex-col gap-1">
+            {reasons.map((r) => <li key={r} className="text-[12px] text-ink2 flex items-start gap-1.5"><TriangleAlert size={12} className="shrink-0 mt-0.5" style={{ color: 'var(--med)' }} />{r}</li>)}
+          </ul>
+        </div>
+      )}
+
       {h.limits.length > 0 && (
         <div>
           <Label>What this does not establish</Label>
@@ -164,7 +174,7 @@ export function PathProof({ path, account, scope = null }: { path: AttackPath; a
                 <span>Hover over a label to see what it means.</span>
               </div>
               <div className="flex flex-col gap-2.5">
-                {proof.hops.map((h, i) => <Hop key={`${h.from}${h.to}${i}`} h={h} n={i + 1} />)}
+                {proof.hops.map((h, i) => <Hop key={`${h.from}${h.to}${i}`} h={h} n={i + 1} withReasons={!account} />)}
               </div>
               <div className="mt-3 rounded-lg border border-line px-3 py-2.5">
                 <Label>Why the end of the path matters</Label>

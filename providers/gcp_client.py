@@ -184,6 +184,9 @@ class AssetSource:
 #: The Workspace directory read-only scope: an OAuth identifier the credential sends, not
 #: a host this module reaches (tests/test_zero_telemetry._SCOPE_IDENTIFIERS).
 DIRECTORY_SCOPE = "https://www.googleapis.com/auth/admin.directory.user.readonly"
+#: The group membership check (members.hasMember), on a credential of its own so a
+#: delegation that does not authorise it leaves the users read untouched.
+GROUP_MEMBER_SCOPE = "https://www.googleapis.com/auth/admin.directory.group.member.readonly"
 MAX_READ_PAGES = 200
 _RETRY_STATUS = {429, 500, 502, 503, 504}
 
@@ -273,7 +276,14 @@ class ApiReadSource:
             # A redirect is never followed: the declared read names its host and its target,
             # and a 3xx (from the service or from a proxy in between) would record another
             # resource's answer, or another host's, as this target's.
-            resp = self._session.get(url, timeout=30, allow_redirects=False)
+            try:
+                resp = self._session.get(url, timeout=30, allow_redirects=False)
+            except Exception as e:  # noqa: BLE001 — classified below, never swallowed
+                from google.auth.exceptions import RefreshError
+                if isinstance(e, RefreshError):
+                    # a delegation that does not authorise the scope refuses the token
+                    raise ReadDenied(permission, f"the token was refused: {str(e)[:160]}")
+                raise
             status = int(getattr(resp, "status_code", 0) or 0)
             if 300 <= status < 400 or getattr(resp, "history", None):
                 raise ReadUnavailable(f"HTTP {status}: the read was redirected; a declared read "
@@ -408,6 +418,18 @@ class MarketplaceReporter:
         return out if isinstance(out, dict) else {}
 
 
-__all__ = ["ApiReadSource", "AssetSource", "DIRECTORY_SCOPE", "GcpClientError",
+def workspace_groups_source(cred, environment: str, subject: str, **kw) -> ApiReadSource:
+    """The group membership check, under the same opt-in and delegation as
+    ``workspace_source`` but its own scope (GROUP_MEMBER_SCOPE)."""
+    if not subject or not hasattr(cred, "with_subject"):
+        raise GcpClientError("the Workspace group read needs a service-account key credential "
+                             "with domain-wide delegation and an admin subject to impersonate")
+    delegated = cred.with_subject(subject)
+    if hasattr(delegated, "with_scopes"):
+        delegated = delegated.with_scopes([GROUP_MEMBER_SCOPE])
+    return ApiReadSource(delegated, environment, **kw)
+
+
+__all__ = ["ApiReadSource", "AssetSource", "DIRECTORY_SCOPE", "GROUP_MEMBER_SCOPE", "GcpClientError",
            "MarketplaceReporter", "credential", "identity", "READ_SCOPE", "SERVICECONTROL_HOST",
-           "workspace_source"]
+           "workspace_groups_source", "workspace_source"]

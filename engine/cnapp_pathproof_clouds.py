@@ -230,6 +230,70 @@ def _az_role_list(principal: str) -> Optional[dict]:
                 "Microsoft.Authorization/roleAssignments/read")
 
 
+_AZ_FRONT = re.compile(r"^/subscriptions/[^/]+/resourcegroups/[^/]+/providers/microsoft\.network/"
+                       r"(loadbalancers|applicationgateways)/[^/]+$")
+
+
+def _az_front_show(node_id: str) -> Optional[dict]:
+    m = _AZ_FRONT.match(node_id or "")
+    if not m:
+        return None
+    if m.group(1) == "loadbalancers":
+        return _cmd(f"az network lb show --ids {node_id}", "Microsoft.Network/loadBalancers/read")
+    return _cmd(f"az network application-gateway show --ids {node_id}",
+                "Microsoft.Network/applicationGateways/read")
+
+
+def _azure_dir(name: str) -> str:
+    from engine import azure_directory as AD
+    return f"Microsoft Graph: {name} ({AD.READ_PERMISSIONS.get(name, 'directory read')})"
+
+
+def _azure_front(c: PP._Ctx):
+    kind = (c.dst_node or {}).get("kind")
+    what = {"AzureLoadBalancer": "load balancer",
+            "AzureApplicationGateway": "application gateway"}.get(kind or "", "front")
+    return (f"The internet reaches public {what} {_name(c)}.", [_ARM_RESOURCES],
+            [_az_front_show(c.dst)], [])
+
+
+def _azure_targets(c: PP._Ctx):
+    ports = _text(c.prop("ports"))
+    return (f"{_name(c, 'src')} forwards to network interface {_name(c)}"
+            + (f" on {ports}." if ports else "."), [_ARM_RESOURCES],
+            [_az_front_show(c.src), _az_show(c.dst, "AzureNetworkInterface")], [])
+
+
+def _azure_public_container(c: PP._Ctx):
+    account = str((c.dst_node or {}).get("account") or "")
+    level = _text(c.prop("access_level"))
+    claim = (f"Blob container {_name(c)}" + (f" in storage account {account}" if account else "")
+             + " allows anonymous reads" + (f" ({level})." if level else "."))
+    acct_id = str((c.dst_node or {}).get("account_id") or "").lower()
+    return claim, [_ARM_RESOURCES], [_az_show(acct_id, "AzureStorageAccount")], [
+        "The command shows the storage account, including whether it allows public blob "
+        "access; the container's own access level is what the scan read."]
+
+
+def _azure_directory_hop(c: PP._Ctx):
+    """Entra ID: a directory role or a Graph permission that leads to administrator, an
+    owner of a service principal, or a member of a group (azure_graph's directory edges)."""
+    who = _name(c, "src")
+    cap = _text(c.prop("capability"))
+    if c.kind == "CAN_ASSUME":
+        return (f"{who} is a member of group {_name(c)}.", [_azure_dir("group_members")], [], [])
+    if cap == "owner":
+        return (f"{who} owns {_name(c)} ({_text(c.prop('owns')) or 'the object'}), so it can "
+                f"add credentials to it and act as it.", [_azure_dir("owners")], [], [])
+    via = _text(c.prop("via"))
+    reads = [_azure_dir("role_assignments")]
+    if cap == "graph" or c.prop("permission") or c.prop("graph_permission"):
+        reads.append(_azure_dir("service_principals"))
+    return (f"{who} reaches administrator" + (f": {via}." if via else "."), reads, [], [
+        "Directory roles and Graph app permissions are read through Microsoft Graph; no "
+        "Azure CLI command is given for them here."])
+
+
 def _azure_exposed(c: PP._Ctx):
     ports = _text(c.prop("ports"))
     claim = (f"The internet reaches network interface {_name(c)} directly"
@@ -301,7 +365,9 @@ def _oracle_dynamic_group(c: PP._Ctx):
 
 
 def _oracle_member(c: PP._Ctx):
-    return (f"User {c.src} is a member of group {c.dst}.", [_oci("group_memberships")], [], [])
+    verify = [_cmd(f"oci iam group list-users --group-id {c.dst} --all",
+                   "ListUserGroupMemberships")] if c.dst.startswith("ocid1.group.") else []
+    return (f"User {c.src} is a member of group {c.dst}.", [_oci("group_memberships")], verify, [])
 
 
 def _oracle_policy(c: PP._Ctx):
@@ -329,6 +395,49 @@ def _k8s_admin(c: PP._Ctx):
     return claim, [_K8S_RBAC], verify, limits
 
 
+def _k8s_parts(node_id: str) -> Tuple[str, str, str]:
+    """(namespace, kind, name) of ``k8s:<cluster>:<namespace>:<Kind>:<name>``; ``_`` is
+    no namespace."""
+    parts = node_id.split(":", 4) if node_id.startswith("k8s:") else []
+    if len(parts) != 5:
+        return "", "", ""
+    return ("" if parts[2] == "_" else parts[2]), parts[3], parts[4]
+
+
+def _k8s_exposed(c: PP._Ctx):
+    ns, _kind, name = _k8s_parts(c.dst)
+    via = _text(c.prop("via"))
+    claim = f"The internet reaches pod {ns}/{name}" + (f" through {via}." if via else ".")
+    verify = [_cmd(f"kubectl get services -n {ns} -o yaml", "list services"),
+              _cmd(f"kubectl get ingresses -n {ns} -o yaml", "list ingresses")] if ns else []
+    limits = ["Run the commands against the cluster this scope names, with your own "
+              "kubeconfig context."]
+    if c.prop("why"):
+        limits.append(f"{_text(c.prop('why'))}.")
+    return claim, ["the cluster's own API: Services and Ingresses (core/v1, "
+                   "networking.k8s.io/v1, list)"], verify, limits
+
+
+def _k8s_pod_identity(c: PP._Ctx):
+    ns, _kind, name = _k8s_parts(c.src)
+    _n2, _k2, sa = _k8s_parts(c.dst)
+    claim = f"Pod {ns}/{name} runs as service account {ns}/{sa}"
+    claim += " and mounts its API token." if c.prop("api_token") else "."
+    verify = [_cmd(f"kubectl get pod {name} -n {ns} -o yaml", "get pod")] if ns and name else []
+    return claim, ["the cluster's own API: Pods and ServiceAccounts (core/v1, list)"], verify, []
+
+
+def _k8s_image_vuln(c: PP._Ctx):
+    claim = (f"Image {_name(c, 'src')} carries {c.dst}"
+             + (f" ({_text(c.prop('severity'))})" if c.prop("severity") else "")
+             + (", which is known to be exploited." if c.prop("kev") else "."))
+    sources = _text((c.src_node or {}).get("sources"))
+    return claim, ["the in-cluster runner's image report and the registry scans"
+                   + (f" ({sources})" if sources else "")], [], [
+        "The image is matched to the pod by its digest; nothing in the running container "
+        "was probed."]
+
+
 def _kind(*kinds: str):
     return lambda node: bool(node) and node.get("kind") in kinds
 
@@ -346,14 +455,19 @@ def _dst(*kinds):
 _GCP_WORKLOADS = ("GceInstance", "CloudRunService", "CloudFunction", "GkeCluster",
                   "VertexAiEndpoint", "VertexWorkbenchInstance", "VertexAgentEngine")
 
+#: Google Cloud identities that hold roles: an account, the public, a workload identity
+#: pool member bound directly, a workforce pool group, a user.
+_GCP_HOLDERS = ("GcpServiceAccount", "GcpAnyUser", "GcpFederatedPrincipal", "GcpWorkforceGroup",
+                "GcpUser")
+
 #: provider -> the rule table, in ``cnapp_pathproof.RULES``' shape. First match wins.
 RULES_BY_PROVIDER: Dict[str, List[Tuple[Tuple[str, Optional[str]], Any, Any]]] = {
     "gcp": [
         (("EXPOSED_TO", None), lambda c: True, _gcp_exposed),
         (("HAS_ROLE", None), _src(*_GCP_WORKLOADS), _gcp_runs_as),
-        (("CAN_ASSUME", None), _src("GcpServiceAccount", "GcpAnyUser"), _gcp_grant),
-        (("CAN_PRIVESC_TO", None), _src("GcpServiceAccount", "GcpAnyUser"), _gcp_grant),
-        (("CAN_READ_DATA", None), _src("GcpServiceAccount", "GcpAnyUser"), _gcp_grant),
+        (("CAN_ASSUME", None), _src(*_GCP_HOLDERS), _gcp_grant),
+        (("CAN_PRIVESC_TO", None), _src(*_GCP_HOLDERS), _gcp_grant),
+        (("CAN_READ_DATA", None), _src(*_GCP_HOLDERS), _gcp_grant),
         (("CAN_ASSUME", None), _src("GcpWorkloadIdentityProvider"), _gcp_federation),
         (("HAS_VULN", None), _dst("Vulnerability"), _gcp_vuln),
     ],
@@ -361,8 +475,18 @@ RULES_BY_PROVIDER: Dict[str, List[Tuple[Tuple[str, Optional[str]], Any, Any]]] =
         (("EXPOSED_TO", None), _dst("AzureNetworkInterface"), _azure_exposed),
         (("ATTACHED_TO", None), _dst("AzureVM"), _azure_attached),
         (("HAS_ROLE", None), _dst("AzureManagedIdentity"), _azure_runs_as),
-        (("CAN_PRIVESC_TO", None), _src("AzureManagedIdentity"), _azure_grant),
-        (("CAN_READ_DATA", None), _src("AzureManagedIdentity"), _azure_grant),
+        (("EXPOSED_TO", None), _dst("AzureLoadBalancer", "AzureApplicationGateway"), _azure_front),
+        (("EXPOSED_TO", None), _dst("AzureBlobContainer"), _azure_public_container),
+        (("TARGETS", None), _dst("AzureNetworkInterface"), _azure_targets),
+        (("CAN_ASSUME", "group-membership"), lambda c: True, _azure_directory_hop),
+        (("CAN_PRIVESC_TO", None),
+         lambda c: str(c.prop("capability") or "") in ("owner", "graph", "directory-role"),
+         _azure_directory_hop),
+        (("CAN_PRIVESC_TO", None), _src("EntraGroup", "EntraUser"), _azure_directory_hop),
+        (("CAN_PRIVESC_TO", None), _src("AzureManagedIdentity", "EntraServicePrincipal"),
+         _azure_grant),
+        (("CAN_READ_DATA", None), _src("AzureManagedIdentity", "EntraServicePrincipal"),
+         _azure_grant),
     ],
     "oracle": [
         (("EXPOSED_TO", None), _dst("OracleVnic"), _oracle_exposed),
@@ -373,6 +497,9 @@ RULES_BY_PROVIDER: Dict[str, List[Tuple[Tuple[str, Optional[str]], Any, Any]]] =
     ],
     "kubernetes": [
         (("CAN_PRIVESC_TO", None), _dst("KubeAdminCapability"), _k8s_admin),
+        (("EXPOSED_TO", None), _dst("KubePod"), _k8s_exposed),
+        (("HAS_ROLE", None), _src("KubePod"), _k8s_pod_identity),
+        (("HAS_VULN", None), _src("KubeImage"), _k8s_image_vuln),
     ],
 }
 

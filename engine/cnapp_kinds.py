@@ -207,6 +207,10 @@ KINDS: Dict[str, KindInfo] = dict([
         "one repository's principal set and add an attribute condition to the pool's "
         "providers (gcloud projects remove-iam-policy-binding ... --member=principalSet://...).")),
     _k("GcpAnyUser", "gcp", "Entry", choke_eligible=False),
+    # A Google account (Workspace or Cloud Identity user) that holds a role.
+    _k("GcpUser", "gcp", "Identity", remediation=(
+        "Remove the role this user holds, or grant it to a group with the narrower role "
+        "the person needs (gcloud projects remove-iam-policy-binding ... --member=user:...).")),
     # A workforce identity pool group bound on the hierarchy or a resource: people,
     # federated from an identity provider (cross-cloud slice 2).
     _k("GcpWorkforceGroup", "gcp", "Identity", remediation=(

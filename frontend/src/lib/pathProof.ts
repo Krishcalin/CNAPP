@@ -7,7 +7,21 @@
  * step is real, which is bad news, so a strength is never coloured as good or bad. The tone
  * here says how sure the scan is, nothing more.
  */
-import type { AttackPath, HopProof, PathProof } from '../api/types'
+import type { AttackPath, GEdge, HopProof, PathProof } from '../api/types'
+import { edgeReasons } from './hopReasons'
+
+/**
+ * Why a hop of another cloud's path is conditional, or what of it was not read: the edge's
+ * stored reasons (lib/hopReasons), read back from the hop's own facts. A conditional hop
+ * whose edge stores no reason says so. Empty for a hop with nothing to say.
+ */
+export function hopReasons(h: Pick<HopProof, 'from' | 'to' | 'kind' | 'facts' | 'strength'>): string[] {
+  const edge = { source: h.from, target: h.to, kind: h.kind } as GEdge
+  for (const f of h.facts ?? []) edge[f.name] = f.value
+  const out = edgeReasons(edge)
+  if (!out.length && h.strength === 'conditioned') out.push('The scan marked this hop conditional but stored no reason on it.')
+  return out
+}
 
 /** The proof whose node sequence is exactly the path's; null when the hub served none. */
 export function findProof(proofs: PathProof[] | null | undefined, path: Pick<AttackPath, 'nodes'>): PathProof | null {

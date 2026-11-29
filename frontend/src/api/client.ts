@@ -1318,20 +1318,23 @@ export const api = {
   pathWhatIf: (id: string, changes: WhatIfChange[]): Promise<WhatIfResult> =>
     SAMPLE ? Promise.reject(new Error('A fix is tested by a live hub on its stored scan. Sample mode has no hub.'))
       : post<WhatIfResult>(safePath`/accounts/${id}/paths/whatif`, { changes }),
+  // Any other cloud's scope: the hub reruns that cloud's own path search.
+  scopePathWhatIf: (uid: string, changes: WhatIfChange[]): Promise<WhatIfResult> =>
+    SAMPLE ? Promise.reject(new Error('A fix is tested by a live hub on its stored scan. Sample mode has no hub.'))
+      : post<WhatIfResult>(safePath`/scopes/${uid}/paths/whatif`, { changes }),
   // What the organization's headline figures rest on: a coverage verdict per account.
   // Sample mode has no hub to judge the scans, so it says so and shows none.
   orgCoverageGate: (): Promise<OrgCoverageGate> =>
     SAMPLE ? Promise.reject(new Error('sample mode has no hub to judge its scans'))
       : get<OrgCoverageGate>(`${API_BASE}/org/coverage-gate`),
   // What was read to establish each hop of each ranked path. The hub works it out from
-  // the stored scan; sample mode has no hub, so it shows no proof rather than a made one.
+  // the stored scan. The sample fixture is that same answer, computed by the real hub over
+  // the sample estate (scripts/gen_scope_samples.py), never a made-up one.
   pathProofs: (id: string): Promise<PathProofs> =>
-    SAMPLE ? Promise.reject(new Error('The proof is calculated by a live hub from its stored scan. Sample mode has no hub, so no proof is shown.'))
-      : get<PathProofs>(API_BASE + safePath`/accounts/${id}/paths/proof`),
-  // Any other cloud's proof, by its own rule table. Live-only, for the same reason.
+    get<PathProofs>(endpoint(safePath`/accounts/${id}/paths/proof`, safePath`account_${id}_paths-proof.json`)),
+  // Any other cloud's proof, by its own rule table.
   scopePathProofs: (uid: string): Promise<PathProofs> =>
-    SAMPLE ? Promise.reject(new Error('The proof is calculated by a live hub from its stored scan. Sample mode has no hub, so no proof is shown.'))
-      : get<PathProofs>(API_BASE + safePath`/scopes/${uid}/paths/proof`),
+    get<PathProofs>(endpoint(safePath`/scopes/${uid}/paths/proof`, safePath`scope_${uid}_paths-proof.json`)),
   // Signed compliance evidence bundle. LIVE-ONLY BY DESIGN: signing happens on the hub,
   // where the key lives. There is no sample fixture because a fake signature that
   // verified would teach exactly the wrong lesson about what the artifact means.

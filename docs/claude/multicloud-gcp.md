@@ -440,3 +440,22 @@ host names the scan holds. `engine/cnapp_outward` joins them across every scan.
   `loggingSettings.enableConsentBasedRedaction` beside the verdict.
 - **Why conditioned.** `add_cap_edge(..., why=)` stores the reasons as `why_conditioned`
   when the edge ends up conditioned. A conditional deny (DENIES_COND) adds its own.
+
+
+## Google users and groups in ingress rules (2026-11-29)
+
+- **Users.** `gcp_graph` draws a `GcpUser` node (`user_node`) for every `user:` member that
+  holds a role, with that member's role edges. A person's sign-in is not an entry, so no
+  ranked path starts at a user and the path checks are unchanged. A user's read from
+  outside a perimeter gets no bridge note, because a person has no home project.
+- **Groups in ingress rules.** `gcp_reads.group_member_targets` pairs every group an
+  enforced ingress rule names with every bound user. `workspace_group_member`
+  (`members.hasMember`, direct or nested) answers each pair, under the Workspace opt-in, on a
+  credential of its own (`gcp_client.workspace_groups_source`,
+  `admin.directory.group.member.readonly`). In `ingress_verdict`:
+  - a group that holds the user admits her as if she were named;
+  - groups that do not hold her are skipped;
+  - a membership not read, or a service account (`hasMember` covers users only), stays
+    conditioned with why.
+- A refused token (`google.auth.exceptions.RefreshError`) is a `ReadDenied` in
+  `ApiReadSource._fetch`, never an unhandled error.

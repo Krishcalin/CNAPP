@@ -40,6 +40,9 @@ VERIFIED = {
     "oci iam dynamic-group get --dynamic-group-id ": "docs.oracle.com/iaas/tools/oci-cli/.../iam/dynamic-group/get",
     "oci iam policy list --compartment-id ": "docs.oracle.com/iaas/tools/oci-cli/.../iam/policy/list",
     "kubectl get ": "kubernetes.io/docs/reference/kubectl/generated/kubectl_get",
+    "az network lb show --ids ": "learn.microsoft.com/cli/azure/network/lb",
+    "az network application-gateway show --ids ": "learn.microsoft.com/cli/azure/network/application-gateway",
+    "oci iam group list-users --group-id ": "docs.oracle.com/iaas/tools/oci-cli/.../iam/group/list-users",
 }
 
 
@@ -127,3 +130,43 @@ def test_a_gcp_store_inside_a_perimeter_names_the_ingress_verdict():
     assert hop["verify"][0]["command"] == "gcloud storage buckets get-iam-policy gs://b1"
     assert "office admits unauthenticated requests only from access level x" in hop["limits"][0]
     assert hop["strength"] == "conditioned"
+
+
+def _one(provider, nodes, edge):
+    graph = {"nodes": nodes, "edges": [edge]}
+    path = {"nodes": [edge["source"], edge["target"]],
+            "edges": [[edge["source"], edge["target"], edge["kind"]]]}
+    (hop,) = PC.prove_scope_paths(provider, [path], graph)[0]["hops"]
+    return hop
+
+
+def test_kubernetes_pod_exposure_and_identity_have_rules_and_commands():
+    pod = "k8s:c1:shop:Pod:web-1"
+    sa = "k8s:c1:shop:ServiceAccount:web"
+    h = _one("kubernetes", [{"id": "internet", "kind": "InternetSource"}, {"id": pod, "kind": "KubePod"}],
+             {"source": "internet", "target": pod, "kind": "EXPOSED_TO", "conditioned": True,
+              "via": ["LoadBalancer shop/web"], "why": "exposed only by a load-balancer host name"})
+    assert h["rule_written"] and h["claim"] == "The internet reaches pod shop/web-1 through LoadBalancer shop/web."
+    assert [v["command"] for v in h["verify"]] == ["kubectl get services -n shop -o yaml",
+                                                   "kubectl get ingresses -n shop -o yaml"]
+    assert "exposed only by a load-balancer host name." in h["limits"]
+    h = _one("kubernetes", [{"id": pod, "kind": "KubePod"}, {"id": sa, "kind": "KubeServiceAccount"}],
+             {"source": pod, "target": sa, "kind": "HAS_ROLE", "conditioned": False, "api_token": True})
+    assert h["claim"] == "Pod shop/web-1 runs as service account shop/web and mounts its API token."
+    assert h["verify"][0]["command"] == "kubectl get pod web-1 -n shop -o yaml"
+
+
+def test_azure_directory_hops_name_their_graph_reads_and_give_no_unchecked_command():
+    user = "ow:azure:principal:u1"
+    grp = "ow:azure:principal:g1"
+    h = _one("azure", [{"id": user, "kind": "EntraUser", "name": "dana"}, {"id": grp, "kind": "EntraGroup", "name": "ops"}],
+             {"source": user, "target": grp, "kind": "CAN_ASSUME", "conditioned": False, "basis": "group-membership"})
+    assert h["rule_written"] and h["claim"] == "dana is a member of group ops." and h["verify"] == []
+    assert h["reads"][0].startswith("Microsoft Graph: group_members")
+
+
+def test_oracle_group_membership_gives_its_command():
+    h = _one("oracle", [{"id": "ocid1.user.oc1..bob", "kind": "OracleUser"},
+                        {"id": "ocid1.group.oc1..admins", "kind": "OracleGroup"}],
+             {"source": "ocid1.user.oc1..bob", "target": "ocid1.group.oc1..admins", "kind": "HAS_ROLE"})
+    assert h["verify"][0]["command"] == "oci iam group list-users --group-id ocid1.group.oc1..admins --all"
