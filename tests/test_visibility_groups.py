@@ -538,6 +538,76 @@ def test_a_restricted_admin_cannot_create_users_or_reset_passwords(tmp_path):
     assert r.status_code == 201, r.text
 
 
+def _two_workspace_admin(tmp_path):
+    """xavier: unrestricted admin of ws-a, admin of ws-b restricted to one group.
+    tara: the unrestricted admin of ws-b. Returns (hub, xavier's client)."""
+    h = _sso_hub(tmp_path)
+    for name, spaces in (("xavier", ("ws-a", "ws-b")), ("tara", ("ws-b",))):
+        h.users.create_user(name, S.PW)
+        for ws in spaces:
+            h.ws.add_member(ws, name, role="admin", now_epoch=S.T0)
+    h.ws.visibility.set_restriction("ws-b", "xavier", [h.group_b["group_id"]], set_by="tara")
+    x = h.client()
+    assert h.password_login(x, "xavier").status_code == 200
+    return h, x
+
+
+def test_a_restricted_admin_cannot_reset_a_colleague_through_another_workspace(tmp_path):
+    """AU-1. The account is instance-wide: resetting tara through ws-a is signing in as
+    the unrestricted admin of ws-b, who can lift xavier's restriction there."""
+    h, x = _two_workspace_admin(tmp_path)
+    h.ws.add_member("ws-a", "tara", role="auditor", added_by="xavier", now_epoch=S.T0)
+    before = h.users.get_user("tara")["password_hash"]
+    r = x.post("/api/auth/users/tara/password", json={"workspace_id": "ws-a"})
+    assert r.status_code == 403 and "password" not in r.json(), r.text
+    assert "ws-b" not in r.text                       # the other workspace is not named
+    assert h.users.get_user("tara")["password_hash"] == before
+    r = x.post("/api/auth/users/tara/status",
+               json={"workspace_id": "ws-a", "status": "disabled"})
+    assert r.status_code == 403
+    assert h.users.get_user("tara")["status"] == "active"
+    assert h.ws.visibility.restriction("ws-b", "xavier") is not None
+
+
+def test_a_restricted_admin_cannot_create_an_account_holding_a_role_where_they_are_restricted(
+        tmp_path):
+    """AU-1, the create side: a role can be granted to a name before its account exists,
+    and whoever creates the account receives its password."""
+    h, x = _two_workspace_admin(tmp_path)
+    h.ws.add_member("ws-b", "newhire", role="admin", added_by="tara", now_epoch=S.T0)
+    r = x.post("/api/auth/users", json={"workspace_id": "ws-a", "username": "newhire",
+                                         "role": "auditor"})
+    assert r.status_code == 409 and "password" not in r.json(), r.text
+    assert h.users.get_user("newhire") is None
+
+
+def test_an_admin_unrestricted_in_both_workspaces_still_manages_across_them(tmp_path):
+    """The legitimate case AU-1 must not lock out: nothing restricts xavier, so a person
+    who belongs to both of his workspaces is his to reset and to create."""
+    h, x = _two_workspace_admin(tmp_path)
+    h.ws.visibility.clear_restriction("ws-b", "xavier")
+    h.ws.add_member("ws-a", "tara", role="auditor", added_by="xavier", now_epoch=S.T0)
+    r = x.post("/api/auth/users/tara/password", json={"workspace_id": "ws-a"})
+    assert r.status_code == 200 and r.json()["password"], r.text
+    h.ws.add_member("ws-b", "newhire", role="analyst", added_by="tara", now_epoch=S.T0)
+    r = x.post("/api/auth/users", json={"workspace_id": "ws-a", "username": "newhire",
+                                         "role": "auditor"})
+    assert r.status_code == 201, r.text
+
+
+def test_a_restriction_elsewhere_does_not_stop_user_management_at_home(tmp_path):
+    """xavier stays restricted in ws-b. A colleague who belongs to ws-a ALONE is still
+    his to create, reset and disable there."""
+    h, x = _two_workspace_admin(tmp_path)
+    r = x.post("/api/auth/users", json={"workspace_id": "ws-a", "username": "pat",
+                                         "role": "analyst"})
+    assert r.status_code == 201, r.text
+    assert x.post("/api/auth/users/pat/password",
+                  json={"workspace_id": "ws-a"}).status_code == 200
+    assert x.post("/api/auth/users/pat/status",
+                  json={"workspace_id": "ws-a", "status": "disabled"}).status_code == 200
+
+
 def test_a_restriction_is_per_workspace(hub):
     """alice is restricted in ws-a; in ws-b, where nobody restricted her, she sees all."""
     from fastapi.testclient import TestClient

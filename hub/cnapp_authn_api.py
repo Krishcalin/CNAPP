@@ -200,6 +200,20 @@ def add_auth_routes(api, store, workspaces, *, password_login_allowed=None):
                                        "visibility groups cover part of this workspace.")
         return principal
 
+    def _administers(actor: Principal, workspace_id: str) -> bool:
+        """Whether ``actor`` is an UNRESTRICTED admin of ``workspace_id``.
+
+        The test for "a workspace this admin may hand an account's roles around in". An
+        admin restricted to visibility groups is not one: they hold the admin role and
+        see part of the workspace, and an account that is an unrestricted member there
+        sees more than they do. Asking only for the role let an unrestricted admin of
+        one workspace reset (or create) an account through that workspace, sign in as it,
+        and lift their own restriction in another (review 2026-11-29, AU-1)."""
+        if actor.role_in(workspace_id) != "admin":
+            return False
+        vis = getattr(workspaces, "visibility", None)
+        return vis is None or vis.restriction(workspace_id, actor.subject) is None
+
     def _require_can_manage_user(cookie: Optional[str], workspace_id: str,
                                  username: str) -> Principal:
         """Authorise managing (password reset / enable-disable) a local account.
@@ -228,7 +242,7 @@ def add_auth_routes(api, store, workspaces, *, password_login_allowed=None):
         # a workspace this admin does not administer would hand that workspace
         # to them. Never name the other workspace: the caller is not in it.
         foreign = [ws for ws in workspaces.principal_memberships(uname)
-                   if actor.role_in(ws) != "admin"]
+                   if not _administers(actor, ws)]
         if foreign:
             raise HTTPException(status_code=403,
                                 detail="user also belongs to a workspace where you are "
@@ -301,7 +315,7 @@ def add_auth_routes(api, store, workspaces, *, password_login_allowed=None):
         if not actor.is_superadmin:
             held = workspaces.principal_memberships(username)
             if workspaces.is_platform_admin(username) or any(
-                    actor.role_in(ws) != "admin" for ws in held):
+                    not _administers(actor, ws) for ws in held):
                 raise HTTPException(
                     status_code=409,
                     detail="that username is not available here. Ask a platform superadmin.")
