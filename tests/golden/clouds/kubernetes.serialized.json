@@ -79,6 +79,12 @@
   ],
   "namespaces_total": 5,
   "namespaces_truncated": false,
+  "node_identity": {
+   "instance_kinds": {},
+   "nodes": 0,
+   "undetermined": 0,
+   "undetermined_reasons": {}
+  },
   "nodes": {
    "kubelet_versions": {},
    "not_ready": 0,
@@ -7532,7 +7538,7 @@
  "permission_ledger": null,
  "posture_coverage": {
   "caveat": "",
-  "checks_evaluated": 47,
+  "checks_evaluated": 48,
   "checks_not_evaluated": 0,
   "coverage_pct": 100.0,
   "posture_grade": "F",
@@ -9100,6 +9106,16 @@
    "status": "PASS"
   },
   {
+   "check_id": "K8S-NI-01",
+   "compliance": {},
+   "message": "The API server listed no nodes",
+   "remediation_cmd": "",
+   "resource": "k8s:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b:_:Cluster:6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+   "section": "K8S-KIEM",
+   "severity": "",
+   "status": "INFO"
+  },
+  {
    "check_id": "K8S-KIEM-03",
    "compliance": {
     "HIPAA": "164.312(a)(2)(i)",
@@ -9162,7 +9178,7 @@
  ],
  "summary": {
   "FAIL": 81,
-  "INFO": 3,
+  "INFO": 4,
   "PASS": 17,
   "WARN": 4
  }

@@ -283,6 +283,12 @@
       "unschedulable": 0,
       "kubelet_versions": {}
     },
+    "node_identity": {
+      "nodes": 0,
+      "instance_kinds": {},
+      "undetermined": 0,
+      "undetermined_reasons": {}
+    },
     "namespaces": [
       {
         "name": "app",

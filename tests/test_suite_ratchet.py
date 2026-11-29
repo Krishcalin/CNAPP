@@ -382,6 +382,7 @@ FLOORS = {
     "test_k8s_kiem.py": 21,
     "test_k8s_kubearmor.py": 12,
     "test_k8s_node_cis.py": 10,
+    "test_k8s_nodes.py": 48,
     "test_k8s_onboarding.py": 17,
     "test_k8s_outward.py": 7,
     "test_k8s_plugin.py": 19,
