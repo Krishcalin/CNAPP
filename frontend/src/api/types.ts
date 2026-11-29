@@ -1363,7 +1363,10 @@ export interface DataStore {
   sensitivity_tier: string  // restricted | confidential | internal | ''
   classifier: string        // macie-auto | tag | secret | unclassified | content-sample
   public: boolean
-  encrypted: boolean
+  // true | false | null. null: the scan's record does not state it, and encrypted_reason says so.
+  // Never read null as "unencrypted" (review 2026-11-22, C-18).
+  encrypted: boolean | null
+  encrypted_reason?: string | null
   reachable_from_internet: boolean
   reader_count: number
   exposure_rank: number
@@ -1389,6 +1392,7 @@ export interface DataInventory {
   total: number
   exposed: number
   unencrypted: number
+  encryption_unknown?: number  // stores whose encryption is not established (encrypted: null)
   by_type: Record<string, number>
   by_tier: Record<string, number>
   stores: DataStore[]
@@ -1396,9 +1400,9 @@ export interface DataInventory {
   content_sampled?: number  // how many stores carry a deep-content overlay (opt-in)
 }
 export interface OrgDataInventory {
-  overall: { total: number; exposed: number; unencrypted: number }
+  overall: { total: number; exposed: number; unencrypted: number; encryption_unknown?: number }
   by_type: Record<string, number>
-  accounts: { account: string; total: number; exposed: number; unencrypted: number; gap_count: number }[]
+  accounts: { account: string; total: number; exposed: number; unencrypted: number; encryption_unknown?: number; gap_count: number }[]
 }
 
 // CIEM — effective-permissions + right-sizing. One schema, two bases: 'statements'

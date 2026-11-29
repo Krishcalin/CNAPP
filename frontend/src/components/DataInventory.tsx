@@ -8,7 +8,8 @@ import { Card, Empty, Chip, StackBar } from './ui'
 import { nodeMeta } from '../lib/nodes'
 import { useDeepLinkPanel } from '../lib/deeplink'
 import {
-  byDataType, filterStores, filtersActive, isExposed, isGap, stateCounts, stateOf, NO_FILTERS,
+  byDataType, encryptionNotEstablished, encryptionOf, encryptionReason, encryptionText, filterStores,
+  filtersActive, isExposed, isGap, stateCounts, stateOf, NO_FILTERS,
   STATE_LABEL, STATE_MEANING, STATE_ORDER, STATE_TONE, type Store, type StoreFilters, type StoreState,
 } from '../lib/dataStores'
 
@@ -46,6 +47,22 @@ function Verified({ s }: { s: Store }) {
   )
 }
 
+/**
+ * The lock on a card. Three states, never two: a store whose encryption the hub could not
+ * state gets its own mark and its reason, not the open lock and not the closed one.
+ */
+function EncryptionMark({ s }: { s: Store }) {
+  const e = encryptionOf(s)
+  if (e === 'encrypted') return <Lock size={12} aria-label="encrypted at rest" />
+  if (e === 'unencrypted') return <LockOpen size={12} style={{ color: 'var(--high)' }} aria-label="not encrypted" />
+  const why = encryptionReason(s) ?? ''
+  return (
+    <span className="inline-flex items-center" title={`Encryption not established: ${why}`}>
+      <HelpCircle size={12} style={{ color: STATE_TONE.unverified }} aria-label={`encryption not established: ${why}`} />
+    </span>
+  )
+}
+
 // ── a store card (state-coded left border) ──────────────────────────────────────
 function StoreCard({ s, org, onOpen }: { s: Store; org: boolean; onOpen: () => void }) {
   const M = nodeMeta(s.kind)
@@ -73,9 +90,7 @@ function StoreCard({ s, org, onOpen }: { s: Store; org: boolean; onOpen: () => v
         {org && <Chip mono>{s.account}</Chip>}
         <span className="ml-auto inline-flex items-center gap-2 text-ink3">
           {isExposed(s) && <Globe size={12} style={{ color: 'var(--crit)' }} aria-label="internet-exposed" />}
-          {s.encrypted === false
-            ? <LockOpen size={12} style={{ color: 'var(--high)' }} aria-label="not encrypted" />
-            : <Lock size={12} aria-label="encrypted at rest" />}
+          <EncryptionMark s={s} />
           <span className="inline-flex items-center gap-1" title={`${s.reader_count} role(s) can read it`}><Users size={12} />{s.reader_count}</span>
         </span>
       </div>
@@ -93,6 +108,7 @@ function Drawer({ s, onClose }: { s: Store; onClose: () => void }) {
   const Icon = M.icon
   const st = stateOf(s)
   const hits = s.content?.hits ?? []
+  const enc = encryptionText(s)
   return (
     <>
       <div className="fixed inset-0 z-40 bg-black/40" onClick={onClose} />
@@ -109,6 +125,7 @@ function Drawer({ s, onClose }: { s: Store; onClose: () => void }) {
           <div className="rounded-lg px-3 py-2 text-sm" style={{ background: 'var(--panel2)' }}>
             <b style={{ color: st === 'protected' ? 'var(--low)' : STATE_TONE[st] }}>{STATE_LABEL[st]}. </b>
             <span className="text-ink2">{STATE_MEANING[st]}</span>
+            {st === 'unverified' && enc.reason && <span className="text-ink2"> {enc.reason}</span>}
           </div>
 
           <div className="flex flex-col gap-1.5 text-sm">
@@ -146,7 +163,11 @@ function Drawer({ s, onClose }: { s: Store; onClose: () => void }) {
             <div className="text-[12px] font-bold uppercase tracking-wide text-ink3">Protection</div>
             <Row k="Public">{s.public ? <b style={{ color: 'var(--crit)' }}>Yes</b> : 'No'}</Row>
             <Row k="Reachable from the internet">{s.reachable_from_internet ? <b style={{ color: 'var(--crit)' }}>Yes</b> : 'No'}</Row>
-            <Row k="Encrypted at rest">{s.encrypted === false ? <b style={{ color: 'var(--high)' }}>No</b> : 'Yes'}</Row>
+            <Row k="Encrypted at rest">
+              {enc.reason
+                ? <><b style={{ color: STATE_TONE.unverified }}>{enc.label}.</b> {enc.reason}</>
+                : enc.label === 'No' ? <b style={{ color: 'var(--high)' }}>No</b> : enc.label}
+            </Row>
             <Row k="Roles that can read it">{s.reader_count}</Row>
           </div>
 
@@ -183,6 +204,9 @@ export function DataInventoryView({ stores, org, caption, unencrypted, unread }:
   const types = byDataType(stores)
   const exposed = stores.filter(isExposed).length
   const gaps = stores.filter(isGap).length
+  // Stores whose encryption the hub could not state. They are in neither the hub's
+  // "unencrypted" count nor an "encrypted" one, so they get a tile and a reason of their own.
+  const unknownEnc = encryptionNotEstablished(stores)
   const verified = stores.filter((s) => s.content_confirmed).length
   const kinds = new Set(stores.map((s) => s.kind))
   const dirty = filtersActive(f)
@@ -211,6 +235,7 @@ export function DataInventoryView({ stores, org, caption, unencrypted, unread }:
       <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
         <p className="text-ink2 text-sm">
           {caption} · {stores.length} sensitive store{stores.length === 1 ? '' : 's'} · {kinds.size} type{kinds.size === 1 ? '' : 's'} of store · {exposed} exposed · {unencrypted} unencrypted
+          {unknownEnc.count > 0 && <> · {unknownEnc.count} with encryption not established</>}
         </p>
         <div className="flex items-center gap-2">
           <div className="relative">
@@ -238,7 +263,9 @@ export function DataInventoryView({ stores, org, caption, unencrypted, unread }:
           <div className="flex flex-wrap gap-2 mb-3">
             <Tile n={stores.length} label="Sensitive stores" tone="var(--gold)" />
             <Tile n={exposed} label="Exposed" tone={exposed ? 'var(--crit)' : 'var(--low)'} />
-            <Tile n={unencrypted} label="Unencrypted" tone={unencrypted ? 'var(--high)' : 'var(--low)'} />
+            {/* a zero is green only when every store's encryption is established */}
+            <Tile n={unencrypted} label="Unencrypted" tone={unencrypted ? 'var(--high)' : unknownEnc.count ? 'var(--ink)' : 'var(--low)'} />
+            {unknownEnc.count > 0 && <Tile n={unknownEnc.count} label="Encryption not established" tone={STATE_TONE.unverified} />}
             <Tile n={gaps} label="Type unknown" tone={gaps ? 'var(--gold)' : 'var(--low)'} />
             {verified > 0 && <Tile n={verified} label="Content-verified" tone="var(--low)" />}
           </div>
@@ -251,6 +278,11 @@ export function DataInventoryView({ stores, org, caption, unencrypted, unread }:
             ))}
           </div>
           <p className="text-[12px] text-ink3 mt-2">Each store is counted once in the bar, by its worst state. A store that is both exposed and unencrypted is counted as exposed there and in both tiles.</p>
+          {unknownEnc.count > 0 && (
+            <p className="text-[12px] mt-2 rounded-lg px-2.5 py-1.5" style={{ background: 'var(--medbg)', color: 'var(--med)' }}>
+              For {unknownEnc.count} store{unknownEnc.count === 1 ? '' : 's'} it is not established whether the data is encrypted at rest. {unknownEnc.count === 1 ? 'It is' : 'They are'} not counted as unencrypted and not counted as encrypted. {unknownEnc.reasons.join(' ')}
+            </p>
+          )}
         </Card>
 
         <Card className="p-2">
@@ -273,7 +305,7 @@ export function DataInventoryView({ stores, org, caption, unencrypted, unread }:
                   <div className="flex items-center gap-2 w-[150px] justify-end">
                     {flagged > 0
                       ? <><div className="w-[88px]"><StackBar parts={stateParts(t.counts)} height={6} /></div>
-                          <span className="text-xs font-bold tabular-nums w-7 text-right" style={{ color: t.counts.exposed ? 'var(--crit)' : t.counts.unencrypted ? 'var(--high)' : 'var(--gold)' }}>{flagged}</span></>
+                          <span className="text-xs font-bold tabular-nums w-7 text-right" style={{ color: t.counts.exposed ? 'var(--crit)' : t.counts.unencrypted ? 'var(--high)' : t.counts.unverified ? STATE_TONE.unverified : 'var(--gold)' }}>{flagged}</span></>
                       : <span className="text-[12px] inline-flex items-center gap-1" style={{ color: 'var(--low)' }}><ShieldCheck size={11} />no issue</span>}
                   </div>
                 </button>
@@ -288,6 +320,7 @@ export function DataInventoryView({ stores, org, caption, unencrypted, unread }:
         <span className="text-[12px] font-bold uppercase tracking-wide text-ink3 mr-0.5">Filter</span>
         {chip(f.exposed, () => setF((p) => ({ ...p, exposed: !p.exposed })), <Globe size={11} />, 'Exposed', 'var(--crit)')}
         {chip(f.unencrypted, () => setF((p) => ({ ...p, unencrypted: !p.unencrypted })), <LockOpen size={11} />, 'Unencrypted', 'var(--high)')}
+        {unknownEnc.count > 0 && chip(f.unverified, () => setF((p) => ({ ...p, unverified: !p.unverified })), <HelpCircle size={11} />, 'Encryption not established', STATE_TONE.unverified)}
         {chip(f.gaps, () => setF((p) => ({ ...p, gaps: !p.gaps })), <ShieldAlert size={11} />, 'Type unknown', 'var(--gold)')}
         {verified > 0 && chip(f.verified, () => setF((p) => ({ ...p, verified: !p.verified })), <FileSearch size={11} />, 'Content-verified')}
         {f.type && (

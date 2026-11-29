@@ -83,6 +83,37 @@ minute before the hub answered.
   one, by its scope uid or its native id, in any letter case. An id that is only part of
   a visible scope's longer id is not withheld. If the scope store cannot be read, the
   scrub withholds every string.
+- **I-6, request bodies are capped before authentication.** FastAPI reads and parses a
+  JSON body before it checks the caller's role, so an unauthenticated caller could make
+  the hub buffer and parse a body of any size. A new ASGI middleware
+  (`hub/cnapp_body_limit.py`) refuses a body over its route's limit with HTTP 413. A
+  request that declares the size is refused before one byte is read. A chunked body is
+  counted as it arrives and cut at the limit. The default is 1 MiB. Twenty document and
+  feed routes have a larger limit, each taken from a bound the code already holds: 64 MiB
+  for SARIF, SBOM and feed batches (what `overwatchctl` will read and post), 20 MiB for a
+  DAST or outward-view import, 4 MiB for a build attestation, 2 MiB for an SCM webhook.
+  Responses are not counted, so downloads and exports are unchanged.
+  **What changes for an operator:** a client that posts more than 1 MiB to a route that is
+  not a document or feed route now gets 413.
+- **A-8, connector names are unique per workspace (schema v59).** A connector's name was
+  unique across the hub, so "connector name already in use" told one tenant that another
+  tenant used that name. `connectors` gains `workspace_id`, the hub-wide index
+  `ix_conn_name` is dropped, and `ix_conn_ws_name` makes the name unique inside the
+  workspace. The upgrade runs on open, on SQLite and on Postgres, and can be repeated. A
+  connector bound to no workspace counts as the default workspace's. Renaming a
+  connector to a name its own workspace already uses is now a 400; it was an unhandled
+  error, and it fired on another tenant's name too.
+- **C-18, a data store of unknown encryption is no longer shown "Unencrypted".** The hub
+  sent `encrypted: false` both for a store that says it is not encrypted and for a store
+  whose record does not say. `engine/aws_dspm.compute_inventory` now serves three states:
+  `true`, `false`, or `null` with `encrypted_reason`. The inventory and the organization
+  roll-up count the `null` stores in a new `encryption_unknown` figure. They were never
+  in `unencrypted` and still are not. The console's data inventory shows such a store as
+  "Encryption not established" with the reason: on its card, in its drawer, in a tile, in
+  the state bar and behind a filter. A zero in the "Unencrypted" tile is green only when
+  every store's encryption is established. An answer from an older hub that leaves the
+  field out is read as not established, not as encrypted.
+  **What changes for an API client:** `encrypted` can be `null`. Read `null` as unknown.
 
 ### Changed — plain English in the product and its documents
 

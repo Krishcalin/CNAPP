@@ -7692,7 +7692,7 @@ class PlatformService(AspmService):
 
     def org_data_inventory(self, *, workspace_id: Optional[str] = None, visible=None) -> dict:
         """Org-wide sensitive-data roll-up, each account tagged."""
-        tot = exposed = unenc = 0
+        tot = exposed = unenc = unknown = 0
         by_type: dict = {}
         accounts: List[dict] = []
         for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
@@ -7700,12 +7700,17 @@ class PlatformService(AspmService):
             if inv is None:
                 continue
             tot += inv["total"]; exposed += inv["exposed"]; unenc += inv["unencrypted"]
+            # stores whose record does not state encryption (review 2026-11-22, C-18):
+            # counted beside "unencrypted", never inside it and never as encrypted
+            unknown += inv.get("encryption_unknown", 0)
             for t, c in inv["by_type"].items():
                 by_type[t] = by_type.get(t, 0) + c
             accounts.append({"account": a["account_id"], "total": inv["total"],
                              "exposed": inv["exposed"], "unencrypted": inv["unencrypted"],
+                             "encryption_unknown": inv.get("encryption_unknown", 0),
                              "gap_count": len(inv["classification_gaps"])})
-        return {"overall": {"total": tot, "exposed": exposed, "unencrypted": unenc},
+        return {"overall": {"total": tot, "exposed": exposed, "unencrypted": unenc,
+                            "encryption_unknown": unknown},
                 "by_type": by_type, "accounts": accounts}
 
     # ── CIEM: effective permissions + right-sizing (read-time over the stored graph) ──
@@ -8187,8 +8192,12 @@ class PlatformService(AspmService):
         ref = cc.store_secret(cid, secret, secret_writer=self.secret_writer) if secret else None
         try:
             with store._be.transaction():
-                store.upsert_connector(cid, now_epoch=now, type=type, name=name, config=config or {},
-                                       secret_ref=ref, enabled=False, created_by=created_by)
+                store.upsert_connector(
+                    cid, now_epoch=now, type=type, name=name, config=config or {},
+                    secret_ref=ref, enabled=False, created_by=created_by,
+                    # v59: the name is checked against this workspace's connectors only
+                    workspace_id=((workspace_id or DEFAULT_WORKSPACE)
+                                  if self.workspaces is not None else None))
                 if self.workspaces is not None:
                     self.workspaces.bind_connector(cid, workspace_id or DEFAULT_WORKSPACE, now)
                 if seed_baseline:
@@ -8202,10 +8211,10 @@ class PlatformService(AspmService):
                             cid, now_epoch=now,
                             spec=cc.baseline_rule_spec(rule, created_by="baseline"))
         except Exception as e:
-            # connectors.name is GLOBALLY unique (a pre-tenancy constraint). A collision — even
-            # against another tenant's name — must surface as a clean 400 "name already in use",
-            # NEVER an opaque 500 and never disclosing WHICH tenant holds it. (Per-workspace name
-            # uniqueness is a follow-up: it needs a migration that drops the global ix_conn_name.)
+            # A connector's name is unique inside its workspace (schema v59, review
+            # 2026-11-22 A-8). It was unique across the hub, so this answer told one
+            # tenant that another held the name. A collision is now always with one of
+            # the caller's own connectors: a clean 400, never an opaque 500.
             if cc._is_unique_violation(e):
                 raise ValueError("connector name already in use")
             raise
@@ -8238,7 +8247,18 @@ class PlatformService(AspmService):
             cc.validate_config(existing.type, config)
             if existing.type in cc.INBOUND_TYPES:
                 self._check_scanner_bindings(config, self._connector_ws(connector_id))
-        store.upsert_connector(connector_id, now_epoch=self.clock(), name=name, config=config)
+        try:
+            # In a transaction, so a refused rename is rolled back and the connection is
+            # left clean for the next write.
+            with store._be.transaction():
+                store.upsert_connector(connector_id, now_epoch=self.clock(), name=name,
+                                       config=config)
+        except Exception as e:
+            # A rename onto a name the same workspace already uses. Before v59 this was
+            # an unhandled error, and it fired on another tenant's name too.
+            if name is not None and cc._is_unique_violation(e):
+                raise ValueError("connector name already in use") from None
+            raise
         return cc.ConnectorStore._mask_connector(store.get_connector(connector_id))
 
     # ── P1.9: inbound code-scanner connectors (SonarQube, Snyk) ─────────────────

@@ -15,6 +15,7 @@ raises a clear error rather than breaking test collection of the pure backend.
 
 from dataclasses import dataclass, field
 
+from hub import cnapp_body_limit
 from hub import cnapp_onboarding
 from hub import cnapp_scm
 from hub import cnapp_visibility
@@ -206,6 +207,12 @@ def create_app(service, *, current_role=lambda: "", current_principal=None,
         headers = {k: v for k, v in response.headers.items() if k.lower() != "content-length"}
         return Response(content=body, status_code=response.status_code, headers=headers,
                         media_type="application/json")
+
+    # The body cap (review 2026-11-22, I-6). FastAPI reads and parses a JSON body before
+    # it resolves the role gate, so the cap cannot live in a dependency. Added after the
+    # middleware above, which makes it the outermost: an oversized request is refused
+    # before anything else in this app sees it.
+    app.add_middleware(cnapp_body_limit.BodyLimitMiddleware)
 
     # The effective principal dependency: the injected hook (may carry its own sub-deps)
     # or the legacy-role shim. Registered AS a dependency so FastAPI resolves it per-request.

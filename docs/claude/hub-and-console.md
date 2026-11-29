@@ -766,3 +766,23 @@ nothing is rescanned, and the scan payload, the goldens and `aws_correlate` are 
 - **Not done:** the AI execution-role hop, any other cloud, and paths that span accounts. The
   AI execution-role hop is the one entry left in `NO_RULE`, because each AI service reads its
   role by a different call.
+
+### Review 2026-11-22: the body cap, connector names, unknown encryption (2026-11-29)
+
+- **Every request body is capped (I-6).** `hub/cnapp_body_limit.BodyLimitMiddleware` is the
+  outermost middleware of `create_app`. It answers 413 before a body is read when
+  `Content-Length` is over the route's limit, and at the limit for a chunked body. The
+  default is 1 MiB. A route that takes a document or a feed batch is named in
+  `ROUTE_LIMITS` with a bound the code already holds. **A new route that takes more than
+  1 MiB needs an entry there**, and `tests/test_review_2026_11_22_open.py` fails an entry
+  that names no real route.
+- **A connector's name is unique inside its workspace (A-8, schema v59).**
+  `connectors.workspace_id` copies the binding in `connector_workspace`, and
+  `ix_conn_ws_name` is the unique index. The index is not in the base DDL: it is created
+  by `aws_state_dialect.CONNECTOR_NAME_UPGRADE` on every open, on both engines, after the
+  column is added. No code looks a connector up by name.
+- **A store's encryption has three states (C-18).** `aws_dspm.compute_inventory` serves
+  `encrypted` as `true`, `false`, or `null` with `encrypted_reason`, and counts the
+  `null` stores in `encryption_unknown`. The console reads anything that is not exactly
+  `true` or `false` as "Encryption not established" (`lib/dataStores.encryptionOf`) and
+  shows the reason.

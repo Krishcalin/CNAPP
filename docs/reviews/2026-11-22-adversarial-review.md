@@ -35,7 +35,7 @@ already fixed by then and what that pass changed.)
 | A-5 | MEDIUM | A platform administrator with no workspace selected writes into `ws-default`; a report schedule could join one tenant's connector to another's account. | partly fixed: a schedule's connector and account must belong to the schedule's workspace. Connectors and accounts created with no workspace selected still bind to `ws-default`. |
 | A-6 | MEDIUM | Onboarding binds an account id or scope uid to the first caller, with no proof of control and no release route. | **open**: design (bind on validation, expiry, a release route) |
 | A-7 | LOW | A visibility restriction was accepted for a principal who is not a member, and then restricted nobody. | fixed |
-| A-8 | LOW | Connector names are unique hub-wide, so a tenant can test for another tenant's connector name. | **open**: needs a schema migration |
+| A-8 | LOW | Connector names are unique hub-wide, so a tenant can test for another tenant's connector name. | fixed (2026-11-29, schema v59): the name is unique inside the workspace (`connectors.workspace_id`, `ix_conn_ws_name`); the hub-wide `ix_conn_name` is dropped on both engines. No code looks a connector up by name. A rename onto a taken name is a 400 (it was an unhandled error). |
 
 ## 3. Untrusted input and outbound requests
 
@@ -46,7 +46,7 @@ already fixed by then and what that pass changed.)
 | I-3 | MEDIUM-HIGH | An image layer of empty tar headers exhausted memory: `getmembers()` ran before the entry cap. | fixed |
 | I-4 | MEDIUM | A quadratic regex over SARIF message text (20 s at 320 KB, GIL held). | fixed |
 | I-5 | MEDIUM | A tenant-chosen endpoint's response was read without a bound (*read only*). | partly fixed: 1 MiB default. There is still no total deadline for a slow stream. |
-| I-6 | MEDIUM | Request bodies are read and parsed before authentication, with no size cap. | **open**: belongs in an ASGI middleware with per-route limits |
+| I-6 | MEDIUM | Request bodies are read and parsed before authentication, with no size cap. | fixed (2026-11-29): `hub/cnapp_body_limit.py`, an ASGI middleware outside every dependency. 413 before the body is read when `Content-Length` is over the route's limit, and at the limit for a chunked body. 1 MiB by default; twenty document and feed routes carry a larger limit taken from a bound the code already holds. |
 | I-7 | MEDIUM | `must_change_password` was enforced only by the console. | fixed |
 | I-8 | LOW | Sign-in took twice as long for an unknown user as for a known one. | fixed |
 | I-9 | LOW | A deeply nested SARIF document raised `RecursionError`, answered as 503. | fixed: 400 |
@@ -89,7 +89,7 @@ already fixed by then and what that pass changed.)
 | C-15 | MEDIUM | On-path is keyed by check id alone, so in the organization view another account's path marks this account's resource. | fixed. The follow-up review (FD-1) had keyed a finding's path link by account. Still true on 2026-11-29 and fixed then, in the console alone (a path already carries its account and its nodes): a resource card was marked from the check id with the account dropped; it is now on a path only when a finding on it drives a path of its own account and it is one of that path's nodes (`lib/onpath`). Top Risks' path scores, the Pen Test Planner's on-path counts and the shared dashboard's markers were keyed by check id alone and are keyed by account too. |
 | C-16 | MEDIUM | A driver written `CHECK:detail` was never matched on the asset and machine pages. | fixed |
 | C-17 | MEDIUM | Application findings: the by-check panel and filter counts were over the cut list while the banner said otherwise. | fixed: labelled as of the listed rows |
-| C-18 | MEDIUM | A data store whose encryption is unknown is shown "Unencrypted" (the hub sends `false` for unknown). | **open**: needs the hub to send a third state |
+| C-18 | MEDIUM | A data store whose encryption is unknown is shown "Unencrypted" (the hub sends `false` for unknown). | fixed (2026-11-29): the hub serves `encrypted` as `true`, `false` or `null` with `encrypted_reason`, and counts the `null` stores in `encryption_unknown`, never in `unencrypted`. The data inventory shows such a store as "Encryption not established" with the reason, on the card, in the drawer, in a tile and in a filter. |
 | C-19 | MEDIUM | The compliance framework page's "Affected resources" omitted resources the entries count but do not list. | fixed |
 | C-20 | MEDIUM | Links dropped `?scope=` and opened the organization's, or another account's, item. | fixed for the Compliance cards, the custom framework page and the dashboard drawer |
 | C-21 | LOW | "first seen never", "resolved never", and dashes standing in for a figure. | fixed |

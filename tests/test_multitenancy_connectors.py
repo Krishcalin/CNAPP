@@ -185,8 +185,11 @@ def test_delete_workspace_with_bound_connector_is_clean_400_not_500():
 def test_duplicate_connector_name_is_clean_400_not_500():
     svc = _svc()
     svc.create_connector(type="slack", name="dupe", config={}, workspace_id="ws-a")
-    with pytest.raises(ValueError):                  # graceful (never a 500), no tenant disclosed
-        svc.create_connector(type="slack", name="dupe", config={}, workspace_id="ws-b")
+    with pytest.raises(ValueError):                  # graceful (never a 500)
+        svc.create_connector(type="slack", name="dupe", config={}, workspace_id="ws-a")
+    # Schema v59 (review 2026-11-22, A-8): the name is unique inside the workspace. Another
+    # workspace may use it, so the answer no longer says that some tenant holds the name.
+    svc.create_connector(type="slack", name="dupe", config={}, workspace_id="ws-b")
 
 
 # ── single-tenant (no WorkspaceStore) byte-identical: gate never 404s, global ─

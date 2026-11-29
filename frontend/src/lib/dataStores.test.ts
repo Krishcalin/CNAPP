@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { byDataType, filterStores, filtersActive, NO_FILTERS, stateCounts, stateOf, type Store } from './dataStores'
+import {
+  byDataType, encryptionNotEstablished, encryptionOf, encryptionReason, encryptionText, filterStores,
+  filtersActive, NO_ENCRYPTION_REASON, NO_FILTERS, STATE_LABEL, STATE_MEANING, STATE_ORDER, stateCounts,
+  stateOf, type Store,
+} from './dataStores'
 
 function store(over: Partial<Store> = {}): Store {
   return {
@@ -19,11 +23,65 @@ const ALL = [OK, GAP, PLAIN, REACH, EXPOSED]
 describe('stateOf', () => {
   it('colours a store by its worst state: exposed, then unencrypted, then type unknown', () => {
     expect(ALL.map(stateOf)).toEqual(['protected', 'gap', 'unencrypted', 'exposed', 'exposed'])
-    expect(stateCounts(ALL)).toEqual({ exposed: 2, unencrypted: 1, gap: 1, protected: 1 })
+    expect(stateCounts(ALL)).toEqual({ exposed: 2, unencrypted: 1, unverified: 0, gap: 1, protected: 1 })
   })
 
-  it('does not call a store unencrypted when it does not say so', () => {
-    expect(stateOf(store({ encrypted: undefined as unknown as boolean }))).toBe('protected')
+  it('does not call a store unencrypted when it does not say so, and not encrypted either', () => {
+    // "protected" reads "Not exposed, encrypted, ...": a store that does not state its
+    // encryption cannot be that, any more than it can be "unencrypted".
+    expect(stateOf(store({ encrypted: undefined as unknown as boolean }))).toBe('unverified')
+  })
+})
+
+// Review 2026-11-22, C-18: the hub sent `false` for "not known" and the store read
+// "Unencrypted". It now sends `null` with `encrypted_reason`.
+describe('encryption that is not established', () => {
+  const WHY = 'The scan record of this store does not state whether it is encrypted at rest.'
+  const UNKNOWN = store({ label: 'unk', node_id: 'u', encrypted: null, encrypted_reason: WHY })
+  const BARE = store({ label: 'bare', node_id: 'v', encrypted: null })
+  const WITH = [...ALL, UNKNOWN, BARE]
+
+  it('is a third state: never Unencrypted, never encrypted', () => {
+    expect(encryptionOf(UNKNOWN)).toBe('not_established')
+    expect(encryptionOf(store({ encrypted: true }))).toBe('encrypted')
+    expect(encryptionOf(store({ encrypted: false }))).toBe('unencrypted')
+    expect(stateOf(UNKNOWN)).toBe('unverified')
+    expect(STATE_LABEL[stateOf(UNKNOWN)]).toBe('Encryption not established')
+    expect(STATE_LABEL[stateOf(UNKNOWN)]).not.toMatch(/unencrypted/i)
+    expect(STATE_ORDER).toContain('unverified')
+    expect(STATE_MEANING.protected).toMatch(/encrypted/)   // which is why unknown is not "protected"
+  })
+
+  it('carries its reason, and says so when the hub gave none: never a dash', () => {
+    expect(encryptionReason(UNKNOWN)).toBe(WHY)
+    expect(encryptionText(UNKNOWN)).toEqual({ label: 'Not established', reason: WHY })
+    expect(encryptionReason(BARE)).toBe(NO_ENCRYPTION_REASON)
+    expect(encryptionText(store({ encrypted: null, encrypted_reason: '  ' })).reason).toBe(NO_ENCRYPTION_REASON)
+    for (const s of [UNKNOWN, BARE]) {
+      const t = encryptionText(s)
+      expect(t.label).not.toMatch(/^(No|Yes|-|—|–)?$/)
+      expect(t.reason).toBeTruthy()
+    }
+    expect(encryptionText(store({ encrypted: true }))).toEqual({ label: 'Yes', reason: null })
+    expect(encryptionText(store({ encrypted: false }))).toEqual({ label: 'No', reason: null })
+  })
+
+  it('is counted on its own, with each distinct reason once', () => {
+    expect(stateCounts(WITH)).toEqual({ exposed: 2, unencrypted: 1, unverified: 2, gap: 1, protected: 1 })
+    expect(encryptionNotEstablished(WITH)).toEqual({ count: 2, reasons: [WHY, NO_ENCRYPTION_REASON].sort() })
+    expect(encryptionNotEstablished(ALL)).toEqual({ count: 0, reasons: [] })
+    // an exposed store with unknown encryption is coloured exposed and still counted here
+    const both = store({ public: true, encrypted: null, encrypted_reason: WHY })
+    expect(stateOf(both)).toBe('exposed')
+    expect(encryptionNotEstablished([both]).count).toBe(1)
+  })
+
+  it('is left out of the Unencrypted filter and has a filter of its own', () => {
+    expect(filterStores(WITH, { ...NO_FILTERS, unencrypted: true }).map((s) => s.label)).toEqual(['reach', 'plain'])
+    expect(filterStores(WITH, { ...NO_FILTERS, unverified: true }).map((s) => s.label)).toEqual(['bare', 'unk'])
+    expect(filtersActive({ ...NO_FILTERS, unverified: true })).toBe(true)
+    // ranked after the known-unencrypted stores and before the untyped ones
+    expect(filterStores(WITH, NO_FILTERS).map((s) => s.label)).toEqual(['pub', 'reach', 'plain', 'bare', 'unk', 'gap', 'ok'])
   })
 })
 
@@ -31,7 +89,7 @@ describe('byDataType', () => {
   it('counts a store under each of its types, and an untyped one under Unknown', () => {
     const rows = byDataType(ALL)
     expect(rows.map((r) => [r.type, r.total])).toEqual([['PII', 4], ['PCI', 1], ['Unknown', 1]])
-    expect(rows[0].counts).toEqual({ exposed: 2, unencrypted: 1, gap: 0, protected: 1 })
+    expect(rows[0].counts).toEqual({ exposed: 2, unencrypted: 1, unverified: 0, gap: 0, protected: 1 })
   })
 })
 
