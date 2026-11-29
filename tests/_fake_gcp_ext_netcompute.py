@@ -74,7 +74,7 @@ def policy_rule(priority: int, *, action: str = "allow", direction: str = "INGRE
 
 def firewall_policy(name: str, *rules: dict, associations: int = 1,
                     rules_stated: bool = True) -> dict:
-    data = {"name": str(abs(hash(name)) % 10**12), "shortName": name,
+    data = {"name": str(F._stable_hash(name) % 10**12), "shortName": name,
             "associations": [{"name": f"{name}-{i}", "attachmentTarget": f"projects/{PID}/global/networks/prod"}
                              for i in range(associations)]}
     if rules_stated:

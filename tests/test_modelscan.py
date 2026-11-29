@@ -714,7 +714,8 @@ def test_gzip_bomb_is_found_and_stopped():
     (MS.Limits(max_header=16), F.safetensors(), "m.safetensors"),
     (MS.Limits(max_member=8), F.tar_gz([("m.pkl", F.benign_data())]), "m.tar.gz"),
     (MS.Limits(max_depth=1), F.sagemaker_tar(F.torch_zip(F.torch_data_pkl())), "m.tar.gz"),
-])
+], ids=["max_ops", "max_string", "max_members", "max_inflate", "max_read", "max_entries",
+        "max_header", "max_member", "max_depth"])
 def test_every_bound_is_a_stated_gap(limits, data, name):
     fs = MS.scan_bytes(data, name, limits=limits)
     assert not fs.complete, (name, fs.verdict, fs.gaps)

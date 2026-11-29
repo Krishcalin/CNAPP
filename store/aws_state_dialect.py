@@ -538,6 +538,18 @@ POSTGRES_DDL: List[str] = [
        created_at BIGINT NOT NULL,
        updated_by TEXT NOT NULL DEFAULT '',
        updated_at BIGINT NOT NULL)""",
+    # v58 (D39): request counts from the runtime AI control. Twin of
+    # aws_state.AIDR_TRAFFIC_DDL.
+    """CREATE TABLE IF NOT EXISTS aidr_traffic(
+       account TEXT NOT NULL,
+       target TEXT NOT NULL DEFAULT '',
+       window_start_epoch BIGINT NOT NULL,
+       window_end_epoch BIGINT NOT NULL,
+       requests BIGINT NOT NULL,
+       blocked BIGINT NOT NULL DEFAULT 0,
+       flagged BIGINT NOT NULL DEFAULT 0,
+       received_at BIGINT NOT NULL,
+       PRIMARY KEY(account, target, window_start_epoch, window_end_epoch))""",
     """CREATE TABLE IF NOT EXISTS registry_scans(
        connector_id TEXT PRIMARY KEY,
        workspace_id TEXT NOT NULL,
@@ -1449,6 +1461,13 @@ def sqlite_needs_registry_admin(conn) -> bool:
         "SELECT name FROM sqlite_master WHERE type='table' AND name IN "
         "('registry_connections', 'registry_scans')").fetchall()}
     return have != {"registry_connections", "registry_scans"}
+
+
+def sqlite_needs_aidr_traffic(conn) -> bool:
+    """True when the v58 traffic-count table is absent."""
+    return conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='aidr_traffic'"
+    ).fetchone() is None
 
 
 def sqlite_needs_connection_events(conn) -> bool:

@@ -45,6 +45,49 @@ What changes for a user:
 - **API errors.** Some error details are worded differently. A client that matches
   on the text of an error, rather than on its status code, may need to change.
 
+### Added — internet-exposed pods, stored outputs for every cloud, remediation commands checked against the AWS CLI, SageMaker deployment, request counts (D39), Nuclei, a dashboard summary report
+
+- **Internet-exposed pods start Kubernetes attack paths.** A LoadBalancer Service with a
+  global IP, or an Ingress in front of a Service, exposes the pods the Service selects
+  (D35's reads): `internet -EXPOSED_TO-> pod -> service account -> cluster-admin`. An
+  address given only as a host name is a conditioned exposure (D34: names are not
+  resolved). `engine/k8s_exposure.py`.
+- **Golden outputs for Azure, Google Cloud, Kubernetes and Oracle**
+  (`tests/test_cloud_golden_parity.py`, `tests/golden/clouds/`), the AWS harness for every
+  other cloud. The Google Cloud fake estates used Python's per-process `hash()` for ids;
+  they now use a stable hash, so a golden is the same in every process.
+- **Remediation commands are checked against the AWS CLI** (`tests/test_remediation_cli.py`,
+  with `awscli==1.45.51`, the release that requires the pinned botocore). 2,572 commands in
+  remediation text and finding steps were checked; the real mistakes are fixed: CFN-03
+  (`update-distribution` has no `--web-acl-id`; the web ACL is set in the distribution
+  config), LSAIL-03 (quoted a wrong command), CGP-01 (the CLI service is
+  `codeguruprofiler`), and MCP-06's steps (`--registry-id`).
+- **Faster tests**: `pytest-xdist` runs the suite in parallel (`-n auto`), about 21
+  minutes on an 8-core host against about an hour serially. No single test is slow on its
+  own; the long serial time was the suite's size and the host's load.
+- **MTTR and drift digests for every cloud**: a scope scan sends its drift digest through
+  the opted-in connectors, and `GET /scopes/{uid}/mttr` and `/drift` answer for any cloud.
+- **Every Azure AI resource is an asset**, with `managed_identity` saying whether it has
+  one; one without an identity has no edge and is on no path.
+- **Running-image coverage on a cluster's page**: per running image, whether its CVEs were
+  read by the in-cluster runner, a registry scan, both or neither, so a path with no
+  vulnerable image is never mistaken for one whose images were all read.
+- **SageMaker deployed and not-deployed models** (two new reads, `sagemaker:ListEndpoints`
+  and `sagemaker:DescribeEndpoint`, granted in both role templates; inventory only, no
+  check row). A model is not deployed only when every endpoint was read.
+- **Request counts from a runtime AI control (D39, schema v58)**: an optional `traffic`
+  list of counts per target and window; "Requests checked" is filled from it and stays
+  not recorded without it.
+- **Nuclei JSON export import** beside ZAP, from Nuclei's own `ResultEvent` fields; no
+  request, response or query string is kept.
+- **Dashboard summary report** (`dashboard-summary`, organization-wide): coverage,
+  compliance by framework, the seven-day trend per cloud, AI security and the running
+  images with known vulnerabilities and their first fix. It can be scheduled.
+- **Not built**: Azure AI Foundry agents and Google Cloud agents (their list APIs could not
+  be verified from the vendors' documentation), Burp import (its documentation pages were
+  not reachable), and a field guard for Azure Resource Manager (it needs the ARM schemas
+  vendored first). Google Cloud already had its field guard (`tests/test_gcp_field_shapes.py`).
+
 ### Added — vulnerable images in Kubernetes attack paths, fix guidance, check-wiring guards for every cloud, coverage for registries and runtime AI
 
 - **A pod's image CVEs reach its attack paths.** A cluster scan now draws, under each pod

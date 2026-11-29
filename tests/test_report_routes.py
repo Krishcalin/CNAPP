@@ -93,7 +93,7 @@ def _client(svc, ws, role="auditor"):
 
 # ── the account route ────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("template", sorted(cnapp_report.TEMPLATES))
+@pytest.mark.parametrize("template", sorted(set(cnapp_report.TEMPLATES) - cnapp_report.ORG_ONLY))
 @pytest.mark.parametrize("fmt", ["pdf", "docx"])
 def test_every_template_renders_in_both_formats(hub, template, fmt):
     r = _client(hub, "ws-a").get("/accounts/%s/reports/%s.%s" % (A, template, fmt))
@@ -106,6 +106,15 @@ def test_every_template_renders_in_both_formats(hub, template, fmt):
         RR.pdf_objects(r.content)
     else:
         assert RR.docx_paragraphs(r.content)[0] == cnapp_report.TEMPLATES[template]
+
+
+@pytest.mark.parametrize("template", sorted(cnapp_report.ORG_ONLY))
+def test_an_organization_only_report_is_refused_at_account_scope_with_why(hub, template):
+    r = _client(hub, "ws-a").get("/accounts/%s/reports/%s.pdf" % (A, template))
+    assert r.status_code == 400 and "organization-wide" in r.json()["detail"]
+    r = _client(hub, "ws-a").get("/org/reports/%s.docx" % template)
+    assert r.status_code == 200
+    assert RR.docx_paragraphs(r.content)[0] == cnapp_report.TEMPLATES[template]
 
 
 def test_the_posture_pdf_withholds_the_grade_with_its_reason(hub):

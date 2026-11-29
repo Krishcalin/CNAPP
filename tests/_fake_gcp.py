@@ -17,6 +17,13 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from engine.cnapp_collect import Page, ReadDenied, ReadThrottled               # noqa: E402
 from engine.gcp_inventory import FAMILIES, PROJECT_TYPE                        # noqa: E402
 
+
+def _stable_hash(value) -> int:
+    """A hash that is the same in every process (Python's hash() is salted per
+    process), so a fake id, and every golden built on it, is reproducible."""
+    import hashlib
+    return int(hashlib.sha256(str(value).encode()).hexdigest()[:15], 16)
+
 ORG = "123456789012"
 PROJECT = "987654321098"          # project number
 PROJECT_ID = "acme-prod"
@@ -122,7 +129,7 @@ def service_account(email: str, *, disabled: bool = False, unique_id: str = "") 
     sid = email.split("@")[0]
     return asset("iam.googleapis.com/ServiceAccount",
                  f"//iam.googleapis.com/projects/{PROJECT_ID}/serviceAccounts/{email}",
-                 {"email": email, "uniqueId": unique_id or f"1{abs(hash(sid)) % 10**15}", "disabled": disabled,
+                 {"email": email, "uniqueId": unique_id or f"1{_stable_hash(sid) % 10**15}", "disabled": disabled,
                   "projectId": PROJECT_ID}, location="global")
 
 
@@ -169,7 +176,7 @@ def api_key(key_id: str, *, restrictions: Optional[dict] = None, create_time: st
 
 def essential_contact(email: str, *categories) -> dict:
     return asset("essentialcontacts.googleapis.com/Contact",
-                 f"//essentialcontacts.googleapis.com/projects/{PROJECT}/contacts/{abs(hash(email)) % 10**6}",
+                 f"//essentialcontacts.googleapis.com/projects/{PROJECT}/contacts/{_stable_hash(email) % 10**6}",
                  {"email": email, "notificationCategorySubscriptions": list(categories) or ["ALL"],
                   "languageTag": "en"}, location="global")
 
@@ -430,7 +437,7 @@ def log_metric(name: str, filter_text: str) -> dict:
 
 def alert_policy(name: str, metric: str, *, enabled: bool = True) -> dict:
     return asset("monitoring.googleapis.com/AlertPolicy",
-                 f"//monitoring.googleapis.com/projects/{PROJECT_ID}/alertPolicies/{abs(hash(name)) % 10**9}",
+                 f"//monitoring.googleapis.com/projects/{PROJECT_ID}/alertPolicies/{_stable_hash(name) % 10**9}",
                  {"displayName": name, "enabled": enabled, "conditions": [
                      {"displayName": name, "conditionThreshold": {
                          "filter": f'metric.type="logging.googleapis.com/user/{metric}" resource.type="global"',
@@ -691,7 +698,7 @@ def appengine_app(*, iap: bool = True, number: str = PROJECT, project_id: str = 
 
 def build_trigger(name: str, *, sa: Optional[str] =
                   f"projects/{PROJECT_ID}/serviceAccounts/build@acme-prod.iam.gserviceaccount.com") -> dict:
-    data = {"name": name, "id": f"t-{abs(hash(name)) % 10**6}"}
+    data = {"name": name, "id": f"t-{_stable_hash(name) % 10**6}"}
     if sa:
         data["serviceAccount"] = sa
     return asset("cloudbuild.googleapis.com/BuildTrigger",

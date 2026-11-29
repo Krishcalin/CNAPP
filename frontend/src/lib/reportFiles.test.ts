@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   REPORT_TEMPLATES, REPORT_FORMATS, REPORT_MEDIA, SAMPLE_MODE_REASON,
-  reportAvailability, reportPath, reportFilename,
+  reportAvailability, reportPath, reportFilename, templateScopeReason,
 } from './reportFiles'
 
 describe('reportPath', () => {
@@ -60,5 +60,14 @@ describe('REPORT_MEDIA', () => {
   it('names the media type the hub sends for each format', () => {
     expect(REPORT_MEDIA.pdf).toBe('application/pdf')
     expect(REPORT_MEDIA.docx).toBe('application/vnd.openxmlformats-officedocument.wordprocessingml.document')
+  })
+})
+
+describe('organization-only reports', () => {
+  it('the dashboard summary is refused at account scope, with the reason', () => {
+    expect(templateScopeReason('dashboard-summary', 'org')).toBeNull()
+    expect(templateScopeReason('dashboard-summary', '111122223333')).toMatch(/whole organization/)
+    expect(templateScopeReason('posture', '111122223333')).toBeNull()
+    expect(REPORT_TEMPLATES.map((t) => t.id)).toContain('dashboard-summary')
   })
 })

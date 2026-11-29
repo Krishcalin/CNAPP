@@ -53,7 +53,7 @@ def contact(email: str, *categories: str, validation: Optional[str] = None,
 def org_contact(email: str, *categories: str) -> dict:
     """A contact set on the organization (inherited by every project)."""
     return F.asset("essentialcontacts.googleapis.com/Contact",
-                   f"//essentialcontacts.googleapis.com/organizations/{F.ORG}/contacts/{abs(hash(email)) % 10**6}",
+                   f"//essentialcontacts.googleapis.com/organizations/{F.ORG}/contacts/{F._stable_hash(email) % 10**6}",
                    {"email": email, "notificationCategorySubscriptions": list(categories) or ["ALL"],
                     "languageTag": "en"}, project="", location="global")
 

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { asOfBanner, eventText, frameworkLine, tileText, type ClusterDetail } from './clusterDetail'
+import { asOfBanner, eventText, frameworkLine, imageCoverageLine, tileText, type ClusterDetail } from './clusterDetail'
 
 describe('tileText', () => {
   it('a count, or the reason it is not held, never 0', () => {
@@ -50,5 +50,15 @@ describe('the sample fixture is what the hub serves', () => {
       expect(f.mapped).toBe(f.failing + f.passing + f.not_evaluated + f.not_established + f.not_applicable + f.not_in_scan)
     }
     expect(d.history?.events.length).toBeGreaterThan(0)
+  })
+})
+
+describe('running-image coverage', () => {
+  it('says how many images had their CVEs read, by what, and never hides the unknown', () => {
+    expect(imageCoverageLine(undefined)).toMatch(/scan the cluster again/)
+    expect(imageCoverageLine({ read: false, why: 'scanned before the inventory was stored' })).toBe('scanned before the inventory was stored')
+    expect(imageCoverageLine({ read: true, images: 4, images_total: 4, images_truncated: false, by_runner: 1, by_registry: 1,
+      by_both: 1, unknown: 1, no_digest: 2, runner_state: 'read', unknown_images: ['x'], unknown_images_total: 1, unknown_images_truncated: false }))
+      .toBe('CVEs read for 3 of 4 running images (2 by the in-cluster runner, 2 by a registry scan); 1 unknown; 2 running containers report no digest and cannot be matched.')
   })
 })

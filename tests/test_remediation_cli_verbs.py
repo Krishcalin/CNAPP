@@ -209,13 +209,9 @@ KNOWN_UNRESOLVED_FLAGS = {
     # prose after the command, not arguments to it
     ("account", "list-regions", "--all-regions"),
     ("bedrock-agentcore-control", "delete-code-interpreter", "--browser-id"),
-    ("bedrock-agentcore-control", "delete-registry-record", "--registry-identifier"),
-    ("bedrock-agentcore-control", "get-registry-record", "--registry-identifier"),
     ("bedrock-agentcore-control", "get-gateway-target", "--lookup-attributes"),
     ("bedrock-agentcore-control", "get-gateway-target", "--state"),
-    ("bedrock-agentcore-control", "submit-registry-record-for-approval", "--registry-identifier"),
     ("cloudfront", "update-distribution", "--script"),
-    ("cloudfront", "update-distribution", "--web-acl-id"),
     ("cloudtrail", "lookup-events", "--values-to-add"),
     ("dynamodb", "update-table", "--kms-key-id"),
     ("eks", "associate-encryption-config", "--all-namespaces"),
@@ -226,7 +222,6 @@ KNOWN_UNRESOLVED_FLAGS = {
     ("elb", "set-load-balancer-policies-of-listener", "--script"),
     ("elbv2", "modify-listener", "--script"),
     ("lambda", "list-functions", "--side-scan-lambda"),   # a MonitorCloud flag, in prose
-    ("lightsail", "disable-add-on", "--add-on-request"),  # named to say it is NOT the path
     ("memorydb", "describe-engine-versions", "--maintenance-window"),
     ("rds", "modify-db-cluster-parameter-group", "--ssl-mode"),
     ("rds", "modify-db-parameter-group", "--ssl-mode"),

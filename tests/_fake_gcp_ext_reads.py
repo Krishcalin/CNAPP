@@ -88,7 +88,7 @@ def approval_settings(project: str, *, enrolled: bool = True, inherited: bool = 
 
 def user(email: str, *, two_step: bool = True, enforced: bool = True, admin: bool = False,
          suspended: bool = False, archived: bool = False, ou: str = "/") -> dict:
-    return {"kind": "admin#directory#user", "id": str(abs(hash(email)) % 10**15), "primaryEmail": email,
+    return {"kind": "admin#directory#user", "id": str(F._stable_hash(email) % 10**15), "primaryEmail": email,
             "name": {"fullName": email.split("@")[0]}, "isAdmin": admin, "isDelegatedAdmin": False,
             "isEnrolledIn2Sv": two_step, "isEnforcedIn2Sv": enforced and two_step,
             "suspended": suspended, "archived": archived, "customerId": CUSTOMER,

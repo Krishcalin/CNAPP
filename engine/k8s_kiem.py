@@ -463,6 +463,17 @@ def analyze(col: Collection, cluster: ClusterInfo, issuer=None,
     # the cluster: that call kept the top 200 of however many pods could take the
     # cluster over, and ran out of budget, without a word. The cut is a scan caveat.
     sources = {e["src"] for e in g.edges("HAS_ROLE") if e["props"].get("api_token")}
+    # A pod the internet reaches through a LoadBalancer Service or an Ingress (D35's reads,
+    # engine/k8s_exposure): its path starts at the internet, as every cloud's does. A
+    # host-name-only exposure is conditioned (D34: names are not resolved).
+    if pods_ok:
+        from engine import k8s_exposure
+        exposed = k8s_exposure.attach(
+            g, lambda ns, name: _obj_id(uid, "Pod", ns, name),
+            k8s_exposure.exposed_pods(col.get("services"), col.get("ingresses"),
+                                      col.get("pods")))
+        if exposed:
+            sources = (sources - set(exposed)) | {k8s_exposure.INTERNET}
     crowns = frozenset(C.crown_nodes(g)) - {admin}
     res = cnapp_estate.enumerate_estate(
         g, sources, {admin}, crowns,

@@ -181,6 +181,9 @@ def test_the_worker_attaches_the_hubs_activity_to_a_cluster_scan():
         def put(self, key, payload):
             self[key] = payload
 
+        def get_latest(self, key):
+            return self.get(key)
+
     class Svc:
         scopes = Store()
         results = Results()

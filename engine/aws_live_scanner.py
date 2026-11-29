@@ -1679,7 +1679,7 @@ REMEDIATION_MAP = {
     "SEG-01": "Restrict the security group so the sensitive port is not open to 0.0.0.0/0. Revoke the world-open ingress and re-add it scoped to known CIDRs: aws ec2 revoke-security-group-ingress --group-id <SG_ID> --protocol tcp --port <PORT> --cidr 0.0.0.0/0 then aws ec2 authorize-security-group-ingress --group-id <SG_ID> --protocol tcp --port <PORT> --cidr <TRUSTED_CIDR>. Prefer to put an internet-facing ALB/NLB + WAF in front of the service rather than exposing the port directly.",
     "SEG-02": "Replace the overly-wide world-open port range with only the specific ports the workload needs. Revoke the broad rule: aws ec2 revoke-security-group-ingress --group-id <SG_ID> --protocol -1 --port -1 --cidr 0.0.0.0/0 (or the wide tcp/udp range). Then re-authorize just the required service ports scoped to trusted CIDRs: aws ec2 authorize-security-group-ingress --group-id <SG_ID> --protocol tcp --port <PORT> --cidr <TRUSTED_CIDR>.",
     "SEG-05": "Remove the indirect exposure: the referenced security group is itself open to 0.0.0.0/0, so an internet-reachable host in it can move to this group. Restrict the world-open group first: aws ec2 revoke-security-group-ingress --group-id <WORLD_OPEN_SG> --protocol tcp --port <PORT> --cidr 0.0.0.0/0 . Or replace the SG-to-SG reference here with a tighter source (aws ec2 revoke-security-group-ingress then authorize-security-group-ingress with a specific CIDR) so no chain from the internet exists.",
-    "CFN-03": "Associate WAF: aws cloudfront update-distribution --id <DIST_ID> --web-acl-id <WAF_ACL_ARN>",
+    "CFN-03": "Associate WAF: aws cloudfront get-distribution-config --id <DIST_ID> > dist.json ; set DistributionConfig.WebACLId to <WAF_ACL_ARN> and save the DistributionConfig object alone as dist-config.json ; aws cloudfront update-distribution --id <DIST_ID> --if-match <ETAG> --distribution-config file://dist-config.json",
     "CFN-06": "Restrict each custom origin to TLS 1.2: aws cloudfront update-distribution --id <DIST_ID> --if-match <ETAG> --distribution-config <CONFIG with CustomOriginConfig.OriginSslProtocols.Items=[\"TLSv1.2\"]>",
     "LMB-01": "Remove public access: aws lambda remove-permission --function-name <FUNC> --statement-id <SID>",
     "LMB-02": "Add VPC config: aws lambda update-function-configuration --function-name <FUNC> --vpc-config SubnetIds=<SUBNETS>,SecurityGroupIds=<SGS>",
@@ -16652,6 +16652,53 @@ class AWSLiveScanner:
         self._check_sagemaker_inference_experiments(sm)
         self._check_sagemaker_endpoint_redundancy(sm)
         self._check_sagemaker_tagging(sm)
+        # The AI inventory: which models an endpoint serves (inventory only, no check row).
+        self._sm_inventory(sm)
+
+    def _sm_inventory(self, sm):
+        """The AI inventory's SageMaker models, and the endpoints that serve each.
+
+        Reads ListModels, ListEndpoints and, per endpoint, DescribeEndpoint (its
+        EndpointConfigName) and DescribeEndpointConfig (ProductionVariants[].ModelName), the
+        names botocore 1.43.51 gives them. Inventory only: no check row is emitted, so no
+        finding changes. A list that does not answer leaves the region's family unread; an
+        endpoint whose detail does not answer is named, and a model no read endpoint serves
+        is then "not established", never "not deployed"."""
+        def pages(fn, key):
+            out, token = [], None
+            for _ in range(200):
+                resp = fn(**({"NextToken": token} if token else {})) or {}
+                out.extend(resp.get(key) or [])
+                token = resp.get("NextToken")
+                if not token or not isinstance(token, str):
+                    break
+            return out
+        try:
+            models = pages(sm.list_models, "Models")
+            endpoints = pages(sm.list_endpoints, "Endpoints")
+        except Exception as e:
+            self._ai_inv.unlisted("sagemaker", self.region,
+                                  f"the SageMaker models or endpoints could not be listed "
+                                  f"({type(e).__name__})")
+            return
+        served, failed = {}, []
+        for ep in endpoints:
+            name = (ep or {}).get("EndpointName")
+            if not name:
+                continue
+            try:
+                cfg_name = sm.describe_endpoint(EndpointName=name)["EndpointConfigName"]
+                cfg = sm.describe_endpoint_config(EndpointConfigName=cfg_name)
+            except Exception:
+                failed.append(name)
+                continue
+            for v in cfg.get("ProductionVariants") or ():
+                model = (v or {}).get("ModelName")
+                if model:
+                    served.setdefault(model, []).append(
+                        {"endpoint": name, "status": ep.get("EndpointStatus")})
+        self._ai_inv.sagemaker(self.region, models, served, failed)
+        self._ai_inv.listed("sagemaker", self.region)
 
     # ── slice 4.1: Security Hub parity ────────────────────────────────────────
     def _sm_page(self, sm, op, key, cid, label):

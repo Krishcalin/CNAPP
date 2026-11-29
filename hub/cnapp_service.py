@@ -2035,7 +2035,7 @@ class PlatformService(AspmService):
         from engine import cnapp_dast
         self._visible_scope(scope_uid, workspace_id, is_superadmin)
         try:
-            rep = cnapp_dast.parse_zap_traditional(doc)
+            rep = cnapp_dast.parse_report(doc)
         except cnapp_dast.DastError as e:
             raise ValueError(str(e)) from None
         self.dast_store.put(scope_uid, rep, imported_by=imported_by, now=int(self.clock()))
@@ -2360,6 +2360,7 @@ class PlatformService(AspmService):
                      "namespace": ((x.get("metadata") or {}).get("namespace"))}
                     for x in (p.get("runtime_policies") or []) if isinstance(x, dict)]
         inv = p.get("cluster_inventory")
+        out["image_coverage"] = self.image_coverage(scope_uid, inv)
         out.update(
             hygiene=hygiene, frameworks=frameworks,
             runtime={"window_hours": int(window_hours), "detections": detections,
@@ -5703,6 +5704,58 @@ class PlatformService(AspmService):
                                             f"list of running images" if unread else ""))}
         return rows
 
+    def _scope_registries(self, scope_uid: str) -> list:
+        ws = None
+        if self.scopes is not None and callable(getattr(self.scopes, "workspace_of_scope", None)):
+            ws = self.scopes.workspace_of_scope(scope_uid)
+        return self._registry_connectors_in_scope(ws)
+
+    def image_coverage(self, scope_uid: str, inv) -> dict:
+        """For every image the cluster's pods run (the stored scan's ``running_images``),
+        whether its CVEs were read: by the in-cluster runner (a scanned report from a node
+        the cluster vouches for, the rule ``engine/k8s_image_vulns`` draws paths by), by a
+        registry scan in the workspace (a scanned image with that digest or manifest-list
+        digest), by both, or by neither. An image neither read is unknown, so a path with no
+        vulnerable image is never mistaken for one whose images were all read."""
+        ri = (inv or {}).get("running_images") if isinstance(inv, dict) else None
+        if not isinstance(ri, dict):
+            return {"read": False,
+                    "why": "this scan holds no list of running images: scan the cluster again"
+                    if isinstance(inv, dict) else "scanned before the inventory was stored"}
+        try:
+            facts = self.k8s_runner_facts(scope_uid)
+        except Exception:                                 # noqa: BLE001
+            facts = None
+        vouched = ({n for n, v in facts.nodes.items() if v.report is not None}
+                   if facts is not None and facts.state == "read" else set())
+        reg = set()
+        for rc in self._scope_registries(scope_uid):
+            for im in (self._registry_last_scan(rc.connector_id) or {}).get("images") or ():
+                if im.get("ok"):
+                    reg |= {d for d in (im.get("digest"), im.get("index_digest"))
+                            if isinstance(d, str) and d.startswith("sha256:")}
+        counts = {"runner": 0, "registry": 0, "both": 0, "unknown": 0}
+        unknown = []
+        for img in ri.get("images") or ():
+            d = img.get("digest")
+            rep = facts.image(d) if facts is not None and facts.state == "read" else None
+            by_runner = bool(rep is not None and rep.facts.get("node") in vouched
+                             and rep.facts.get("state") == "scanned")
+            by_reg = d in reg
+            key = ("both" if by_runner and by_reg else "runner" if by_runner
+                   else "registry" if by_reg else "unknown")
+            counts[key] += 1
+            if key == "unknown":
+                unknown.append(img.get("ref"))
+        listed = len(ri.get("images") or [])
+        return {"read": True, "images": listed, "images_total": ri.get("images_total", listed),
+                "images_truncated": bool(ri.get("images_truncated")),
+                "by_runner": counts["runner"], "by_registry": counts["registry"],
+                "by_both": counts["both"], "unknown": counts["unknown"],
+                "no_digest": int(ri.get("no_digest") or 0),
+                "runner_state": facts.state if facts is not None else "unread",
+                **capped(sorted(unknown), 20, "unknown_images")}
+
     def registry_image_vulns(self, scope_uid: str) -> dict:
         """digest -> {"sources", "vulns"} from the latest scans of the registries in the
         scope's workspace (each image under its platform digest and, when it was resolved
@@ -7837,7 +7890,12 @@ class PlatformService(AspmService):
                 fields["workspace_id"] = workspace_id
                 state.upsert_aidr_decision(account_id, fields, now)
                 stored += 1
+        # D39: the control's request counts, when it sent any (counts only)
+        traffic = state.upsert_aidr_traffic(account_id, parsed.get("traffic") or [], now) \
+            if parsed.get("traffic") else 0
         return {"recorded": stored, "malformed": parsed.get("malformed", 0),
+                "traffic_windows": traffic,
+                "traffic_malformed": parsed.get("traffic_malformed", 0),
                 "skipped_content_fields": parsed.get("skipped_content_fields", 0),
                 "contents_not_read": aws_ingest_aidr.CONTENTS_NOT_READ}
 
@@ -7892,12 +7950,18 @@ class PlatformService(AspmService):
         if days not in AI.WINDOWS:
             raise ValueError(f"days must be one of {', '.join(str(d) for d in AI.WINDOWS)}")
         rows: List[dict] = []
+        traffic: List[dict] = []
         reporting = 0
+        now = int(self.clock())
         for a in self._ws_accounts(workspace_id, visible, onboarding_status="active"):
             got = self.state.list_aidr_decisions(a["account_id"]) if self.state is not None else []
             reporting += int(bool(got))
             rows += [{**r, "account": a["account_id"]} for r in got]
-        out = AI.runtime_rollup(rows, days=days, now=int(self.clock()))
+            if self.state is not None:
+                traffic += [{**t, "account": a["account_id"]} for t in
+                            self.state.list_aidr_traffic(a["account_id"],
+                                                         since=now - int(days) * 86400)]
+        out = AI.runtime_rollup(rows, days=days, now=now, traffic=traffic)
         out.update(accounts_reporting=reporting, entitled=self.aidr_entitled(workspace_id),
                    computed_at=self.clock())
         return out
@@ -8815,6 +8879,9 @@ class PlatformService(AspmService):
             cnapp_report.check(template, fmt)
         except Exception as e:                        # noqa: BLE001 - ReportError -> 400
             raise ValueError(str(e))
+        if account_id and template in cnapp_report.ORG_ONLY:
+            raise ValueError("the %s report is organization-wide: schedule it without an "
+                             "account" % template)
         if cadence not in rs.CADENCES:
             raise ValueError("cadence must be one of %s" % ", ".join(rs.CADENCES))
         if not (name or "").strip() or len(name) > 120:
@@ -9458,6 +9525,10 @@ class PlatformService(AspmService):
         from engine import cnapp_report
         if template not in cnapp_report.TEMPLATES:
             raise cnapp_report.ReportError("unknown report template %r" % (template,))
+        if account_id is not None and template in cnapp_report.ORG_ONLY:
+            raise cnapp_report.ReportError(
+                "the %s report is organization-wide: request it without an account"
+                % template)
         org = account_id is None
         if org:
             active = [a["account_id"] for a in self._ws_accounts(
@@ -9536,6 +9607,28 @@ class PlatformService(AspmService):
                     inputs, "license_findings", scanned, self.list_license_findings)
                 inputs["vex"] = self._report_reads(inputs, "vex", scanned,
                                                    self.list_vex_statements)
+
+        elif template == "dashboard-summary":
+            # The organization dashboard, every cloud: org scope only. Its "scanned" is
+            # every scanned scope of every cloud, so an estate with no AWS account is not
+            # reported as having nothing scanned.
+            inputs["scanned"] = [uid for uid, _, _ in self._scanned_estate(workspace_id,
+                                                                           visible)]
+            inputs["coverage"] = self.org_coverage(workspace_id=workspace_id, visible=visible)
+            inputs["compliance_frameworks"] = self.org_compliance_frameworks(
+                workspace_id=workspace_id, visible=visible)
+            inputs["trends"] = self.org_trends(workspace_id=workspace_id, visible=visible,
+                                               days=7)
+            inputs["ai_posture"] = self.org_ai_posture(workspace_id=workspace_id,
+                                                       visible=visible)
+            inputs["ai_runtime"] = self.org_ai_runtime(days=30, workspace_id=workspace_id,
+                                                       visible=visible)
+            if visible is not None:
+                unavailable["running_images"] = ("registries are workspace-wide, and this "
+                                                 "report is limited to visibility groups")
+            else:
+                inputs["running_images"] = self.org_running_vulnerable_images(
+                    workspace_id=workspace_id)
 
         elif template == "aspm":
             # P1.8 / P1.10: over the SAME accounts every other section of an org report

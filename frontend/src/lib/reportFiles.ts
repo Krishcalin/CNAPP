@@ -41,7 +41,21 @@ export const REPORT_TEMPLATES = [
     label: 'Application security (ASPM)',
     blurb: 'Code findings traced from commit to image to running workload, ranked by provenance tier, with the remediation SLA and the code KRAs.',
   },
+  {
+    id: 'dashboard-summary',
+    label: 'Dashboard summary',
+    blurb: 'Every cloud: what each source covers, compliance by framework, the seven-day trend, AI security, and running images with known vulnerabilities and their fixes.',
+    orgOnly: true,
+  },
 ] as const
+
+/** Why a template cannot be built at this scope, or null: an organization-wide template has
+ *  no account form (the hub answers 400 for it). */
+export function templateScopeReason(id: ReportTemplate, scope: string): string | null {
+  const t = REPORT_TEMPLATES.find((x) => x.id === id)
+  return t && 'orgOnly' in t && t.orgOnly && scope !== 'org'
+    ? 'This report covers the whole organization: switch the scope to Organization.' : null
+}
 
 export type ReportTemplate = (typeof REPORT_TEMPLATES)[number]['id']
 export const REPORT_FORMATS = ['pdf', 'docx'] as const

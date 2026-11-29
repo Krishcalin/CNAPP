@@ -226,6 +226,28 @@ function InventoryBoxes({ inv }: { inv: AiInventory }) {
         </div>
         {ac.length > 0 && <div className="flex flex-wrap gap-1 mt-2">{ac.map(([k, n]) => <Chip key={k}>{k.replace('AgentCore', 'AgentCore ')} · {n}</Chip>)}</div>}
       </Box>
+
+      {inv.sagemaker_deployment && (inv.sagemaker_models_total ?? 0) > 0 && (
+        <Box title={`SageMaker models · ${inv.sagemaker_models_total}`}
+          note={cutNote(inv.sagemaker_models?.length ?? 0, inv.sagemaker_models_total ?? 0, !!inv.sagemaker_models_truncated, 'models')}>
+          <div className="flex flex-wrap gap-1.5 mb-2">
+            <Chip>deployed · {inv.sagemaker_deployment.deployed}</Chip>
+            <Chip>not deployed · {inv.sagemaker_deployment.not_deployed}</Chip>
+            {inv.sagemaker_deployment.not_established > 0 && <Chip fg="var(--med)">not established · {inv.sagemaker_deployment.not_established}</Chip>}
+          </div>
+          <div className="flex flex-col gap-1">
+            {(inv.sagemaker_models ?? []).map((m, i) => (
+              <div key={i} className="flex items-center gap-2 text-xs">
+                <span className="font-semibold truncate flex-1">{m.name}</span>
+                <span className="text-ink3">{m.region}</span>
+                <span title={m.deployed_why ?? undefined} className={m.deployed === null ? 'text-ink3' : ''}>
+                  {m.deployed === true ? `served by ${m.endpoints.map((e) => `${e.endpoint} (${e.status ?? 'status not stated'})`).join(', ')}` : m.deployed === false ? 'no endpoint serves it' : 'not established'}
+                </span>
+              </div>
+            ))}
+          </div>
+        </Box>
+      )}
     </>
   )
 }
@@ -294,6 +316,7 @@ function AiRuntimeBody({ r }: { r: AiRuntime }) {
         <Tile n={r.targets_seen} label="Targets seen" />
         <Tile n={r.principals_seen} label="Principals seen" />
         <Tile n={r.requests} label="Requests checked" why={r.requests_why} />
+        {r.requests !== null && <Tile n={r.requests_blocked ?? null} label="Requests blocked" tone="var(--low)" why="The control did not count blocked requests." />}
       </div>
       {empty ? (
         <Card className="p-4 text-sm text-ink3">{empty}</Card>
@@ -327,7 +350,7 @@ function AiRuntimeBody({ r }: { r: AiRuntime }) {
             <div className="flex flex-wrap gap-1.5">
               {Object.entries(r.by_verdict).map(([v, n]) => <Chip key={v}>{v.toLowerCase()} · {n}</Chip>)}
             </div>
-            <p className="text-[11px] text-ink3 mt-2">{r.requests_why}</p>
+            <p className="text-[11px] text-ink3 mt-2">{r.requests_why ?? `Request counts from the control (${r.traffic_windows ?? 0} reported window${r.traffic_windows === 1 ? '' : 's'}).${r.traffic_note ? ' ' + r.traffic_note + '.' : ''}`}</p>
           </Box>
         </div>
       )}

@@ -1417,6 +1417,25 @@ scan makes, and only reads) and `tests/test_clusters_fleet.py`.
 
 ---
 
+## D39 · Take request counts from a runtime AI control? — **TAKEN: YES, COUNTS ONLY**
+
+**The ask.** The AI dashboard shows how many requests a runtime AI control (a prompt
+firewall) checked, blocked and flagged. The verdict lane (D2: MonitorCloud never inspects a
+prompt) took detections only, so the number of requests checked was "not recorded".
+
+**What was decided (the owner, 2026-11-29).** Yes: "start building 1, 3, 4, 5, 6, 7, 8, 9
+and 10", where 10 named this change. Within these limits, which hold:
+  * **Counts only.** A detection document may carry an optional `traffic` list: per
+    target and time window, `requests`, `blocked` and `flagged`. No other field of a
+    traffic row is read; a content field (prompt, response, matched text) is counted as
+    skipped, exactly as in a detection.
+  * **Pushed, never pulled.** The control sends the counts on the same ingest route; the
+    hub calls nothing.
+  * **Nothing is derived that was not sent.** With no counts, "requests checked" stays not
+    recorded; a "safe" figure is never computed from detections.
+
+**What enforces it.** `tests/test_d39_traffic.py`.
+
 ## D38 · Scan connected repositories for secrets, and import DAST results? — **TAKEN: YES, WITHIN NARROW LIMITS**
 
 **The ask.** A dashboard shows secrets found in code and dynamic (DAST) test results.

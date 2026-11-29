@@ -502,6 +502,8 @@ data "aws_iam_policy_document" "service_reads" {
       "monitoring:GetMetricStatistics",
       "sagemaker:DescribeDomain",
       "sagemaker:DescribeEndpointConfig",
+      "sagemaker:ListEndpoints",
+      "sagemaker:DescribeEndpoint",
       "sagemaker:DescribeFeatureGroup",
       "sagemaker:DescribeInferenceExperiment",
       "sagemaker:DescribeModel",

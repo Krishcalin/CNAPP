@@ -382,6 +382,9 @@ def _scope_svc(bundle):
         def put(self, key, payload):
             self[key] = payload
 
+        def get_latest(self, key):
+            return self.get(key)
+
     class Svc:
         scopes = Store()
         results = Results()

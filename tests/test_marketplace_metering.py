@@ -684,6 +684,10 @@ def _scope_job_svc(monkeypatch, *, scan_fails=False, meter_fails=False):
             def put(key, payload):
                 pass
 
+            @staticmethod
+            def get_latest(key):
+                return None
+
         def scope_session_factory(self, plugin, conn, uid):
             return object()
 

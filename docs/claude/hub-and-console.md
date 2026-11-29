@@ -588,6 +588,29 @@ console says so.
   engine modules is referenced by production code, or listed in `TEST_ONLY` with what
   production uses instead.
 
+### Every cloud's MTTR and digests, image coverage, request counts, Nuclei, the summary report
+
+- **MTTR and digests.** `cnapp_worker.run_scope_job` sends `notify_digest` after
+  `record_scope_lifecycle`. `/scopes/{uid}/mttr` and `/scopes/{uid}/drift` read the same
+  lifecycle store as AWS.
+- **Image coverage.** `PlatformService.image_coverage` reports, per image in
+  `running_images`, whether its CVEs were read:
+  - by the runner (a vouched node's scanned report);
+  - by a registry scan (digest or index digest);
+  - by both, or by neither.
+
+  `cluster_detail` carries it, and the cluster page's Workloads tab shows it.
+- **Request counts (D39, schema v58).** `aws_ingest_aidr.parse_traffic` reads only the
+  target, window and counts. `aidr_traffic` keeps one row per (account, target, window),
+  and a re-push replaces it. `runtime_rollup(traffic=...)` sums the windows that end in the
+  period, and says when one began before it.
+- **Nuclei.** `cnapp_dast.parse_report` routes an object with `site` to ZAP and a list to
+  Nuclei. The Nuclei fields are its `ResultEvent` json tags. The import route takes either.
+- **The dashboard summary report.** `cnapp_report` `dashboard-summary` is in `ORG_ONLY`:
+  - the account route answers 400;
+  - a schedule with an account is refused;
+  - `report_inputs` sets `scanned` to every cloud's scanned scopes.
+
 ### Guards against a check that cannot work
 
 `tests/test_aws_api_names.py` holds two guards.

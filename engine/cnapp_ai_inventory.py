@@ -26,7 +26,7 @@ from typing import Dict, List, Optional
 
 VERSION = 1
 #: The families whose list read decides whether an empty answer is a real 0.
-FAMILIES = ("agents", "knowledge_bases", "agentcore")
+FAMILIES = ("agents", "knowledge_bases", "agentcore", "sagemaker")
 #: The most records kept per family; past it the family says it was cut.
 MAX_ITEMS = 500
 
@@ -64,6 +64,7 @@ class AiInventory:
         self._kbs: Dict[str, dict] = {}
         self._agentcore: Dict[str, Dict[str, dict]] = {k: {} for k in AGENTCORE_FIELDS}
         self._targets: List[dict] = []
+        self._models: Dict[str, dict] = {}
         # per family, the regions whose listing answered, and the ones that did not (why)
         self._listed: Dict[str, set] = {f: set() for f in FAMILIES}
         self._unlisted: Dict[str, Dict[str, str]] = {f: {} for f in FAMILIES}
@@ -185,6 +186,27 @@ class AiInventory:
                               "host": _s(a.get("host")) if a.get("federated") else None,
                               "plaintext": bool(a.get("plaintext"))})
 
+    # ── SageMaker models ────────────────────────────────────────────────────
+    def sagemaker(self, region: str, models: List[dict], served: Dict[str, List[dict]],
+                  failed_endpoints: List[str]) -> None:
+        """``ListModels`` rows, with the endpoints that serve each (from DescribeEndpoint and
+        DescribeEndpointConfig). ``deployed`` is True when an endpoint serves the model,
+        False only when every endpoint's detail was read and none does, and None (not
+        established) when an endpoint's detail could not be read."""
+        for m in models or ():
+            if not isinstance(m, dict) or not m.get("ModelName"):
+                continue
+            name = m["ModelName"]
+            eps = list(served.get(name) or [])
+            deployed = True if eps else (None if failed_endpoints else False)
+            self._models[f"{region}:{name}"] = {
+                "name": _s(name), "arn": _s(m.get("ModelArn")), "region": _s(region),
+                "deployed": deployed, "endpoints": eps,
+                "in_service": any(e.get("status") == "InService" for e in eps),
+                "deployed_why": (None if deployed is not None else
+                                 f"{len(failed_endpoints)} endpoint(s) could not be read: "
+                                 f"{', '.join(sorted(failed_endpoints)[:5])}")}
+
     # ── the stored form ─────────────────────────────────────────────────────
     def to_dict(self) -> dict:
         agents = sorted(self._agents.values(), key=lambda a: (a["region"] or "", a["name"] or ""))
@@ -199,4 +221,7 @@ class AiInventory:
                                "unread": dict(sorted(self._unlisted[f].items()))}
                            for f in FAMILIES},
                 **_cut(agents, "agents"), **_cut(kbs, "knowledge_bases"),
-                "agentcore": agentcore, **_cut(self._targets, "gateway_targets")}
+                "agentcore": agentcore, **_cut(self._targets, "gateway_targets"),
+                **_cut(sorted(self._models.values(),
+                              key=lambda r: (r["region"] or "", r["name"] or "")),
+                       "sagemaker_models")}

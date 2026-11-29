@@ -545,8 +545,8 @@ CHECKS = _cd.register(
        ),
        remediation=(
            "Remove the wildcard principal from the profiling group policy: aws "
-           "codeguru-profiler get-policy --profiling-group-name <NAME> to read it, then "
-           "aws codeguru-profiler put-permission --profiling-group-name <NAME> "
+           "codeguruprofiler get-policy --profiling-group-name <NAME> to read it, then "
+           "aws codeguruprofiler put-permission --profiling-group-name <NAME> "
            "--action-group agentPermissions --principals <ROLE_ARN> naming specific "
            "principals"),
        risk=(
@@ -567,13 +567,13 @@ CHECKS = _cd.register(
                "internal class and method names, framework versions and which code paths "
                "carry load."),
        steps=(
-           "Read the policy: aws codeguru-profiler get-policy --profiling-group-name "
+           "Read the policy: aws codeguruprofiler get-policy --profiling-group-name "
            "<NAME>",
-           "Re-grant to specific principals: aws codeguru-profiler put-permission "
+           "Re-grant to specific principals: aws codeguruprofiler put-permission "
            "--profiling-group-name <NAME> --action-group agentPermissions --principals "
            "<ROLE_ARN>",
            "Or remove the grant completely if nothing external needs it: aws "
-           "codeguru-profiler remove-permission --profiling-group-name <NAME> "
+           "codeguruprofiler remove-permission --profiling-group-name <NAME> "
            "--action-group agentPermissions --revision-id <REV>",
            "Check the other profiling groups in the account. Policies here are usually "
            "copied between groups.")),

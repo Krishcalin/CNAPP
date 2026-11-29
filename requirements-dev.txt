@@ -14,3 +14,12 @@ httpx2==2.12.0
 # comment claiming tests/test_terraform_parity.py uses it was wrong; that file
 # importorskips `yaml`, not hcl2. Re-add it, at a real version, if a test ever
 # genuinely needs it.
+
+# Run the suite in parallel: python -m pytest tests/ -q -p no:randomly -n auto
+# (about 21 minutes on an 8-core host, against about an hour serially).
+pytest-xdist==3.8.0
+# tests/test_remediation_cli.py reads the AWS CLI's own command tables, so every
+# remediation command is checked against the CLI the customer runs. This release
+# requires botocore==1.43.51, the exact botocore requirements.txt pins; the test skips,
+# and says why, if the two ever disagree.
+awscli==1.45.51

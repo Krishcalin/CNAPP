@@ -315,7 +315,7 @@ def _scan_uri(uri, body, total=None):
     ("s3://a/model.keras", MF.keras_zip(MF.keras_config([MF.LAMBDA3])), "OW-MDL-04"),
     ("s3://a/m/saved_model.pb", MF.tf_readfile_in_function(), "ReadFile"),
     ("s3://a/model.pkl", MF.memo_stack_global(), "os.system"),
-])
+], ids=["tar.gz", "gguf", "onnx", "keras", "saved_model", "pkl"])
 def test_every_format_reaches_mart_04(uri, body, needle, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     s = _scan_uri(uri, body)

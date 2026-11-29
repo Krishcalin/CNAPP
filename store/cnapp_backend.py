@@ -373,6 +373,10 @@ class SqliteBackend(Backend):
         if aws_state_dialect.sqlite_needs_registry_admin(self.raw):
             self.raw.executescript(aws_state.REGISTRY_ADMIN_DDL)
             self.raw.commit()
+        # v58 (D39): request counts from the runtime AI control. Additive.
+        if aws_state_dialect.sqlite_needs_aidr_traffic(self.raw):
+            self.raw.executescript(aws_state.AIDR_TRAFFIC_DDL)
+            self.raw.commit()
         # v54: a connection's history. Additive, keyed on the table.
         if aws_state_dialect.sqlite_needs_connection_events(self.raw):
             self.raw.executescript(aws_state.CONNECTION_EVENTS_DDL)

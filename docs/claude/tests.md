@@ -6,7 +6,8 @@ Moved out of `CLAUDE.md`. `CLAUDE.md` holds the rules every task needs.
 
 ```bash
 pip install -r requirements-dev.txt              # boto3 is required even offline; use a venv
-python -m pytest tests/ -q -p no:randomly        # about 18,800 tests (174 skip, 1 xfail), no AWS credentials needed
+python -m pytest tests/ -q -p no:randomly        # about 18,900 tests (174 skip, 1 xfail), no AWS credentials needed
+python -m pytest tests/ -q -p no:randomly -n auto   # in parallel: about 21 minutes on 8 cores
 
 python tests/test_suite_ratchet.py --update      # after ADDING test functions: raise the floors
 python tests/test_aws_golden_parity.py --update  # after an INTENDED AWS output change only
@@ -25,6 +26,13 @@ Guards that keep a check from looking tested while it cannot run (the MCP-06 les
   response a test fakes uses botocore's names, and every `AWSLiveScanner` method that emits
   a finding is reachable from `run` or from production code. Non-AWS names that share an
   operation's name are listed with their reason.
+- `tests/test_remediation_cli.py`: every `aws ...` command in remediation text and finding
+  steps exists in the AWS CLI with those arguments, read from the CLI's own tables
+  (`awscli`, a test-only dependency pinned to the release that requires our botocore).
+  Quoted values are not read for flags; `logs tail` is listed as a CLI version 2 command.
+- `tests/test_cloud_golden_parity.py`: byte-for-byte golden outputs for Azure, Google Cloud,
+  Kubernetes and Oracle, from each cloud's exposed fake estate. Fake ids use a stable hash,
+  never Python's salted `hash()`.
 - `tests/test_provider_check_wiring.py`: every declared Azure, Google Cloud, Kubernetes and
   Oracle check is a dispatch-table key or under a named emitter, and every function in
   those modules is called by production code or listed as test-only with what production

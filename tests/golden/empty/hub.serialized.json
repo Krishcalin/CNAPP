@@ -70,8 +70,17 @@
      "us-east-1"
     ],
     "unread": {}
+   },
+   "sagemaker": {
+    "regions": [
+     "us-east-1"
+    ],
+    "unread": {}
    }
   },
+  "sagemaker_models": [],
+  "sagemaker_models_total": 0,
+  "sagemaker_models_truncated": false,
   "version": 1
  },
  "api_inventory": {

@@ -163,8 +163,68 @@ def parse(doc: Optional[dict]) -> dict:
             "first_seen": _clean(row.get("first_seen")),
             "last_seen": _clean(row.get("last_seen")),
         })
-    return {"detections": out, "skipped_content_fields": skipped,
-            "malformed": malformed, "error": ""}
+    traffic, t_malformed, t_skipped = parse_traffic(d.get("traffic"))
+    return {"detections": out, "skipped_content_fields": skipped + t_skipped,
+            "malformed": malformed, "error": "", "traffic": traffic,
+            "traffic_malformed": t_malformed}
+
+
+#: The fields a traffic count may carry (D39). Counts only: no prompt, no response, no
+#: user text, no matched string, so the lane stays content-blind.
+TRAFFIC_FIELDS = ("target", "window_start", "window_end", "requests", "blocked", "flagged")
+MAX_TRAFFIC_ROWS = 10_000
+
+
+def _epoch(v: Any) -> Optional[int]:
+    import datetime as _dt
+    s = _clean(v)
+    if not s:
+        return None
+    try:
+        d = _dt.datetime.fromisoformat(s.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if d.tzinfo is None:
+        d = d.replace(tzinfo=_dt.timezone.utc)
+    return int(d.timestamp())
+
+
+def _count(v: Any) -> Optional[int]:
+    if isinstance(v, bool) or not isinstance(v, int) or v < 0:
+        return None
+    return v
+
+
+def parse_traffic(rows: Any) -> Tuple[List[dict], int, int]:
+    """The optional ``traffic`` list (D39): per target and time window, how many requests
+    the control checked, blocked and flagged. ``(rows, malformed, content fields
+    skipped)``. A row needs a window whose end is not before its start and a ``requests``
+    count; ``blocked`` and ``flagged`` are optional counts no larger than ``requests``.
+    Any other field is not read, and a content field is counted as skipped."""
+    if rows is None:
+        return [], 0, 0
+    if not isinstance(rows, list):
+        return [], 1, 0
+    out: List[dict] = []
+    malformed = skipped = 0
+    for row in rows[:MAX_TRAFFIC_ROWS]:
+        if not isinstance(row, dict):
+            malformed += 1
+            continue
+        skipped += sum(1 for k in row if str(k).lower() in CONTENT_FIELDS)
+        start, end = _epoch(row.get("window_start")), _epoch(row.get("window_end"))
+        req = _count(row.get("requests"))
+        blk = _count(row.get("blocked")) if row.get("blocked") is not None else 0
+        flg = _count(row.get("flagged")) if row.get("flagged") is not None else 0
+        if (start is None or end is None or end < start or req is None or blk is None
+                or flg is None or blk + flg > req):
+            malformed += 1
+            continue
+        out.append({"target": _clean(row.get("target")), "window_start_epoch": start,
+                    "window_end_epoch": end, "requests": req, "blocked": blk,
+                    "flagged": flg})
+    malformed += max(0, len(rows) - MAX_TRAFFIC_ROWS)
+    return out, malformed, skipped
 
 
 def rate(detection: Optional[dict]) -> dict:
