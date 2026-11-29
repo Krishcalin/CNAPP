@@ -857,3 +857,27 @@ does) and words the fields that edge stores:
 
 It lists only the hops that are conditional or have an unread layer. A conditional hop with
 no stored reason, or a hop that is not in the graph, says so.
+
+## Patch compliance: what the scan stores (2026-11-29)
+
+`patch_overview` and `org_patch` read the `patch_compliance` slice of an account's latest
+stored scan. The AWS scan now writes it (`engine/aws_patch.py`; see
+`docs/claude/aws-live-scanner.md`). `serialize_scanner` carries two keys:
+
+- `patch_compliance`: `{"as_of_epoch", "instances"}` in the shape of `PatchDataset` in
+  `frontend/src/lib/patch.ts`. It is present when at least one region was read.
+- `patch_compliance_gap`: `{"reason", "missing_actions", "regions"}`. It is present when a
+  read was refused, throttled or failed, when a cap was reached, or when the scan did not
+  run the EC2 section.
+
+A stored scan with neither key was made before the collection existed. It is not a clean
+fleet.
+
+Fields a reader of the slice must allow for:
+
+- `released_epoch` of a missing patch is `null`. Systems Manager does not state it.
+- `severity_stated` is `false` when the vendor gave no severity. The row is then filed
+  MEDIUM, and `vendor_severity` holds what was read.
+- `missing_read` is `false` when the list of an instance was not read in full.
+  `missing_stated` is what Systems Manager counts.
+- `environment` is `Not tagged` or `Not stated` when no environment tag was read.

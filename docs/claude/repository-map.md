@@ -93,6 +93,7 @@ AWS-Security-Scanner/
 │   ├── aws_finding_detail.py       # Finding detail — risk/impact/step-by-step remediation for all 606 checks, pure offline data (GENERATED)
 │   ├── aws_engine_eol.py           # Managed-service EOL — honest EOL-* date signals for RDS/Aurora/ElastiCache/OpenSearch/Redshift, pure
 │   ├── aws_winvuln.py              # Windows OS-vuln — SSM DescribeInstancePatches real MSRC CVEs + WINEOL-* lifecycle, pure
+│   ├── aws_patch.py                # Patch compliance slice — SSM patch states + missing patches shaped for the Patch Management screen, pure
 │   ├── aws_sidescan_lambda.py      # Lambda artifact side-scan — zip/layer merge → OSV pipeline (DictExtractor subclass), pure
 │   ├── aws_sidescan_image.py       # Container-image side-scan — OCI/Docker layer overlay + ECR fetch → OSV pipeline, pure
 │   ├── aws_graph_neptune_loader.py # Neptune live loader — S3 bulk-load + openCypher runners (mock-tested), pure builders

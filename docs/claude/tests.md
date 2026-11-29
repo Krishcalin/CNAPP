@@ -50,6 +50,9 @@ Guards that keep a check from looking tested while it cannot run (the MCP-06 les
   Oracle check is a dispatch-table key or under a named emitter, and every function in
   those modules is called by production code or listed as test-only with what production
   uses instead.
+- `tests/test_aws_patch.py`: the patch compliance slice of the AWS scan. A refused,
+  throttled, failed or capped read is a stated gap, an instance Systems Manager does
+  not hold is UNMANAGED, and the hub serves the scanned payload unchanged.
 Coverage includes:
 - Data structures, risk scoring, compliance/remediation maps
 - _add() method auto-population of severity/compliance
