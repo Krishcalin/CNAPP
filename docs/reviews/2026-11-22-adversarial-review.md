@@ -11,11 +11,12 @@ not hold, the finding is left **open** and says so.
 Status: **fixed** (in the commit that adds this file, with a regression test), **partly
 fixed**, or **open** (not changed; the reason is given).
 
-54 findings: 46 fixed, 3 partly fixed, 5 open. (On 2026-11-29 the console findings C-7, C-8, C-9,
+54 findings: 49 fixed, 3 partly fixed, 2 open. (On 2026-11-29 the console findings C-7, C-8, C-9,
 C-12, C-15, C-18 and C-22, the hub findings A-4, A-8 and I-6, the Google Cloud finding K-5 and the
 Kubernetes finding K-1 were closed, and K-4 was fixed everywhere except the two places its row
-names; each row below says what was already fixed by then and what that pass changed. Still
-open, each for an owner's decision: A-3, A-6, K-3, K-7, K-8.)
+names; each row below says what was already fixed by then and what that pass changed. The
+owner then decided K-3, K-7 and K-8, and each was fixed as its row says. Still open, each for
+an owner's decision: A-3, A-6.)
 
 ## 1. Backend changes since the last review (`5faf3a5..f8c7154`)
 
@@ -63,7 +64,7 @@ open, each for an owner's decision: A-3, A-6, K-3, K-7, K-8.)
 | K-5 | MEDIUM | Google Cloud "not stated" WARN rows carry no NOT EVALUATED marker, so their controls count as failed and their checks as evaluated. | fixed: every Google Cloud WARN row is marked `NOT EVALUATED` where the row is made (`gcp_checks._result`, through `cnapp_finding.not_established`), the marker Azure's rows carry and `aws_state.is_not_evaluated` reads. No row changed between WARN and FAIL. Oracle Cloud had the same gap and takes the same line. Google Cloud scorecards change: controls that only such rows name move from failed to not evaluated, and checks with only such rows leave the evaluated count. |
 | K-6 | MEDIUM | AZ-AGW-02 raised (`min()` of nothing) on a gateway whose listeners name a profile the record does not list, aborting the scope's evaluation. | fixed |
 | K-7 | MEDIUM | GCP-VM-02 cites CIS-GCP 4.2 for any service account with the cloud-platform scope; 4.2 concerns the default account. | fixed (2026-11-29), by the owner's decision: the breadth is kept and 4.2 is cited only for the Compute Engine default service account. A citation belongs to a check id, not to a row, so the check id is split. GCP-VM-02 is the default account with the scope and cites 4.2. The new GCP-VM-39 is any other account with the scope and cites no CIS recommendation. An account whose email the record does not state fails GCP-VM-39 and is WARN (not established) on GCP-VM-02. Findings on other accounts move from GCP-VM-02 to GCP-VM-39 on the next scan. The KICS query `bc280331` fires for any account and is no longer mapped to GCP-VM-02. `tests/test_review_k7_default_account_scope.py`. |
-| K-8 | MEDIUM | GCP-IAM-02 fails on a Google-managed service agent holding Editor. | **open**: rests on a provider default not verifiable from the repository |
+| K-8 | MEDIUM | GCP-IAM-02 fails on a Google-managed service agent holding Editor. | fixed (2026-11-29), by the owner's decision, for the one agent Google's documentation names: the Google APIs Service Agent, `PROJECT_NUMBER@cloudservices.gserviceaccount.com`, which "is automatically granted the project editor role on the project" (docs.cloud.google.com/compute/docs/access/service-accounts and the service-agent table at docs.cloud.google.com/iam/docs/service-agents, read 2026-11-29). `roles/editor` to exactly that address for the record's own project number, on the project's own policy, is INFO naming the agent and the default grant. The address is compared whole. Another project's agent, a look-alike, another role, the agent at a folder or organization and every other service agent are still FAIL. So are the Compute Engine and App Engine default service accounts, which are user-managed. A project record that does not state its number is WARN, never INFO. `tests/test_review_k8_google_apis_service_agent.py`. Not covered: an agent Google grants Editor that those two pages do not list. |
 | K-9 | MEDIUM | GCP-NET-43 passed on a deny of one port, or of tagged instances only. | fixed |
 | K-10 | LOW-MEDIUM | GCP-NET-05 recognised "every port" only as the literal `0-65535` / `1-65535`. | fixed for ranges that together cover every port. `1-65534` still passes as "limited to specific ports". |
 | K-11 | LOW | GCP-NET-15 called a backend with no stated scheme internal; GCP-NET-14 printed an unread TLS floor as TLS_1_2. | fixed: WARN |

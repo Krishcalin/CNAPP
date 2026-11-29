@@ -17,7 +17,7 @@ import re
 from typing import Dict, List, Optional, Tuple
 
 from engine import gcp_common as G
-from engine.gcp_inventory import AssetRecord, Snapshot, bindings
+from engine.gcp_inventory import PROJECT_TYPE, AssetRecord, Snapshot, bindings
 
 SECTION = "GCP-IAM"
 
@@ -694,14 +694,84 @@ def _public_binding(rec: AssetRecord) -> Tuple[str, str]:
     return "PASS", "no public member"
 
 
+#: The one Google-managed service agent Google's documentation says is granted Editor by
+#: default, read on 2026-11-29. Addresses are written without a scheme: they are
+#: citations, and nothing here fetches them.
+#:   * Compute Engine, "Service accounts", section "Google APIs Service Agent": "all
+#:     projects enabled with Compute Engine come with a Google APIs Service Agent,
+#:     identifiable using the email: PROJECT_NUMBER@cloudservices.gserviceaccount.com" and
+#:     "By default, this service agent is automatically granted the project editor role
+#:     on the project".
+#:   * IAM, "Service agents" reference table: "Google APIs Service Agent",
+#:     "PROJECT_NUMBER@cloudservices.gserviceaccount.com", "Editor (Legacy)
+#:     (roles/editor)", "Granted on the project". No other row of that table names
+#:     roles/editor.
+GOOGLE_APIS_AGENT_SOURCE = (
+    "docs.cloud.google.com/compute/docs/access/service-accounts (section \"Google APIs "
+    "Service Agent\") and docs.cloud.google.com/iam/docs/service-agents, read 2026-11-29")
+_GOOGLE_APIS_AGENT_DOMAIN = "cloudservices.gserviceaccount.com"
+_GOOGLE_APIS_AGENT_ROLE = "roles/editor"
+
+
+def google_apis_service_agent(project_number: str) -> Optional[str]:
+    """The Google APIs Service Agent of the project with this NUMBER, in the address form
+    Google documents; None when ``project_number`` is not a number."""
+    n = str(project_number or "")
+    return f"{n}@{_GOOGLE_APIS_AGENT_DOMAIN}" if n.isdigit() else None
+
+
+def _agent_shaped(email: str) -> bool:
+    """Some project's Google APIs Service Agent, by the whole documented form: a number,
+    then the documented domain. Used only where the record does not say which project it
+    is, to tell "cannot be established" from a plain failure."""
+    local, _at, domain = str(email).partition("@")
+    return local.isdigit() and domain == _GOOGLE_APIS_AGENT_DOMAIN
+
+
 def _sa_admin(rec: AssetRecord) -> Tuple[str, str]:
+    """GCP-IAM-02. One grant is Google's own and is not failed: roles/editor to the
+    project's own Google APIs Service Agent, on that project's policy
+    (``GOOGLE_APIS_AGENT_SOURCE``; review 2026-11-22, K-8). The address is compared whole,
+    against the number of the project the record belongs to. So another project's agent, a
+    look-alike, the same agent with another role or at a folder or organization, and the
+    user-managed Compute Engine and App Engine default accounts are all failures, as
+    before. A project record that does not state its number cannot say whose agent it is:
+    that is WARN, never INFO."""
     if not rec.iam:
         return "WARN", "IAM policy not stated by Cloud Asset Inventory"
-    bad = [(role, m) for role, m, _c in bindings(rec.iam)
-           if m.startswith("serviceAccount:") and G.is_admin_role(role)]
+    is_project = rec.asset_type == PROJECT_TYPE
+    own_agent = google_apis_service_agent(rec.project) if is_project else None
+    bad, default, unknown = [], [], []
+    for role, m, _c in bindings(rec.iam):
+        if not (m.startswith("serviceAccount:") and G.is_admin_role(role)):
+            continue
+        email = G.member_email(m)
+        if role == _GOOGLE_APIS_AGENT_ROLE and own_agent is not None and email == own_agent:
+            default.append(email)
+        elif role == _GOOGLE_APIS_AGENT_ROLE and is_project and own_agent is None \
+                and _agent_shaped(email):
+            unknown.append(email)
+        else:
+            bad.append((role, email))
+    granted = (f"the Google APIs Service Agent {', '.join(sorted(set(default)))} holds "
+               f"{_GOOGLE_APIS_AGENT_ROLE} on its own project, which Google grants by "
+               f"default ({GOOGLE_APIS_AGENT_SOURCE})") if default else ""
+    unsettled = (f"{', '.join(sorted(set(unknown)))} holds {_GOOGLE_APIS_AGENT_ROLE} and has "
+                 f"the form of a Google APIs Service Agent, but the record does not state "
+                 f"the project number, so whether it is this project's agent (Google's "
+                 f"default grant) is not established") if unknown else ""
     if bad:
-        return "FAIL", "service accounts with administrative roles: " + ", ".join(
-            f"{G.member_email(m)} as {role}" for role, m in bad)
+        message = "service accounts with administrative roles: " + ", ".join(
+            f"{email} as {role}" for role, email in bad)
+        if unsettled:
+            message += ". " + unsettled[0].upper() + unsettled[1:]
+        if granted:
+            message += ". Not counted: " + granted
+        return "FAIL", message
+    if unsettled:
+        return "WARN", unsettled
+    if granted:
+        return "INFO", granted + "; no other service account holds a primitive or Admin role"
     return "PASS", "no service account holds a primitive or Admin role"
 
 
