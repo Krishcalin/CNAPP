@@ -42,8 +42,8 @@ import stat as _stat
 import struct
 from typing import List, Optional, Tuple
 
-from engine.aws_sidescan_vfs import (LRU, MAX_DIR_BYTES, MAX_MAP_BLOCKS, BlockDev, FsCorrupt,
-                                     FsUnsupported, Node, crc32c)
+from engine.aws_sidescan_vfs import (LRU, MAP_CACHE_EXTENTS, MAX_DIR_BYTES, MAX_MAP_BLOCKS,
+                                     BlockDev, FsCorrupt, FsUnsupported, Node, crc32c)
 
 XFS_SB_MAGIC = b"XFSB"
 DINODE_MAGIC = 0x494E
@@ -342,7 +342,8 @@ class XfsFs:
         if len(out) != ii.nextents:
             raise FsCorrupt(f"inode {ii.ino}: found {len(out)} extents, inode records "
                             f"{ii.nextents}")
-        ii.map = out
+        if len(out) <= MAP_CACHE_EXTENTS:
+            ii.map = out
         return out
 
     def _bmbt(self, ii: _Ino, fsb: int, level: int, out: list, seen: set) -> None:

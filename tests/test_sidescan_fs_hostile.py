@@ -737,3 +737,34 @@ def test_an_app_package_walk_that_stops_on_an_error_is_noted():
     assert [p.name for p in pkgs] == ["requests"]
     assert len(notes) == 1 and "walk of /opt stopped on an error" in notes[0]
     assert "RuntimeError" in notes[0] and "PARTIALLY" in notes[0]
+
+
+# ── block maps: a pointer block reused, and how much map an inode may keep ────
+def test_ext_indirect_pointer_block_reached_twice_is_refused():
+    """The extent tree refuses a block reached twice; the indirect walk did not, so one
+    pointer block named by two slots multiplied the walk."""
+    c = Ext4Craft("ubuntu-ext3")
+    ino = c.ino("/var/lib/indirect.bin")
+    off = c.inode_off(ino) + 0x28
+    single, double = struct.unpack_from("<2I", c.buf, off + 12 * 4)
+    shared = single or double
+    assert shared, "the image's indirect file has neither a single nor a double indirect block"
+    struct.pack_into("<2I", c.buf, off + 12 * 4, shared, shared)
+    ext = open_dev(c.dev())
+    assert ext.read_range("/var/lib/indirect.bin", 70 * 1024 * 1024, 16) is None
+    assert _gap_note(ext, "reached twice")
+
+
+@pytest.mark.parametrize("image", ["debian-ext4", "ubuntu-ext3", "amzn-gpt"])
+def test_a_block_map_too_large_to_keep_is_rebuilt_and_reads_the_same(image, monkeypatch):
+    want_ext = open_dev(BufDev(raw(image)))
+    files = sorted(want_ext.walk("/", 10 ** 6))
+    want = {p: _sha(want_ext.read_file(p) or b"") for p in files}
+    monkeypatch.setattr(e4, "MAP_CACHE_EXTENTS", 0)
+    monkeypatch.setattr(xf, "MAP_CACHE_EXTENTS", 0)
+    ext = open_dev(BufDev(raw(image)))
+    assert {p: _sha(ext.read_file(p) or b"") for p in sorted(ext.walk("/", 10 ** 6))} == want
+    assert ext.complete == want_ext.complete
+    for fs in ext._fss:
+        cached = getattr(fs, "_inodes", {})
+        assert all(getattr(ii, "map", None) in (None, []) for ii in cached.values())

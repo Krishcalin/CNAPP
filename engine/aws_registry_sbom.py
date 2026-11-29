@@ -178,7 +178,9 @@ def scan_pulled_layers(layers: List[bytes], *, repo: str, repo_uri: str, digest:
     # entry cap was hit, the merged filesystem is incomplete -> a missing package DB would read as
     # a false-clean scan. Drop the image rather than scan a partial rootfs.
     stats: dict = {}
-    ext = aws_sidescan.ImageLayerExtractor(layers, notes=n, stats=stats)
+    overlay: List[str] = []                 # this image's own, whatever ``n`` already holds
+    ext = aws_sidescan.ImageLayerExtractor(layers, notes=overlay, stats=stats)
+    n.extend(overlay)
     if stats.get("dropped_layers") or stats.get("truncated"):
         n.append(f"{repo}@{digest[:19]} rootfs incomplete "
                  f"(dropped_layers={stats.get('dropped_layers', 0)}, "
@@ -191,15 +193,12 @@ def scan_pulled_layers(layers: List[bytes], *, repo: str, repo_uri: str, digest:
         lost = ", ".join(stats["skipped_package_db"])
         n.append(f"{repo}@{digest[:19]} package database not read ({lost}) — fail-closed")
         return _fail(f"package-db-unread: {lost}")
-    mark = len(n)
     res = aws_sidescan.sidescan_filesystem(
         ext, feed, epss, kev, exploits, instance_id=node_id, do_secrets=do_secrets)
+    n.extend(res.notes)
     # The overlay's own notes (files it could not keep) belong to the result too: a caller
     # that reports ``result.notes`` then states everything this scan did not read.
-    for note in n[:mark]:
-        if note not in res.notes:
-            res.notes.append(note)
-    n.extend(x for x in res.notes if x not in n)
+    res.notes.extend(x for x in overlay if x not in res.notes)
     components = [_package_to_component(p) for p in res.packages]
     doc_id = registry_sbom_doc_id(repo_uri, digest, components) if components else None
     return RegistryImageResult(digest, tags, node_id, True, res, components, doc_id, "")

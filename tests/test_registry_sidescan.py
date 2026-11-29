@@ -286,3 +286,42 @@ def test_a_known_distribution_with_no_package_read_says_so():
     notes = aws_sidescan.sidescan_filesystem(ext, None, {}, set()).notes
     assert any("not decodable" in n for n in notes)
     assert not any("not a clean result" in n for n in notes)
+
+
+# ── the ECR path reports what a scanned image did NOT read ───────────────────
+def test_the_ecr_scan_emits_the_notes_of_an_image_it_did_scan():
+    """The notes were collected into a throwaway list, so a partly read image had no row."""
+    ecr = _ecr({"findings": []})
+    s = _scanner(ecr, images_on=True)
+    s._layer_get = lambda u: _layer2({"etc/os-release": _DEB12,
+                                      "app/node_modules/lodash/package.json":
+                                      b'{"name":"lodash","version":"4.17.20"}',
+                                      "opt/model.bin": b"\x00" * 10_000_001})
+    s._check_ecr()
+    assert any(r.check_id == "CWPP-05" for r in s.results)            # it was scanned
+    infos = [r.message for r in s.results if r.check_id == "CWPP-04" and r.status == "INFO"]
+    assert any("not a clean result" in m and "app@sha256:img" in m for m in infos), infos
+    assert any("1 image file(s) not read" in m and "/opt/model.bin" in m for m in infos), infos
+    assert not any("no vulnerability feed" in m for m in infos)
+
+
+def test_the_ecr_scan_reports_a_zstd_layer_as_an_image_not_scanned():
+    ecr = _ecr({"findings": []})
+    manifest = json.loads(ecr.batch_get_image.return_value["images"][0]["imageManifest"])
+    manifest["layers"].append({"mediaType": "application/vnd.oci.image.layer.v1.tar+zstd",
+                               "digest": "sha256:Z"})
+    ecr.batch_get_image.return_value = {"images": [{"imageManifest": json.dumps(manifest)}]}
+    s = _scanner(ecr, images_on=True)
+    s._check_ecr()
+    assert any(r.check_id == "CWPP-04" and r.status == "INFO" and "skipped" in r.message
+               and "zstd" in r.message for r in s.results)
+    assert not any(r.check_id in ("CWPP-05", "CWPP-06") for r in s.results)
+
+
+def test_the_notes_of_one_image_are_not_copied_onto_the_result_of_the_next():
+    shared = []
+    first = _pulled([_layer2({"etc/os-release": _DEB12, "var/lib/dpkg/status": _STATUS,
+                              "opt/model.bin": b"\x00" * 10_000_001})], shared)
+    second = _pulled([_layer2({"etc/os-release": _DEB12, "var/lib/dpkg/status": _STATUS})], shared)
+    assert any("/opt/model.bin" in n for n in first.result.notes)
+    assert not any("/opt/model.bin" in n for n in second.result.notes)

@@ -641,3 +641,62 @@ def test_parse_poetry_lock_ignores_fields_outside_a_package_block():
     assert ss.parse_poetry_lock(b'name = "x"\nversion = "1"\n') == []
     assert ss.parse_poetry_lock(b' [[package]]\nname = "x"\nversion = "1"\n') == []
     assert ss.parse_poetry_lock(b'[[package]]\nname = "x"\n') == []
+
+
+# ── a file budget that runs out says where it stopped ────────────────────────
+def test_scan_secrets_says_where_its_file_budget_ran_out():
+    ext = ss.DictExtractor({"/home/a/1": b"x", "/home/a/2": b"x", "/home/a/3": b"x",
+                            "/root/.aws/credentials": b"[default]\n"})
+    notes = []
+    found = ss.scan_secrets(ext, max_files=2, notes=notes)
+    assert found == []                                   # /root was never reached
+    assert len(notes) == 1 and "secret scan stopped at its 2-file budget under /home" in notes[0]
+    assert "/root" in notes[0] and "NOT scanned" in notes[0]
+
+
+def test_scan_secrets_within_its_budget_leaves_no_note():
+    ext = ss.DictExtractor({"/home/a/1": b"x", "/root/.aws/credentials": b"[default]\n"})
+    notes = []
+    assert [f.kind for f in ss.scan_secrets(ext, max_files=2, notes=notes)] == ["aws-credentials"]
+    assert notes == []
+
+
+# ── a version is package-supplied text; a comparator must not end the match ───
+@pytest.mark.parametrize("a,b,exp", [("1.2abc", "1.3", -1), ("1.x.3", "1.0.2", 1),
+                                     ("1.2-r1x", "1.2", 0)])
+def test_apk_vercmp_does_not_raise_on_a_malformed_version(a, b, exp):
+    assert ss.apk_vercmp(a, b) == exp
+
+
+def test_semver_prerelease_with_a_non_ascii_digit_does_not_raise():
+    assert ss.semver_vercmp("1.0.0-\u00b2", "1.0.0-1") == 1      # not a number: alphanumeric
+
+
+def _raising_cmp(a, b):
+    raise ValueError("Exceeds the limit (4300 digits) for integer string conversion")
+
+
+def test_match_vulns_notes_a_version_it_cannot_compare_and_matches_the_rest(monkeypatch):
+    real = ss.cmp_for
+    monkeypatch.setattr(ss, "cmp_for", lambda origin: _raising_cmp if origin == "pypi" else real(origin))
+    feed = ss.OSVFeed.from_records([
+        _osv("CVE-2099-1", "PyPI", "requests", "0", "3.0"),
+        _osv("CVE-2099-2", "Debian:12", "openssl", "0", "9.0")])
+    osr = ss.parse_os_release(b'ID=debian\nVERSION_ID="12"\n')
+    inv = [ss._lang_pkg("pypi", "requests", "2.19.0"),
+           ss.Package("openssl", "3.0.1", "amd64", "openssl", "3.0.1", osr.ecosystem, "", "dpkg")]
+    notes = []
+    got = ss.match_vulns(inv, feed, {}, set(), notes=notes)
+    assert [m.cve for m in got] == ["CVE-2099-2"]
+    assert len(notes) == 1 and "1 package version(s) could not be compared" in notes[0]
+    assert "requests 2.19.0 (ValueError)" in notes[0] and "NOT CVE-matched" in notes[0]
+    with pytest.raises(ValueError):                      # no notes: nothing would carry the gap
+        ss.match_vulns(inv, feed, {}, set())
+
+
+def test_sidescan_filesystem_reports_an_uncomparable_version_as_a_note(monkeypatch):
+    monkeypatch.setattr(ss, "cmp_for", lambda origin: _raising_cmp)
+    ext = ss.DictExtractor({"/app/requirements.txt": b"requests==2.19.0\n"})
+    feed = ss.OSVFeed.from_records([_osv("CVE-2099-1", "PyPI", "requests", "0", "3.0")])
+    res = ss.sidescan_filesystem(ext, feed, {}, set())
+    assert res.vulns == [] and any("could not be compared" in n for n in res.notes)

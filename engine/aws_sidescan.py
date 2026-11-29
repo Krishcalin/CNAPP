@@ -255,17 +255,23 @@ def merge_layers(layers: List[bytes], *, max_file_bytes: int = 10_000_000,
                 if bad:
                     files_this[bad] = (_SKIP, "skipped_unreadable")
                 continue
-        # whiteouts hit LOWER layers only: delete from `merged` BEFORE folding this layer
-        for d in opaque:
-            if d == "":
-                merged.clear()                   # root opaque clears the whole lower tree
-                continue
-            pref = "/" + d
-            for k in [k for k in merged if k == pref or k.startswith(pref + "/")]:
-                del merged[k]
-        for t in whiteout:
-            p = "/" + t
-            for k in [k for k in merged if k == p or k.startswith(p + "/")]:
+        # whiteouts hit LOWER layers only: delete from `merged` BEFORE folding this layer.
+        # One pass over the lower tree, however many whiteouts the layer holds: a scan of
+        # the whole map per whiteout was quadratic in a layer of nothing but whiteouts.
+        if "" in opaque:
+            merged.clear()                       # root opaque clears the whole lower tree
+        gone = {"/" + d for d in opaque if d != ""} | {"/" + t for t in whiteout}
+        if gone and merged:
+            def _hidden(k: str) -> bool:
+                if k in gone:
+                    return True
+                i = k.rfind("/")
+                while i > 0:
+                    if k[:i] in gone:
+                        return True
+                    i = k.rfind("/", 0, i)
+                return False
+            for k in [k for k in merged if _hidden(k)]:
                 del merged[k]
         merged.update({"/" + rel: v for rel, v in files_this.items()})
         try:
@@ -1114,7 +1120,13 @@ def _apk_parse(v: str):
         numpart, letter = ml.group(1), ml.group(2)
     else:
         numpart = v
-    nums = [int(x) for x in numpart.split(".") if x != ""]
+    # The version is text from a package database. A segment that is not a number
+    # ("2abc") compares by its leading digits; int() on it raised out of the whole match.
+    nums = []
+    for x in numpart.split("."):
+        if x != "":
+            lead = re.match(r"[0-9]+", x)
+            nums.append(int(lead.group(0)) if lead else 0)
     return nums, letter, suffix_w, suffix_n, rev
 
 
@@ -1168,7 +1180,8 @@ def _semver_pre_cmp(a: str, b: str) -> int:
         return -1
     ai, bi = a.split("."), b.split(".")
     for x, y in zip(ai, bi):
-        xd, yd = x.isdigit(), y.isdigit()
+        # ASCII digits only: str.isdigit() is also true of "\u00b2", which int() refuses
+        xd, yd = x.isascii() and x.isdigit(), y.isascii() and y.isdigit()
         if xd and yd:
             c = (int(x) > int(y)) - (int(x) < int(y))
         elif xd:
@@ -1545,20 +1558,35 @@ def enrich_match(rec: dict, pkg: Package, fixed: Optional[str],
 def match_vulns(inv: List[Package], feed: OSVFeed, epss_feed: Mapping[str, float],
                 kev_set: AbstractSet[str], exploit_set: AbstractSet[str] = frozenset(),
                 instance_id: str = "",
-                nvd: Optional[Mapping[str, dict]] = None) -> List[EnrichedMatch]:
+                nvd: Optional[Mapping[str, dict]] = None,
+                notes: Optional[List[str]] = None) -> List[EnrichedMatch]:
     """Match a package inventory against an OSV feed with ecosystem-correct
     version comparison. Dedups (cve, binary-name) to kill source-vs-binary
     double-counting. ``nvd`` (optional) is the NVD enrichment map used to fill a
-    CVSS base score the OSV record lacks."""
+    CVSS base score the OSV record lacks.
+
+    A version is text from a package database or a lockfile, and a comparator can refuse
+    it (a number of several thousand digits is one int() will not parse). With ``notes``
+    given, such a package is not compared, the rest of the inventory still is, and one note
+    says how many packages were NOT CVE-matched. Without ``notes`` the exception is raised
+    as before, because nothing would carry the gap."""
     out: List[EnrichedMatch] = []
     seen: set = set()
+    uncompared: List[str] = []
     for pkg in inv:
         cmp = cmp_for(pkg.origin)
         recs = feed.query(pkg.ecosystem, pkg.name, pkg.purl)
         if pkg.source and pkg.source != pkg.name:
             recs = recs + feed.query(pkg.ecosystem, pkg.source)
         for rec in recs:
-            affected, fixed = _record_affects(rec, pkg, cmp)
+            try:
+                affected, fixed = _record_affects(rec, pkg, cmp)
+            except Exception as e:
+                if notes is None:
+                    raise
+                uncompared.append(f"{pkg.name} {str(pkg.version)[:40]} "
+                                  f"({type(e).__name__})")
+                break                         # this package is not compared at all
             if not affected:
                 continue
             cve = prefer_cve(rec)
@@ -1567,6 +1595,12 @@ def match_vulns(inv: List[Package], feed: OSVFeed, epss_feed: Mapping[str, float
                 continue
             seen.add(key)
             out.append(enrich_match(rec, pkg, fixed, epss_feed, kev_set, exploit_set, nvd))
+    if uncompared and notes is not None:
+        more = len(uncompared) - 3
+        notes.append(f"{len(uncompared)} package version(s) could not be compared with the "
+                     f"vulnerability feed: {'; '.join(uncompared[:3])}"
+                     f"{f' and {more} more' if more > 0 else ''} — those packages were NOT "
+                     "CVE-matched")
     return out
 
 
@@ -2253,17 +2287,23 @@ def _preview(m: bytes) -> str:
 
 def scan_secrets(ext: FilesystemExtractor, roots=("/home", "/root", "/etc", "/var/www", "/opt", "/srv"),
                  max_files: int = 20000, max_file_bytes: int = 1_000_000,
-                 entropy_min: float = 4.0) -> List[SecretFinding]:
+                 entropy_min: float = 4.0,
+                 notes: Optional[List[str]] = None) -> List[SecretFinding]:
     """Scan the extracted filesystem for on-disk secrets: known sensitive paths +
     content regexes (entropy-gated for the noisy ones). Only a first4…last4
-    preview is retained — never the secret itself."""
+    preview is retained — never the secret itself. ``max_files`` is one budget across
+    all ``roots``; when it runs out with files left, ``notes`` says where the scan
+    stopped and which roots it never reached."""
     out: List[SecretFinding] = []
     scanned = 0
     seen_paths: set = set()
     # (a) known sensitive paths
-    for root in roots:
-        for path in ext.walk(root, max_files):
+    for ri, root in enumerate(roots):
+        capped = False
+        # One more than the budget that is left: a path past it is how the cap is seen.
+        for path in ext.walk(root, max_files - scanned + 1):
             if scanned >= max_files:
+                capped = True
                 break
             for kind, rx in _SECRET_PATHS:
                 if rx.search(path) and not path.endswith(".pub"):
@@ -2289,7 +2329,18 @@ def scan_secrets(ext: FilesystemExtractor, roots=("/home", "/root", "/etc", "/va
                                              match_preview=_preview(tok),
                                              entropy=round(shannon_entropy(tok_s), 2),
                                              severity="HIGH"))
+        if capped:
+            if notes is not None:
+                notes.append(file_cap_note("secret scan", max_files, root, roots[ri + 1:]))
+            break
     return out
+
+
+def file_cap_note(what: str, max_files: int, root: str, unreached) -> str:
+    """The note a scan leaves when its file budget ran out with files still unread."""
+    rest = ", ".join(unreached)
+    return (f"{what} stopped at its {max_files}-file budget under {root} — the rest of "
+            f"{root}{f' and all of {rest}' if rest else ''} was NOT scanned")
 
 
 def scan_text_secrets(data, source: str = "", entropy_min: float = 4.0) -> List[SecretFinding]:
@@ -2459,8 +2510,9 @@ def sidescan_filesystem(ext: FilesystemExtractor, feed: Optional[OSVFeed],
     if feed is None:
         notes.append("no vulnerability feed (--vuln-db) — CVE match skipped; inventory only")
     elif packages:
-        vulns = match_vulns(packages, feed, epss, kev, exploits, instance_id=instance_id)
-    secrets = scan_secrets(ext) if do_secrets else []
+        vulns = match_vulns(packages, feed, epss, kev, exploits, instance_id=instance_id,
+                            notes=notes)
+    secrets = scan_secrets(ext, notes=notes) if do_secrets else []
     malware: List["MalwareFinding"] = []
     if do_malware:
         from engine import aws_sidescan_malware         # near use; avoids an import cycle

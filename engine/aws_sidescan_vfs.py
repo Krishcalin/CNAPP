@@ -319,6 +319,11 @@ DEFAULT_MAX_DEPTH = 256
 MAX_DIR_BYTES = 64 * 1024 * 1024
 #: Index / btree blocks a single file's block map may visit before it is refused.
 MAX_MAP_BLOCKS = 65536
+#: A file's block map is kept on its cached inode only up to this many extents. A reader
+#: caches thousands of inodes and one map may hold a million extents, so a volume of files
+#: fragmented on purpose would otherwise hold them all at once; a larger map is rebuilt
+#: for each read instead.
+MAP_CACHE_EXTENTS = 256
 #: Directory names held in the listing cache, across all cached directories.
 DIR_CACHE_NAMES = 1_000_000
 _GAP_DETAIL = 12                     # how many unreadable entries are named individually
