@@ -45,6 +45,12 @@ clouds yet), and Google's ``azp`` names the client, not a requested audience.
 The Kubernetes ServiceAccount -> Azure managed identity edge stays in ``engine/cnapp_join``
 (it carries the per-pod audience decision); this module calls it and stitches the rest.
 
+ONE JOIN IS NOT A TRUST: a cluster's node and the cloud instance it runs on
+(``stitch_nodes``). It is an equality on the instance the node's own ``spec.providerID``
+names, drawn only when the union holds that instance, so the instance's identity is
+reachable from the pods on the node. A node whose instance nothing connected holds is a
+row with the reason, never an edge.
+
 Pure: stdlib + the graph engines, no I/O, no SDK.
 """
 from __future__ import annotations

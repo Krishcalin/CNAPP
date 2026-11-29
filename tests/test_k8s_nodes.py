@@ -532,3 +532,49 @@ def test_the_real_aws_scanner_names_an_instance_the_way_the_join_reads_it():
     aws.add_node(arn, "EC2Instance")
     (row,) = X.stitch_nodes(_union(_cluster_graph([node("a", AWS_ID)], []), aws))
     assert row["state"] == X.NODE_JOINED and row["instance"] == arn
+
+
+# ── the hub's cross-cloud view ───────────────────────────────────────────────
+def _hub_estate():
+    import test_cross_cloud_paths as H
+    objects = H._cluster_objects()
+    objects["nodes"] = [node("a", AWS_ID), node("bare"), node("s", VMSS_ID)]
+    objects["pods"] = [on(p, "a") for p in objects["pods"]]
+    svc, client = H._hub(cluster_objects=objects)
+    H._connect_cluster(client)
+    H._connect_azure(client)
+    H._scan_both(svc, client)
+    svc.registry.upsert_account(ACCT, now_epoch=1000, role_arn="r", external_id_ref="ssm://x")
+    svc.registry.set_onboarding_status(ACCT, "active", 1000)
+    svc.registry.bind_account(ACCT, "ws-a", 1000)
+    svc.results.put(ACCT, {"account": ACCT, "graph_full": _aws_graph().to_dict(),
+                           "attack_paths": [], "finding_catalog": [], "results": []})
+    return H, H._paths(client)
+
+
+def test_the_hub_serves_each_node_and_the_instance_it_is_or_why_not():
+    H, out = _hub_estate()
+    assert out["node_link_counts"] == {"joined": 1, "undetermined": 1, "unresolved": 1}
+    assert out["node_links_total"] == 3 and out["node_links_truncated"] is False
+    joined, scale_set, bare = out["node_links"]
+    assert joined["state"] == "joined" and joined["instance"] == EC2_ARN
+    assert joined["cluster_scope"] == H.CLUSTER_SCOPE and joined["identities"] == [PROFILE]
+    assert (joined["pods"], joined["pods_on_node_network"]) == (1, 0)
+    assert scale_set["state"] == "unresolved" and "scale set" in scale_set["reason"]
+    assert bare["state"] == "undetermined" and bare["reason"] == N.NOT_STATED
+    assert out["nodes"][joined["node"]] == {"kind": "KubeNode", "provider": "kubernetes",
+                                            "name": "a"}
+    assert out["nodes"][EC2_ARN]["provider"] == "aws"
+
+
+def test_the_hubs_path_from_a_pod_through_its_node_is_conditioned():
+    H, out = _hub_estate()
+    through = [p for p in out["paths"] if EC2_ARN in p["nodes"]]
+    assert through and all(p["conditioned"] for p in through)
+    assert through[0]["nodes"][:3] == [H.POD_NODE, _node_id("a"), EC2_ARN]
+    assert through[0]["nodes"][-1] == AWS_ADMIN
+
+
+def test_a_stored_estate_from_before_the_node_join_is_recomputed():
+    from hub import cnapp_service
+    assert cnapp_service.ESTATE_VIEW >= 6

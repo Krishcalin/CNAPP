@@ -1404,12 +1404,16 @@ decision. `deploy/kubernetes/overwatch-reader.yaml` grants `get` and `list` on `
 **What follows.**
   * A scan lists nodes and keeps only the count, how many report `Ready` as True, False or
     Unknown, how many are `spec.unschedulable`, and their `status.nodeInfo.kubeletVersion`
-    values (`engine/k8s_inventory.py`). No check reads a node.
+    values (`engine/k8s_inventory.py`). Since 2026-11-29 one check reads a node,
+    `K8S-NI-01`, and it reads only the name and `spec.providerID`.
   * A cluster whose role was applied before this change shows "degraded" with "apply
     overwatch-reader.yaml" until it is re-applied. Its scans still run, and the node count
     is shown as not read, never as zero.
-  * Node identity (`spec.providerID`, the kubelet's cloud identity) is still not drawn in
-    the graph: its per-distribution shapes are not verified from an official source.
+  * Node identity, the second purpose the decision named, is drawn since 2026-11-29
+    (`engine/k8s_nodes.py`): each node and the cloud instance its `spec.providerID` names,
+    by the shapes read from the cloud providers' own code (`docs/MULTICLOUD_ROADMAP.md`
+    §13). It uses the same `get` and `list` on `nodes` and no new grant. A value that is
+    not one of those shapes is reported as not established.
   * The EKS path inside the AWS scanner names its own reads, so it is unchanged.
 
 **What enforces it.** `tests/test_k8s_plugin.py` (the role grants exactly the reads a
