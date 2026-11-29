@@ -206,6 +206,69 @@ def test_d4_the_sdk_check_would_catch_a_probing_stub_provider():
     assert "list" not in caught and "create" not in caught
 
 
+#: The same line at the REST layer: a URL path that RUNS a model or an agent, which a
+#: transport that builds URLs itself (rather than calling an SDK method) would send. Each
+#: from the vendor's own definition:
+#:   * Azure OpenAI, data-plane inference spec (azure-rest-api-specs
+#:     cognitiveservices/data-plane/OpenAIInference/stable/2024-10-21, under /openai):
+#:     /deployments/{d}/chat/completions, /completions, /embeddings, /audio/transcriptions,
+#:     /audio/translations, /images/generations;
+#:   * Vertex AI, the aiplatform v1 discovery document's methods: :predict, :rawPredict,
+#:     :streamRawPredict, :directPredict, :serverStreamingPredict, :explain,
+#:     :generateContent, :streamGenerateContent, :countTokens, :computeTokens,
+#:     :embedContent, and an Agent Engine's :query and :streamQuery;
+#:   * Alibaba PAI-EAS: <EAS_ENDPOINT>/api/predict/<service> on *.pai-eas.aliyuncs.com;
+#:   * OCI Generative AI inference (the oci SDK's generative_ai_inference client):
+#:     /actions/chat, /actions/generateText, /actions/embedText, /actions/summarizeText,
+#:     /actions/rerankText, /actions/applyGuardrails.
+#: Scanned in providers/ and hub/, where URLs are built. Not in engine/, which names Azure
+#: data actions (".../chat/completions/action") as POLICY TEXT and builds no URL (rule 8).
+_REST_INFERENCE = re.compile(
+    r"/(chat/completions|completions|embeddings|images/generations"
+    r"|audio/(transcriptions|translations))\b"
+    r"|:(predict|rawPredict|streamRawPredict|directPredict|serverStreamingPredict|explain"
+    r"|generateContent|streamGenerateContent|countTokens|computeTokens|embedContent"
+    r"|query|streamQuery)\b"
+    r"|/api/predict/|pai-eas\.aliyuncs\.com"
+    r"|/actions/(chat|generateText|embedText|summarizeText|rerankText|applyGuardrails)\b"
+    r"|inference\.generativeai\.")
+
+
+def _rest_inference_literals(tree):
+    """(text, line) for every string literal, and every literal piece of an f-string, that
+    names an inference path."""
+    return [(n.value, n.lineno) for n in ast.walk(tree)
+            if isinstance(n, ast.Constant) and isinstance(n.value, str)
+            and _REST_INFERENCE.search(n.value)]
+
+
+def test_d4_no_transport_builds_an_inference_path():
+    offenders = []
+    for f in sorted(glob.glob(str(ROOT / "providers" / "*.py"))
+                    + glob.glob(str(ROOT / "hub" / "*.py"))):
+        for text, line in _rest_inference_literals(_tree(f)):
+            offenders.append(f"{os.path.relpath(f, ROOT)}:{line} -> {text[:80]!r}")
+    assert not offenders, (
+        "a transport builds a URL that runs a model or an agent, contradicting D4: "
+        f"{offenders}")
+
+
+def test_d4_the_rest_check_would_catch_an_inference_url():
+    stub = ast.parse(
+        'a = f"https://{acct}.openai.azure.com/openai/deployments/{d}/chat/completions"\n'
+        'b = "v1/projects/p/locations/l/endpoints/e:generateContent"\n'
+        'c = f"{name}:streamQuery"\n'
+        'd = "http://1.cn-hangzhou.pai-eas.aliyuncs.com/api/predict/svc"\n'
+        'e = "/20231130/actions/chat"\n')
+    assert len(_rest_inference_literals(stub)) == 5
+    reads = ast.parse(
+        'a = f"{acct}/deployments?api-version=2024-10-01"\n'
+        'b = "v1/{parent}/reasoningEngines"\n'
+        'c = "v1/organizations/1:searchAllResources"\n'
+        'd = "Microsoft.CognitiveServices/accounts/deployments/read"\n')
+    assert _rest_inference_literals(reads) == []
+
+
 def test_d4_every_permission_we_request_is_read_shaped():
     """The other half of the same promise. A ledger entry for a mutating action would be
     the first step across the line, and it would arrive in a policy document rather than

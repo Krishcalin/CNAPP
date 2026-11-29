@@ -320,7 +320,7 @@ Moved out of `CLAUDE.md`. `CLAUDE.md` holds the rules every task needs.
     to `<bucket>.storage.googleapis.com` with a dotless bucket no project in the scope holds
     FAILs. Google: a deleted bucket's name can be reused by anyone, and a dotted name needs
     domain verification, so dotted names and `c.storage.googleapis.com` are not judged. No
-    DNS lookup (D34). 374 GCP checks.
+    DNS lookup (D34). 384 GCP checks (`engine/gcp_checks.DEFS`, 2026-11-29).
 
 
 ## Agents (2026-11-29)
@@ -337,3 +337,12 @@ Moved out of `CLAUDE.md`. `CLAUDE.md` holds the rules every task needs.
 - **The checks.** Agent Engine is in `_AI_KINDS`, so GCP-AI-21/22 judge each agent, and both
   rest on the `vertex_agent_engines` family.
 - **The schemas** are vendored in `tests/gcp_discovery/` (`aiplatform.v1`, `dialogflow.v3`).
+- **The agents' own checks** (`gcp_checks_ai`):
+  - **GCP-AI-23:** no `encryptionSpec.kmsKeyName`.
+  - **GCP-AI-24:** a secret-named `spec.deploymentSpec.env` variable with a literal value
+    (`gcp_checks_serverless.secret_env_names`, names only). `secretEnv` is the fix.
+  - **GCP-AI-25:** a CX agent with Cloud Logging or interaction logging on and no
+    `securitySettings`. Per-parameter redaction is not read.
+  - gcloud has no command group for Agent Engine or Dialogflow CX, so each fix names the gcloud
+    step that exists (`kms keys create`, `secrets create`, `logging buckets update`) and the
+    API field.

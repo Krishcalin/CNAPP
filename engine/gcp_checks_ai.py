@@ -30,6 +30,7 @@ from __future__ import annotations
 from typing import Dict, Optional, Tuple
 
 from engine import gcp_common as G
+from engine.gcp_checks_serverless import secret_env_names
 from engine.gcp_inventory import AssetRecord
 
 SECTION = "GCP-AI"
@@ -326,6 +327,67 @@ _D += [
               "Rebuild the index with the key and redeploy it.",
               "Scope to indexes built from regulated documents."),
              "vertex_indexes", "list Vector Search indexes"),
+    # Agents (aiplatform v1 ReasoningEngine, dialogflow v3 Agent). gcloud has no command
+    # group for Agent Engine or for Dialogflow CX, so each fix names the gcloud step that
+    # exists and the API field the change is made through.
+    G.define("GCP-AI-23", SECTION, "LOW", G.AT_REST,
+             "gcloud kms keys create <KEY> --keyring=<KEYRING> --location=<REGION> "
+             "--purpose=encryption, then recreate the agent with encryptionSpec.kmsKeyName "
+             "set to that key (CreateReasoningEngine)",
+             "The Vertex AI Agent Engine agent has no customer-managed encryption key. The "
+             "ReasoningEngine's encryptionSpec, when set, protects the agent and all its "
+             "sub-resources (its sessions and memories among them) with a key the "
+             "organization holds. Without it they are encrypted with Google-managed keys only, "
+             "so the organization cannot revoke access to them or audit their decryption. This "
+             "check reads the agent's configuration. No session or memory is read.",
+             "An agent's stored conversations cannot be revoked or audited through a key the "
+             "organization holds.",
+             ("Create a key in the agent's region and grant the Vertex AI service agent the "
+              "encrypter/decrypter role on it.",
+              "Recreate the agent with encryptionSpec.kmsKeyName set to the key, and move its "
+              "traffic to the new agent.",
+              "Re-run the scan."),
+             "vertex_agent_engines", "list Vertex AI Agent Engine agents"),
+    G.define("GCP-AI-24", SECTION, "MEDIUM", G.CRED_ROTATION,
+             "gcloud secrets create <SECRET> --data-file=-, then move the variable from "
+             "spec.deploymentSpec.env to spec.deploymentSpec.secretEnv (UpdateReasoningEngine)",
+             "The Vertex AI Agent Engine agent sets an environment variable whose name says it "
+             "is a secret (a key, token, password or credential) with a literal value. The "
+             "deployment spec, with every variable's value, is returned to anyone who can read "
+             "the agent, and it is exported by Cloud Asset Inventory. An agent's tools run with "
+             "that credential, and a prompt injection that reaches a tool can use it. "
+             "secretEnv reads the value from Secret Manager instead, which keeps it out of "
+             "configuration and audits every read. This check matches the variable NAME only "
+             "and never records the value.",
+             "A credential the agent uses is readable by everyone who can view its "
+             "configuration.",
+             ("Create the secret in Secret Manager and grant the AI Platform service agent "
+              "roles/secretmanager.secretAccessor on it.",
+              "Update the agent so the variable is in secretEnv (secretRef to the secret) and "
+              "not in env, then rotate the exposed credential.",
+              "Re-run the scan."),
+             "vertex_agent_engines", "list Vertex AI Agent Engine agents"),
+    G.define("GCP-AI-25", SECTION, "MEDIUM", G.CONFIG,
+             "gcloud logging buckets update _Default --location=global "
+             "--retention-days=<DAYS>, then set the agent's securitySettings to a "
+             "SecuritySettings with redaction and retention (agents.patch, "
+             "updateMask=securitySettings)",
+             "The Dialogflow CX agent writes conversations to logs (Cloud Logging, or "
+             "Dialogflow interaction logging) and names no security settings. Google's "
+             "security settings are what control how data is redacted in Cloud Logging and in "
+             "the conversation history, and how long it is kept. Without them, what end users "
+             "type (account numbers, addresses, health details) is logged as it was said, "
+             "under the log bucket's own retention, and is readable by everyone who can read "
+             "those logs. Per-parameter redaction is configured on the agent's parameters and "
+             "is not read by this check.",
+             "End users' conversations are kept in logs with no agent-level redaction or "
+             "retention policy.",
+             ("Create a SecuritySettings in the agent's location with a redaction strategy "
+              "(Sensitive Data Protection templates) and a retention window.",
+              "Set it on the agent (Agent settings, Security; or agents.patch with "
+              "updateMask=securitySettings).",
+              "If the logs are not needed, turn Cloud Logging and interaction logging off."),
+             "dialogflow_agents", "list Dialogflow CX agents"),
 ]
 DEFS = {d.id: d for d in _D}
 
@@ -562,6 +624,40 @@ def _gemini_api(rec: AssetRecord) -> Tuple[str, str]:
         ("PASS", f"Generative Language API {state}")
 
 
+def _agent_secret_env(rec: AssetRecord) -> Tuple[str, str]:
+    """aiplatform v1 ReasoningEngineSpecDeploymentSpec.env: {name, value} pairs; a secret
+    held through Secret Manager is in secretEnv, never here. Names only."""
+    env = G.prop(rec, "spec", "deploymentSpec", "env") or []
+    literal = {str(e.get("name")): e.get("value") for e in env if isinstance(e, dict)}
+    names = secret_env_names(literal)
+    if names:
+        return "FAIL", "literal values in secret-named variables: " + ", ".join(names)
+    if not G.prop(rec, "spec", "deploymentSpec"):
+        return "PASS", "no deployment spec, so no environment variable is set"
+    return "PASS", "no secret-named variable holds a literal value"
+
+
+def _cx_logging_unprotected(rec: AssetRecord) -> Tuple[str, str]:
+    """dialogflow v3 Agent: advancedSettings.loggingSettings.enableStackdriverLogging
+    ("Enables Google Cloud Logging") and enableInteractionLogging ("Enables DF Interaction
+    logging"), and the deprecated top-level enableStackdriverLogging; securitySettings
+    names the agent's SecuritySettings. A boolean left false is omitted from the record
+    (proto3 JSON), so an absent flag is off."""
+    logging = G.prop(rec, "advancedSettings", "loggingSettings") or {}
+    on = [n for n, v in (("Cloud Logging", logging.get("enableStackdriverLogging")
+                          or G.prop(rec, "enableStackdriverLogging")),
+                         ("interaction logging", logging.get("enableInteractionLogging")))
+          if v is True]
+    settings = str(G.prop(rec, "securitySettings") or "").strip()
+    if not on:
+        return "PASS", "conversations are not logged"
+    if settings:
+        return "PASS", (f"{' and '.join(on)} on, with security settings "
+                        f"{settings.rsplit('/', 1)[-1]}")
+    return "FAIL", (f"{' and '.join(on)} on, and no security settings (redaction, retention) "
+                    f"are named; per-parameter redaction is not read")
+
+
 CHECKS: Dict[str, tuple] = {
     "GCP-AI-01": ("notebook_instances", _nb_public_ip),
     "GCP-AI-02": ("notebook_instances", _nb_root),
@@ -583,6 +679,9 @@ CHECKS: Dict[str, tuple] = {
     "GCP-AI-18": ("vertex_index_endpoints", _index_endpoint_public),
     "GCP-AI-19": ("vertex_feature_stores", _vertex_cmek),
     "GCP-AI-20": ("vertex_indexes", _index_cmek),
+    "GCP-AI-23": ("vertex_agent_engines", _vertex_cmek),
+    "GCP-AI-24": ("vertex_agent_engines", _agent_secret_env),
+    "GCP-AI-25": ("dialogflow_agents", _cx_logging_unprotected),
 }
 PROJECT_CHECKS: Dict[str, tuple] = {}
 

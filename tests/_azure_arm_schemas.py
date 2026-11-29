@@ -72,6 +72,9 @@ ROOTS: Dict[str, Tuple[str, str]] = {
         "machinelearningservices/resource-manager/Microsoft.MachineLearningServices/"
         "MachineLearningServices/stable/2026-09-01/openapi.json", "Workspace"),
     "microsoft.network/applicationgateways": (_N + "applicationGateway.json", "ApplicationGateway"),
+    # the DNS zones engine/azure_dns reads (its record sets are an ARM read, 2018-05-01)
+    "microsoft.network/dnszones": ("dns/resource-manager/Microsoft.Network/Dns/stable/2018-05-01/"
+                                   "dns.json", "Zone"),
     "microsoft.network/applicationgatewaywebapplicationfirewallpolicies": (
         _N + "applicationGateway.json", "WebApplicationFirewallPolicy"),
     "microsoft.network/loadbalancers": (_N + "loadBalancer.json", "LoadBalancer"),
@@ -97,6 +100,58 @@ ROOTS: Dict[str, Tuple[str, str]] = {
         "web/resource-manager/Microsoft.Web/AppService/stable/2026-09-01/openapi.json", "Site"),
 }
 
+_CS = "cognitiveservices/resource-manager/Microsoft.CognitiveServices/CognitiveServices/stable/"
+_SEC = "security/resource-manager/Microsoft.Security/Security/"
+_DIAG = ("monitor/resource-manager/Microsoft.Insights/Insights/preview/2021-05-01-preview/"
+         "diagnosticsSettings_API.json", "DiagnosticSettingsResource")
+
+#: engine/azure_arm read name -> (file under specification/, the definition of ONE item it
+#: returns), at the read's own api-version: a Resource Manager read names its version, so
+#: the specification is that version's, not the newest.
+ARM_ROOTS: Dict[str, Tuple[str, str]] = {
+    "sub_diagnostics": _DIAG,
+    "keyvault_diagnostics": _DIAG,
+    "databricks_diagnostics": _DIAG,
+    "ai_diagnostics": _DIAG,
+    "defender_pricings": (_SEC + "stable/2024-01-01/pricings.json", "Pricing"),
+    # 2023-12-01-preview's security contacts are specified in its merged file
+    "security_contacts": (_SEC + "preview/2023-12-01-preview/security-Automations.json",
+                          "SecurityContact"),
+    "security_settings": (_SEC + "stable/2022-05-01/settings.json", "Setting"),
+    "vuln_settings": (_SEC + "stable/2023-05-01/ServerVulnerabilityAssessmentsSettings.json",
+                      "ServerVulnerabilityAssessmentsSetting"),
+    "rbac_eligibility": (
+        "authorization/resource-manager/Microsoft.Authorization/Authorization/stable/2020-10-01/"
+        "RoleEligibilityScheduleInstance.json", "RoleEligibilityScheduleInstance"),
+    "locks": ("resources/resource-manager/Microsoft.Authorization/locks/stable/2020-05-01/"
+              "locks.json", "ManagementLockObject"),
+    "subscription_policy": (
+        "subscription/resource-manager/Microsoft.Subscription/Subscription/stable/2021-10-01/"
+        "subscriptions.json", "GetTenantPolicyResponse"),
+    "keyvault_keys": ("keyvault/resource-manager/Microsoft.KeyVault/KeyVault/stable/2023-07-01/"
+                      "keys.json", "Key"),
+    "keyvault_secrets": ("keyvault/resource-manager/Microsoft.KeyVault/KeyVault/stable/"
+                         "2023-07-01/secrets.json", "Secret"),
+    "blob_service": ("storage/resource-manager/Microsoft.Storage/Storage/stable/2023-01-01/"
+                     "blob.json", "BlobServiceProperties"),
+    "file_service": ("storage/resource-manager/Microsoft.Storage/Storage/stable/2023-01-01/"
+                     "file.json", "FileServiceProperties"),
+    "dns_record_sets": ("dns/resource-manager/Microsoft.Network/Dns/stable/2018-05-01/dns.json",
+                        "RecordSet"),
+    "ai_deployments": (_CS + "2024-10-01/cognitiveservices.json", "Deployment"),
+    "ai_rai_policies": (_CS + "2024-10-01/cognitiveservices.json", "RaiPolicy"),
+    "ai_agent_applications": (_CS + "2025-12-01/cognitiveservices.json", "AgentApplication"),
+    "ai_agent_deployments": (_CS + "2025-12-01/cognitiveservices.json", "AgentDeployment"),
+}
+
+#: Reads made through a source of their own, not engine/azure_arm: the blob containers
+#: (providers/azure_client.BlobContainerSource, Blob Containers - List at
+#: STORAGE_API_VERSION 2023-01-01, a ListContainerItems of value[] ListContainerItem).
+SOURCE_ROOTS: Dict[str, Tuple[str, str]] = {
+    "blob_containers": ("storage/resource-manager/Microsoft.Storage/Storage/stable/2023-01-01/"
+                        "blob.json", "ListContainerItem"),
+}
+
 #: Resource Graph types no REST specification defines, so their reads are not resolved.
 NO_SPEC: Dict[str, str] = {
     "microsoft.network/effectivesecurityadminrules": (
@@ -107,6 +162,11 @@ NO_SPEC: Dict[str, str] = {
 
 def root_ref(arm_type: str) -> str:
     f, d = ROOTS[arm_type]
+    return f"{f}#{d}"
+
+
+def arm_root_ref(read: str) -> str:
+    f, d = ARM_ROOTS[read]
     return f"{f}#{d}"
 
 

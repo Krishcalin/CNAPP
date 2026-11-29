@@ -34,10 +34,16 @@ Guards that keep a check from looking tested while it cannot run (the MCP-06 les
   Kubernetes and Oracle, from each cloud's exposed fake estate. Fake ids use a stable hash,
   never Python's salted `hash()`. The Google Cloud estate is built and scanned with
   `time.time` frozen to `COLLECTED_AT`, because its fixtures date ages from the wall clock.
-- `tests/test_azure_field_shapes.py`: every property the Azure checks read off a Resource
-  Graph record resolves against the Resource Manager specifications
-  (`tests/azure_schemas/arm.json`, from `tests/_azure_arm_refresh.py`), the twin of
-  `tests/test_gcp_field_shapes.py`. A misspelt field fails the resolver's own self-test.
+- `tests/test_azure_field_shapes.py`: every property the Azure checks read resolves against
+  the Resource Manager specifications (`tests/azure_schemas/arm.json`, from
+  `tests/_azure_arm_refresh.py`), the twin of `tests/test_gcp_field_shapes.py`.
+  - It covers a Resource Graph record's `properties`, and every Resource Manager read's
+    items, at that read's own api-version.
+  - A static sweep checks the resource modules' literal keys.
+  - `KNOWN_DIVERGENCES` holds each read the specification does not declare, with why.
+- `tests/test_decisions.py`, D4 at the REST layer: no string in `providers/` or `hub/` names an
+  inference path (Azure OpenAI, Vertex AI and Agent Engine, PAI-EAS, OCI Generative AI). Each
+  path is taken from the vendor's own definition.
 - `tests/test_provider_check_wiring.py`: every declared Azure, Google Cloud, Kubernetes and
   Oracle check is a dispatch-table key or under a named emitter, and every function in
   those modules is called by production code or listed as test-only with what production

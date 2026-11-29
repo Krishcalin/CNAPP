@@ -29,7 +29,7 @@ Resource Graph. It reads the directory through Microsoft Graph. It never writes 
 | Where | Grant | Why |
 |---|---|---|
 | Microsoft Graph | `Policy.Read.All` | Security defaults, the authorization policy, Conditional Access |
-| Microsoft Graph | `RoleManagement.Read.Directory` | Who holds directory roles |
+| Microsoft Graph | `RoleManagement.Read.Directory` | Who holds directory roles, active and PIM-eligible |
 | Microsoft Graph | `Application.Read.All` | App registrations, their secrets' ages, and what each app may do in Graph |
 | Microsoft Graph | `AuditLog.Read.All` | The MFA registration report |
 | Microsoft Graph | `GroupMember.Read.All` | The members of groups that hold an Azure role or Global / Privileged Role Administrator, so a role held through a group is followed to the identities in it |

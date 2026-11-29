@@ -234,9 +234,9 @@ export function DastPanel({ coverage }: { coverage: OrgCoverage | null }) {
     <Panel title="DAST (imported)">
       {loading ? <Loader /> : (
         <PanelState input={{ error, connected: conn ?? (data?.reports.length ?? 0) > 0, count: data?.findings,
-          hint: 'Import a ZAP Traditional JSON report, a Nuclei JSON export or a Burp XML export for a scope: POST /scopes/{uid}/dast. MonitorCloud never probes an application itself.',
+          hint: 'Import a ZAP Traditional JSON report, a Nuclei JSON export or a Burp XML export on a scope\'s Attack Surface page, or POST /scopes/{uid}/dast. MonitorCloud never probes an application itself.',
           emptyText: 'The imported reports hold no alert.' }}>
-          <p className="text-xs text-ink3 mb-2">{data?.reports.length} imported report{data?.reports.length === 1 ? '' : 's'}; the latest per scope. Severity is ZAP's risk word.</p>
+          <p className="text-xs text-ink3 mb-2">{data?.reports.length} imported report{data?.reports.length === 1 ? '' : 's'}; the latest per scope. Severity is each tool's own word, mapped to MonitorCloud's.</p>
           <div className="flex flex-wrap gap-1.5 mb-2">
             {Object.entries(data?.by_severity ?? {}).filter(([, n]) => n).map(([s, n]) => <Chip key={s} fg={sevColor(s)}>{s.toLowerCase()} · {n}</Chip>)}
             {Object.entries(data?.by_method ?? {}).map(([m, n]) => <Chip key={m}>{m} · {n}</Chip>)}

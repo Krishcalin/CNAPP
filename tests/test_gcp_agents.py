@@ -99,3 +99,41 @@ def test_the_exposed_estate_carries_an_agent_fail_and_an_agent_warn():
     ops, draft = _rows(a, "ops-agent"), _rows(a, "draft-agent")
     assert ("FAIL", "GCP-AI-21") in ops
     assert {s for s, _c in draft} == {"WARN"}
+
+
+# ── GCP-AI-23..25: the agents' own configuration ──────────────────────────────
+def _verdict(cid, row):
+    from engine import gcp_checks as C
+    _fam, fn = C.CHECKS[cid]
+    return fn(I._record(row))
+
+
+def test_agent_engine_cmek():
+    assert _verdict("GCP-AI-23", XA.agent_engine("a", kms=XA.KMS))[0] == "PASS"
+    assert _verdict("GCP-AI-23", XA.agent_engine("a"))[0] == "FAIL"
+
+
+def test_agent_engine_secret_env_names_only_and_secret_env_is_clean():
+    status, msg = _verdict("GCP-AI-24", XA.agent_engine("a", env={"TICKETS_API_KEY": "tk-live-0f3a"}))
+    assert status == "FAIL" and "TICKETS_API_KEY" in msg and "tk-live" not in msg
+    assert _verdict("GCP-AI-24", XA.agent_engine(
+        "a", env={"LOG_LEVEL": "info"}, secret_env={"CRM_API_KEY": "crm"}))[0] == "PASS"
+    assert _verdict("GCP-AI-24", XA.agent_engine("a"))[0] == "PASS"
+
+
+def test_dialogflow_logging_without_security_settings_fails():
+    assert _verdict("GCP-AI-25", XA.dialogflow_agent("d"))[0] == "PASS"
+    status, msg = _verdict("GCP-AI-25", XA.dialogflow_agent("d", interaction=True))
+    assert status == "FAIL" and "per-parameter redaction is not read" in msg
+    assert _verdict("GCP-AI-25", XA.dialogflow_agent("d", cloud_logging=True,
+                                                     security="s"))[0] == "PASS"
+
+
+def test_the_exposed_estate_fails_and_passes_each_new_agent_check():
+    from engine import gcp_checks as C
+    snap = I.collect(F.FakeAssets(F.exposed_estate()), F.ORG_SCOPE, clock=lambda: F.COLLECTED_AT)
+    seen = {}
+    for r in C.evaluate(snap).results:
+        seen.setdefault(r.check_id, set()).add(r.status)
+    for cid in ("GCP-AI-23", "GCP-AI-24", "GCP-AI-25"):
+        assert {"PASS", "FAIL"} <= seen[cid], (cid, seen[cid])

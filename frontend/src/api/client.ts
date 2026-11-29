@@ -1464,6 +1464,10 @@ export const api = {
       rule: 'An outside scan corroborates configuration and never overrides it.',
     })
       : get<OutsideInView>(API_BASE + safePath`/accounts/${id}/outside-in`),
+  /** Import a DAST report for a scope (D38): the body is lib/dastImport.dastBody's. */
+  importDast: (scope: string, body: unknown): Promise<{ scope_uid: string; tool: string; generated: string; findings: number; findings_total: number; findings_truncated: boolean; unrated: number }> =>
+    SAMPLE ? Promise.reject(new Error('Sample mode stores no uploads: connect a hub to import a DAST report.'))
+      : post(API_BASE + safePath`/scopes/${scope}/dast`, body),
   uploadOutsideIn: (id: string, body: OutsideInUpload): Promise<{ doc_id: string; observations: number; counts: Record<string, number> }> =>
     SAMPLE ? Promise.reject(new Error('Sample mode stores no uploads: connect a hub to import an outside-in scan.'))
       : post(API_BASE + safePath`/accounts/${id}/outside-in`, body),

@@ -63,6 +63,10 @@ class ArmRead:
     noun: str
     listing: bool = True
     applies: Optional[Callable[[ResourceRecord], bool]] = None
+    #: When ``parent`` names another READ, its items are the parents, and this is their
+    #: Resource Manager type (lower-case), which the reader binds the suffix to. The parent
+    #: read is declared first, so it has run.
+    parent_kind: Optional[str] = None
 
 
 class ArmSource(Protocol):
@@ -97,6 +101,12 @@ _COGNITIVE_AGENTS = "2025-12-01"
 #: a RecordSetListResult of value[] and nextLink). The version Microsoft's REST reference
 #: documents; read 2026-11-25 from learn.microsoft.com/rest/api/dns.
 _DNS = "2018-05-01"
+#: Microsoft.Authorization, the only stable version of role eligibility
+#: (.../Authorization/stable/2020-10-01/RoleEligibilityScheduleInstance.json:
+#: RoleEligibilityScheduleInstances_ListForScope, value[] of properties {scope,
+#: roleDefinitionId, principalId, principalType, status, startDateTime, endDateTime,
+#: condition}).
+_ELIGIBILITY = "2020-10-01"
 
 _FILE_KINDS = ("storage", "storagev2", "filestorage")
 #: The AI services kinds that host model deployments: Azure OpenAI and a Foundry resource.
@@ -117,6 +127,13 @@ READS: Dict[str, ArmRead] = {r.name: r for r in (
     ArmRead("security_settings", SUBSCRIPTION, "/providers/Microsoft.Security/settings",
             _SECURITY_SETTINGS, "Microsoft.Security/settings/read",
             "Defender integration settings"),
+    # PIM-eligible Azure role assignments: an eligible role is held only once activated,
+    # so engine/azure_graph draws it as a CONDITIONED edge and the Owner count reports it
+    # beside the active ones. Resource Graph does not index eligibility.
+    ArmRead("rbac_eligibility", SUBSCRIPTION,
+            "/providers/Microsoft.Authorization/roleEligibilityScheduleInstances", _ELIGIBILITY,
+            "Microsoft.Authorization/roleEligibilityScheduleInstances/read",
+            "PIM-eligible role assignments"),
     ArmRead("locks", SUBSCRIPTION, "/providers/Microsoft.Authorization/locks", _LOCKS,
             "Microsoft.Authorization/locks/read", "resource locks"),
     ArmRead("vuln_settings", SUBSCRIPTION,
@@ -180,6 +197,14 @@ READS: Dict[str, ArmRead] = {r.name: r for r in (
     ArmRead("ai_agent_applications", "ai_project", "/applications", _COGNITIVE_AGENTS,
             "Microsoft.CognitiveServices/accounts/projects/applications/read",
             "agent applications"),
+    # Each agent application's deployments (AgentDeployments_List, the same version): the
+    # state (Running, Stopped, ...), the protocols served (Agent, A2A, Responses) and the
+    # agent versions deployed. The action is as Microsoft's permissions reference writes it.
+    ArmRead("ai_agent_deployments", "ai_agent_applications", "/agentDeployments",
+            _COGNITIVE_AGENTS,
+            "Microsoft.CognitiveServices/accounts/projects/applications/agentdeployments/read",
+            "agent deployments",
+            parent_kind="microsoft.cognitiveservices/accounts/projects/applications"),
 )}
 
 def _targets(read: ArmRead, snap: Snapshot,
@@ -197,6 +222,12 @@ def _targets(read: ArmRead, snap: Snapshot,
         return [f"/subscriptions/{s}" for s in snap.subscriptions], None
     if read.parent in snap.gaps:
         return [], f"its parents were not listed ({snap.gaps[read.parent]})"
+    if read.parent in READS:
+        # the items another read returned; a parent row with a gap names its own gap, and
+        # its children are then not known (by_parent has no row for them)
+        return [str(item["id"]) for row in snap.arm.get(read.parent, [])
+                for item in (row.get("items") or ()) if isinstance(item, dict)
+                and item.get("id")], None
     recs = [r for r in inv.get(read.parent, []) if read.applies is None or read.applies(r)]
     return [r.id for r in recs], None
 
@@ -260,6 +291,8 @@ def parent_noun(read: ArmRead) -> str:
         return "tenants"
     if read.parent == SUBSCRIPTION:
         return "subscriptions"
+    if read.parent in READS:
+        return READS[read.parent].noun
     return QUERIES[read.parent].noun
 
 
@@ -269,6 +302,8 @@ def parent_type(read: ArmRead) -> str:
     a parent it was not declared for."""
     if read.parent in (TENANT, SUBSCRIPTION):
         return read.parent
+    if read.parent_kind:
+        return read.parent_kind
     return QUERIES[read.parent].types[0]
 
 

@@ -127,3 +127,29 @@ Moved out of `CLAUDE.md`. `CLAUDE.md` holds the rules every task needs.
   `tests/_azure_arm_schemas.ROOTS` names each type's file and definition. `NO_SPEC` gives the
   reason for each type no REST specification defines. The answers to Resource Manager reads
   are not covered yet.
+
+
+## PIM eligibility and agent deployments (2026-11-29)
+
+- **Azure role eligibility.** The ARM read `rbac_eligibility` is one GET per subscription:
+  `.../providers/Microsoft.Authorization/roleEligibilityScheduleInstances` at 2020-10-01.
+  Resource Graph does not index eligibility.
+  - `azure_graph._eligible_assignments` makes each instance a record of type
+    `ELIGIBLE_TYPE`, with Resource Manager's own properties.
+  - `_privesc_edges` treats one like an ABAC condition, so its edge is conditioned.
+  - `_group_qualifier` says, on a PASS, when eligibility was not read.
+- **Entra eligibility.** The Graph query `role_eligibility` reads
+  `/roleManagement/directory/roleEligibilityScheduleInstances` under
+  `RoleManagement.Read.Directory`. `azure_entra._ga_count` reports eligible Global
+  Administrators beside the active count. Its verdict stays on active holders.
+- **The Owner count.** AZ-RBAC-05 (`azure_cis._eligible_owners`) reports eligible Owners
+  beside the active ones, or why they are not known.
+- **Agent deployments.** The ARM read `ai_agent_deployments` runs under each agent
+  application. `ArmRead.parent_kind` names the type of a parent that is another read's
+  items. The application node carries `deployments` and `running`, or `deployments_why`.
+- **The field guard's reach.**
+  - `tests/_azure_arm_schemas.ARM_ROOTS` gives each Resource Manager read its definition at
+    its own api-version.
+  - `SOURCE_ROOTS` covers the blob container listing.
+  - The static sweep reads the resource modules' literal keys, against every vendored Azure
+    schema.

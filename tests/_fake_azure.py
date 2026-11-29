@@ -70,6 +70,21 @@ def _row(rtype, name, *, sub=SUB, rg="rg-app", properties=None, sku=None, identi
             "properties": properties or {}}
 
 
+def eligibility(principal, role, scope=None, *, ptype="User"):
+    """One PIM-eligible role assignment, as RoleEligibilityScheduleInstances_ListForScope
+    (2020-10-01) returns it."""
+    scope = scope if scope is not None else f"/subscriptions/{SUB}"
+    name = f"{principal}-{role[:8]}-eligible"
+    return {"id": f"{scope.rstrip('/')}/providers/Microsoft.Authorization/"
+                  f"roleEligibilityScheduleInstances/{name}", "name": name,
+            "type": "Microsoft.Authorization/roleEligibilityScheduleInstances",
+            "properties": {"scope": scope, "principalId": principal, "principalType": ptype,
+                           "roleDefinitionId": f"{scope.rstrip('/')}/providers/"
+                                               f"Microsoft.Authorization/roleDefinitions/{role}",
+                           "status": "Provisioned", "memberType": "Direct",
+                           "startDateTime": "2026-01-01T00:00:00Z", "endDateTime": None}}
+
+
 def rid(rtype, name, sub=SUB, rg="rg-app"):
     return f"/subscriptions/{sub}/resourceGroups/{rg}/providers/{rtype}/{name}"
 
@@ -268,6 +283,17 @@ def agent_application(project_id, name, *, blueprint=None, instance=None, kind="
     return {"id": f"{project_id}/applications/{name}", "name": name, "properties": props}
 
 
+def agent_deployment(app_id, name, *, state="Running", protocols=("Agent",),
+                     agents=(("triage", "3"),), kind="Managed"):
+    """One agent deployment, as AgentDeployments_List (2025-12-01) returns it."""
+    return {"id": f"{app_id}/agentDeployments/{name}", "name": name, "properties": {
+        "displayName": name, "deploymentId": f"{name}-id", "state": state,
+        "deploymentType": kind, "provisioningState": "Succeeded",
+        "protocols": [{"protocol": p, "version": "1"} for p in protocols],
+        "agents": [{"agentId": f"{a}-id", "agentName": a, "agentVersion": v}
+                   for a, v in agents]}}
+
+
 def ml_workspace(name, *, kind="Default", tags=None, identity=None, **props):
     return _row(ML_T, name, properties=props, kind=kind, tags=tags, identity=identity)
 
@@ -359,6 +385,10 @@ def ai_arm() -> Dict[str, Dict[str, object]]:
             f"{open_}/projects/support-bot": [agent_application(
                 f"{rid(AI_T, 'foundry-open')}/projects/support-bot", "helpdesk",
                 blueprint="pid-agent-helpdesk")]},
+        "ai_agent_deployments": {
+            f"{open_}/projects/support-bot/applications/helpdesk": [agent_deployment(
+                f"{rid(AI_T, 'foundry-open')}/projects/support-bot/applications/helpdesk",
+                "prod", state="Running", protocols=("A2A", "Responses"))]},
     }
 
 
@@ -543,7 +573,7 @@ class FakeArm:
                 if parent.count("/") == 2 and parent.startswith("/subscriptions/"):
                     return name, parent
                 continue
-            rtype = QUERIES[r.parent].types[0]
+            rtype = r.parent_kind or QUERIES[r.parent].types[0]
             parts = parent.split("/")
             # a child resource's type is its namespace and every type segment
             # (.../accounts/<a>/projects/<p> is microsoft.cognitiveservices/accounts/projects)

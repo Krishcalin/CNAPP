@@ -143,6 +143,28 @@ def _agent_identities(app: Mapping) -> List[Tuple[str, str, str]]:
     return out
 
 
+def _agent_deployments(row: Optional[Mapping]) -> dict:
+    """An application's deployments as node props: each one's name, state, protocols,
+    type and agent versions (AgentDeploymentProperties), and ``running``, whether any is in
+    the Running state; ``deployments_why`` instead when they were not read."""
+    if row is None or row.get("gap"):
+        return {"deployments_why": (str(row["gap"]) if row else "the deployments were not "
+                                    "read"), "running": None}
+    out = []
+    for d in row.get("items") or ():
+        p = (d or {}).get("properties") or {}
+        out.append({"name": str(d.get("name") or p.get("displayName") or ""),
+                    "state": str(p.get("state") or "") or None,
+                    "type": str(p.get("deploymentType") or "") or None,
+                    "protocols": sorted({str(x.get("protocol")) for x in p.get("protocols") or ()
+                                         if isinstance(x, dict) and x.get("protocol")}),
+                    "agents": [f"{a.get('agentName')}:{a.get('agentVersion')}"
+                               for a in p.get("agents") or ()
+                               if isinstance(a, dict) and a.get("agentName")][:20]})
+    return {"deployments": out[:20] or None,
+            "running": any(d["state"] == "Running" for d in out)}
+
+
 def _agent_apps(snap: Snapshot, inv) -> Tuple[List[Tuple[ResourceRecord, dict]],
                                                List[Tuple[ResourceRecord, str]]]:
     """(every agent application read, with its project) and (each project whose
@@ -1111,6 +1133,28 @@ def _identities(vm: ResourceRecord) -> List[str]:
     return [_low(p) for p in pids]
 
 
+#: The Resource Manager type of a PIM-eligible assignment's record: how _privesc_edges
+#: tells it from an active one (its properties are Resource Manager's own, unchanged).
+ELIGIBLE_TYPE = "microsoft.authorization/roleeligibilityscheduleinstances"
+
+
+def _eligible_assignments(snap: Snapshot) -> List[ResourceRecord]:
+    """Every PIM-eligible role assignment read, as a record of type ``ELIGIBLE_TYPE``
+    with the same scope, role and principal fields an active one carries."""
+    out = []
+    for row in snap.arm.get("rbac_eligibility", []):
+        for e in row.get("items") or ():
+            p = (e or {}).get("properties") or {}
+            if not p.get("principalId") or not p.get("roleDefinitionId"):
+                continue
+            out.append(ResourceRecord(
+                id=str(e.get("id") or ""), name=str(e.get("name") or ""),
+                type=ELIGIBLE_TYPE,
+                scope_uid=snap.scope_uid, location="", resource_group="",
+                properties=p, sku={}, tags={}))
+    return out
+
+
 def _privesc_edges(g: SecurityGraph, ident: str, pid: str, by_principal, admins, snap, defs,
                    unknown: Dict[str, str], blame: str) -> None:
     """The CAN_PRIVESC_TO edges from one identity (``ident``, principal ``pid``) to each
@@ -1131,7 +1175,8 @@ def _privesc_edges(g: SecurityGraph, ident: str, pid: str, by_principal, admins,
             if can is None:
                 unreadable.append(guid)
             elif can:
-                (conditioned if p.get("condition") else granting).append(guid)
+                (conditioned if p.get("condition") or ra.type == ELIGIBLE_TYPE
+                 else granting).append(guid)
             elif _role_grants(defs.get(guid), (_DEFINE_ROLES,)):
                 conditioned.append(guid)
         if unreadable and not granting:
@@ -1276,6 +1321,10 @@ def build(snap: Snapshot, directory: Optional[Dir.DirectorySnapshot] = None,
     by_principal: Dict[str, List[ResourceRecord]] = {}
     for ra in inv.get("role_assignments", []):
         by_principal.setdefault(_low((ra.properties or {}).get("principalId")), []).append(ra)
+    # PIM-eligible role assignments, held only once activated: an edge they make is
+    # conditioned (_privesc_edges), so no path is unconditioned on an eligible role.
+    for ra in _eligible_assignments(snap):
+        by_principal.setdefault(_low((ra.properties or {}).get("principalId")), []).append(ra)
     expanded = _expand_groups(by_principal, inv, directory)
 
     for vm in inv.get("vm", []):
@@ -1326,10 +1375,12 @@ def build(snap: Snapshot, directory: Optional[Dir.DirectorySnapshot] = None,
     # A Foundry project's agent applications and the Entra agent identities they run as. A
     # role assignment names an agent identity by its principal id like any principal's, so
     # its edges are drawn as a managed identity's are.
+    deployments = ARM.by_parent(snap, "ai_agent_deployments")
     for proj, app in _agent_apps(snap, inv)[0]:
         props = app.get("properties") or {}
         aid = _low(app["id"])
         idents = _agent_identities(app)
+        dep = _agent_deployments(deployments.get(aid))
         g.add_node(aid, K_AGENT_APP, name=str(props.get("displayName") or app.get("name") or aid),
                    project=_low(proj.id), ai_kind="agent_application",
                    agents=[str(a.get("agentName")) for a in (props.get("agents") or ())
@@ -1338,7 +1389,7 @@ def build(snap: Snapshot, directory: Optional[Dir.DirectorySnapshot] = None,
                    or None,
                    enabled=props.get("isEnabled") if isinstance(props.get("isEnabled"), bool)
                    else None,
-                   managed_identity=bool(idents))
+                   managed_identity=bool(idents), **dep)
         for pid, kind, field_ in idents:
             ident = f"ow:azure:principal:{pid}"
             g.add_node(ident, "AzureManagedIdentity" if kind == "Managed" else K_AGENT_IDENTITY,
@@ -1974,8 +2025,14 @@ def _group_qualifier(snap: Snapshot, expanded: set = frozenset()) -> str:
             and _low((ra.properties or {}).get("principalId")) not in expanded
             and _low((ra.properties or {}).get("roleDefinitionId")).rsplit("/", 1)[-1]
             != READER)
-    return (f"; {n} role assignment(s) to groups were not followed, because the groups' "
-            f"members were not read") if n else ""
+    groups = (f"; {n} role assignment(s) to groups were not followed, because the groups' "
+              f"members were not read") if n else ""
+    if "rbac_eligibility" in snap.gaps:
+        return groups + (f"; PIM-eligible role assignments could not be read "
+                         f"({snap.gaps['rbac_eligibility']})")
+    if "rbac_eligibility" not in snap.arm:
+        return groups + "; PIM-eligible role assignments were not read"
+    return groups
 
 
 def _public_data_rows(pub: PD.Assessment, tenant: str):

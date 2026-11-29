@@ -96,25 +96,45 @@ def endpoint(name: str, *, private: Optional[str] = None, models=(), kms: Option
 
 
 def agent_engine(name: str, *, sa: Optional[str] = None, identity: Optional[str] = None,
-                 framework: str = "google-adk") -> dict:
+                 framework: str = "google-adk", kms: Optional[str] = None,
+                 env: Optional[dict] = None, secret_env: Optional[dict] = None) -> dict:
     """A Vertex AI Agent Engine agent (aiplatform v1 ReasoningEngine). ``sa`` is
-    ``spec.serviceAccount``; ``identity`` is ``spec.identityType``."""
+    ``spec.serviceAccount``; ``identity`` is ``spec.identityType``; ``kms`` is
+    ``encryptionSpec.kmsKeyName``; ``env`` / ``secret_env`` are the deployment spec's
+    ``env`` ({name: value}) and ``secretEnv`` ({name: secret})."""
     spec = {"agentFramework": framework}
     if sa:
         spec["serviceAccount"] = sa
     if identity:
         spec["identityType"] = identity
+    if env or secret_env:
+        spec["deploymentSpec"] = {
+            **({"env": [{"name": k, "value": v} for k, v in env.items()]} if env else {}),
+            **({"secretEnv": [{"name": k, "secretRef": {"secret": v, "version": "latest"}}
+                              for k, v in secret_env.items()]} if secret_env else {})}
     data = {"name": f"projects/{F.PROJECT}/locations/{REGION}/reasoningEngines/{name}",
             "displayName": name, "spec": spec}
+    if kms:
+        data["encryptionSpec"] = {"kmsKeyName": kms}
     return _ai("ReasoningEngine", name, data)
 
 
-def dialogflow_agent(name: str) -> dict:
-    """A Dialogflow CX agent (dialogflow v3 Agent)."""
+def dialogflow_agent(name: str, *, cloud_logging: bool = False, interaction: bool = False,
+                     security: Optional[str] = None) -> dict:
+    """A Dialogflow CX agent (dialogflow v3 Agent): its logging settings, and the
+    SecuritySettings it names. A false flag is omitted, as proto3 JSON writes it."""
     path = f"projects/{F.PROJECT}/locations/global/agents/{name}"
+    data = {"name": path, "displayName": name, "defaultLanguageCode": "en",
+            "timeZone": "Europe/London"}
+    logging = {k: True for k, on in (("enableStackdriverLogging", cloud_logging),
+                                     ("enableInteractionLogging", interaction)) if on}
+    if logging:
+        data["advancedSettings"] = {"loggingSettings": logging}
+    if security:
+        data["securitySettings"] = (f"projects/{F.PROJECT}/locations/global/"
+                                    f"securitySettings/{security}")
     return F.asset("dialogflow.googleapis.com/Agent", f"//dialogflow.googleapis.com/{path}",
-                   {"name": path, "displayName": name, "defaultLanguageCode": "en",
-                    "timeZone": "Europe/London"}, location="global")
+                   data, location="global")
 
 
 def index_endpoint(name: str, *, public: Optional[bool] = False, network: bool = True) -> dict:
@@ -156,8 +176,11 @@ HARDENED: Dict[str, List[dict]] = {
     "vertex_indexes": [index("docs-index")],
     "vertex_feature_stores": [feature_store("profiles"),
                               feature_store("serving", online=True)],
-    "vertex_agent_engines": [agent_engine("support-agent", sa=MODEL_SA)],
-    "dialogflow_agents": [dialogflow_agent("help-desk")],
+    "vertex_agent_engines": [agent_engine("support-agent", sa=MODEL_SA, kms=KMS,
+                                          env={"LOG_LEVEL": "info"},
+                                          secret_env={"CRM_API_KEY": "crm-api-key"})],
+    "dialogflow_agents": [dialogflow_agent("help-desk", cloud_logging=True,
+                                           security="redact-pii")],
 }
 
 EXPOSED: Dict[str, List[dict]] = {
@@ -173,8 +196,12 @@ EXPOSED: Dict[str, List[dict]] = {
     "vertex_indexes": [index("legacy-index", kms=None)],
     "vertex_feature_stores": [feature_store("legacy-profiles", kms=None)],
     "vertex_agent_engines": [
-        # runs as the project's owner account: it can make itself an administrator
-        agent_engine("ops-agent", sa=XG.ADMIN_SA),
+        # runs as the project's owner account: it can make itself an administrator; no
+        # customer key, and a literal credential in a secret-named variable
+        agent_engine("ops-agent", sa=XG.ADMIN_SA,
+                     env={"TICKETS_API_KEY": "tk-live-0f3a9c2e7b1d"}),
         # names no account: the Reasoning Engine Service Agent, not decided
         agent_engine("draft-agent", framework="langgraph")],
+    # conversations go to Cloud Logging and interaction logging with no security settings
+    "dialogflow_agents": [dialogflow_agent("open-desk", cloud_logging=True, interaction=True)],
 }

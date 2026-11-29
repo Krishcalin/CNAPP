@@ -31,7 +31,9 @@ SPEC = ("https://raw.githubusercontent.com/Azure/azure-rest-api-specs/"
         "f05d9ee6113a6536cc39c374608c8daf007b1d38/specification/monitor/resource-manager/"
         "Microsoft.Insights/Insights/stable/2015-04-01/activityLogs_API.json")
 GRAPH = "https://graph.microsoft.com/{ver}/$metadata"
-ROOTS = ["signIn", "directoryAudit"]
+#: signIn and directoryAudit for the audit-log rule pack; userRegistrationDetails for the
+#: MFA-registration check's directory read (tests/test_azure_field_shapes's static sweep).
+ROOTS = ["signIn", "directoryAudit", "userRegistrationDetails"]
 _E = "{http://docs.oasis-open.org/odata/ns/edm}"
 _EDM = {"Edm.String": "string", "Edm.Boolean": "boolean", "Edm.Int32": "integer",
         "Edm.Int64": "integer", "Edm.DateTimeOffset": "string", "Edm.Guid": "string",

@@ -18,6 +18,7 @@ import type { AttackPath, ChokePoint, GraphFull, FindingCatalogEntry, OrgAttackP
 import { isAwsScope, scopeCaption } from '../lib/scopes'
 import { NotScanned } from '../components/NotScanned'
 import { loadPathView, rankedOf, type PathView } from '../lib/pathset'
+import { estateCoverageNotes } from '../lib/estateCoverage'
 import { CloudFacetBar } from '../components/CloudFacetBar'
 import { byProvider } from '../lib/cloudFacet'
 import type { Provider } from '../lib/scopes'
@@ -348,6 +349,15 @@ export function AttackPaths() {
           {isOrg && xacct.error && (
             <ErrorNote msg={`Cross-account paths did not load, so no path spanning two accounts is shown here: ${xacct.error}`} />
           )}
+          {isOrg && xacct.data && xacct.data.paths.length === 0
+            && estateCoverageNotes(xacct.data, Date.now() / 1000).complete !== true && (
+            <Card className="p-4">
+              <div className="text-sm font-bold text-ink">No cross-account path was found, but the search may not be whole</div>
+              {estateCoverageNotes(xacct.data, Date.now() / 1000).lines.map((l) => (
+                <p key={l} className="text-xs text-ink2 mt-1">{l}</p>
+              ))}
+            </Card>
+          )}
           {isOrg && xacct.data && xacct.data.paths.length > 0 && (
             <Card className="p-0 border-accent/40">
               <div className="px-5 pt-4 pb-3 border-b border-line flex items-center gap-2">
@@ -363,6 +373,9 @@ export function AttackPaths() {
                   An attacker who gets into one account can assume a role in another account and reach crown data there.
                   A scan of a single account cannot see this toxic combination.
                 </p>
+                {estateCoverageNotes(xacct.data, Date.now() / 1000).lines.map((l) => (
+                  <p key={l} className="text-[11px] text-ink3 px-1">{l}</p>
+                ))}
                 {xacct.data.paths.map((p, i) => (
                   <PathCard key={`xa${i}`} p={p} onOpen={() => setOpenId(pathId(p))} />
                 ))}

@@ -171,7 +171,7 @@ hub/        dispatches on connection.provider
 - Add `azure_|gcp_|oracle_|ali_|k8s_` to the `iter_modules` prefixes.
 - Narrow the D11 `cnapp_` "hub-local" exemption to modules under `hub/`.
 - Freeze a per-transport table of the allowed HTTP methods and path patterns, so a REST `POST …/snapshots` cannot slip through.
-- Extend D4's `_PROBING_CALLS` to REST inference paths: Azure OpenAI `/chat/completions`, Vertex `:predict` and `:generateContent`, PAI-EAS, OCI Generative AI.
+- Extend D4's `_PROBING_CALLS` to REST inference paths: Azure OpenAI `/chat/completions`, Vertex `:predict` and `:generateContent`, PAI-EAS, OCI Generative AI. **Done 2026-11-29** (`tests/test_decisions.py::test_d4_no_transport_builds_an_inference_path`).
 
 Without this, every guard passes over the new code without inspecting it.
 
@@ -621,7 +621,7 @@ Carried forward to K8s P0, because pagination would break every recorded fixture
 - **The CIS crosswalk** (`engine/k8s_cis.py`, framework `CIS-K8S`, an eleventh native). **Edition 2.0, not 2.1.0:** CIS lists 2.1.0 as current, but its document is gated, and the only public machine-readable list is kube-bench's `cfg/cis-2.0`, read on 2026-11-01. The catalogue is its 131 recommendations, by number only. Sections 1 to 4 are node and control-plane configuration and wait for the collector. Of section 5's 34, 28 are decided by a check and 6 are recorded as not decidable from the API, each with the reason.
 - **AWS output:** the one change is `crosswalk_version`, the digest of `compliance/crosswalk.json`, which registering `CIS-K8S` moves by design. No finding or mapping changed; the goldens were regenerated for that line alone.
 - **Validation is per plugin now:** each probe returns `healthy` and a `detail`, so the hub records what each cloud means by working (Azure: subscriptions visible; Kubernetes: every read allowed).
-- **Not yet:** a console form for connecting a cluster (the API and the Cloud Connections list work); keyless credentials (a cluster that trusts the hub's own token issuer, and the EKS, AKS and GKE cloud tokens); the in-cluster collector for air-gapped clusters and sections 1 to 4; and re-verifying the crosswalk against CIS 2.1.0.
+- **Not yet:** keyless credentials (a cluster that trusts the hub's own token issuer, and the EKS, AKS and GKE cloud tokens); the in-cluster collector for air-gapped clusters and sections 1 to 4; and re-verifying the crosswalk against CIS 2.1.0.
 
 **Progress: Kubernetes slice 3** (branch `feat/phase1-k8s-3`). KIEM and the Azure Workload Identity matcher: who inside a cluster can become cluster-admin, and which cluster workloads reach into a cloud.
 

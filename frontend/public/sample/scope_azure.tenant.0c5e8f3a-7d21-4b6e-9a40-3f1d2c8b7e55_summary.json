@@ -1056,6 +1056,7 @@
       "directory:owners",
       "directory:registration",
       "directory:role_assignments",
+      "directory:role_eligibility",
       "directory:security_defaults",
       "directory:service_principals",
       "dns_zones",
