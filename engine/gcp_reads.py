@@ -1,6 +1,6 @@
 """The GCP API reads beyond Cloud Asset Inventory (docs/MULTICLOUD_ROADMAP.md §6.2), declared
 once and enforced by the provider: the effective organization policy, a project's Access
-Approval settings, and the Workspace directory's users.
+Approval settings, and the Workspace directory's users, and a Dialogflow CX agent's parameters.
 
 Cloud Asset Inventory holds what is SET. Three facts the checks need are not set anywhere
 a listing shows: the effective organization policy a project lives under (Google computes
@@ -28,6 +28,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Dict, List, Mapping, Optional, Protocol, Sequence, Tuple
 
+from engine import gcp_checks_ai as AI
 from engine import gcp_checks_org as ORG
 from engine.cnapp_collect import ReadDenied, ReadThrottled, ReadUnavailable
 from engine.gcp_inventory import AssetRecord, Snapshot, normalize
@@ -65,6 +66,18 @@ CONSTRAINT_NAMES: Tuple[str, ...] = tuple(sorted({
     n for cid in ORG.CONSTRAINTS for n in ORG._names(ORG.CONSTRAINTS[cid][0])}))
 _CONSTRAINT_PATTERN = "^(" + "|".join(re.escape(n) for n in CONSTRAINT_NAMES) + ")$"
 
+#: A deny policy's attachment point, the full resource name the IAM v2 API takes
+#: URL-encoded in the path (the read source quotes it, so its ``/`` are sent as ``%2F``).
+#: Organizations and folders by number, and projects by number here.
+_ATTACHMENT = (r"^cloudresourcemanager\.googleapis\.com/(projects|folders|organizations)/"
+               r"[0-9]{1,20}$")
+
+#: A Dialogflow CX agent's project (a number or an id) and an agent's or flow's id.
+_GCP_PROJECT = r"^([0-9]{1,20}|[a-z][a-z0-9-]{4,28}[a-z0-9])$"
+_CX_ID = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+_CX = "/v3/projects/{project}/locations/global/agents/{agent}"
+_CX_PARAMS = {"project": _GCP_PROJECT, "agent": _CX_ID}
+
 READS: Dict[str, ApiRead] = {r.name: r for r in (
     ApiRead("effective_org_policy", "orgpolicy", "inventory",
             "/v2/projects/{project}/policies/{constraint}:getEffectivePolicy",
@@ -73,6 +86,33 @@ READS: Dict[str, ApiRead] = {r.name: r for r in (
     ApiRead("access_approval_settings", "accessapproval", "inventory",
             "/v1/projects/{project}/accessApprovalSettings",
             {"project": _DIGITS}, "accessapproval.settings.get", "Access Approval settings"),
+    # IAM deny policies (iam v2 policies.listPolicies, then policies.get: the listing
+    # carries only metadata, "policy rules are omitted"). Read for every project of the
+    # scope and every folder and organization above it, since a deny applies down the
+    # hierarchy. The Deny Reviewer role carries both permissions; it can be granted on an
+    # organization only, so a connection rooted lower leaves these reads refused (a gap).
+    ApiRead("deny_policies", "iam", "inventory", "/v2/policies/{attachment}/denypolicies",
+            {"attachment": _ATTACHMENT}, "iam.denypolicies.list", "IAM deny policies",
+            listing=True, items_key="policies"),
+    ApiRead("deny_policy", "iam", "inventory", "/v2/policies/{attachment}/denypolicies/{policy}",
+            {"attachment": _ATTACHMENT, "policy": r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"},
+            "iam.denypolicies.get", "IAM deny policy"),
+    # A Dialogflow CX agent's intents, entity types, flows and each flow's pages: the
+    # redact flag of every intent and form parameter and of every developer entity type
+    # (GCP-AI-25). Global agents only: Google serves every other location from
+    # [region-id]-dialogflow.googleapis.com, a host the environment does not register.
+    # INTENT_VIEW_PARTIAL leaves the training phrases out, so they are never read.
+    ApiRead("dialogflow_intents", "dialogflow", "inventory", _CX + "/intents", _CX_PARAMS,
+            "dialogflow.intents.list", "Dialogflow CX intents", listing=True,
+            items_key="intents", query={"intentView": "INTENT_VIEW_PARTIAL"}),
+    ApiRead("dialogflow_entity_types", "dialogflow", "inventory", _CX + "/entityTypes",
+            _CX_PARAMS, "dialogflow.entityTypes.list", "Dialogflow CX entity types",
+            listing=True, items_key="entityTypes"),
+    ApiRead("dialogflow_flows", "dialogflow", "inventory", _CX + "/flows", _CX_PARAMS,
+            "dialogflow.flows.list", "Dialogflow CX flows", listing=True, items_key="flows"),
+    ApiRead("dialogflow_pages", "dialogflow", "inventory", _CX + "/flows/{flow}/pages",
+            {**_CX_PARAMS, "flow": _CX_ID}, "dialogflow.pages.list", "Dialogflow CX pages",
+            listing=True, items_key="pages"),
     ApiRead("workspace_users", "admin", "directory", "/admin/directory/v1/users",
             {"customer": r"^(my_customer|C[0-9a-z]{6,})$"},
             "admin.directory.users.list", "Workspace users", listing=True, items_key="users",
@@ -186,6 +226,84 @@ def collect_access_approval(source: ReadSource, snap: Snapshot) -> None:
     _run(source, snap, "access_approval_settings", [{"project": p} for p in snap.projects])
 
 
+def deny_attachments(snap: Snapshot) -> List[str]:
+    """Every project of the scope and every folder and organization above one, as the
+    attachment points deny policies are read at."""
+    out = set()
+    for p in snap.projects:
+        out.add(f"cloudresourcemanager.googleapis.com/projects/{p}")
+        for a in snap.ancestors.get(p, []):
+            out.add(f"cloudresourcemanager.googleapis.com/{a}")
+    return sorted(out)
+
+
+def collect_deny_policies(source: ReadSource, snap: Snapshot) -> None:
+    """List the deny policies at every attachment point, then read each one's rules."""
+    _run(source, snap, "deny_policies", [{"attachment": a} for a in deny_attachments(snap)])
+    targets = []
+    for row in snap.reads.get("deny_policies", []):
+        for pol in row.get("items") or ():
+            pid = str((pol or {}).get("name") or "").rsplit("/", 1)[-1]
+            if pid:
+                targets.append({"attachment": row["target"], "policy": pid})
+    _run(source, snap, "deny_policy", targets)
+
+
+# ── a Dialogflow CX agent's parameters ───────────────────────────────────────────────
+def dialogflow_targets(inv: Mapping[str, List[AssetRecord]]) -> List[Dict[str, str]]:
+    """The global agents that log conversations: the only ones GCP-AI-25 says more about."""
+    out = []
+    for rec in inv.get("dialogflow_agents", []):
+        got = AI.cx_agent(rec)
+        if got and got[1] == "global" and AI.cx_logging_on(rec):
+            out.append({"project": got[0], "agent": got[2]})
+    return out
+
+
+def _slim_parameter(p: Mapping, name_key: str) -> dict:
+    return {name_key: str(p.get(name_key) or ""), "entityType": str(p.get("entityType") or ""),
+            "redact": p.get("redact") is True}
+
+
+def _slim(name: str, item: Mapping) -> dict:
+    """Only what GCP-AI-25 reads: names and redact flags. A page's fulfillment texts and
+    an entity type's entries are not kept."""
+    base = {"name": str(item.get("name") or ""), "displayName": str(item.get("displayName") or "")}
+    if name == "dialogflow_intents":
+        base["parameters"] = [_slim_parameter(p, "id") for p in item.get("parameters") or ()
+                              if isinstance(p, Mapping)]
+    elif name == "dialogflow_entity_types":
+        base["redact"] = item.get("redact") is True
+    elif name == "dialogflow_pages":
+        form = item.get("form") if isinstance(item.get("form"), Mapping) else {}
+        base["form"] = {"parameters": [_slim_parameter(p, "displayName")
+                                       for p in form.get("parameters") or ()
+                                       if isinstance(p, Mapping)]}
+    return base
+
+
+def collect_dialogflow(source: ReadSource, snap: Snapshot,
+                       inv: Optional[Mapping[str, List[AssetRecord]]] = None) -> None:
+    """Each logging global agent's intents, entity types and flows, then each flow's pages."""
+    inv = normalize(snap) if inv is None else inv
+    targets = dialogflow_targets(inv)
+    for name in ("dialogflow_intents", "dialogflow_entity_types", "dialogflow_flows"):
+        _run(source, snap, name, targets)
+    pages = []
+    for row in snap.reads.get("dialogflow_flows", []):
+        project, _, agent = str(row["target"]).partition("/")
+        for flow in row.get("items") or ():
+            fid = str((flow or {}).get("name") or "").rsplit("/", 1)[-1]
+            if fid:
+                pages.append({"project": project, "agent": agent, "flow": fid})
+    _run(source, snap, "dialogflow_pages", pages)
+    for name in ("dialogflow_intents", "dialogflow_entity_types", "dialogflow_flows",
+                 "dialogflow_pages"):
+        for row in snap.reads.get(name, []):
+            if "items" in row:
+                row["items"] = [_slim(name, i) for i in row["items"] or () if isinstance(i, Mapping)]
+
+
 def collect_workspace_users(source: ReadSource, snap: Snapshot, customer: str) -> None:
     _run(source, snap, "workspace_users", [{"customer": customer}])
 
@@ -199,6 +317,8 @@ def collect_all(source: Optional[ReadSource], snap: Snapshot, *,
         inv = normalize(snap)
         collect_effective_policies(source, snap, inv)
         collect_access_approval(source, snap)
+        collect_deny_policies(source, snap)
+        collect_dialogflow(source, snap, inv)
     if workspace is not None and customer:
         collect_workspace_users(workspace, snap, customer)
 

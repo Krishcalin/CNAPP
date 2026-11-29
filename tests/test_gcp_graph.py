@@ -348,7 +348,7 @@ def test_a_classified_store_readable_by_anyone_says_so(exposed):
 def test_the_cluster_path_always_carries_its_condition_and_the_deny_layer_is_named(exposed):
     msgs = [m for st, r, m in _rows(exposed, "GCP-PATH-06") if st == "FAIL"]
     assert msgs and all("carries a condition" in m for m in msgs)
-    assert all("deny policies are not read yet" in m for st, _r, m in _rows(exposed, "GCP-PATH-01") if st == "FAIL")
+    assert all("IAM deny policies were not read" in m for st, _r, m in _rows(exposed, "GCP-PATH-01") if st == "FAIL")
 
 
 def test_the_hardened_estate_draws_no_path_and_states_what_it_has_none_of(hardened):

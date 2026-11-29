@@ -62,8 +62,10 @@ What is drawn
   own (``GcpAnyUser``), reached from the internet.
 
 Classification is the shared label vocabulary (``aws_deepplane.is_crown_jewel_by_tags``),
-read off the store's labels. IAM deny policies are not read yet: every access decision
-carries that layer as UNREADABLE, and the path message says so.
+read off the store's labels. IAM deny policies (engine/gcp_reads, at every project and
+every folder and organization above it) decide the deny layer of each edge an IAM binding
+makes (``deny_outcome``); the layer is UNREADABLE where they were not read, or for an edge
+no binding names a member for, and the path message says when they were not read.
 
 Pure: no SDK, no I/O.
 """
@@ -72,10 +74,12 @@ from __future__ import annotations
 import ipaddress
 import json
 import re
+from fnmatch import fnmatchcase
 from dataclasses import dataclass, field
 from typing import Callable, Dict, FrozenSet, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
 from engine import aws_checkdef as D
+from engine import gcp_role_permissions as RP
 from engine import aws_deepplane
 from engine import cnapp_access as A
 from engine import cnapp_correlate as C
@@ -113,6 +117,12 @@ K_WORKBENCH = "VertexWorkbenchInstance"
 K_AGENT_ENGINE = "VertexAgentEngine"
 #: A Dialogflow CX agent: an asset only; no identity is claimed for it.
 K_DIALOGFLOW_AGENT = "DialogflowAgent"
+#: An Agent Engine agent's own identity (identityType AGENT_IDENTITY). Google: grant it a
+#: role as ``principal://EFFECTIVE_IDENTITY``, or every agent of a trust domain as
+#: ``principalSet://<trust domain>/*``; EFFECTIVE_IDENTITY is the spec's effectiveIdentity
+#: (agents.global.org-ORG.system.id.goog/resources/aiplatform/projects/N/locations/L/
+#: reasoningEngines/ID).
+K_AGENT_IDENTITY = "GcpAgentIdentity"
 _AI_KINDS = (K_VERTEX_ENDPOINT, K_WORKBENCH, K_AGENT_ENGINE)
 _AI_WHAT = {K_VERTEX_ENDPOINT: "Vertex AI endpoint", K_WORKBENCH: "Workbench instance",
             K_AGENT_ENGINE: "Agent Engine agent"}
@@ -260,7 +270,166 @@ def _perms(check: str, what: str) -> Tuple[D.Perm, ...]:
                            f"never passed", provider="gcp") for a in actions)
 
 
-_DENY_NOTE = "IAM deny policies are not read yet"
+#: Each capability's permissions in the form a deny policy names them, from Google's
+#: list of permissions supported in deny policies (read 2026-11-29): the service FQDN,
+#: then the permission without its service. cloudscheduler.jobs.create and
+#: deploymentmanager.deployments.create are not on it, so a deny cannot remove a
+#: capability that also rests on them.
+_DENY_NAMES: Dict[str, str] = {
+    "resourcemanager.projects.setIamPolicy": "cloudresourcemanager.googleapis.com/projects.setIamPolicy",
+    "resourcemanager.folders.setIamPolicy": "cloudresourcemanager.googleapis.com/folders.setIamPolicy",
+    "resourcemanager.organizations.setIamPolicy":
+        "cloudresourcemanager.googleapis.com/organizations.setIamPolicy",
+    "iam.roles.update": "iam.googleapis.com/roles.update",
+    "orgpolicy.policy.set": "orgpolicy.googleapis.com/policy.set",
+    "iam.serviceAccounts.getAccessToken": "iam.googleapis.com/serviceAccounts.getAccessToken",
+    "iam.serviceAccounts.signBlob": "iam.googleapis.com/serviceAccounts.signBlob",
+    "iam.serviceAccounts.signJwt": "iam.googleapis.com/serviceAccounts.signJwt",
+    "iam.serviceAccounts.implicitDelegation": "iam.googleapis.com/serviceAccounts.implicitDelegation",
+    "iam.serviceAccounts.setIamPolicy": "iam.googleapis.com/serviceAccounts.setIamPolicy",
+    "iam.serviceAccountKeys.create": "iam.googleapis.com/serviceAccountKeys.create",
+    "iam.serviceAccounts.actAs": "iam.googleapis.com/serviceAccounts.actAs",
+    "compute.instances.create": "compute.googleapis.com/instances.create",
+    "compute.instances.setServiceAccount": "compute.googleapis.com/instances.setServiceAccount",
+    "cloudfunctions.functions.create": "cloudfunctions.googleapis.com/functions.create",
+    "cloudfunctions.functions.update": "cloudfunctions.googleapis.com/functions.update",
+    "run.services.create": "run.googleapis.com/services.create",
+    "run.services.update": "run.googleapis.com/services.update",
+    "dataflow.jobs.create": "dataflow.googleapis.com/jobs.create",
+    "dataproc.clusters.create": "dataproc.googleapis.com/clusters.create",
+    "composer.environments.create": "composer.googleapis.com/environments.create",
+    "cloudbuild.builds.create": "cloudbuild.googleapis.com/builds.create",
+    "storage.objects.get": "storage.googleapis.com/objects.get",
+    "bigquery.tables.getData": "bigquery.googleapis.com/tables.getData",
+    "secretmanager.versions.access": "secretmanager.googleapis.com/versions.access",
+    "cloudsql.instances.connect": "cloudsql.googleapis.com/instances.connect",
+}
+_DENY_PUBLIC = "principalSet://goog/public:all"
+_DENY_RANK = {A.DENIES: 3, A.DENIES_COND: 2, A.UNREADABLE: 1, A.NOT_APPLICABLE: 0}
+
+
+def _role_permissions(role: str, customs: Optional[Mapping]) -> Optional[Set[str]]:
+    """What a role holds, as far as a capability goes: a custom role's includedPermissions,
+    a predefined role's from the generated reference table (engine/gcp_role_permissions);
+    None when neither is known (the basic roles among them)."""
+    rec = (customs or {}).get(role)
+    if rec is not None:
+        return {str(p) for p in (G.prop(rec, "includedPermissions") or ())}
+    if role in RP.ROLE_PERMISSIONS:
+        return set(RP.ROLE_PERMISSIONS[role])
+    return None
+
+
+def _deny_sets(cap: str, roles: Optional[Iterable[str]] = None,
+               customs: Optional[Mapping] = None) -> List[FrozenSet[str]]:
+    """The permission sets a deny must cover WHOLE to remove ``cap`` (one set per
+    capability; ``act_as+deploy`` breaks when either half is removed). With the ``roles``
+    that grant it, and every one's permissions known, the set is what those roles really
+    hold; otherwise it is every permission that could grant the capability. A capability
+    that rests on a permission a deny cannot name has no set."""
+    held: Optional[Set[str]] = set()
+    for r in roles or ():
+        perms = _role_permissions(r, customs)
+        if perms is None:
+            held = None
+            break
+        held |= perms
+    if not roles:
+        held = None
+    out = []
+    for c in ((ACT_AS, DEPLOY) if cap == "act_as+deploy" else (cap,)):
+        every = [p for p, cc in PERMISSION_CAPS.items() if cc == c]
+        need = [p for p in every if held is not None and p in held] or every
+        if need and all(p in _DENY_NAMES for p in need):
+            out.append(frozenset(_DENY_NAMES[p] for p in need))
+    return out
+
+
+def _deny_principals(member: str) -> Set[str]:
+    """An IAM allow-policy member in the principal identifiers a deny policy uses
+    (Google's principal identifiers: principal://iam.googleapis.com/projects/-/
+    serviceAccounts/EMAIL, principal://goog/subject/EMAIL, principalSet://goog/group/EMAIL;
+    the federated and agent forms are the same in both)."""
+    kind, _, rest = str(member).partition(":")
+    if member.startswith(("principal://", "principalSet://")):
+        return {member}
+    if kind == "serviceAccount":
+        return {f"principal://iam.googleapis.com/projects/-/serviceAccounts/{rest}"}
+    if kind == "user":
+        return {f"principal://goog/subject/{rest}"}
+    if kind == "group":
+        return {f"principalSet://goog/group/{rest}"}
+    return set()
+
+
+def _deny_rule(rule: Mapping, ids: Set[str], sets: List[FrozenSet[str]]) -> str:
+    dr = rule.get("denyRule") if isinstance(rule.get("denyRule"), dict) else {}
+    denied = {str(x) for x in dr.get("deniedPrincipals") or ()}
+    excepted = {str(x) for x in dr.get("exceptionPrincipals") or ()}
+    if ids & excepted:
+        return A.NOT_APPLICABLE
+    perms = [str(x) for x in dr.get("deniedPermissions") or ()]
+    unperms = [str(x) for x in dr.get("exceptionPermissions") or ()]
+    if not any(all(any(fnmatchcase(p, d) for d in perms) and
+                   not any(fnmatchcase(p, e) for e in unperms) for p in s) for s in sets):
+        return A.NOT_APPLICABLE
+    direct = bool(ids & denied) or _DENY_PUBLIC in denied
+    # a set the principal may belong to (a group, a domain, a pool), or an exception for
+    # one: membership is not read here, so the rule may or may not apply
+    maybe = any(d.startswith("principalSet://") and d != _DENY_PUBLIC and d not in ids
+                for d in denied)
+    excepted_maybe = any(e.startswith("principalSet://") for e in excepted)
+    if direct and not excepted_maybe:
+        return A.DENIES_COND if dr.get("denialCondition") else A.DENIES
+    return A.UNREADABLE if (direct or maybe) else A.NOT_APPLICABLE
+
+
+def deny_outcome(snap: Snapshot, member: Optional[str], cap: str,
+                 project: Optional[str], roles: Optional[Iterable[str]] = None,
+                 customs: Optional[Mapping] = None) -> str:
+    """The deny-policies layer for ``member`` using ``cap`` in ``project``, from the deny
+    policies attached to the project and every folder and organization above it. DENIES
+    or DENIES_COND only when a rule denies every permission that grants the capability to
+    this principal; UNREADABLE when a policy on the chain was not read, or a rule may apply
+    through a set whose members are not read; never drops on uncertainty."""
+    if member is None or not project or "deny_policies" not in snap.reads \
+            or "deny_policies" in snap.gaps:
+        return A.UNREADABLE
+    sets = _deny_sets(cap, roles, customs)
+    ids = _deny_principals(member)
+    lists = {r.get("target"): r for r in snap.reads.get("deny_policies", [])}
+    pols = {r.get("target"): r for r in snap.reads.get("deny_policy", [])}
+    best = A.NOT_APPLICABLE
+    chain = [f"cloudresourcemanager.googleapis.com/projects/{project}"] + \
+        [f"cloudresourcemanager.googleapis.com/{a}" for a in snap.ancestors.get(project, [])]
+    for att in chain:
+        row = lists.get(att)
+        if row is None or row.get("gap"):
+            return A.UNREADABLE
+        for pol in row.get("items") or ():
+            pid = str((pol or {}).get("name") or "").rsplit("/", 1)[-1]
+            prow = pols.get(f"{att}/{pid}")
+            if prow is None or prow.get("gap"):
+                best = max(best, A.UNREADABLE, key=_DENY_RANK.get)
+                continue
+            for rule in (prow.get("item") or {}).get("rules") or ():
+                if isinstance(rule, dict):
+                    best = max(best, _deny_rule(rule, ids, sets), key=_DENY_RANK.get)
+    return best
+
+
+def deny_note(snap: Snapshot) -> str:
+    """What a path message says about the deny-policies layer."""
+    if "deny_policies" in snap.gaps:
+        return f"; IAM deny policies could not be read ({snap.gaps['deny_policies']})"
+    if "deny_policies" not in snap.reads:
+        return "; IAM deny policies were not read"
+    if "deny_policies" in snap.partial or "deny_policy" in snap.partial \
+            or "deny_policy" in snap.gaps:
+        why = snap.partial.get("deny_policies") or snap.partial.get("deny_policy") \
+            or snap.gaps.get("deny_policy")
+        return f"; some IAM deny policies could not be read ({why})"
+    return ""
 #: The AWS AI blast-radius checks' tuples (AISPM-01 / AISPM-02).
 _AI_ADMIN = {"PCI-DSS": "7.1.1", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.3", "NIST": "AC-6"}
 _AI_DATA = {"PCI-DSS": "7.1.2", "HIPAA": "164.312(a)(1)", "SOC2": "CC6.1", "NIST": "AC-3"}
@@ -1320,6 +1489,11 @@ class Build:
     #: public store node -> the enforced VPC Service Controls perimeter that restricts its
     #: service: the public setting is then not the whole story, and the row says so
     perimetered: Dict[str, str] = field(default_factory=dict)
+    #: store -> why its perimeter's ingress rules admit the internet only in part
+    ingress_note: Dict[str, str] = field(default_factory=dict)
+    #: store -> (perimeter, why) when the perimeter's ingress rules admit no unauthenticated
+    #: request from outside: its public binding grants nothing from the internet
+    perimeter_closed: Dict[str, Tuple[str, str]] = field(default_factory=dict)
     kinds: Dict[str, str] = field(default_factory=dict)
     #: provider node -> the federated principal nodes of its pool (direct resource access)
     wif_direct: Dict[str, List[str]] = field(default_factory=dict)
@@ -1339,6 +1513,8 @@ class Build:
     #: AI resource node -> why the identity it runs as is not established (a deployed model
     #: that names no service account runs as a Google-managed agent nobody decided)
     ai_unstated: Dict[str, str] = field(default_factory=dict)
+    #: what a path message says about the deny-policies layer (``deny_note``)
+    deny_note: str = "; IAM deny policies were not read"
 
 
 def _label_tags(labels: Optional[Mapping]) -> List[dict]:
@@ -1595,9 +1771,9 @@ def _wif_pool(provider_name: str) -> str:
     return name.split("/providers/")[0]
 
 
-def _layers(outcome: str) -> List[A.Layer]:
+def _layers(outcome: str, deny: str = A.UNREADABLE) -> List[A.Layer]:
     return [A.Layer("iam-binding", A.GRANT, outcome),
-            A.Layer("deny-policies", A.SUBTRACTIVE, A.UNREADABLE)]
+            A.Layer("deny-policies", A.SUBTRACTIVE, deny)]
 
 
 def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
@@ -1684,12 +1860,80 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
     perimetered: Dict[str, str] = {}
     stores_by_project: Dict[Tuple[str, str], List[str]] = {}
     store_perimeter: Dict[str, str] = {}
+    #: store -> its asset type (the service a perimeter restricts, for the ingress rules)
+    store_asset: Dict[str, str] = {}
 
     # VPC Service Controls: the ENFORCED perimeters by project and the services each
     # restricts. A store inside a perimeter that restricts its service is reached from outside
-    # the perimeter only through an ingress rule, which is not read: the public setting and
-    # the outside identity's read are then CONDITIONED, never dropped and never clean.
+    # the perimeter only through an ingress rule (``ingress_verdict``): a public setting is
+    # open, conditioned or refused by them; an outside identity's read is unconditioned
+    # only when a rule admits it from anywhere, and otherwise conditioned, never dropped.
     perims = GOV.perimeters_by_project(inv.get("service_perimeters", []))
+    ingress = GOV.perimeter_ingress(inv.get("service_perimeters", []))
+    ingress_note: Dict[str, str] = {}
+    perimeter_closed: Dict[str, Tuple[str, str]] = {}
+
+    def ingress_verdict(perim: str, project: str, service: str,
+                        member: Optional[str] = None) -> Tuple[str, str]:
+        """Whether the perimeter's ingress rules admit an unauthenticated request from the
+        internet to ``service`` in ``project`` (Google's ingress rules reference):
+        identityType ANY_IDENTITY ("including unauthenticated requests"; ANY_USER_ACCOUNT and
+        ANY_SERVICE_ACCOUNT do not), a source accessLevel "*" ("any network origin"),
+        ingressTo resources "*" or the project or an ancestor, and an operation on the
+        service ("*" for all services) with method "*". ``open`` when one rule does all of
+        that; ``cond`` when one admits it only from an access level, to some methods, or
+        through roles; ``closed`` when none does."""
+        # ``member`` (an IAM v1 member, the form ingress identities use): the rule must
+        # admit THAT identity: ANY_IDENTITY, ANY_SERVICE_ACCOUNT for a service account,
+        # ANY_USER_ACCOUNT for a user, or the member named in ``identities``. A group named
+        # there admits its members, whose membership is not read: conditioned.
+        held = {f"projects/{project}"} | set(snap.ancestors.get(project, []))
+        who = member or "unauthenticated requests"
+        best, why = "closed", (f"no ingress rule admits {who} from outside" if member else
+                               "no ingress rule admits unauthenticated requests from outside")
+        for pol in ingress.get(perim, []):
+            frm = pol.get("ingressFrom") if isinstance(pol.get("ingressFrom"), Mapping) else {}
+            to = pol.get("ingressTo") if isinstance(pol.get("ingressTo"), Mapping) else {}
+            kind = str(frm.get("identityType") or "")
+            named = {str(i) for i in frm.get("identities") or ()}
+            via_group = False
+            if member is None:
+                if kind != "ANY_IDENTITY":
+                    continue
+            elif not (kind == "ANY_IDENTITY" or member in named
+                      or (kind == "ANY_SERVICE_ACCOUNT" and member.startswith("serviceAccount:"))
+                      or (kind == "ANY_USER_ACCOUNT" and member.startswith("user:"))):
+                if not any(i.startswith("group:") for i in named):
+                    continue
+                via_group = True
+            levels = [str(s.get("accessLevel")) for s in frm.get("sources") or ()
+                      if isinstance(s, Mapping) and s.get("accessLevel")]
+            if not levels:
+                continue                  # projects, networks, PSC endpoints: not the internet
+            res = {str(r) for r in to.get("resources") or ()}
+            if "*" not in res and not res & held:
+                continue
+            title = str(pol.get("title") or "an ingress rule")
+            ops = [o for o in to.get("operations") or () if isinstance(o, Mapping)
+                   and str(o.get("serviceName") or "") in ("*", service)]
+            if not ops:
+                if to.get("roles"):
+                    best, why = "cond", f"{title} admits unauthenticated requests through roles"
+                continue
+            whole = any(str(o.get("serviceName")) == "*" or any(
+                str((m or {}).get("method") or "") == "*" for m in o.get("methodSelectors") or ())
+                for o in ops)
+            if via_group:
+                best, why = "cond", (f"{title} admits a group whose members are not read, "
+                                     f"so whether it admits {who} is not established")
+                continue
+            if "*" in levels and whole:
+                return "open", f"{title} admits {who} from any network origin"
+            best = "cond"
+            why = (f"{title} admits {who} only from access level "
+                   f"{next(lv for lv in levels if lv != '*')}" if "*" not in levels
+                   else f"{title} admits {who} to some methods only")
+        return best, why
 
     def perimeter_for(project: str, asset_type: str) -> str:
         service = GOV.STORE_SERVICES.get(asset_type, "")
@@ -1702,9 +1946,19 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
         # access prevention is not established is conditioned the same way (R-48).
         perim = perimeter_for(project, asset_type) if asset_type != "sqladmin.googleapis.com/Instance" else ""
         if perim:
+            verdict, why = ingress_verdict(perim, project, GOV.STORE_SERVICES.get(asset_type, ""))
+            if verdict == "closed":
+                perimeter_closed[nid] = (perim, why)
+                return                    # the perimeter refuses the public read
+            if verdict == "open":
+                g.add_edge(INTERNET, nid, "EXPOSED_TO", conditioned=bool(pap_unsettled), via=how,
+                           perimeter=perim, ingress=why,
+                           **({"public_access_prevention": pap_unsettled} if pap_unsettled else {}))
+                return
             perimetered[nid] = perim
+            ingress_note[nid] = why
         g.add_edge(INTERNET, nid, "EXPOSED_TO", conditioned=bool(perim or pap_unsettled), via=how,
-                   **({"perimeter": perim} if perim else {}),
+                   **({"perimeter": perim, "ingress": ingress_note[nid]} if perim else {}),
                    **({"public_access_prevention": pap_unsettled} if pap_unsettled else {}))
 
     # ── stores ──
@@ -1727,6 +1981,7 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
             crowns.add(nid)
         stores_by_project.setdefault((b.project, K_BUCKET), []).append(nid)
         store_perimeter[nid] = perimeter_for(b.project, b.asset_type)
+        store_asset[nid] = b.asset_type
         how = bucket_public(b, bucket_iam.get(b.name), customs)
         if isinstance(how, Undecided):
             role_unknown[nid] = str(how)        # not public, not private: not established
@@ -1749,6 +2004,7 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
             crowns.add(nid)
         stores_by_project.setdefault((d.project, K_DATASET), []).append(nid)
         store_perimeter[nid] = perimeter_for(d.project, d.asset_type)
+        store_asset[nid] = d.asset_type
         how = dataset_public(d)
         if how:
             public_stores[nid] = how
@@ -1761,6 +2017,7 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
             crowns.add(nid)
         stores_by_project.setdefault((s.project, K_SQL), []).append(nid)
         store_perimeter[nid] = perimeter_for(s.project, s.asset_type)
+        store_asset[nid] = s.asset_type
         wide = sql_public(s)
         if wide:
             public_sql[nid] = wide
@@ -1773,6 +2030,7 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
             crowns.add(nid)
         stores_by_project.setdefault((s.project, K_SECRET), []).append(nid)
         store_perimeter[nid] = perimeter_for(s.project, s.asset_type)
+        store_asset[nid] = s.asset_type
 
     # ── identities and their edges ──
     def caps_of(member: str, project: str, *, resource: Optional[str] = None
@@ -1793,6 +2051,7 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
                 holdings += [h for h in hier.get(m, []) if h.node in chain]
             else:
                 holdings += [h for h in res.get(m, []) if h.node == resource]
+        granting: Dict[str, Set[str]] = {}
         for h in holdings:
             caps = role_caps(h.role, customs)
             if caps is None:
@@ -1800,23 +2059,60 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
                 continue
             for c in caps:
                 out[c] = out.get(c, True) and h.conditioned
+                granting.setdefault(c, set()).add(h.role)
+        cap_roles[(member, project, resource)] = granting
         return out, undecided
 
-    def add_cap_edge(src: str, dst: str, kind: str, conditioned: bool, **props) -> None:
-        verdict = A.decide(_layers(A.ALLOWS_COND if conditioned else A.ALLOWS))
+    #: (member, project, resource) -> {capability: the roles that grant it}, for the deny
+    #: layer (a deny need cover only what those roles hold)
+    cap_roles: Dict[Tuple[str, str, Optional[str]], Dict[str, Set[str]]] = {}
+
+    def add_cap_edge(src: str, dst: str, kind: str, conditioned: bool, *,
+                     deny_by: Optional[tuple] = None, **props) -> None:
+        # deny_by: (the member, the project[, the roles that grant it, or {cap: roles}])
+        # when the edge comes from an IAM binding; the deny-policies layer is then decided
+        # from what was read, otherwise unreadable
+        deny = A.UNREADABLE
+        if deny_by:
+            cap = str(props.get("capability") or "")
+            granted = deny_by[2] if len(deny_by) > 2 else None
+            if isinstance(granted, Mapping):
+                granted = (set(granted.get(ACT_AS, ())) | set(granted.get(DEPLOY, ()))
+                           if cap == "act_as+deploy" else granted.get(cap))
+            deny = deny_outcome(snap, deny_by[0], cap, deny_by[1], roles=granted,
+                                customs=customs)
+        verdict = A.decide(_layers(A.ALLOWS_COND if conditioned else A.ALLOWS, deny))
         if verdict.verdict != A.DROP:
             g.add_edge(src, dst, kind, conditioned=verdict.verdict == A.CONDITIONED,
                        unreadable=list(verdict.layers_unreadable), **props)
 
-    def read_edge(ident: str, store: str, conditioned: bool, cap: str) -> None:
-        """CAN_READ_DATA, conditioned as well when the store sits inside an enforced
-        perimeter that restricts its service and the identity's home project is outside
-        it: the read then needs an ingress rule, which is not read."""
+    def read_edge(ident: str, store: str, conditioned: bool, cap: str,
+                  deny_by: Optional[Tuple[str, Optional[str]]] = None) -> None:
+        """CAN_READ_DATA. When the store sits inside an enforced perimeter that restricts
+        its service and the identity's home project is outside it, the read needs an
+        ingress rule: one that admits the identity from any origin to the service makes it
+        unconditioned; otherwise it stays conditioned, with why. It is never dropped here:
+        a perimeter bridge, which is not read, may still connect the two projects."""
         perim = store_perimeter.get(store, "")
         home = str(((g.node(ident) or {}).get("props") or {}).get("project") or "")
         outside = bool(perim) and perim not in perims.get(home, {})
+        why = ""
+        if outside:
+            member = deny_by[0] if deny_by else None
+            project = str(((g.node(store) or {}).get("props") or {}).get("project") or "")
+            service = GOV.STORE_SERVICES.get(store_asset.get(store, ""), "")
+            # the public (allUsers, allAuthenticatedUsers) is admitted by ANY_IDENTITY only,
+            # judged as unauthenticated requests; any narrower rule leaves it conditioned
+            verdict, why = (ingress_verdict(perim, project, service) if member == PUBLIC
+                            else ingress_verdict(perim, project, service, member) if member
+                            else ("cond", "the identity's member is not known here"))
+            if verdict == "open":
+                outside = False
+            elif verdict == "closed":
+                why += "; a perimeter bridge is not read"
         add_cap_edge(ident, store, "CAN_READ_DATA", conditioned or outside, capability=cap,
-                     **({"perimeter": perim} if outside else {}))
+                     deny_by=deny_by,
+                     **({"perimeter": perim, "ingress": why} if outside else {}))
 
     def identity_edges(ident: str, member: str, project: str, label: str) -> None:
         """Every edge out of an identity (``member``, drawn as ``ident``) for one project."""
@@ -1827,12 +2123,15 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
                            f"capabilities are not decided (not in the predefined table, or a "
                            f"custom role not in the snapshot)", replace=True)
         admin = admins.get(project)
+        by = (member, project, cap_roles.get((member, project, None), {}))
         if admin:
             if ADMIN in caps:
-                add_cap_edge(ident, admin, "CAN_PRIVESC_TO", caps[ADMIN], capability=ADMIN)
+                add_cap_edge(ident, admin, "CAN_PRIVESC_TO", caps[ADMIN], capability=ADMIN,
+                             deny_by=by)
             elif ROLE_EDIT in caps or ORGPOLICY in caps:
                 add_cap_edge(ident, admin, "CAN_PRIVESC_TO", True,
-                             capability=ROLE_EDIT if ROLE_EDIT in caps else ORGPOLICY)
+                             capability=ROLE_EDIT if ROLE_EDIT in caps else ORGPOLICY,
+                             deny_by=by)
         # impersonation of every account in the project
         targets = sas_by_project.get(project, set()) - {member_email(member)}
         blocked = key_creation_blocked(snap, inv.get("org_policies", []), project)
@@ -1842,11 +2141,12 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
             if cap == KEY and blocked:
                 continue         # the constraint is a ceiling that provably removes it
             for t in sorted(targets):
-                add_cap_edge(ident, sa_node(t), "CAN_ASSUME", caps[cap], capability=cap)
+                add_cap_edge(ident, sa_node(t), "CAN_ASSUME", caps[cap], capability=cap,
+                             deny_by=by)
         if ACT_AS in caps and DEPLOY in caps:
             for t in sorted(targets):
                 add_cap_edge(ident, sa_node(t), "CAN_ASSUME", caps[ACT_AS] or caps[DEPLOY],
-                             capability="act_as+deploy")
+                             capability="act_as+deploy", deny_by=by)
         if BUILD in caps:
             # The legacy Cloud Build account is a Google-managed service agent named by the
             # project NUMBER: it never appears in the account listing, so it is derived, not
@@ -1856,7 +2156,7 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
             if t != member_email(member):
                 cb = service_account(t, project)
                 node(cb, K_SA, google_managed=True)
-                add_cap_edge(ident, cb, "CAN_ASSUME", caps[BUILD], capability=BUILD)
+                add_cap_edge(ident, cb, "CAN_ASSUME", caps[BUILD], capability=BUILD, deny_by=by)
         if DM in caps:
             t = f"{project}@cloudservices.gserviceaccount.com"
             node(sa_node(t), K_SA, email=t, project=project, google_managed=True)
@@ -1867,7 +2167,7 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
                 continue
             for store in stores_by_project.get((project, kind), []):
                 if store in crowns:
-                    read_edge(ident, store, caps[cap] or kind == K_SQL, cap)
+                    read_edge(ident, store, caps[cap] or kind == K_SQL, cap, deny_by=by)
 
     def resource_edges(ident: str, member: str, *, skip_service_accounts: bool = False) -> None:
         """Edges from resource-level bindings: impersonation of one account, reads of one
@@ -1891,15 +2191,18 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
                 if IMPERSONATE in caps or (KEY in caps and not key_creation_blocked(
                         snap, inv.get("org_policies", []), home)):
                     add_cap_edge(ident, target(), "CAN_ASSUME", h.conditioned,
-                                 capability=IMPERSONATE if IMPERSONATE in caps else KEY)
+                                 capability=IMPERSONATE if IMPERSONATE in caps else KEY,
+                                 deny_by=(member, home or None, {h.role}))
                 elif ACT_AS in caps:
                     # act-as on one account escalates only with a deploy permission somewhere
                     pcaps, _ = caps_of(member, home)
                     if DEPLOY in pcaps:
                         add_cap_edge(ident, target(), "CAN_ASSUME", h.conditioned,
-                                     capability="act_as+deploy")
+                                     capability="act_as+deploy", deny_by=(member, home or None))
             elif target_kind in _STORE_KINDS and h.node in crowns and _READS[target_kind] in caps:
-                read_edge(ident, h.node, h.conditioned, _READS[target_kind])
+                read_edge(ident, h.node, h.conditioned, _READS[target_kind],
+                          deny_by=(member, (g.node(h.node) or {}).get("props", {}).get("project"),
+                                   {h.role}))
 
     drawn: Set[Tuple[str, str]] = set()
 
@@ -1923,6 +2226,25 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
                     above_unknown.setdefault(ident, []).append(p)
         if first:
             resource_edges(ident, member)
+        return ident
+
+    def agent_identity(eff: str, project: str) -> str:
+        """An Agent Engine agent's own identity, with the holdings bound to it by name
+        (``principal://EFFECTIVE_IDENTITY``) and to every agent of its trust domain
+        (``principalSet://<trust domain>/*``), in every project, as an account's."""
+        ident = node(f"ow:gcp:agent:{eff}", K_AGENT_IDENTITY, name=eff.rsplit("/", 1)[-1],
+                     project=project, principal=f"principal://{eff}")
+        members = (f"principal://{eff}", f"principalSet://{eff.split('/', 1)[0]}/*")
+        if (ident, "*") in drawn:
+            return ident
+        drawn.add((ident, "*"))
+        for p in sorted(set(snap.projects) | {project}):
+            for m in members:
+                identity_edges(ident, m, p, f"agent identity {eff}")
+            if p in unread_above:
+                above_unknown.setdefault(ident, []).append(p)
+        for m in members:
+            resource_edges(ident, m)
         return ident
 
     # every listed service account, so an impersonation target has its own edges
@@ -2047,8 +2369,22 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
                    framework=str(G.prop(ae, "spec", "agentFramework") or "") or None)
         email = str(G.prop(ae, "spec", "serviceAccount") or "").strip().lower()
         if str(G.prop(ae, "spec", "identityType") or "").upper() == "AGENT_IDENTITY":
-            ai_unstated[nid] = ("it runs as its own agent identity, and the grants an agent "
-                                "identity holds are not read")
+            eff = str(G.prop(ae, "spec", "effectiveIdentity") or "").strip()
+            if not eff:
+                ai_unstated[nid] = ("it runs as its own agent identity, which the record does "
+                                    "not name (spec.effectiveIdentity), so its grants are not "
+                                    "matched")
+            else:
+                g.add_edge(nid, agent_identity(eff, ae.project), "HAS_ROLE", conditioned=False,
+                           via="agent identity")
+                domain = eff.split("/", 1)[0]
+                odd = sorted(m for m in set(hier) | set(res)
+                             if m.startswith(f"principalSet://{domain}/")
+                             and m != f"principalSet://{domain}/*")
+                if odd:
+                    ai_unstated[nid] = (f"a role is granted to an attribute-based set of its "
+                                        f"trust domain's agents ({odd[0]}), which is not "
+                                        f"matched to one agent")
         elif email:
             g.add_edge(nid, service_account(email, ae.project), "HAS_ROLE", conditioned=False,
                        via="agent service account")
@@ -2265,10 +2601,12 @@ def build(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
     for ident, projects in above_unknown.items():
         for p in projects:
             record_unknown(ident, p, unread_above[p])
-    return Build(graph=g, admins=admins, crowns=crowns, exposed=exposed, maybe=maybe,
+    return Build(deny_note=deny_note(snap),
+                 graph=g, admins=admins, crowns=crowns, exposed=exposed, maybe=maybe,
                  unknown=unknown, public_stores=public_stores, public_sql=public_sql,
                  wif_entries=wif_entries, wif_scoped=wif_scoped, public_bindings=public_bindings,
                  public_nodes=public_nodes, perimetered=perimetered, kinds=kinds,
+                 ingress_note=ingress_note, perimeter_closed=perimeter_closed,
                  wif_direct=wif_direct, pool_bindings=pool_bindings, unknown_scope=unknown_scope,
                  pap_unknown=pap_unknown, ai_unstated=ai_unstated,
                  role_unknown=role_unknown,
@@ -2333,7 +2671,7 @@ def _routes_rows(check: str, b: Build, g: SecurityGraph, kind: str, found, sourc
                 note = " (a hop on the path carries a condition)" if (cond or always_conditioned) else ""
                 rows.append(("FAIL", check, src,
                              f"{name} is reachable from the internet ({sources[src]}), and its service "
-                             f"account {what} {_scope_of(g, admin)}{note}; {_DENY_NOTE}"))
+                             f"account {what} {_scope_of(g, admin)}{note}{b.deny_note}"))
         elif src in b.unknown or any(n in b.unknown for n in g.reachable(src, VOCAB.path_edges, max_hops=64)):
             why = b.unknown.get(src) or next(b.unknown[n] for n in g.reachable(src, VOCAB.path_edges, max_hops=64)
                                              if n in b.unknown)
@@ -2395,20 +2733,20 @@ def _ai_rows(b: Build, g: SecurityGraph) -> List[Tuple[str, str, str, str]]:
             note = "" if a in reach_u else " (a hop on the route carries a condition)"
             rows.append(("FAIL", "GCP-AI-21", src,
                          f"{name}'s service account can make itself an administrator of "
-                         f"{_scope_of(g, a)}{note}; {_DENY_NOTE}"))
+                         f"{_scope_of(g, a)}{note}{b.deny_note}"))
         if not hits:
             rows.append(("WARN", "GCP-AI-21", src,
                          f"NOT EVALUATED — whether {name} reaches a project administrator is "
                          f"not decided: {undecided}") if undecided else
                         ("PASS", "GCP-AI-21", src,
-                         f"{name}'s service account reaches no project administrator; "
-                         f"{_DENY_NOTE}"))
+                         f"{name}'s service account reaches no project administrator"
+                         f"{b.deny_note}"))
         stores = sorted(set(reach_a) & b.crowns)
         for store in stores:
             note = "" if store in reach_u else " (a hop on the route carries a condition)"
             rows.append(("FAIL", "GCP-AI-22", src,
                          f"{name}'s service account can read classified {_named(g, store)}"
-                         f"{note}; {_DENY_NOTE}"))
+                         f"{note}{b.deny_note}"))
         if stores:
             continue
         # A role nobody could decide, held where a classified store is, may read it.
@@ -2434,7 +2772,7 @@ def _ai_rows(b: Build, g: SecurityGraph) -> List[Tuple[str, str, str, str]]:
                          f"in scope carries a classification label"))
         else:
             rows.append(("PASS", "GCP-AI-22", src,
-                         f"{name}'s service account reads no classified store; {_DENY_NOTE}"))
+                         f"{name}'s service account reads no classified store{b.deny_note}"))
     return rows
 
 
@@ -2535,7 +2873,7 @@ def analyze(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
                 else:
                     who = f"{_named(g, path[1])}, which is reachable from the internet"
                 sub.append(("FAIL", "GCP-PATH-02", store,
-                            f"classified {_named(g, store)} can be read by {who}{note}; {_DENY_NOTE}"))
+                            f"classified {_named(g, store)} can be read by {who}{note}{b.deny_note}"))
             elif store in maybe_reach:
                 sub.append(("WARN", "GCP-PATH-02", store, f"NOT EVALUATED — {maybe_reach[store]}"))
             elif direct:
@@ -2580,14 +2918,21 @@ def analyze(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
                             f"NOT EVALUATED — classified {_named(g, store)} has a public grant "
                             f"({how}), so whether anyone can read it is not established"))
         for store, how in sorted(b.public_stores.items()):
+            if store in b.perimeter_closed:
+                perim, why = b.perimeter_closed[store]
+                sub.append(("PASS", "GCP-PATH-04", store,
+                            f"{_named(g, store)} is public ({how}) but inside VPC Service Controls "
+                            f"perimeter {perim}, which restricts its service: {why}"))
+                continue
             if store in b.perimetered:
                 # Inside an enforced perimeter that restricts the service, a public binding
-                # admits nothing from outside unless an ingress rule does, and the ingress
-                # rules are not read: not the finding, and not a clean either.
+                # admits nothing from outside unless an ingress rule does; an ingress rule
+                # that admits it only in part (``ingress_verdict``) leaves it conditioned:
+                # not the finding, and not a clean either.
                 sub.append(("WARN", "GCP-PATH-04", store,
                             f"NOT EVALUATED — {_named(g, store)} is public ({how}) but inside VPC "
                             f"Service Controls perimeter {b.perimetered[store]}, which restricts its "
-                            f"service; whether an ingress rule admits the internet is not read"))
+                            f"service; {b.ingress_note.get(store, 'whether an ingress rule admits the internet is not decided')}"))
             elif store in b.pap_unknown and store in b.crowns:
                 # The bucket inherits public access prevention and nobody could read whether
                 # the organization policy enforces it: the binding may grant nothing (R-48).
@@ -2630,12 +2975,12 @@ def analyze(snap: Snapshot, inv: Mapping[str, List[AssetRecord]],
                         sub.append(("FAIL", "GCP-PATH-05", prov,
                                     f"{_named(g, prov)} {why}, and its pool is bound directly, with no "
                                     f"service account between ({held}), which can make it an administrator "
-                                    f"of {_scope_of(g, a)}{note}; {_DENY_NOTE}"))
+                                    f"of {_scope_of(g, a)}{note}{b.deny_note}"))
                     else:
                         note = " (the binding is scoped by attribute or subject)" if found[(prov, a)] else ""
                         sub.append(("FAIL", "GCP-PATH-05", prov,
                                     f"{_named(g, prov)} {why}, and a service account bound to its pool can "
-                                    f"make itself an administrator of {_scope_of(g, a)}{note}; {_DENY_NOTE}"))
+                                    f"make itself an administrator of {_scope_of(g, a)}{note}{b.deny_note}"))
             elif any(n in b.unknown for n in reaches(prov)):
                 why_unknown = next(b.unknown[n] for n in sorted(reaches(prov)) if n in b.unknown)
                 sub.append(("WARN", "GCP-PATH-05", prov,

@@ -3,7 +3,7 @@
  "attack_paths": [
   {
    "active_threat": false,
-   "conditioned": true,
+   "conditioned": false,
    "direct_public_crown": false,
    "driving_findings": [
     "ATTACK-01"
@@ -48,9 +48,9 @@
     "ocid1.dynamicgroup.oc1..web",
     "ow:oracle:admin:oracle.tenancy.ocid1.tenancy.oc1..aaaaaaaatenancy0001"
    ],
-   "rationale": "score 55 = exposure 0.90 x exploit 1.00 x impact 1.00 x reach 0.66 x boost 1.00 [capped: condition-guarded hop]",
-   "score": 55,
-   "severity": "MEDIUM",
+   "rationale": "score 80 = exposure 0.90 x exploit 1.00 x impact 1.00 x reach 0.66 x boost 1.00",
+   "score": 80,
+   "severity": "CRITICAL",
    "terminal": "ow:oracle:admin:oracle.tenancy.ocid1.tenancy.oc1..aaaaaaaatenancy0001",
    "terminal_kind": "admin",
    "vuln_pivot": false
@@ -59,7 +59,47 @@
  "caveats": [
   "covers the tenancy and the 1 compartment(s) under it that this identity can list"
  ],
- "choke_points": [],
+ "choke_points": [
+  {
+   "is_true_choke": true,
+   "label": "ocid1.vnic.oc1..web",
+   "node_id": "ocid1.vnic.oc1..web",
+   "node_kind": "OracleVnic",
+   "paths_severed": 1,
+   "remediation_hint": "Remove the VNIC's public IP, or the 0.0.0.0/0 rule of its subnet's security list (oci network security-list update ...).",
+   "targets_fully_blocked": [
+    "ow:oracle:admin:oracle.tenancy.ocid1.tenancy.oc1..aaaaaaaatenancy0001"
+   ],
+   "total_paths": 1,
+   "weighted_score": 80.0
+  },
+  {
+   "is_true_choke": true,
+   "label": "ocid1.instance.oc1..web",
+   "node_id": "ocid1.instance.oc1..web",
+   "node_kind": "OracleInstance",
+   "paths_severed": 1,
+   "remediation_hint": "Remove the instance's public IP or the security list rule that admits the internet, or take it out of the privileged dynamic group (oci network security-list update ... / oci iam dynamic-group update ...).",
+   "targets_fully_blocked": [
+    "ow:oracle:admin:oracle.tenancy.ocid1.tenancy.oc1..aaaaaaaatenancy0001"
+   ],
+   "total_paths": 1,
+   "weighted_score": 80.0
+  },
+  {
+   "is_true_choke": true,
+   "label": "ocid1.dynamicgroup.oc1..web",
+   "node_id": "ocid1.dynamicgroup.oc1..web",
+   "node_kind": "OracleDynamicGroup",
+   "paths_severed": 1,
+   "remediation_hint": "Narrow the policy statement that lets this dynamic group manage the tenancy, or its matching rule (oci iam policy update ... / oci iam dynamic-group update ...).",
+   "targets_fully_blocked": [
+    "ow:oracle:admin:oracle.tenancy.ocid1.tenancy.oc1..aaaaaaaatenancy0001"
+   ],
+   "total_paths": 1,
+   "weighted_score": 80.0
+  }
+ ],
  "compliance_crosswalk": {
   "ACSC-ESSENTIAL-EIGHT": {
    "confidence_mix": {
@@ -7044,10 +7084,12 @@
    "group_memberships",
    "groups",
    "instances",
+   "internet_gateways",
    "policies",
    "public_ips_ad",
    "public_ips_regional",
    "regions",
+   "route_tables",
    "security_lists",
    "subnets",
    "users",
@@ -7103,7 +7145,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "reachable from the internet (TCP all ports via open-ssh, public IP 129.146.10.10) and in dynamic group web, which may manage all-resources in tenancy (policy root; a hop on the path carries a condition: the subnet's route table is not read, so a route to an internet gateway is not established) | web",
+     "message": "reachable from the internet (TCP all ports via open-ssh, public IP 129.146.10.10) and in dynamic group web, which may manage all-resources in tenancy (policy root) | web",
      "resource": "ocid1.instance.oc1..web",
      "status": "FAIL"
     }
@@ -7400,8 +7442,7 @@
     "target": "ocid1.instance.oc1..web"
    },
    {
-    "condition": "the subnet's route table is not read, so a route to an internet gateway is not established",
-    "conditioned": true,
+    "conditioned": false,
     "kind": "EXPOSED_TO",
     "ports": [
      "TCP all ports via open-ssh"
@@ -7837,7 +7878,7 @@
     "PCI-DSS": "7.2.1",
     "SOC2": "CC6.3"
    },
-   "message": "reachable from the internet (TCP all ports via open-ssh, public IP 129.146.10.10) and in dynamic group web, which may manage all-resources in tenancy (policy root; a hop on the path carries a condition: the subnet's route table is not read, so a route to an internet gateway is not established) | web",
+   "message": "reachable from the internet (TCP all ports via open-ssh, public IP 129.146.10.10) and in dynamic group web, which may manage all-resources in tenancy (policy root) | web",
    "remediation_cmd": "oci iam policy update --policy-id <POLICY_OCID> --statements file://statements.json  # without the dynamic group's manage grant in tenancy; or remove the instance's public IP or the 0.0.0.0/0 rule",
    "resource": "ocid1.instance.oc1..web",
    "section": "OCI-ATTACK-PATH",

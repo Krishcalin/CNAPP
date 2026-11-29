@@ -34,6 +34,9 @@ class AzureSession:
     resource_graph: azure_inventory.ResourceGraphSource
     #: Microsoft Graph, on a connection's root scope only (see the module docstring).
     directory: Optional[azure_directory.GraphSource] = None
+    #: Microsoft Graph below the root scope, read ONLY for the members of the groups that
+    #: hold an Azure role there (GroupMember.Read.All, which the app already holds).
+    member_source: Optional[azure_directory.GraphSource] = None
     tenant_id: str = ""
     #: Federated identity credentials, read per managed identity through ARM (Kubernetes
     #: slice 3): they are not in Resource Graph.
@@ -72,9 +75,11 @@ def open_session(connection: Mapping[str, Any], secret_reader: Callable[[str], s
             f"the credential was issued a token for tenant {issued_for or '(none)'}, not the "
             f"connection's tenant {tenant}; refusing to scan")
     scope_uid = scope_uid or connection["root_scope_uid"]
-    directory = None
+    directory = member_source = None
     if scope_uid == connection["root_scope_uid"]:
         directory = azure_client.GraphSource(cred, env, graph_host=trust.get("graph_host"))
+    else:
+        member_source = azure_client.GraphSource(cred, env, graph_host=trust.get("graph_host"))
     if fic_source is None:
         fic_source = azure_client.FederatedCredentialSource(cred, env)
     if container_source is None:
@@ -85,7 +90,8 @@ def open_session(connection: Mapping[str, Any], secret_reader: Callable[[str], s
     return AzureSession(environment=env, scope_uid=scope_uid,
                         resource_graph=azure_client.ResourceGraphSource(
                             cred, env, scope_uid, bucket=bucket),
-                        directory=directory, tenant_id=tenant, fic_source=fic_source,
+                        directory=directory, member_source=member_source, tenant_id=tenant,
+                        fic_source=fic_source,
                         container_source=container_source, arm_source=arm_source)
 
 
@@ -157,11 +163,21 @@ class AzureProvider:
         groups = [r.properties.get("principalId")
                   for r in azure_inventory.normalize(snap).get("role_assignments", [])
                   if str((r.properties or {}).get("principalType") or "").lower() == "group"]
+        # and the groups ELIGIBLE for a role (PIM), whose members it reaches once activated
+        groups += [(e.get("properties") or {}).get("principalId")
+                   for row in snap.arm.get("rbac_eligibility", [])
+                   for e in row.get("items") or ()
+                   if str(((e or {}).get("properties") or {}).get("principalType") or "").lower()
+                   == "group"]
         directory = (azure_directory.collect(session.directory, session.tenant_id,
                                              groups=groups)
                      if session.directory is not None else None)
+        # Below the root scope: only those groups' members, so their roles are followed
+        memberships = (azure_directory.collect_group_members(
+            session.member_source, session.tenant_id, groups)
+            if directory is None and session.member_source is not None and groups else None)
         return azure_checks.evaluate(snap, environment=session.environment,
-                                     directory=directory)
+                                     directory=directory, memberships=memberships)
 
 
 PROVIDER = AzureProvider()

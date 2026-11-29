@@ -53,7 +53,7 @@ const BAND_ORDER = [
   'VertexAiEndpoint', 'VertexWorkbenchInstance', 'VertexAgentEngine', 'DialogflowAgent',
   'InstanceProfile', 'KubeServiceAccount', 'KubeUser', 'KubeGroup', 'ServicePrincipal',
   'IAMUser', 'IAMRole', 'IAMPrincipal', 'GcpFederatedPrincipal', 'GcpServiceAccount', 'EntraUser', 'EntraServicePrincipal',
-  'EntraAgentIdentity',
+  'EntraAgentIdentity', 'GcpAgentIdentity',
   'OracleUser', 'OracleDynamicGroup', 'OracleGroup',
   'EntraGroup', 'IdentityCenterGroup', 'GcpWorkforceGroup', 'IdentityCenterInstance',
   'Vulnerability', 'CodeWeakness', 'ThreatFinding', 'CdrDetection', 'ToxicFlow',

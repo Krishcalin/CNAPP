@@ -39,9 +39,22 @@ def access_policy() -> dict:
                    project="", location="global")
 
 
-def perimeter(name: str, projects: Iterable[str], services: Iterable[str], *, enforced: bool = True) -> dict:
+def ingress_rule(*, identity="ANY_IDENTITY", level="*", service="*", method="*", resources=("*",),
+                 title="open-ingress") -> dict:
+    """One ingress policy (accesscontextmanager v1 IngressPolicy)."""
+    op = {"serviceName": service}
+    if service != "*":
+        op["methodSelectors"] = [{"method": method}]
+    return {"title": title, "ingressFrom": {"identityType": identity, "sources": [{"accessLevel": level}]},
+            "ingressTo": {"operations": [op], "resources": list(resources)}}
+
+
+def perimeter(name: str, projects: Iterable[str], services: Iterable[str], *, enforced: bool = True,
+              ingress: Iterable[dict] = ()) -> dict:
     cfg = {"resources": [f"projects/{p}" for p in projects], "restrictedServices": list(services),
            "vpcAccessibleServices": {"enableRestriction": True, "allowedServices": ["RESTRICTED-SERVICES"]}}
+    if ingress:
+        cfg["ingressPolicies"] = list(ingress)
     data = {"name": name, "title": name.rsplit("/", 1)[-1], "perimeterType": "PERIMETER_TYPE_REGULAR",
             "etag": "e2"}
     if enforced:
@@ -95,6 +108,66 @@ def user(email: str, *, two_step: bool = True, enforced: bool = True, admin: boo
             "lastLoginTime": "2026-01-01T00:00:00Z", "orgUnitPath": ou}
 
 
+# ── a Dialogflow CX agent's intents, entity types, flows and pages (dialogflow v3) ──────
+SYS = "projects/-/locations/-/agents/-/entityTypes/"
+START_FLOW = "00000000-0000-0000-0000-000000000000"
+
+
+def cx_path(agent: str, project: str = F.PROJECT) -> str:
+    return f"projects/{project}/locations/global/agents/{agent}"
+
+
+def cx_intent(agent: str, name: str, params) -> dict:
+    """An Intent as INTENT_VIEW_PARTIAL lists it; ``params`` is (id, entity type, redact).
+    A false redact is omitted, as proto3 JSON writes it."""
+    return {"name": f"{cx_path(agent)}/intents/{name}", "displayName": name, "priority": 500000,
+            "parameters": [{"id": i, "entityType": et, **({"redact": True} if red else {})}
+                           for i, et, red in params]}
+
+
+def cx_entity_type(agent: str, name: str, *, redact: bool) -> dict:
+    return {"name": f"{cx_path(agent)}/entityTypes/{name}", "displayName": name,
+            "kind": "KIND_MAP", "entities": [{"value": "x", "synonyms": ["x"]}],
+            **({"redact": True} if redact else {})}
+
+
+def cx_flow(agent: str, fid: str = START_FLOW) -> dict:
+    return {"name": f"{cx_path(agent)}/flows/{fid}", "displayName": "Default Start Flow"}
+
+
+def cx_page(agent: str, name: str, params, fid: str = START_FLOW) -> dict:
+    """A Page whose form holds ``params``: (display name, entity type, redact). The entry
+    fulfillment text is the kind of field the read does not keep."""
+    return {"name": f"{cx_path(agent)}/flows/{fid}/pages/{name}", "displayName": name,
+            "entryFulfillment": {"messages": [{"text": {"text": ["Your address, please"]}}]},
+            "form": {"parameters": [{"displayName": d, "entityType": et, "required": True,
+                                     **({"redact": True} if red else {})}
+                                    for d, et, red in params]}}
+
+
+def cx_answers(agent: str, intents, entity_types, pages, project: str = F.PROJECT) -> Dict[str, Dict[str, object]]:
+    """The four reads' scripted answers for one agent with one flow."""
+    key = f"{project}/{agent}"
+    return {"dialogflow_intents": {key: intents}, "dialogflow_entity_types": {key: entity_types},
+            "dialogflow_flows": {key: [cx_flow(agent)]},
+            "dialogflow_pages": {f"{key}/{START_FLOW}": pages}}
+
+
+def _hardened_cx() -> Dict[str, Dict[str, object]]:
+    return cx_answers("help-desk", [cx_intent("help-desk", "reset", [("account", SYS + "sys.number", True)])],
+                      [], [])
+
+
+def _exposed_cx() -> Dict[str, Dict[str, object]]:
+    """open-desk: a card number not redacted, an email redacted by its entity type, and a
+    home address on a page not redacted."""
+    a = "open-desk"
+    return cx_answers(a, [cx_intent(a, "pay-bill", [("card_number", SYS + "sys.number", False),
+                                                    ("email", f"{cx_path(a)}/entityTypes/email-addr", False)])],
+                      [cx_entity_type(a, "email-addr", redact=True)],
+                      [cx_page(a, "collect-address", [("home_address", SYS + "sys.address", False)])])
+
+
 class FakeReads:
     """``gcp_reads.ReadSource`` over scripted answers: ``{read name: {target key: answer}}``,
     where an answer is the payload, or an exception class to raise. A target with no script
@@ -130,7 +203,8 @@ def hardened_reads() -> FakeReads:
     """Every effective policy enforced, every project enrolled, every user on 2-step."""
     return FakeReads(
         {"access_approval_settings": {F.PROJECT: approval_settings(F.PROJECT)},
-         "workspace_users": {CUSTOMER: [user("alice@acme.com", admin=True), user("bob@acme.com")]}},
+         "workspace_users": {CUSTOMER: [user("alice@acme.com", admin=True), user("bob@acme.com")]},
+         **_hardened_cx()},
         default={"effective_org_policy": effective_policy("x", enforce=True)})
 
 
@@ -141,6 +215,8 @@ def exposed_reads() -> FakeReads:
     r.scripted["access_approval_settings"][F.DEV] = approval_settings(F.DEV, enrolled=False)
     r.scripted["workspace_users"][CUSTOMER] += [user("carol@acme.com", two_step=False, ou="/contractors"),
                                                 user("someone@gmail.com", admin=True)]
+    for name, answers in _exposed_cx().items():
+        r.scripted[name].update(answers)
     return r
 
 

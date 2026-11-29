@@ -123,6 +123,12 @@ ARM_ROOTS: Dict[str, Tuple[str, str]] = {
     "rbac_eligibility": (
         "authorization/resource-manager/Microsoft.Authorization/Authorization/stable/2020-10-01/"
         "RoleEligibilityScheduleInstance.json", "RoleEligibilityScheduleInstance"),
+    "deny_assignments": (
+        "authorization/resource-manager/Microsoft.Authorization/Authorization/stable/2022-04-01/"
+        "authorization-DenyAssignmentCalls.json", "DenyAssignment"),
+    "rbac_activation_rules": (
+        "authorization/resource-manager/Microsoft.Authorization/Authorization/stable/2020-10-01/"
+        "RoleManagementPolicyAssignment.json", "RoleManagementPolicyAssignment"),
     "locks": ("resources/resource-manager/Microsoft.Authorization/locks/stable/2020-05-01/"
               "locks.json", "ManagementLockObject"),
     "subscription_policy": (

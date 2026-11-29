@@ -59,6 +59,18 @@ variable "enable_org_policy_read" {
   description = "Grant the read of effective organization policies. Off: every organization-policy check that the set policies do not settle stays 'not established'."
 }
 
+variable "enable_deny_policy_read" {
+  type        = bool
+  default     = true
+  description = "Grant the read of IAM deny policies (roles/iam.denyReviewer, on an organization root only). Off, or a folder or project root: every path says the deny policies were not read."
+}
+
+variable "enable_dialogflow_read" {
+  type        = bool
+  default     = true
+  description = "Grant the read of a Dialogflow CX agent's intents, entity types, flows and pages (roles/dialogflow.reader). Off: GCP-AI-25 says the parameters' redaction was not read."
+}
+
 variable "enable_access_approval_read" {
   type        = bool
   default     = true

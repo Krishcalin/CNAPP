@@ -21,6 +21,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 
 import _fake_gcp as F                                                    # noqa: E402
 import _fake_gcp_ext_ai as XA                                            # noqa: E402
+import _fake_gcp_ext_reads as XR                                         # noqa: E402
 from engine import gcp_graph as GG                                       # noqa: E402
 from engine import gcp_inventory as I                                    # noqa: E402
 from hub import cnapp_ai_dashboard as AD                                 # noqa: E402
@@ -121,12 +122,101 @@ def test_agent_engine_secret_env_names_only_and_secret_env_is_clean():
     assert _verdict("GCP-AI-24", XA.agent_engine("a"))[0] == "PASS"
 
 
+class _Snap:
+    def __init__(self, reads):
+        self.reads = reads
+
+
+def _cx(row, reads):
+    """GCP-AI-25 over one agent with ``reads`` bound, as gcp_checks.evaluate binds them."""
+    from engine import gcp_checks_ai as AI
+    AI.bind(_Snap(reads))
+    try:
+        return _verdict("GCP-AI-25", row)
+    finally:
+        AI.bind(_Snap(None))
+
+
+def _cx_rows(scripted):
+    """FakeReads' scripted answers as the rows gcp_reads records."""
+    return {name: [{"target": k, "items": v} for k, v in answers.items()]
+            for name, answers in scripted.items()}
+
+
 def test_dialogflow_logging_without_security_settings_fails():
-    assert _verdict("GCP-AI-25", XA.dialogflow_agent("d"))[0] == "PASS"
-    status, msg = _verdict("GCP-AI-25", XA.dialogflow_agent("d", interaction=True))
-    assert status == "FAIL" and "per-parameter redaction is not read" in msg
-    assert _verdict("GCP-AI-25", XA.dialogflow_agent("d", cloud_logging=True,
-                                                     security="s"))[0] == "PASS"
+    assert _cx(XA.dialogflow_agent("d"), {})[0] == "PASS"
+    status, msg = _cx(XA.dialogflow_agent("d", interaction=True), {})
+    assert status == "FAIL" and "per-parameter redaction not read: the session has no API read source" in msg
+    assert _cx(XA.dialogflow_agent("d", cloud_logging=True, security="s"), {})[0] == "PASS"
+
+
+def test_dialogflow_names_the_parameters_that_are_not_redacted():
+    reads = _cx_rows(XR._exposed_cx())
+    status, msg = _cx(XA.dialogflow_agent("open-desk", cloud_logging=True), reads)
+    # the email is redacted by its developer entity type; the card number (a system entity
+    # type, which has no redact flag) and the page's home address are not
+    assert status == "FAIL"
+    assert "1 of 3 intent and form parameters are redacted (by the parameter or its entity type)" in msg
+    assert "not redacted: card_number (intent pay-bill), home_address (page collect-address)" in msg
+    assert "email" not in msg.split("not redacted:")[1]
+    # with security settings the verdict is a PASS, and the count is still stated
+    status, msg = _cx(XA.dialogflow_agent("open-desk", cloud_logging=True, security="s"), reads)
+    assert status == "PASS" and "1 of 3" in msg
+    # every parameter redacted
+    status, msg = _cx(XA.dialogflow_agent("help-desk", cloud_logging=True), _cx_rows(XR._hardened_cx()))
+    assert "1 of 1 intent and form parameters are redacted" in msg and "not redacted" not in msg
+
+
+def test_dialogflow_says_what_it_could_not_read():
+    agent = XA.dialogflow_agent("open-desk", interaction=True)
+    reads = _cx_rows(XR._exposed_cx())
+    reads["dialogflow_intents"] = [{"target": f"{F.PROJECT}/open-desk", "gap": "the read was refused (x)"}]
+    assert "per-parameter redaction could not be read: the read was refused (x)" in _cx(agent, reads)[1]
+    reads = _cx_rows(XR._exposed_cx())
+    reads["dialogflow_pages"] = []
+    msg = _cx(agent, reads)[1]
+    assert "1 of 2 intent and form parameters" in msg
+    assert "the pages of 1 of 1 flows could not be read, so their form parameters are not counted" in msg
+    # an agent outside global is served from a regional host the scan does not reach
+    regional = XA.dialogflow_agent("eu-desk", interaction=True)
+    regional["name"] = regional["name"].replace("/locations/global/", "/locations/europe-west2/")
+    msg = _cx(regional, reads)[1]
+    assert "europe-west2-dialogflow.googleapis.com, a host the scan does not reach" in msg
+    # no parameters at all
+    empty = {n: [{"target": f"{F.PROJECT}/open-desk", "items": []}]
+             for n in ("dialogflow_intents", "dialogflow_entity_types", "dialogflow_flows")}
+    assert "the agent has no intent or form parameters" in _cx(agent, empty)[1]
+
+
+def test_dialogflow_reads_only_logging_global_agents_and_keeps_only_names_and_flags():
+    from engine import gcp_reads as R
+    estate = {"dialogflow_agents": [XA.dialogflow_agent("open-desk", cloud_logging=True),
+                                    XA.dialogflow_agent("quiet-desk")]}
+    snap = I.collect(F.FakeAssets(estate), F.SCOPE, clock=lambda: F.COLLECTED_AT)
+    src = XR.FakeReads({k: dict(v) for k, v in XR._exposed_cx().items()})
+    R.collect_dialogflow(src, snap)
+    assert sorted(src.calls) == sorted([
+        f"dialogflow_intents:{F.PROJECT}/open-desk", f"dialogflow_entity_types:{F.PROJECT}/open-desk",
+        f"dialogflow_flows:{F.PROJECT}/open-desk",
+        f"dialogflow_pages:{F.PROJECT}/open-desk/{XR.START_FLOW}"])
+    page = snap.reads["dialogflow_pages"][0]["items"][0]
+    assert "entryFulfillment" not in page and page["form"]["parameters"][0]["redact"] is False
+    assert "entities" not in snap.reads["dialogflow_entity_types"][0]["items"][0]
+    assert not snap.gaps
+
+
+def test_the_dialogflow_reads_send_the_partial_intent_view_to_the_global_host():
+    import pytest
+    gcp_client = pytest.importorskip("providers.gcp_client")
+    src = gcp_client.ApiReadSource(object(), "public", session=object())
+    assert src.url("dialogflow_intents", project=F.PROJECT, agent="a1") == (
+        f"https://dialogflow.googleapis.com/v3/projects/{F.PROJECT}/locations/global/agents/a1/"
+        "intents?intentView=INTENT_VIEW_PARTIAL")
+    assert src.url("dialogflow_pages", project="acme-prod", agent="a1", flow=XR.START_FLOW) == (
+        "https://dialogflow.googleapis.com/v3/projects/acme-prod/locations/global/agents/a1/"
+        f"flows/{XR.START_FLOW}/pages")
+    with pytest.raises(gcp_client.GcpClientError, match="not an accepted value"):
+        src.url("dialogflow_flows", project=F.PROJECT, agent="../a1")
 
 
 def test_the_exposed_estate_fails_and_passes_each_new_agent_check():
@@ -137,3 +227,32 @@ def test_the_exposed_estate_fails_and_passes_each_new_agent_check():
         seen.setdefault(r.check_id, set()).add(r.status)
     for cid in ("GCP-AI-23", "GCP-AI-24", "GCP-AI-25"):
         assert {"PASS", "FAIL"} <= seen[cid], (cid, seen[cid])
+
+
+# ── an agent's own identity, followed through the roles granted to it ─────────────
+EFF = ("agents.global.org-123456789012.system.id.goog/resources/aiplatform/projects/"
+       "987654321098/locations/us-central1/reasoningEngines/ag-1")
+DOMAIN = EFF.split("/", 1)[0]
+
+
+def _agent_estate(member):
+    return {"vertex_agent_engines": [XA.agent_engine("idy", identity="AGENT_IDENTITY",
+                                                     effective_identity=EFF)],
+            "resource_manager_iam": [F.project_iam(("roles/owner", member))]}
+
+
+def test_an_agent_identity_granted_owner_by_name_or_by_its_domain_fails():
+    for member in (f"principal://{EFF}", f"principalSet://{DOMAIN}/*"):
+        a = _analysis(_agent_estate(member))
+        got = _rows(a, "idy")
+        assert ("FAIL", "GCP-AI-21") in got, (member, got)
+        (n,) = a.graph.nodes(GG.K_AGENT_IDENTITY)
+        assert n["props"]["principal"] == f"principal://{EFF}"
+
+
+def test_an_attribute_set_on_its_domain_is_not_matched_never_clean():
+    a = _analysis(_agent_estate(
+        f"principalSet://{DOMAIN}/attribute.platformContainer/aiplatform/projects/987654321098"))
+    got = _rows(a, "idy")
+    assert {s for s, _c in got} == {"WARN"}
+    assert all("attribute-based set" in m for m in got.values())

@@ -27,7 +27,8 @@ administrator or a classified store) is decided on the access graph: ``GCP-AI-21
 """
 from __future__ import annotations
 
-from typing import Dict, Optional, Tuple
+import re
+from typing import Dict, List, Optional, Tuple
 
 from engine import gcp_common as G
 from engine.gcp_checks_serverless import secret_env_names
@@ -378,8 +379,9 @@ _D += [
              "the conversation history, and how long it is kept. Without them, what end users "
              "type (account numbers, addresses, health details) is logged as it was said, "
              "under the log bucket's own retention, and is readable by everyone who can read "
-             "those logs. Per-parameter redaction is configured on the agent's parameters and "
-             "is not read by this check.",
+             "those logs. The check also reads each intent and form parameter's redact flag, "
+             "and its entity type's, and says how many are redacted and which are not; the "
+             "verdict rests on the security settings.",
              "End users' conversations are kept in logs with no agent-level redaction or "
              "retention policy.",
              ("Create a SecuritySettings in the agent's location with a redaction strategy "
@@ -637,25 +639,113 @@ def _agent_secret_env(rec: AssetRecord) -> Tuple[str, str]:
     return "PASS", "no secret-named variable holds a literal value"
 
 
-def _cx_logging_unprotected(rec: AssetRecord) -> Tuple[str, str]:
+_CX_NAME = re.compile(r"^//dialogflow\.googleapis\.com/projects/([^/]+)/locations/([^/]+)"
+                      r"/agents/([^/]+)$")
+
+#: The declared reads of the snapshot being judged (engine/gcp_reads), bound by
+#: ``gcp_checks.evaluate``: GCP-AI-25 reads an agent's parameters from them.
+_READS: Dict[str, Optional[dict]] = {"value": None}
+
+
+def bind(snap) -> None:
+    """Called by ``gcp_checks.evaluate`` before the checks run."""
+    _READS["value"] = getattr(snap, "reads", None)
+
+
+def cx_agent(rec: AssetRecord) -> Optional[Tuple[str, str, str]]:
+    """(project, location, agent) of a Dialogflow CX agent record, or None."""
+    m = _CX_NAME.match(rec.id)
+    return (m.group(1), m.group(2), m.group(3)) if m else None
+
+
+def cx_logging_on(rec: AssetRecord) -> List[str]:
     """dialogflow v3 Agent: advancedSettings.loggingSettings.enableStackdriverLogging
     ("Enables Google Cloud Logging") and enableInteractionLogging ("Enables DF Interaction
-    logging"), and the deprecated top-level enableStackdriverLogging; securitySettings
-    names the agent's SecuritySettings. A boolean left false is omitted from the record
-    (proto3 JSON), so an absent flag is off."""
+    logging"), and the deprecated top-level enableStackdriverLogging. A boolean left false
+    is omitted from the record (proto3 JSON), so an absent flag is off."""
     logging = G.prop(rec, "advancedSettings", "loggingSettings") or {}
-    on = [n for n, v in (("Cloud Logging", logging.get("enableStackdriverLogging")
-                          or G.prop(rec, "enableStackdriverLogging")),
-                         ("interaction logging", logging.get("enableInteractionLogging")))
-          if v is True]
+    return [n for n, v in (("Cloud Logging", logging.get("enableStackdriverLogging")
+                            or G.prop(rec, "enableStackdriverLogging")),
+                           ("interaction logging", logging.get("enableInteractionLogging")))
+            if v is True]
+
+
+def _cx_rows(name: str, key: str) -> Tuple[Optional[list], str]:
+    rows = (_READS["value"] or {}).get(name)
+    if rows is None:
+        return None, ("not read: the session has no API read source (grant "
+                      "roles/dialogflow.reader and scan through the hub)")
+    row = next((r for r in rows if r.get("target") == key), None)
+    if row is None or "items" not in row:
+        return None, f"could not be read: {(row or {}).get('gap') or 'no answer recorded'}"
+    return list(row["items"] or ()), ""
+
+
+def _cx_redaction(rec: AssetRecord) -> str:
+    """What the agent's intent and form parameters redact, from engine/gcp_reads'
+    dialogflow_* reads. Google: "the parameter content is subject to redaction if either
+    parameter level redaction or entity type level redaction is enabled". A system entity
+    type (projects/-/...) has no redact flag of its own."""
+    got = cx_agent(rec)
+    if not got:
+        return "per-parameter redaction not read: the agent's name is not one the read accepts"
+    project, location, agent = got
+    if location != "global":
+        return (f"per-parameter redaction not read: the agent is in {location}, which Google "
+                f"serves from {location}-dialogflow.googleapis.com, a host the scan does not "
+                f"reach")
+    key = f"{project}/{agent}"
+    lists = {}
+    for name in ("dialogflow_intents", "dialogflow_entity_types", "dialogflow_flows"):
+        items, why = _cx_rows(name, key)
+        if items is None:
+            return f"per-parameter redaction {why}"
+        lists[name] = items
+    redacting = {str(e.get("name") or "").rsplit("/", 1)[-1]
+                 for e in lists["dialogflow_entity_types"] if e.get("redact") is True}
+    params = []                     # (where, parameter, redacted, its entity type)
+    for it in lists["dialogflow_intents"]:
+        for p in it.get("parameters") or ():
+            params.append((f"intent {it.get('displayName') or it.get('name')}", p.get("id"),
+                           p.get("redact") is True, p.get("entityType")))
+    unread = 0
+    for flow in lists["dialogflow_flows"]:
+        fid = str(flow.get("name") or "").rsplit("/", 1)[-1]
+        pages, _why = _cx_rows("dialogflow_pages", f"{key}/{fid}")
+        if pages is None:
+            unread += 1
+            continue
+        for pg in pages:
+            for p in (pg.get("form") or {}).get("parameters") or ():
+                params.append((f"page {pg.get('displayName') or pg.get('name')}",
+                               p.get("displayName"), p.get("redact") is True,
+                               p.get("entityType")))
+    open_ = [f"{n} ({where})" for where, n, red, et in params
+             if not red and not (str(et or "").startswith("projects/")
+                                 and not str(et).startswith("projects/-/")
+                                 and str(et).rsplit("/", 1)[-1] in redacting)]
+    gap = (f"; the pages of {unread} of {len(lists['dialogflow_flows'])} flows could not be "
+           f"read, so their form parameters are not counted" if unread else "")
+    if not params:
+        return f"the agent has no intent or form parameters{gap}"
+    shown = ", ".join(open_[:5]) + (f" and {len(open_) - 5} more" if len(open_) > 5 else "")
+    return (f"{len(params) - len(open_)} of {len(params)} intent and form parameters are "
+            f"redacted (by the parameter or its entity type)"
+            + (f"; not redacted: {shown}" if open_ else "") + gap)
+
+
+def _cx_logging_unprotected(rec: AssetRecord) -> Tuple[str, str]:
+    """Logging on (``cx_logging_on``) and no securitySettings, the agent's
+    SecuritySettings, is the FAIL. The parameters' redaction is stated beside the verdict."""
+    on = cx_logging_on(rec)
     settings = str(G.prop(rec, "securitySettings") or "").strip()
     if not on:
         return "PASS", "conversations are not logged"
     if settings:
         return "PASS", (f"{' and '.join(on)} on, with security settings "
-                        f"{settings.rsplit('/', 1)[-1]}")
+                        f"{settings.rsplit('/', 1)[-1]}; {_cx_redaction(rec)}")
     return "FAIL", (f"{' and '.join(on)} on, and no security settings (redaction, retention) "
-                    f"are named; per-parameter redaction is not read")
+                    f"are named; {_cx_redaction(rec)}")
 
 
 CHECKS: Dict[str, tuple] = {

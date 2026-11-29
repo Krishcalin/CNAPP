@@ -12572,7 +12572,7 @@
    "distinct": 1,
    "evidence": [
     {
-     "message": "vm-web is reachable from the internet on tcp/22,tcp/3000-4000, and its managed identity can make itself Owner of azure.sub.0b1f6471-1bf0-4dda-aec3-111122223333; deny assignments are not read yet",
+     "message": "vm-web is reachable from the internet on tcp/22,tcp/3000-4000, and its managed identity can make itself Owner of azure.sub.0b1f6471-1bf0-4dda-aec3-111122223333; deny assignments were not read",
      "resource": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourcegroups/rg-app/providers/microsoft.compute/virtualmachines/vm-web",
      "status": "FAIL"
     }
@@ -12808,7 +12808,7 @@
      "status": "WARN"
     },
     {
-     "message": "AI services account foundry-open's managed identity can make itself Owner of azure.sub.0b1f6471-1bf0-4dda-aec3-111122223333; deny assignments are not read yet",
+     "message": "AI services account foundry-open's managed identity can make itself Owner of azure.sub.0b1f6471-1bf0-4dda-aec3-111122223333; deny assignments were not read",
      "resource": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourceGroups/rg-app/providers/Microsoft.CognitiveServices/accounts/foundry-open",
      "status": "FAIL"
     }
@@ -12859,7 +12859,7 @@
    ],
    "impact": "One injected instruction is enough for the AI workload to reach classified data.",
    "remediation_cmd": "az storage account update --name <ACCOUNT> --resource-group <RG> --allow-shared-key-access false",
-   "risk": "An AI resource runs as a managed identity that can read the whole of a store tagged as holding classified data, through the control plane. It can list a classified storage account's keys (shared-key access is on, so the keys read every blob) or grant itself a classified access-policy key vault's secrets. The identity's token is available to whatever the resource runs. So an injected instruction or a poisoned job can read and exfiltrate the data with no further compromise. Data-plane role assignments (Storage Blob Data Reader and similar roles) are not modelled yet, so a PASS covers the control-plane routes only.",
+   "risk": "An AI resource runs as a managed identity that can read the whole of a store tagged as holding classified data, through the control plane. It can list a classified storage account's keys (shared-key access is on, so the keys read every blob) or grant itself a classified access-policy key vault's secrets. The identity's token is available to whatever the resource runs. So an injected instruction or a poisoned job can read and exfiltrate the data with no further compromise. Data-plane roles are followed too (the Storage Blob, File, Queue and Table data readers and contributors, and the Key Vault roles that read secrets of an RBAC-mode vault), so a PASS covers both planes.",
    "section": "AZ-AI",
    "severity": "HIGH",
    "status": "FAIL",
@@ -15157,21 +15157,30 @@
     "conditioned": false,
     "kind": "CAN_READ_DATA",
     "source": "ow:azure:principal:pid-web",
-    "target": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourcegroups/rg-app/providers/microsoft.storage/storageaccounts/leakystore"
+    "target": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourcegroups/rg-app/providers/microsoft.storage/storageaccounts/leakystore",
+    "unreadable": [
+     "deny-assignments"
+    ]
    },
    {
     "capability": "kv_write",
     "conditioned": false,
     "kind": "CAN_READ_DATA",
     "source": "ow:azure:principal:pid-web",
-    "target": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourcegroups/rg-app/providers/microsoft.keyvault/vaults/kv-legacy"
+    "target": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourcegroups/rg-app/providers/microsoft.keyvault/vaults/kv-legacy",
+    "unreadable": [
+     "deny-assignments"
+    ]
    },
    {
     "capability": "run_command",
     "conditioned": false,
     "kind": "CAN_PRIVESC_TO",
     "source": "ow:azure:principal:pid-web",
-    "target": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourcegroups/rg-app/providers/microsoft.compute/virtualmachines/vm-internal"
+    "target": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourcegroups/rg-app/providers/microsoft.compute/virtualmachines/vm-internal",
+    "unreadable": [
+     "deny-assignments"
+    ]
    },
    {
     "conditioned": false,
@@ -15197,21 +15206,30 @@
     "conditioned": false,
     "kind": "CAN_READ_DATA",
     "source": "ow:azure:principal:pid-internal",
-    "target": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourcegroups/rg-app/providers/microsoft.storage/storageaccounts/leakystore"
+    "target": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourcegroups/rg-app/providers/microsoft.storage/storageaccounts/leakystore",
+    "unreadable": [
+     "deny-assignments"
+    ]
    },
    {
     "capability": "kv_write",
     "conditioned": false,
     "kind": "CAN_READ_DATA",
     "source": "ow:azure:principal:pid-internal",
-    "target": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourcegroups/rg-app/providers/microsoft.keyvault/vaults/kv-legacy"
+    "target": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourcegroups/rg-app/providers/microsoft.keyvault/vaults/kv-legacy",
+    "unreadable": [
+     "deny-assignments"
+    ]
    },
    {
     "capability": "run_command",
     "conditioned": false,
     "kind": "CAN_PRIVESC_TO",
     "source": "ow:azure:principal:pid-internal",
-    "target": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourcegroups/rg-app/providers/microsoft.compute/virtualmachines/vm-web"
+    "target": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourcegroups/rg-app/providers/microsoft.compute/virtualmachines/vm-web",
+    "unreadable": [
+     "deny-assignments"
+    ]
    },
    {
     "conditioned": false,
@@ -15237,28 +15255,40 @@
     "conditioned": false,
     "kind": "CAN_READ_DATA",
     "source": "ow:azure:principal:pid-foundry",
-    "target": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourcegroups/rg-app/providers/microsoft.storage/storageaccounts/leakystore"
+    "target": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourcegroups/rg-app/providers/microsoft.storage/storageaccounts/leakystore",
+    "unreadable": [
+     "deny-assignments"
+    ]
    },
    {
     "capability": "kv_write",
     "conditioned": false,
     "kind": "CAN_READ_DATA",
     "source": "ow:azure:principal:pid-foundry",
-    "target": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourcegroups/rg-app/providers/microsoft.keyvault/vaults/kv-legacy"
+    "target": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourcegroups/rg-app/providers/microsoft.keyvault/vaults/kv-legacy",
+    "unreadable": [
+     "deny-assignments"
+    ]
    },
    {
     "capability": "run_command",
     "conditioned": false,
     "kind": "CAN_PRIVESC_TO",
     "source": "ow:azure:principal:pid-foundry",
-    "target": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourcegroups/rg-app/providers/microsoft.compute/virtualmachines/vm-web"
+    "target": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourcegroups/rg-app/providers/microsoft.compute/virtualmachines/vm-web",
+    "unreadable": [
+     "deny-assignments"
+    ]
    },
    {
     "capability": "run_command",
     "conditioned": false,
     "kind": "CAN_PRIVESC_TO",
     "source": "ow:azure:principal:pid-foundry",
-    "target": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourcegroups/rg-app/providers/microsoft.compute/virtualmachines/vm-internal"
+    "target": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourcegroups/rg-app/providers/microsoft.compute/virtualmachines/vm-internal",
+    "unreadable": [
+     "deny-assignments"
+    ]
    },
    {
     "conditioned": false,
@@ -16101,7 +16131,7 @@
     "PCI-DSS": "7.1.1",
     "SOC2": "CC6.3"
    },
-   "message": "AI services account foundry-open's managed identity can make itself Owner of azure.sub.0b1f6471-1bf0-4dda-aec3-111122223333; deny assignments are not read yet",
+   "message": "AI services account foundry-open's managed identity can make itself Owner of azure.sub.0b1f6471-1bf0-4dda-aec3-111122223333; deny assignments were not read",
    "remediation_cmd": "az role assignment delete --assignee <PRINCIPAL_ID> --role Owner --scope /subscriptions/<SUBSCRIPTION_ID>",
    "resource": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourceGroups/rg-app/providers/Microsoft.CognitiveServices/accounts/foundry-open",
    "section": "AZ-AI",
@@ -16146,7 +16176,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.1"
    },
-   "message": "Machine Learning workspace ml-locked's managed identity cannot read a classified store through the control plane (listKeys, vault access policies); data-plane role assignments are not modelled yet; PIM-eligible role assignments were not read",
+   "message": "Machine Learning workspace ml-locked's managed identity cannot read a classified store through the control plane (listKeys, vault access policies) or a data-plane role (blob, file, queue or table reads, RBAC-mode vault secrets); PIM-eligible role assignments were not read",
    "remediation_cmd": "",
    "resource": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourceGroups/rg-app/providers/Microsoft.MachineLearningServices/workspaces/ml-locked",
    "section": "AZ-AI",
@@ -16266,7 +16296,7 @@
     "PCI-DSS": "7.1.2",
     "SOC2": "CC6.1"
    },
-   "message": "AI Foundry project support-bot's managed identity cannot read a classified store through the control plane (listKeys, vault access policies); data-plane role assignments are not modelled yet; PIM-eligible role assignments were not read",
+   "message": "AI Foundry project support-bot's managed identity cannot read a classified store through the control plane (listKeys, vault access policies) or a data-plane role (blob, file, queue or table reads, RBAC-mode vault secrets); PIM-eligible role assignments were not read",
    "remediation_cmd": "",
    "resource": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourceGroups/rg-app/providers/Microsoft.CognitiveServices/accounts/foundry-open/projects/support-bot",
    "section": "AZ-AI",
@@ -16311,7 +16341,7 @@
     "PCI-DSS": "1.3.1",
     "SOC2": "CC6.6"
    },
-   "message": "vm-web is reachable from the internet on tcp/22,tcp/3000-4000, and its managed identity can make itself Owner of azure.sub.0b1f6471-1bf0-4dda-aec3-111122223333; deny assignments are not read yet",
+   "message": "vm-web is reachable from the internet on tcp/22,tcp/3000-4000, and its managed identity can make itself Owner of azure.sub.0b1f6471-1bf0-4dda-aec3-111122223333; deny assignments were not read",
    "remediation_cmd": "az role assignment delete --assignee <PRINCIPAL_ID> --role Owner --scope /subscriptions/<SUBSCRIPTION_ID>",
    "resource": "/subscriptions/0b1f6471-1bf0-4dda-aec3-111122223333/resourcegroups/rg-app/providers/microsoft.compute/virtualmachines/vm-web",
    "section": "AZ-PATHS",

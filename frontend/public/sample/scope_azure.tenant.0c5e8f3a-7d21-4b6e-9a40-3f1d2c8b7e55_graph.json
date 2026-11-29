@@ -1244,9 +1244,7 @@
         "roles": [
           "c0ffee00-0000-4000-8000-00000000b001"
         ],
-        "unreadable": [
-          "deny-assignments"
-        ],
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x9",
         "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000005",
         "kind": "CAN_PRIVESC_TO"
@@ -1277,9 +1275,7 @@
         "roles": [
           "18d7d88d-d35e-4fb5-a5c3-7773c20a72d9"
         ],
-        "unreadable": [
-          "deny-assignments"
-        ],
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x20",
         "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000000c",
         "kind": "CAN_PRIVESC_TO"
@@ -1303,9 +1299,7 @@
         "roles": [
           "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
         ],
-        "unreadable": [
-          "deny-assignments"
-        ],
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x23",
         "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000000d",
         "kind": "CAN_PRIVESC_TO"
@@ -1313,6 +1307,7 @@
       {
         "conditioned": false,
         "capability": "run_command",
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x23",
         "target": "/subscriptions/00000000-0000-0007-0000-00000000000d/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x22",
         "kind": "CAN_PRIVESC_TO"
@@ -1336,9 +1331,7 @@
         "roles": [
           "c0ffee00-0000-4000-8000-00000000b001"
         ],
-        "unreadable": [
-          "deny-assignments"
-        ],
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x31",
         "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000010",
         "kind": "CAN_PRIVESC_TO"
@@ -1369,9 +1362,7 @@
         "roles": [
           "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
         ],
-        "unreadable": [
-          "deny-assignments"
-        ],
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x38",
         "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000013",
         "kind": "CAN_PRIVESC_TO"
@@ -1423,9 +1414,7 @@
         "roles": [
           "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
         ],
-        "unreadable": [
-          "deny-assignments"
-        ],
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x56",
         "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000001d",
         "kind": "CAN_PRIVESC_TO"
@@ -1449,9 +1438,7 @@
         "roles": [
           "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
         ],
-        "unreadable": [
-          "deny-assignments"
-        ],
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x70",
         "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000024",
         "kind": "CAN_PRIVESC_TO"
@@ -1482,9 +1469,7 @@
         "roles": [
           "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
         ],
-        "unreadable": [
-          "deny-assignments"
-        ],
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x75",
         "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000026",
         "kind": "CAN_PRIVESC_TO"
@@ -1492,6 +1477,7 @@
       {
         "conditioned": false,
         "capability": "run_command",
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x75",
         "target": "/subscriptions/00000000-0000-0007-0000-000000000026/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x74",
         "kind": "CAN_PRIVESC_TO"
@@ -1529,9 +1515,7 @@
         "roles": [
           "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
         ],
-        "unreadable": [
-          "deny-assignments"
-        ],
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x85",
         "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000029",
         "kind": "CAN_PRIVESC_TO"
@@ -1539,6 +1523,7 @@
       {
         "conditioned": false,
         "capability": "run_command",
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x85",
         "target": "/subscriptions/00000000-0000-0007-0000-000000000029/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x84",
         "kind": "CAN_PRIVESC_TO"
@@ -1548,9 +1533,7 @@
         "roles": [
           "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
         ],
-        "unreadable": [
-          "deny-assignments"
-        ],
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x1",
         "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000001",
         "kind": "CAN_PRIVESC_TO"
@@ -1560,9 +1543,7 @@
         "roles": [
           "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
         ],
-        "unreadable": [
-          "deny-assignments"
-        ],
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x3o",
         "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000002",
         "kind": "CAN_PRIVESC_TO"
@@ -1570,6 +1551,7 @@
       {
         "conditioned": false,
         "capability": "run_command",
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x3o",
         "target": "/subscriptions/00000000-0000-0007-0000-000000000002/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x3",
         "kind": "CAN_PRIVESC_TO"
@@ -1579,9 +1561,7 @@
         "roles": [
           "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
         ],
-        "unreadable": [
-          "deny-assignments"
-        ],
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x16",
         "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000009",
         "kind": "CAN_PRIVESC_TO"
@@ -1591,9 +1571,7 @@
         "roles": [
           "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
         ],
-        "unreadable": [
-          "deny-assignments"
-        ],
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x35o",
         "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000012",
         "kind": "CAN_PRIVESC_TO"
@@ -1601,6 +1579,7 @@
       {
         "conditioned": false,
         "capability": "run_command",
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x35o",
         "target": "/subscriptions/00000000-0000-0007-0000-000000000012/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x35",
         "kind": "CAN_PRIVESC_TO"
@@ -1610,9 +1589,7 @@
         "roles": [
           "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
         ],
-        "unreadable": [
-          "deny-assignments"
-        ],
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x49",
         "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000019",
         "kind": "CAN_PRIVESC_TO"
@@ -1622,9 +1599,7 @@
         "roles": [
           "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
         ],
-        "unreadable": [
-          "deny-assignments"
-        ],
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x60",
         "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-00000000001f",
         "kind": "CAN_PRIVESC_TO"
@@ -1634,9 +1609,7 @@
         "roles": [
           "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
         ],
-        "unreadable": [
-          "deny-assignments"
-        ],
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x64",
         "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000021",
         "kind": "CAN_PRIVESC_TO"
@@ -1646,9 +1619,7 @@
         "roles": [
           "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
         ],
-        "unreadable": [
-          "deny-assignments"
-        ],
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x68",
         "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000023",
         "kind": "CAN_PRIVESC_TO"
@@ -1658,9 +1629,7 @@
         "roles": [
           "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
         ],
-        "unreadable": [
-          "deny-assignments"
-        ],
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x78",
         "target": "ow:azure:admin:azure.sub.00000000-0000-0007-0000-000000000027",
         "kind": "CAN_PRIVESC_TO"
@@ -2414,6 +2383,7 @@
       {
         "conditioned": false,
         "capability": "run_command",
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x22",
         "target": "/subscriptions/00000000-0000-0007-0000-00000000000d/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x23",
         "kind": "CAN_PRIVESC_TO"
@@ -2421,6 +2391,7 @@
       {
         "conditioned": false,
         "capability": "listkeys",
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x26",
         "target": "/subscriptions/00000000-0000-0007-0000-00000000000e/resourcegroups/rg/providers/microsoft.storage/storageaccounts/st7026",
         "kind": "CAN_READ_DATA"
@@ -2428,6 +2399,7 @@
       {
         "conditioned": false,
         "capability": "uami",
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x3",
         "target": "ow:azure:principal:pid-7x3o",
         "kind": "CAN_PRIVESC_TO"
@@ -2435,6 +2407,7 @@
       {
         "conditioned": false,
         "capability": "uami",
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x35",
         "target": "ow:azure:principal:pid-7x35o",
         "kind": "CAN_PRIVESC_TO"
@@ -2442,6 +2415,7 @@
       {
         "conditioned": false,
         "capability": "kv_write",
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x46",
         "target": "/subscriptions/00000000-0000-0007-0000-000000000018/resourcegroups/rg/providers/microsoft.keyvault/vaults/kv-7x46",
         "kind": "CAN_READ_DATA"
@@ -2449,6 +2423,7 @@
       {
         "conditioned": false,
         "capability": "kv_write",
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x51",
         "target": "/subscriptions/00000000-0000-0007-0000-00000000001a/resourcegroups/rg/providers/microsoft.keyvault/vaults/kv-7x51",
         "kind": "CAN_READ_DATA"
@@ -2456,6 +2431,7 @@
       {
         "conditioned": false,
         "capability": "listkeys",
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x62",
         "target": "/subscriptions/00000000-0000-0007-0000-000000000020/resourcegroups/rg/providers/microsoft.storage/storageaccounts/st7062",
         "kind": "CAN_READ_DATA"
@@ -2463,6 +2439,7 @@
       {
         "conditioned": false,
         "capability": "kv_write",
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x72",
         "target": "/subscriptions/00000000-0000-0007-0000-000000000025/resourcegroups/rg/providers/microsoft.keyvault/vaults/kv-7x72",
         "kind": "CAN_READ_DATA"
@@ -2470,6 +2447,7 @@
       {
         "conditioned": false,
         "capability": "run_command",
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x74",
         "target": "/subscriptions/00000000-0000-0007-0000-000000000026/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x75",
         "kind": "CAN_PRIVESC_TO"
@@ -2477,6 +2455,7 @@
       {
         "conditioned": false,
         "capability": "run_command",
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x80",
         "target": "/subscriptions/00000000-0000-0007-0000-000000000028/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x81",
         "kind": "CAN_PRIVESC_TO"
@@ -2484,6 +2463,7 @@
       {
         "conditioned": false,
         "capability": "run_command",
+        "unreadable": [],
         "source": "ow:azure:principal:pid-7x84",
         "target": "/subscriptions/00000000-0000-0007-0000-000000000029/resourcegroups/rg/providers/microsoft.compute/virtualmachines/vm-7x85",
         "kind": "CAN_PRIVESC_TO"

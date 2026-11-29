@@ -827,3 +827,18 @@ over. Each is computed at read time from what a scan already stored, except wher
   templates. No `findingCriteria` is sent: its field names are not in the service model.
   A sensitive-data finding now qualifies a bucket whose score is still the default, which
   `aws_deepplane.is_crown_jewel` always allowed and no caller used.
+
+## Why a hop is conditional (2026-11-29)
+
+The path panel of a non-AWS path shows `components/HopConditions.tsx` in place of the
+AWS-only proof. It loads the scope's graph and calls `lib/hopReasons.hopConditions`. That
+function matches each hop to its stored edge (by source, target and kind, as `pathmodel`
+does) and words the fields that edge stores:
+- `eligible_roles`, `eligible` and `activation` (Azure PIM);
+- `unreadable` (the deny layers that were not read);
+- `perimeter` and `ingress` (VPC Service Controls), and `public_access_prevention`;
+- `condition` (Oracle routes, Kubernetes);
+- `reason` (GKE) and `scopes_ceiling`.
+
+It lists only the hops that are conditional or have an unread layer. A conditional hop with
+no stored reason, or a hop that is not in the graph, says so.

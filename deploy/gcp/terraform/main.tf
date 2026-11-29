@@ -13,8 +13,11 @@
 #                                  organization policy and OS inventory the checks read
 #   roles/orgpolicy.policyViewer   the effective organization policy (orgpolicy.policy.get)
 #   roles/accessapproval.viewer    Access Approval settings (accessapproval.settings.get)
-# The last two answer the reads declared in engine/gcp_reads.py. Turn either off with its
-# variable: the checks that need it then say "not evaluated", never "pass".
+#   roles/iam.denyReviewer         IAM deny policies (iam.denypolicies.list/get), org only
+#   roles/dialogflow.reader        a Dialogflow CX agent's intents, entity types, flows and
+#                                  pages (dialogflow.<kind>.list), for parameter redaction
+# All but the first answer the reads declared in engine/gcp_reads.py. Turn any off with its
+# variable: the checks that need it then say "not evaluated" or "not read", never "pass".
 
 data "google_project" "host" {
   project_id = var.project_id
@@ -32,6 +35,12 @@ locals {
   read_roles = merge(
     var.enable_org_policy_read ? { "orgpolicy.policy.get" = "roles/orgpolicy.policyViewer" } : {},
     var.enable_access_approval_read ? { "accessapproval.settings.get" = "roles/accessapproval.viewer" } : {},
+    # Deny Reviewer can be granted on an organization only: a folder or project root leaves
+    # the deny policies unread, which every path then says.
+    var.enable_deny_policy_read && var.root_scope_kind == "org" ? { "iam.denypolicies.list" = "roles/iam.denyReviewer", "iam.denypolicies.get" = "roles/iam.denyReviewer" } : {},
+    # Dialogflow API Reader: "Dialogflow-specific read-only calls". It also carries
+    # dialogflow.agents.export, which the scanner never sends.
+    var.enable_dialogflow_read ? { "dialogflow.intents.list" = "roles/dialogflow.reader", "dialogflow.entityTypes.list" = "roles/dialogflow.reader", "dialogflow.flows.list" = "roles/dialogflow.reader", "dialogflow.pages.list" = "roles/dialogflow.reader" } : {},
   )
   roles = toset(concat(["roles/cloudasset.viewer"], values(local.read_roles)))
 }

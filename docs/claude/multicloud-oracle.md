@@ -103,5 +103,15 @@
     leaves the check NOT EVALUATED and the paths unranked, with a caveat.
   - **Policy:** 21 statements now (`deploy/oracle/README.md`, the console's snippet).
   - **Not yet:** the roadmap's other Oracle paths (#2-#6: parent-compartment grants,
-    PARs, OKE, `use groups`, Functions); route tables; a vulnerability source for
+    PARs, OKE, `use groups`, Functions); a vulnerability source for
     instances (the KEV step of path #1); the sandbox does not plant `OCI-PATH-01`.
+
+
+## Routes to an internet gateway (2026-11-29)
+
+`route_tables` (ListRouteTables, `inspect route-tables`) and `internet_gateways`
+(ListInternetGateways, `inspect internet-gateways`) are read per region and compartment.
+`oracle_graph`'s `internet_route` decides a public VNIC's exposure:
+- **Unconditioned:** a 0.0.0.0/0 or ::/0 rule to an enabled gateway.
+- **None:** no route to an enabled gateway.
+- **Conditioned, with why:** the routes were not read, or only a narrower range is routed.

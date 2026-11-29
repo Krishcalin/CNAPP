@@ -343,8 +343,11 @@ def test_the_module_grants_the_inventory_role_and_a_role_for_every_declared_read
     granted = set(re.findall(r'"(roles/[A-Za-z.]+)"', main))
     assert granted == {"roles/cloudasset.viewer", "roles/iam.workloadIdentityUser",
                        *carried.values()}, granted
-    # every role is read-only by name, and the impersonation role sits on the account only
-    assert all(r.endswith(("viewer", "Viewer", "workloadIdentityUser")) for r in granted)
+    # every role is read-only by name (Deny Reviewer: "permissions to read deny policies";
+    # Dialogflow API Reader: "Dialogflow-specific read-only calls"), and the impersonation
+    # role sits on the account only
+    assert all(r.endswith(("viewer", "Viewer", "Reviewer", "reader", "workloadIdentityUser"))
+               for r in granted)
 
 
 def test_the_module_writes_nothing_but_identity_and_grants():
