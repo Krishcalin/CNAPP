@@ -436,6 +436,7 @@ FLOORS = {
     "test_offline_gate.py": 31,
     "test_openapi_spec.py": 33,
     "test_oracle.py": 36,
+    "test_oracle_paths.py": 21,
     "test_org_all_clouds.py": 7,
     "test_outside_estate.py": 12,
     "test_outside_in.py": 14,
