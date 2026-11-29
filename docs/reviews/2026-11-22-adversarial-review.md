@@ -11,10 +11,11 @@ not hold, the finding is left **open** and says so.
 Status: **fixed** (in the commit that adds this file, with a regression test), **partly
 fixed**, or **open** (not changed; the reason is given).
 
-54 findings: 42 fixed, 3 partly fixed, 9 open. (On 2026-11-29 the console findings C-7, C-8, C-9,
-C-12, C-15 and C-22, the Google Cloud finding K-5 and the Kubernetes finding K-1 were closed, and
-K-4 was fixed everywhere except the two places its row names; each row below says what was
-already fixed by then and what that pass changed.)
+54 findings: 46 fixed, 3 partly fixed, 5 open. (On 2026-11-29 the console findings C-7, C-8, C-9,
+C-12, C-15, C-18 and C-22, the hub findings A-4, A-8 and I-6, the Google Cloud finding K-5 and the
+Kubernetes finding K-1 were closed, and K-4 was fixed everywhere except the two places its row
+names; each row below says what was already fixed by then and what that pass changed. Still
+open, each for an owner's decision: A-3, A-6, K-3, K-7, K-8.)
 
 ## 1. Backend changes since the last review (`5faf3a5..f8c7154`)
 

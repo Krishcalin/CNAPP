@@ -2,6 +2,7 @@
   "total": 2,
   "exposed": 2,
   "unencrypted": 1,
+  "encryption_unknown": 0,
   "by_type": {
     "PII": 1,
     "PCI": 1
@@ -21,6 +22,7 @@
       "classifier": "tag",
       "public": true,
       "encrypted": false,
+      "encrypted_reason": null,
       "reachable_from_internet": true,
       "reader_count": 1,
       "exposure_rank": 3
@@ -36,6 +38,7 @@
       "classifier": "tag",
       "public": false,
       "encrypted": true,
+      "encrypted_reason": null,
       "reachable_from_internet": true,
       "reader_count": 1,
       "exposure_rank": 2
