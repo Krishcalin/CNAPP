@@ -65,6 +65,26 @@ Whether the edge holds:
 
 `k8s_kiem.analyze` starts an exposed pod's path at the internet node instead of at the pod.
 
+## The in-cluster runner in a real cluster (2026-11-29)
+
+- **The smoke run:** `deploy/cluster-runner/smoke.sh` (workflow `cluster-runner-smoke`). It
+  runs the runner in k3s v1.31.4+k3s1 against a hub from the checkout
+  (`deploy/cluster-runner/smoke_hub.py`, which refuses to start without `MC_SMOKE_HUB=1`).
+  It needs Docker and the network, so no pytest test runs it.
+  `tests/test_cluster_runner_smoke.py` holds what it found.
+- **What it proves on each run:** the chart is admitted under Pod Security `restricted`;
+  the audit log shows exactly `cnapp_cluster_runner.READS` and `GETS`, and the ClusterRole
+  in the cluster holds only `get` and `list` on them (rule 1); a wrong token and an
+  unreachable hub fail the Job (exit 2) and leave no cluster report; the hub serves what
+  was pushed, and a scan carries the runner's checks.
+- **k3s only.** Never write that the runner ran on another distribution or version until
+  the script has run there. On k3s the node scan must mount the content store on its own
+  (the chart's README, "k3s").
+- **`GET /scopes/{uid}/k8s-runner`:** each node row carries `complete` and `unread`
+  (`k8s_runner.node_unread`). A node that reported but read nothing is not shown as covered.
+- **The node scan's loop:** an undelivered run is retried after `RETRY_FIRST` seconds,
+  doubling up to the interval (`cnapp_cluster_runner.loop_delay`).
+
 ## From the Phase 2 remainder
 
 - **Kubernetes adapters:** `engine/k8s_adapters.py`. A distribution-only read goes in

@@ -143,6 +143,64 @@ the Overview downloaded every screen. Each screen is now its own file.
   script. A tab opened before a redeploy asks for chunk names that no longer exist; it now
   gets a 404 (`cnapp_api._SPAStatics`). Client-side routes still get `index.html`.
 
+### Added — the in-cluster runner, run in a real cluster
+
+The in-cluster runner (P2.4) had been proven only against a fake API server and a temporary
+host tree. It has now run in a real cluster: k3s v1.31.4+k3s1, one node, on 2026-11-29.
+
+- **The smoke run** (`deploy/cluster-runner/smoke.sh`). It starts k3s in one container
+  (pinned by digest) with API-server audit logging, and a hub from the same checkout. It
+  connects the cluster with `deploy/kubernetes/overwatch-reader.yaml`, builds the runner
+  image, and installs `deploy/helm/overwatch-cluster-runner` unchanged. It exits non-zero
+  unless all of this holds:
+  - with a wrong token, and with the hub stopped, the Job fails with exit code 2, says why,
+    and the hub holds no cluster report;
+  - with the right token the Job completes under Pod Security `restricted` with the
+    chart's NetworkPolicy in place, and the hub serves the cluster report, the node report
+    and a running image's CycloneDX SBOM;
+  - a hub scan of the cluster carries the runner's checks, and the checks nothing could be
+    read for are NOT EVALUATED, never a pass;
+  - the audit log shows the runner made exactly the five reads its ClusterRole grants, all
+    allowed, none a write, and the node scan's service account made none;
+  - the ClusterRole the API server holds carries only `get` and `list`, on exactly those
+    five reads, and the API server answers `no` when asked whether the runner's service
+    account may create or delete pods, update nodes, or create or get secrets.
+- **The workflow** (`.github/workflows/cluster-runner-smoke.yml`) runs the script on
+  `ubuntu-latest` when the runner, its chart, its image or the hub's side of the push
+  changes. It has not run on GitHub yet.
+- **A hub for the smoke run** (`deploy/cluster-runner/smoke_hub.py`). The hub issues no token
+  (D26), so the launcher maps three random tokens to the `admin`, `ingest` and `auditor`
+  roles, as an operator's identity proxy would. It refuses to start unless `MC_SMOKE_HUB=1`.
+
+What the real run found, and what changed:
+
+- **A node scan that could not deliver waited a whole interval.** With the hub down when
+  the DaemonSet's pod started, the next attempt was a day later, and the pod stayed
+  Running. It now tries again after five minutes, then ten, doubling up to the interval. A
+  run that delivered an incomplete report is not retried early.
+- **`GET /scopes/{uid}/k8s-runner` showed a node that read nothing as `reported`.** Each
+  node row now also carries `complete` and `unread`, the parts the node scan could not read
+  with the reason for each. The scan's own checks already said NOT EVALUATED.
+- **"no os-release was readable" for a file that was read.** A k3s node's `os-release`
+  holds no `ID`. The reason now says the file names no distribution.
+- **k3s and the content store.** k3s keeps containerd under a `0700 root` directory, so a
+  non-root node scan that mounts `/var/lib` is denied. The chart's README now gives the
+  values that work: mount the content store on its own.
+
+What it does not do:
+
+- It did not run on kubeadm, EKS, AKS, GKE or OpenShift, on another Kubernetes version, on
+  CRI-O or Docker, or on more than one node. The chart's default `nodeScan` paths were not
+  used.
+- Node packages and node CIS produced no verdict in k3s. The node's `os-release` names no
+  distribution, and the kubelet's files were outside the mounts the run used (`/etc`, `/lib`
+  and the content store). No AI inference server was running. The hub held no
+  vulnerability bundle, so no CVE was matched.
+- The run shows the NetworkPolicy lets the runner reach the hub and the API server. It does
+  not test that the policy blocks anything else.
+- A node scan that cannot deliver still shows as a Running pod. Its log says why, and the
+  hub reports the node as not reported.
+
 ### Added — PIM eligibility, Foundry agent deployments, agent checks, the Azure guard's full reach, DAST import and estate coverage in the console, the D4 REST guard
 
 - **PIM-eligible roles (Azure and Entra).** Azure role eligibility is read per subscription

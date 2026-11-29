@@ -85,7 +85,9 @@ nodeScan:
   images: true
   maxImages: 50
   maxImageBytes: 4294967296
-  # containerd's content store. k3s: /var/lib/rancher/k3s/agent/containerd/io.containerd.content.v1.content
+  # containerd's content store. k3s keeps it at
+  # /var/lib/rancher/k3s/agent/containerd/io.containerd.content.v1.content, under a 0700 root
+  # directory: list that path in hostDirs INSTEAD of /var/lib (README.md, "k3s").
   contentStore: /var/lib/containerd/io.containerd.content.v1.content
   nodeSelector:
     kubernetes.io/os: linux
