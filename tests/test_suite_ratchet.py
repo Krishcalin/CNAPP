@@ -269,7 +269,7 @@ FLOORS = {
     "test_db_engine_routing.py": 43,
     "test_decisions.py": 26,
     "test_decisions_d11_d13.py": 18,
-    "test_declared_truncation.py": 12,
+    "test_declared_truncation.py": 13,
     "test_deepplane.py": 50,
     "test_demo_samples_agree.py": 2,
     "test_dns_takeover.py": 8,

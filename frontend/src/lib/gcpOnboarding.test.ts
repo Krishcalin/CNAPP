@@ -75,7 +75,7 @@ describe('gcpConnectBody', () => {
 describe('the hub agrees', () => {
   // The form mirrors the hub's rules; the hub's are the ones that count. These pin the
   // two to the same patterns, read from the hub's own source.
-  const svc = fs.readFileSync(path.resolve(__dirname, '../../../hub/cnapp_service.py'), 'utf8')
+  const svc = fs.readFileSync(path.resolve(__dirname, '../../../hub/cnapp_service_onboarding.py'), 'utf8')
   const fed = fs.readFileSync(path.resolve(__dirname, '../../../hub/cnapp_federation.py'), 'utf8')
   const own = fs.readFileSync(path.resolve(__dirname, 'gcpOnboarding.ts'), 'utf8')
   it('on the service account pattern', () => {

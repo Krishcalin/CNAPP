@@ -1,7 +1,7 @@
 /**
  * gcpOnboarding.ts: the logic of the "Connect Google Cloud" form.
  *
- * The hub decides what a valid connection is (hub/cnapp_service.connect_gcp). This
+ * The hub decides what a valid connection is (hub/cnapp_service_onboarding.connect_gcp). This
  * module mirrors its shape rules so a typo is caught in the form, and builds the request.
  * It never decides that a connection works: that is the hub's Validate, after creation.
  *

@@ -35,6 +35,21 @@ arguments. It can be tested offline, and the pure path has no boto3, psycopg or 
   It never rotates the ExternalId, so it never breaks the deployed trust.
   `serialize_scanner` gives the same output as `save_json` + `graph_full`. `org_overview`
   aggregates active accounts.
+  - **It is split into mixin modules** (2026-11-29). `PlatformService` inherits each one,
+    so every `service.<method>` call is unchanged. A method lives in:
+    - `cnapp_service_connectors.py`: the outbound workflow plane (connectors, rules);
+    - `cnapp_service_reports.py`: what the hub hands out as a document;
+    - `cnapp_service_detection.py`: detection and log ingest;
+    - `cnapp_service_findings.py`: the finding workflow;
+    - `cnapp_service_supplychain.py`: the supply-chain side;
+    - `cnapp_service_onboarding.py`: connecting a cloud that is not AWS
+      (`connect_gcp`, `connect_oracle`, `connect_kubernetes`, the Azure consent);
+    - `cnapp_service_clusters.py`: the Clusters screen;
+    - `cnapp_service_shared.py`: `capped`, `DEFAULT_WORKSPACE`, `SLA_DAYS`, which
+      `cnapp_service` re-exports. It imports nothing from the hub.
+  - A mixin module never imports `cnapp_service`. A guard that reads the service's
+    source must read the mixin modules too (`tests/test_declared_truncation.py` finds
+    them by name).
 - **`cnapp_worker.py`** — `run_scan_job` does these steps:
   - It checks again that the account is still active (TOCTOU).
   - It builds the assumed session.

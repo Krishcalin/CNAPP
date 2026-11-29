@@ -48,7 +48,7 @@
     (`objectstorage.{region}.<domain>`) hosts are in `cnapp_endpoints` (`inventory` role),
     as the SDK's own endpoint templates give them. `oracle_client.endpoint(env, region,
     service)` picks the host; one SDK client per service and region.
-  - **Onboarding:** `POST /connections/oracle` (`hub/cnapp_service.connect_oracle`) checks
+  - **Onboarding:** `POST /connections/oracle` (`hub/cnapp_service_onboarding.connect_oracle`) checks
     the fields with `oracle_inventory.connection_problem` (one definition for the hub and
     the client), refuses an encrypted key, and stores the key behind a secret reference.
     The console's form is `frontend/src/components/OracleOnboarding.tsx`.

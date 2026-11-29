@@ -64,7 +64,21 @@ EXEMPT = {
         "(set_connection_health cuts at the same length). A string slice, not a list cap.",
 }
 
-CAPPED_FILES = ("cnapp_service.py", "cnapp_api.py")
+def _service_modules():
+    """``cnapp_service.py`` and every mixin module split out of it. Found by name, so
+    a method that moves to a new ``cnapp_service_*.py`` stays under this guard."""
+    hub = os.path.dirname(module_path("cnapp_service.py"))
+    return tuple(sorted(f for f in os.listdir(hub)
+                        if f == "cnapp_service.py"
+                        or (f.startswith("cnapp_service_") and f.endswith(".py"))))
+
+
+CAPPED_FILES = _service_modules() + ("cnapp_api.py",)
+
+
+def test_the_sweep_reaches_the_split_service_modules():
+    assert "cnapp_service.py" in CAPPED_FILES
+    assert "cnapp_service_onboarding.py" in CAPPED_FILES, CAPPED_FILES
 
 
 def _slices(path):

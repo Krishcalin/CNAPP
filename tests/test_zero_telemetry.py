@@ -1201,7 +1201,8 @@ def test_the_ingest_sweep_reads_every_detection_builder():
     swept = {name for name, _ in _ingest_sources()}
     builders = {os.path.basename(f) for f in _detection_builders()}
     assert set(_INGEST_MODULES) <= swept and builders <= swept
-    assert {"aws_sensor.py", "aws_ueba.py", "aws_malware.py", "cnapp_service.py"} <= builders
+    assert {"aws_sensor.py", "aws_ueba.py", "aws_malware.py",
+            "cnapp_service_findings.py"} <= builders
 
 
 _F2_ACCEPTS = (

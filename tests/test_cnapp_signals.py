@@ -78,7 +78,7 @@ _PASSTHROUGH_SOURCES = {
                                   "sensor's node; never stored",
     ("aws_malware.py", "source"): "_det's parameter; its call sites pass literals, "
                                   "which this test reads",
-    ("cnapp_service.py", "r['source']"): "restored from cdr_detections rows",
+    ("cnapp_service_findings.py", "r['source']"): "restored from cdr_detections rows",
 }
 
 
