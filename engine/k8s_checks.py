@@ -924,13 +924,8 @@ def _rbac_wildcard(ctx: _Ctx) -> List[Row]:
 
 
 #: Why a system namespace's service account that holds a grant is neither failed nor
-#: passed (adversarial review 2026-11-22, K-3; the owner's decision of 2026-11-29).
-_SYSTEM_ACCOUNT_WHY = (
-    "This is not reported as a failure. A component installed into a system namespace "
-    "(kube-system, kube-public, kube-node-lease) is expected to hold grants, and the scan "
-    "cannot tell a component from a grant an operator made. Kubernetes itself does not "
-    f"ship this grant ({k8s_rbac_defaults.COVERS}), so somebody installed it: confirm "
-    "that the binding belongs to a component you run.")
+#: passed (adversarial review 2026-11-22, K-3). Shared with the EKS path's KSPM-03.
+_SYSTEM_ACCOUNT_WHY = k8s_rbac_defaults.SYSTEM_ACCOUNT_WHY
 
 
 def _system_account_row(grant: str) -> str:

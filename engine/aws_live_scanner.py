@@ -77,6 +77,7 @@ from engine import aws_deepplane
 from engine import aws_correlate
 from engine import aws_kube
 from engine import k8s_core
+from engine import k8s_rbac_defaults
 from engine import k8s_source
 from engine import aws_flowlog
 from engine import aws_secrets
@@ -10471,14 +10472,25 @@ class AWSLiveScanner:
                       f"EKS '{cname}': binding '{w['binding']}' ({w['scope']}) grants a wildcard "
                       f"role '{w['role']}' (apiGroups/resources/verbs '*') to "
                       f"{subj.get('kind')}/{subj.get('name')}. This RBAC access is too broad. | {cname}")
-        for ca in ev["cluster_admin"]:
+        # KSPM-03 judges every cluster-admin grant but the ones Kubernetes ships, read from the
+        # table of what it ships (k8s_rbac_defaults), as K8S-RBAC-02 does. A `system:` name is
+        # a string anybody may write in a binding: `system:backdoor` holding cluster-admin, or
+        # `system:masters` named on a binding Kubernetes does not ship it on, is a finding
+        # (adversarial review 2026-11-22, K-4). Only a ClusterRoleBinding grants it cluster-wide.
+        granted = k8s_core.evaluate_rbac(crs, k8s_rbac_defaults.operator_grants(crbs, True))
+        for ca in granted["cluster_admin"]:
             subj = ca["subject"] or {}
-            sname = str(subj.get("name", ""))
-            # Built-in controllers are expected; every other system: name is a population an
-            # operator chose to grant (review R-21): system:serviceaccounts is every pod,
-            # system:nodes every kubelet. The anonymous/authenticated groups are KSPM-01's.
-            if k8s_core.is_everyone(sname) or \
-                    (sname.startswith("system:") and k8s_core.is_system_subject(subj)):
+            if k8s_core.is_everyone(str(subj.get("name", ""))):
+                continue                    # the anonymous/authenticated groups are KSPM-01's
+            if k8s_core.is_component_admin(subj):
+                # A system namespace's service-account group: not a FAIL, and not passed in
+                # silence either; the same NOT EVALUATED row K8S-RBAC-02 writes (K-3).
+                self._add("WARN", "KSPM-03", "EKS", f"{cname}/{ca['binding']}",
+                          cnapp_finding.not_established(
+                              f"whether this is a component's grant is not established: EKS "
+                              f"'{cname}': ClusterRoleBinding '{ca['binding']}' grants "
+                              f"CLUSTER-ADMIN to {subj.get('kind')}/{subj.get('name')}. "
+                              f"{k8s_rbac_defaults.SYSTEM_ACCOUNT_WHY} | {cname}"))
                 continue
             self._add("FAIL", "KSPM-03", "EKS", f"{cname}/{ca['binding']}",
                       f"EKS '{cname}': ClusterRoleBinding '{ca['binding']}' grants CLUSTER-ADMIN to "

@@ -307,10 +307,45 @@ def test_a_binding_younger_than_the_threshold_is_not_established():
 
 def test_bindings_kubernetes_or_its_components_hold_are_not_judged():
     rows = U.unused_bindings(_col(clusterrolebindings=[
-        F.crb("builtin", "view", F.user("alice"), builtin=True),
-        F.crb("cni", "view", F.svc_account("cni", "kube-system"), created=OLD)]), F.UID,
-        _log())
+        F.crb("cluster-admin", "cluster-admin", F.group("system:masters"), builtin=True),
+        F.crb("cni", "view", F.svc_account("cni", "kube-system"), created=OLD),
+        F.crb("ksys", "view", F.group("system:serviceaccounts:kube-system"), created=OLD)]),
+        F.UID, _log())
     assert _status(rows) == ["INFO"]
+
+
+_CRB = f"k8s:{F.UID}:_:ClusterRoleBinding:"
+
+
+@pytest.mark.parametrize("subject", [F.user("system:backdoor"), F.group("system:masters"),
+                                     F.user("system:kube-scheduler")],
+                         ids=["backdoor", "masters-on-another-binding", "a-real-component-name"])
+def test_k4_a_system_name_is_judged_not_taken_for_a_component(subject):
+    # Adversarial review 2026-11-22, K-4: the check skipped any `system:` name.
+    (row,) = U.unused_bindings(_col(clusterrolebindings=[
+        F.crb("backdoor", "cluster-admin", subject, created=OLD)]), F.UID, _log())
+    assert row[0] == "FAIL" and row[1] == _CRB + "backdoor"
+
+
+def test_k1_the_label_does_not_make_a_binding_kubernetes_own():
+    (row,) = U.unused_bindings(_col(clusterrolebindings=[
+        F.crb("builtin", "view", F.user("alice"), builtin=True, created=OLD)]), F.UID, _log())
+    assert row[0] == "FAIL" and row[1] == _CRB + "builtin"
+
+
+def test_a_subject_added_to_a_builtin_binding_is_not_passed_on_its_own_subjects_use():
+    # The log credits the binding, not the subject: system:masters' requests are no
+    # evidence that eve used it.
+    added = F.crb("cluster-admin", "cluster-admin", F.group("system:masters"),
+                  F.user("eve"), builtin=True, created=OLD)
+    log = _log(bindings={("ClusterRoleBinding", None, "cluster-admin"): END - DAY})
+    (row,) = U.unused_bindings(_col(clusterrolebindings=[added]), F.UID, log)
+    assert row[0] == "WARN" and row[1] == _CRB + "cluster-admin"
+    assert "NOT established" in row[2] and "User/eve" in row[2]
+    assert "Group/system:masters" in row[2]
+    # Never credited at all: nobody used it, eve included.
+    (row,) = U.unused_bindings(_col(clusterrolebindings=[added]), F.UID, _log())
+    assert row[0] == "FAIL"
 
 
 # ── what counts as use in an audit log ──────────────────────────────────────
