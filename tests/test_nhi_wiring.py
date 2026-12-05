@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import os
 import sys
+from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -176,8 +177,10 @@ def test_NHI_02_an_unrotated_machine_credential():
 
 
 def test_NHI_02_is_silent_on_a_fresh_credential():
-    s = scanner(users=[user("svc-etl")],
-                cred=[cred_row("svc-etl", key_rotated="2026-09-01T00:00:00+00:00")])
+    # The key's age is measured against the clock, so "fresh" is dated from today. A fixed
+    # date (2026-09-01) went past the 90-day threshold on 2026-12-01 and failed the suite.
+    fresh = (datetime.now(timezone.utc) - timedelta(days=10)).isoformat(timespec="seconds")
+    s = scanner(users=[user("svc-etl")], cred=[cred_row("svc-etl", key_rotated=fresh)])
     assert not fired(run(s), "NHI-02")
 
 
