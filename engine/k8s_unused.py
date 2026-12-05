@@ -62,7 +62,7 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Mapping, Optional, Tuple
 
 from engine import k8s_core as K
-from engine import k8s_kiem
+from engine import k8s_kiem, k8s_rbac_defaults
 from engine.k8s_source import Collection
 
 Row = Tuple[str, str, str]            # (status, resource, message)
@@ -443,23 +443,35 @@ def dangling_bindings(col: Collection, uid: str) -> List[Row]:
 # ── K8S-KIEM-05: bindings nobody uses ───────────────────────────────────────
 def unused_bindings(col: Collection, uid: str, activity: Optional[AuditActivity] = None, *,
                     days: int = UNUSED_DAYS) -> List[Row]:
-    """Each operator binding with a subject outside the system components: PASS when the
-    log shows the RBAC authorizer credited it, FAIL when a complete log long enough shows it
-    never did, WARN otherwise. With no usable log at all, one WARN for the cluster: nothing
-    about any binding is settled, and one row per binding would repeat that."""
+    """Each binding that grants somebody other than Kubernetes and the system namespaces'
+    accounts: PASS when the log shows the RBAC authorizer credited it, FAIL when a complete
+    log long enough shows it never did, WARN otherwise. With no usable log at all, one WARN
+    for the cluster: nothing about any binding is settled, and one row per binding would
+    repeat that.
+
+    Kubernetes' own grants are read from the table of what it ships
+    (``k8s_rbac_defaults``), never from the bootstrap label or a ``system:`` name:
+    ``system:backdoor`` is judged, and so is a subject added to a built-in binding
+    (adversarial review 2026-11-22, K-4 and K-1). The log credits a binding, not the
+    subject that used it, so a built-in binding with a subject added is never PASS on the
+    log's word: its own subject may have made every request."""
     if col.get("clusterrolebindings") is None or col.get("rolebindings") is None:
         return _not_read(uid, "RBAC")
     judged = []
     for kind, objs in (("ClusterRoleBinding", col.get("clusterrolebindings")),
                        ("RoleBinding", col.get("rolebindings"))):
-        for b in K.operator_bindings(objs):
+        for b in objs or []:
             meta = b.get("metadata") or {}
             bns = meta.get("namespace") if kind == "RoleBinding" else None
-            subjects = [dict(s or {}, namespace=(s or {}).get("namespace") or bns)
-                        if (s or {}).get("kind") == "ServiceAccount" else (s or {})
-                        for s in b.get("subjects") or []]
-            if any(not K.is_system_subject(s) for s in subjects):
-                judged.append((kind, bns, meta))
+            own, added = [], []
+            for s in b.get("subjects") or []:
+                shipped = k8s_rbac_defaults.is_shipped(b, s or {}, kind == "ClusterRoleBinding")
+                (own if shipped else added).append(s or {})
+            others = [s for s in (dict(s, namespace=s.get("namespace") or bns)
+                                  if s.get("kind") == "ServiceAccount" else s for s in added)
+                      if not K.is_system_account(s)]
+            if others:
+                judged.append((kind, bns, meta, own, others))
     if not judged:
         return [("INFO", _cluster_id(uid), "No operator binding names a subject outside the "
                  "system components")]
@@ -468,11 +480,19 @@ def unused_bindings(col: Collection, uid: str, activity: Optional[AuditActivity]
         return [("WARN", _cluster_id(uid), f"Which of the {len(judged)} operator bindings "
                  f"are unused is NOT established: {why}. {_establish(days)}")]
     rows: List[Row] = []
-    for kind, bns, meta in judged:
+    for kind, bns, meta, own, others in judged:
         name = meta.get("name") or "?"
         nid = _obj_id(uid, kind, bns, name)
         label = f"{kind} {bns}/{name}" if bns else f"{kind} {name}"
         seen = _seen(a, a.bindings, (kind, bns, name), meta)
+        if seen is not None and own:
+            rows.append(("WARN", nid, f"{label}: {_source(a)} shows it allowed a request at "
+                                      f"{_iso(seen)}, but it also binds what Kubernetes ships "
+                                      f"on it ({', '.join(K.subject_label(s) for s in own)}) and "
+                                      f"the log credits the binding, not the subject, so "
+                                      f"whether {', '.join(K.subject_label(s) for s in others)} "
+                                      f"used it is NOT established"))
+            continue
         if seen is not None:
             rows.append(("PASS", nid, f"{label} is in use: {_source(a)} shows it allowed a "
                                       f"request at {_iso(seen)}"))

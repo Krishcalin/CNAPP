@@ -67,8 +67,11 @@ Moved out of `CLAUDE.md`. `CLAUDE.md` holds the rules every task needs. The EKS 
   changed the policy, a feature gate that is off by default, and a distribution's own
   component bindings are not in the table, so their grants are reported. A built-in
   ROLE's rules are not compared with what Kubernetes ships.
-- **Not moved onto the table:** the EKS path (`KSPM-03` in `aws_live_scanner.py`) and
-  `k8s_unused` still read `k8s_core.is_system_subject`, which trusts a `system:` name.
+- **Every RBAC check reads the table**, including the EKS path's `KSPM-03` in
+  `aws_live_scanner.py` and K8S-KIEM-05 in `k8s_unused` (K-4, 2026-12-05). Nothing takes a
+  `system:` name for a component. Still on the bootstrap label: K8S-KIEM-04 (dangling
+  bindings, `k8s_unused` via `k8s_core.operator_bindings`). The EKS path's `KSPM-01` and
+  `KSPM-02` read every binding, so Kubernetes' own `system:discovery` binding fails `KSPM-01`.
 
 ## Running images and their CVEs (2026-11-28)
 

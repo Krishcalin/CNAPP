@@ -141,8 +141,8 @@ def evaluate_rbac(clusterroles: List[dict], clusterrolebindings: List[dict],
                 key = _subject_key(s)
                 # system:anonymous is a USER (not a Group) in K8s; system:unauthenticated/
                 # authenticated are Groups. Match the name regardless of kind so the canonical
-                # `--user=system:anonymous` cluster-admin anti-pattern is caught (it would
-                # otherwise slip past both KSPM-01 and the KSPM-03 system:* controller skip).
+                # `--user=system:anonymous` cluster-admin anti-pattern is caught (it once
+                # slipped past both KSPM-01 and a KSPM-03 skip of every system: name).
                 if is_everyone(s.get("name")):
                     anonymous.append({"binding": meta.get("name"), "scope": scope,
                                       "role": refname, "subject": s, "admin": is_admin})
@@ -458,32 +458,13 @@ def is_system_account(s: dict) -> bool:
     """Is this subject a system namespace's service accounts: an account there, one named
     as a user, or the namespace's whole group?
 
-    This is all the generic Kubernetes checks still take for a component on the subject's
-    own words. A ``system:`` NAME is not one: ``system:backdoor`` is a string anybody may
-    write in a binding, and it passed as a component (adversarial review 2026-11-22, K-4).
-    The users and groups Kubernetes really ships are exempt where Kubernetes ships them,
-    by ``engine/k8s_rbac_defaults``, before a check sees them."""
+    This is all any check takes for a component on the subject's own words: the generic
+    Kubernetes checks, the identity graph, the IaC checks, the unused-binding check and the
+    EKS path in the AWS scanner. A ``system:`` NAME is not one: ``system:backdoor`` is a
+    string anybody may write in a binding, and it passed as a component (adversarial
+    review 2026-11-22, K-4). The users and groups Kubernetes really ships are exempt where
+    Kubernetes ships them, by ``engine/k8s_rbac_defaults``, before a check sees them."""
     return bool(_named_component(s))
-
-
-def is_system_subject(s: dict) -> bool:
-    """A Kubernetes component, not something an operator granted: ``system:`` users and
-    groups, and ServiceAccounts in the system namespaces.
-
-    Not every ``system:`` name is a component. The anonymous and authenticated groups, the
-    POPULATION groups (every service account, a namespace's service accounts, every node,
-    every bootstrap token) and a service account named as a user are who an operator's
-    binding reaches, so they are subjects like any other; only a population or account
-    of the system namespaces stays a component (review 2026-11-09, R-21).
-
-    Any other ``system:`` name is still taken for a component HERE. The generic checks
-    and the identity graph no longer ask this: they read ``is_system_account`` over
-    ``k8s_rbac_defaults.operator_grants`` (K-4). What still does is the EKS path and the
-    unused-binding check."""
-    named = _named_component(s)
-    if named is not None:
-        return named
-    return str(s.get("name") or "").startswith("system:")
 
 
 def is_component_admin(s: dict) -> bool:

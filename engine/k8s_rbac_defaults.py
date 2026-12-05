@@ -67,6 +67,17 @@ SHIPPED, PROVENANCE = _load()
 COVERS = (f"Kubernetes {PROVENANCE['covers']['first']} to "
           f"{PROVENANCE['covers']['last']}")
 
+#: Why a grant an operator-made binding gives a system namespace's service account (or
+#: that namespace's service-account group) is neither failed nor passed (adversarial
+#: review 2026-11-22, K-3; the owner's decision of 2026-11-29). One text, so the
+#: Kubernetes checks and the EKS path in the AWS scanner say the same thing.
+SYSTEM_ACCOUNT_WHY = (
+    "This is not reported as a failure. A component installed into a system namespace "
+    "(kube-system, kube-public, kube-node-lease) is expected to hold grants, and the scan "
+    "cannot tell a component from a grant an operator made. Kubernetes itself does not "
+    f"ship this grant ({COVERS}), so somebody installed it: confirm "
+    "that the binding belongs to a component you run.")
+
 
 def _text(value) -> Optional[str]:
     """A stated string, or None. Anything else (a number, a list, an unresolved IaC

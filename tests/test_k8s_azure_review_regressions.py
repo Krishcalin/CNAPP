@@ -163,16 +163,19 @@ def test_r21_a_service_account_named_as_a_user_is_that_account():
     ({"kind": "Group", "name": "system:bootstrappers:kubeadm:default-node-token"}, False),
     ({"kind": "User", "name": "system:serviceaccount:app:web"}, False),
     ({"kind": "Group", "name": "system:authenticated"}, False),
-    # still Kubernetes' own
-    ({"kind": "Group", "name": "system:masters"}, True),
-    ({"kind": "User", "name": "system:kube-scheduler"}, True),
-    ({"kind": "User", "name": "system:kube-controller-manager"}, True),
+    # A name alone is no component (review 2026-11-22, K-4): Kubernetes' own users and
+    # groups are exempt only where it ships them, by the table in k8s_rbac_defaults.
+    ({"kind": "Group", "name": "system:masters"}, False),
+    ({"kind": "User", "name": "system:kube-scheduler"}, False),
+    ({"kind": "User", "name": "system:kube-controller-manager"}, False),
+    ({"kind": "User", "name": "system:backdoor"}, False),
+    # a system namespace's accounts stay components (K-3 is the owner's decision)
     ({"kind": "Group", "name": "system:serviceaccounts:kube-system"}, True),
     ({"kind": "User", "name": "system:serviceaccount:kube-system:coredns"}, True),
     ({"kind": "ServiceAccount", "namespace": "kube-system", "name": "coredns"}, True),
 ])
 def test_r21_which_system_names_are_components(subject, system):
-    assert k8s_core.is_system_subject(subject) is system
+    assert k8s_core.is_system_account(subject) is system
 
 
 def test_r21_the_builtin_service_account_discovery_binding_is_still_not_a_finding():

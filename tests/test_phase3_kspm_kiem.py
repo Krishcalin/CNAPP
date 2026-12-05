@@ -8,11 +8,14 @@ import os
 import sys
 from unittest.mock import MagicMock
 
+import pytest
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from engine import aws_live_scanner as A
 from engine import aws_graph
+from store import aws_state
 from test_live_scanner import make_scanner
 
 OWN = "123456789012"
@@ -621,13 +624,58 @@ def test_r21_cluster_admin_to_every_node_is_kspm03():
     assert "FAIL" in _status(s, "KSPM-03")
 
 
-def test_r21_a_system_namespace_population_and_masters_stay_quiet():
-    for kind, name in (("Group", "system:masters"),
-                       ("Group", "system:serviceaccounts:kube-system"),
-                       ("User", "system:kube-controller-manager")):
-        s = _scanner()
-        _run_kspm(s, crs=_CA_ROLE, crbs=_ca_binding(kind, name))
-        assert "FAIL" not in _status(s, "KSPM-03"), name
+def _kspm03(s):
+    return [(r.status, r.resource, r.message) for r in s.results if r.check_id == "KSPM-03"]
+
+
+def test_k4_kubernetes_own_cluster_admin_binding_stays_quiet():
+    # The exact grant Kubernetes ships: the cluster-admin binding to system:masters.
+    s = _scanner()
+    _run_kspm(s, crs=_CA_ROLE, crbs=[
+        {"metadata": {"name": "cluster-admin"},
+         "roleRef": {"kind": "ClusterRole", "name": "cluster-admin"},
+         "subjects": [{"kind": "Group", "name": "system:masters"}]}])
+    assert _kspm03(s) == []
+
+
+@pytest.mark.parametrize("kind, name", [("User", "system:backdoor"),
+                                        ("Group", "system:backdoor"),
+                                        ("Group", "system:masters"),
+                                        ("User", "system:kube-controller-manager")],
+                         ids=["user-backdoor", "group-backdoor", "masters-on-another-binding",
+                              "a-real-component-name"])
+def test_k4_a_system_name_holding_cluster_admin_is_kspm03(kind, name):
+    # Adversarial review 2026-11-22, K-4: a `system:` name is a string anybody may write
+    # in a binding. Only the table of what Kubernetes ships exempts a grant, and none of
+    # these bindings is one it ships.
+    s = _scanner()
+    _run_kspm(s, crs=_CA_ROLE, crbs=_ca_binding(kind, name))
+    (row,) = _kspm03(s)
+    assert row[0] == "FAIL" and name in row[2], row
+
+
+def test_k4_a_subject_added_to_the_builtin_cluster_admin_binding_is_kspm03():
+    s = _scanner()
+    _run_kspm(s, crs=_CA_ROLE, crbs=[
+        {"metadata": {"name": "cluster-admin",
+                      "labels": {"kubernetes.io/bootstrapping": "rbac-defaults"}},
+         "roleRef": {"kind": "ClusterRole", "name": "cluster-admin"},
+         "subjects": [{"kind": "Group", "name": "system:masters"},
+                      {"kind": "User", "name": "system:backdoor"}]}])
+    (row,) = _kspm03(s)
+    assert row[0] == "FAIL" and "system:backdoor" in row[2]
+    assert "system:masters" not in row[2]
+
+
+def test_k3_a_system_namespace_service_account_group_is_a_not_evaluated_warn():
+    # Not a FAIL, and not passed in silence: the row K8S-RBAC-02 writes (K-3).
+    s = _scanner()
+    _run_kspm(s, crs=_CA_ROLE, crbs=_ca_binding("Group", "system:serviceaccounts:kube-system"))
+    (row,) = _kspm03(s)
+    assert row[0] == "WARN" and row[2].startswith("NOT EVALUATED")
+    assert "system:serviceaccounts:kube-system" in row[2] and "kube-system" in row[2]
+    (r,) = [r for r in s.results if r.check_id == "KSPM-03"]
+    assert aws_state.is_not_evaluated(r)
 
 
 def test_r21_a_kube_system_service_account_is_still_reported():

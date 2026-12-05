@@ -6,6 +6,26 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased — AccuKnox parity
 
+### Fixed — a `system:` name no longer passes on the EKS path or the unused-binding check (review 2026-11-22, K-4)
+
+A subject named `system:<anything>` was taken for a Kubernetes component in two places the
+2026-11-29 fix had not reached. So `system:backdoor` holding cluster-admin on an EKS cluster
+passed `KSPM-03`. Both places now read the table of what Kubernetes ships
+(`engine/k8s_rbac_defaults`), as the Kubernetes checks already did.
+
+- **`KSPM-03`** (`aws_live_scanner._check_kspm`) judges every cluster-admin grant except the
+  exact ones Kubernetes ships. It now fails `system:backdoor`, `system:masters` named on any
+  binding other than the built-in `cluster-admin` one, and a subject added to that built-in
+  binding. A system namespace's service-account group holding cluster-admin is now a WARN
+  marked NOT EVALUATED, with the same words K8S-RBAC-02 uses (K-3). Before, it passed in
+  silence.
+- **K8S-KIEM-05** (`k8s_unused.unused_bindings`) judges those subjects too, and no longer
+  trusts the bootstrap label (K-1). The audit log credits a binding, not the subject that used
+  it. So a built-in binding with a subject added is a WARN that says whether the added
+  subject used it is NOT established. It is never PASS because Kubernetes' own subject used
+  the binding.
+- `k8s_core.is_system_subject`, the prefix rule, is deleted.
+
 ### Fixed — a new member is sent to change the issued password, not into an empty console
 
 A person created on the Roles screen, or whose password an administrator reset, holds a
