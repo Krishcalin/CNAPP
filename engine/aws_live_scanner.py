@@ -10459,7 +10459,14 @@ class AWSLiveScanner:
         rbs = reads.get("rolebindings") or []
 
         # ── KSPM-01/02/03: RBAC (empty when only ViewPolicy is granted → RBAC lists 403 → []) ──
-        ev = k8s_core.evaluate_rbac(crs, crbs, roles, rbs)
+        # They judge every grant but the ones Kubernetes ships, read from the table of what it
+        # ships (k8s_rbac_defaults), never from the bootstrap label or a `system:` name, as the
+        # Kubernetes checks do. Every cluster has the `system:discovery`, `system:basic-user` and
+        # `system:public-info-viewer` bindings to the (un)authenticated groups; judged, they failed
+        # KSPM-01 on every cluster whose RBAC was read. A subject added to one is still judged,
+        # and so is `system:backdoor` holding cluster-admin (adversarial review 2026-11-22, K-4).
+        ev = k8s_core.evaluate_rbac(crs, k8s_rbac_defaults.operator_grants(crbs, True), roles,
+                                    k8s_rbac_defaults.operator_grants(rbs, False))
         for a in ev["anonymous"]:
             sname = (a["subject"] or {}).get("name", "?")
             self._add("FAIL", "KSPM-01", "EKS", f"{cname}/{a['binding']}",
@@ -10472,13 +10479,9 @@ class AWSLiveScanner:
                       f"EKS '{cname}': binding '{w['binding']}' ({w['scope']}) grants a wildcard "
                       f"role '{w['role']}' (apiGroups/resources/verbs '*') to "
                       f"{subj.get('kind')}/{subj.get('name')}. This RBAC access is too broad. | {cname}")
-        # KSPM-03 judges every cluster-admin grant but the ones Kubernetes ships, read from the
-        # table of what it ships (k8s_rbac_defaults), as K8S-RBAC-02 does. A `system:` name is
-        # a string anybody may write in a binding: `system:backdoor` holding cluster-admin, or
-        # `system:masters` named on a binding Kubernetes does not ship it on, is a finding
-        # (adversarial review 2026-11-22, K-4). Only a ClusterRoleBinding grants it cluster-wide.
-        granted = k8s_core.evaluate_rbac(crs, k8s_rbac_defaults.operator_grants(crbs, True))
-        for ca in granted["cluster_admin"]:
+        # KSPM-03, as K8S-RBAC-02: `system:masters` named on a binding Kubernetes does not ship
+        # it on is a finding. Only a ClusterRoleBinding grants cluster-admin cluster-wide.
+        for ca in ev["cluster_admin"]:
             subj = ca["subject"] or {}
             if k8s_core.is_everyone(str(subj.get("name", ""))):
                 continue                    # the anonymous/authenticated groups are KSPM-01's
