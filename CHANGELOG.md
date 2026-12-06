@@ -6,6 +6,27 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased — AccuKnox parity
 
+### Fixed — `KSPM-01` no longer fails Kubernetes' own discovery bindings
+
+Every Kubernetes cluster binds `system:discovery`, `system:basic-user` and
+`system:public-info-viewer` to the authenticated groups, and the last one also to the
+unauthenticated group. The API server creates these bindings and an operator cannot remove
+them. The EKS path read every binding, so `KSPM-01` failed on each EKS cluster whose RBAC it
+could read.
+
+- **`KSPM-01` and `KSPM-02`** (`aws_live_scanner._check_kspm`) now judge what
+  `k8s_rbac_defaults.operator_grants` leaves, as `KSPM-03` and the Kubernetes checks do.
+  `KSPM-02` judged Kubernetes' own bindings the same way, so a built-in role with a `*` in
+  its rules failed it.
+- **Still judged:**
+  - a group added to a built-in binding;
+  - a built-in binding's name, label and subject on another role;
+  - an operator's own binding to everyone, labelled or not.
+- **The release replay:** each covered Kubernetes release's own bindings (1.26 to 1.37), as
+  fetched, now reach no `KSPM-01`, `-02` or `-03` row (`tests/test_phase3_kspm_kiem.py`).
+- **Not covered:** EKS's own bindings are not in the table and are judged like an
+  operator's.
+
 ### Fixed — a `system:` name no longer passes on the EKS path or the unused-binding check (review 2026-11-22, K-4)
 
 A subject named `system:<anything>` was taken for a Kubernetes component in two places the

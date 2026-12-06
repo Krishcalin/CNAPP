@@ -17,6 +17,7 @@ from engine import aws_live_scanner as A
 from engine import aws_graph
 from store import aws_state
 from test_live_scanner import make_scanner
+import _k8s_bootstrap_rbac_refresh as SRC
 
 OWN = "123456789012"
 EXT = "999999999999"
@@ -683,3 +684,85 @@ def test_r21_a_kube_system_service_account_is_still_reported():
     s = _scanner()
     _run_kspm(s, crs=_CA_ROLE, crbs=_ca_binding("ServiceAccount", "tiller", "kube-system"))
     assert "FAIL" in _status(s, "KSPM-03")
+
+
+# ── KSPM-01/02 judge only what somebody else granted, as KSPM-03 does ─────────
+def _crb(name, role, *subjects, labelled=True):
+    meta = {"name": name}
+    if labelled:
+        meta["labels"] = {"kubernetes.io/bootstrapping": "rbac-defaults"}
+    return {"metadata": meta, "roleRef": {"kind": "ClusterRole", "name": role},
+            "subjects": [{"kind": "Group", "name": n} for n in subjects]}
+
+
+def _rows_for(s, *cids):
+    return [(r.check_id, r.status, r.message) for r in s.results if r.check_id in cids]
+
+
+#: Kubernetes' own bindings to the authenticated and unauthenticated groups, as
+#: engine/k8s_rbac_defaults.json holds them for every release it covers.
+_DISCOVERY = [_crb("system:discovery", "system:discovery", "system:authenticated"),
+              _crb("system:basic-user", "system:basic-user", "system:authenticated"),
+              _crb("system:public-info-viewer", "system:public-info-viewer",
+                   "system:authenticated", "system:unauthenticated")]
+
+
+def test_kubernetes_own_discovery_bindings_are_not_kspm01():
+    # Every cluster has them; judged, they failed KSPM-01 on every cluster whose RBAC was read.
+    s = _scanner()
+    _run_kspm(s, crs=[{"metadata": {"name": b["roleRef"]["name"]},
+                       "rules": [{"apiGroups": [""], "resources": ["namespaces"],
+                                  "verbs": ["get"]}]} for b in _DISCOVERY],
+              crbs=_DISCOVERY)
+    assert _rows_for(s, "KSPM-01", "KSPM-02", "KSPM-03") == []
+
+
+@pytest.mark.parametrize("binding, who", [
+    # a group added to a built-in binding Kubernetes does not ship it on
+    (_crb("system:discovery", "system:discovery", "system:authenticated",
+          "system:unauthenticated"), "system:unauthenticated"),
+    # a built-in binding's name, and its label, on another role
+    (_crb("system:discovery", "cluster-admin", "system:authenticated"), "system:authenticated"),
+    # an operator's own binding to everyone, with or without the label
+    (_crb("everyone-view", "view", "system:authenticated"), "system:authenticated"),
+    (_crb("everyone-view", "view", "system:authenticated", labelled=False),
+     "system:authenticated"),
+], ids=["added-to-builtin", "builtin-name-other-role", "labelled-operator", "operator"])
+def test_a_grant_to_everyone_kubernetes_does_not_ship_is_still_kspm01(binding, who):
+    s = _scanner()
+    _run_kspm(s, crs=_CA_ROLE + [{"metadata": {"name": n}, "rules": []}
+                                 for n in ("system:discovery", "view")], crbs=[binding])
+    rows = _rows_for(s, "KSPM-01")
+    assert rows and all(r[1] == "FAIL" for r in rows)
+    assert any(who in r[2] for r in rows), rows
+
+
+def _upstream_bindings(tag):
+    yaml = pytest.importorskip("yaml")
+    out = {"clusterrolebindings": [], "rolebindings": []}
+    for name in SRC.FILES:
+        with open(SRC.raw_path(tag, name), encoding="utf-8") as fh:
+            for item in yaml.safe_load(fh.read())["items"]:
+                out[item["kind"].lower() + "s"].append(item)
+    return out
+
+
+@pytest.mark.parametrize("tag", SRC.TAGS)
+@pytest.mark.parametrize("rule", [
+    {"apiGroups": ["*"], "resources": ["*"], "verbs": ["*"]},       # admin: KSPM-01 / 03
+    {"apiGroups": ["*"], "resources": ["*"], "verbs": ["get"]},     # wildcard: KSPM-01 / 02
+], ids=["admin", "wildcard"])
+def test_every_binding_a_release_ships_fails_no_kspm_rbac_check(tag, rule):
+    """Each release's own bindings, as fetched, over roles granting everything or a
+    wildcard: were one shipped subject judged, KSPM-01, -02 or -03 would report it."""
+    shipped = _upstream_bindings(tag)
+    crbs, rbs = shipped["clusterrolebindings"], shipped["rolebindings"]
+    cluster_roles = sorted({b["roleRef"]["name"] for b in crbs + rbs
+                            if b["roleRef"]["kind"] == "ClusterRole"})
+    roles = [{"metadata": {"name": b["roleRef"]["name"],
+                           "namespace": b["metadata"]["namespace"]}, "rules": [rule]}
+             for b in rbs if b["roleRef"]["kind"] == "Role"]
+    s = _scanner()
+    _run_kspm(s, crs=[{"metadata": {"name": n}, "rules": [rule]} for n in cluster_roles],
+              crbs=crbs, roles=roles, rbs=rbs)
+    assert _rows_for(s, "KSPM-01", "KSPM-02", "KSPM-03") == []
